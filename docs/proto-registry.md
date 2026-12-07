@@ -90,6 +90,7 @@ line there when you reserve one.
 | `Event_GameStateChanged` field | 30 | `phase_stops` |
 | | 31 | `effect_statics` |
 | `Command_ResolveCard` field | 2 | `face_name` |
+| `Command_FlipCard` field | 5 | `pay_cost` (KW-MORPH) |
 | `ServerInfo_Game` field | 25 | `rules_capabilities` |
 
 The older core ranges (1000-1036 for game commands and so on) are not repeated here; the test covers them.
@@ -132,3 +133,4 @@ extendee, so the same number may appear under different extendees.
 - HASTE-SICKNESS (HASTE-SICKNESS, 2026-12-06): CardAttribute AttrHasHaste = 13. No others.
 - CONT-ADDABILITY (branch cont-addability, 2026-12-06): message-local only: Command_ActivateAbility field 8 `ability_key`. No global numbers.
 - OPT-ATTACK-COST (opt-attack-cost, 2026-12-06): ServerInfo_Card field 43 `exerted`. No others.
+- KW-MORPH (kw-morph): message-local only: Command_FlipCard field 5 `pay_cost`. No global numbers.

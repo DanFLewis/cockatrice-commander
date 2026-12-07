@@ -5528,7 +5528,7 @@ TEST_F(PtStaticsTest, FaceDownCdaCardIsLeftAlone)
     GameEventStorage ges;
     Server_Card *swarm = enter(players[0], "Test Swarm", ges, {}, true);
     ASSERT_NE(swarm, nullptr);
-    EXPECT_EQ(pt(swarm), "");
+    EXPECT_EQ(pt(swarm), "2/2") << "KW-MORPH: a face-down permanent is a 2/2 (CR 708.2a); its CDA is not read";
 }
 
 TEST_F(PtStaticsTest, CdaCardInAnotherZoneGetsNoEvent)
@@ -5740,9 +5740,9 @@ TEST_F(PtStaticsTest, FaceDownCardsAreNeitherTargetsNorSources)
     cmd2->set_face_down(true);
     GameEventStorage downGes;
     ASSERT_EQ(send(players[0], down, downGes), Response::RespOk);
-    EXPECT_EQ(pt(bear), "3/3") << "a face-down card is left as it is";
+    EXPECT_EQ(pt(bear), "3/3") << "KW-MORPH: a face-down 2/2 still gets the Banner's +1/+1";
     leave(players[0], banner);
-    EXPECT_EQ(pt(bear), "3/3");
+    EXPECT_EQ(pt(bear), "2/2") << "KW-MORPH: a face-down permanent is a 2/2 (CR 708.2a)";
 }
 
 TEST_F(PtStaticsTest, AnUnsupportedPTStaticLeavesCreaturesItMightAffectManual)

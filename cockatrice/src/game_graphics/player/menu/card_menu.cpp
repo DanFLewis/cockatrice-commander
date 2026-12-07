@@ -36,6 +36,7 @@
 #include <libcockatrice/game/zones/card_zone_logic.h>
 #include <libcockatrice/game/zones/view_zone_logic.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <QRegularExpression>
 #include <qnamespace.h>
 #include <utility>
 
@@ -105,6 +106,8 @@ CardMenu::CardMenu(PlayerGraphicsItem *_player, CardItem *_card, bool _shortcuts
     aSetAnnotation = makeAction(this, [actions, sel]() { actions->actRequestSetAnnotationDialog(sel()); });
     aPlay = makeAction(this, [actions, sel]() { actions->actPlay(sel()); });
     aPlayFacedown = makeAction(this, [actions, sel]() { actions->actPlayFacedown(sel()); });
+    aCastFacedown = makeAction(this, [actions, sel]() { actions->actCastFacedown(sel()); });
+    aTurnFaceUpPaid = makeAction(this, [actions, sel]() { actions->actTurnFaceUpPaid(sel()); });
     aHide = makeAction(this, [actions, sel]() { actions->actHide(sel()); });
     aReduceLifeByPower = makeAction(this, [actions, sel]() { actions->actReduceLifeByPower(sel()); });
 
@@ -221,6 +224,7 @@ void CardMenu::createTableMenu(bool canModifyCard)
     addAction(aDoesntUntap);
     addAction(aFlip);
     if (card->getFaceDown()) {
+        addAction(aTurnFaceUpPaid); // KW-MORPH: the server pays the Morph or Disguise cost, or refuses
         addAction(aPeek);
     }
     addSeparator();
@@ -331,6 +335,13 @@ void CardMenu::createHandOrCustomZoneMenu(bool canModifyCard)
     // Card is in hand or a custom zone specified by server
     addAction(aPlay);
     addAction(aPlayFacedown);
+    // KW-MORPH: a card with Morph or Disguise can be cast face down; the server prices the spell {3}.
+    if (ExactCard exact = card->getCard()) {
+        static const QRegularExpression morphLine(QStringLiteral("(^|\\n)(Morph|Disguise)[ \\x{2014}]"));
+        if (morphLine.match(exact.getInfo().getText()).hasMatch()) {
+            addAction(aCastFacedown);
+        }
+    }
 
     QMenu *revealMenu = addMenu(tr("Re&veal to..."));
 
@@ -526,6 +537,8 @@ void CardMenu::retranslateUi()
     aPlay->setText(tr("&Play"));
     aHide->setText(tr("&Hide"));
     aPlayFacedown->setText(tr("Play &Face Down"));
+    aCastFacedown->setText(tr("Cast Face Down (Morph/Disguise)"));
+    aTurnFaceUpPaid->setText(tr("Turn Face Up (pay cost)"));
     aRevealToAll->setText(tr("&All players"));
     //: Turn sideways or back again
     aTap->setText(tr("&Tap / Untap"));

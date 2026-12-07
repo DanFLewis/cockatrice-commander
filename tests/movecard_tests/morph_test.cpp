@@ -1,0 +1,641 @@
+/** @file morph_test.cpp
+ *  @brief Tests for KW-MORPH: `K:Morph:<cost>` and `K:Disguise:<cost>`. A face-down spell of such a card costs {3}, a
+ *         face-down permanent is a 2/2, and Command_FlipCard pay_cost turns it face up for its cost (undone with
+ *         Command_UndoMana). Real Forge scripts are read from FORGE_CARDSFOLDER.
+ *  @ingroup Tests
+ */
+
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "game/server_prompt.h"
+#include "game/server_rules_capabilities.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <QFile>
+#include <QList>
+#include <QProcessEnvironment>
+#include <QString>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
+#include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"plains", "Name:Plains\nTypes:Basic Land Plains\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"lifemorph", "Name:Test Life Morph\nManaCost:3 B\nTypes:Creature Horror\nPT:3/3\nK:Morph:PayLife<4>\n"},
+};
+
+/// The real script of @p file ("f/fierce_guardianship.txt"), or an empty string.
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+const char *kRealScripts[][2] = {
+    {"e/exalted_angel.txt", "exalted angel"},
+    {"a/alley_assailant.txt", "alley assailant"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Bear", "Test Life Morph", "Exalted Angel", "Alley Assailant"}) {
+        deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Plains", "main");
+    }
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard("Forest", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+struct Paid
+{
+    Response::ResponseCode code = Response::RespInternalError;
+    Response_PayCost response;
+    bool hasResponse = false;
+
+    [[nodiscard]] bool hasIssueContaining(const char *text) const
+    {
+        for (const std::string &issue : response.issues()) {
+            if (QString::fromStdString(issue).contains(QLatin1String(text))) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+struct Pay
+{
+    bool preview = false;
+    int kicks = -1; ///< times kicked; negative sends none
+    bool alt = false;
+    bool buyback = false;
+    bool hasPayment = false;
+    int w = 0, u = 0, b = 0, r = 0, g = 0, c = 0;
+    QList<int> sources;          ///< card ids to tap (ability 0)
+    QList<QString> sourceChoice; ///< one choice per source, empty for none
+};
+
+class MorphTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[2] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &[path, text] : kScripts) {
+            server.library.addScript(path, text);
+        }
+        for (const auto &[file, name] : kRealScripts) {
+            const QString text = realScript(file);
+            if (!text.isEmpty()) {
+                server.library.addScript(name, text);
+            }
+        }
+        for (int i = 0; i < 2; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame(bool commander = false, bool automate = true)
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = commander,
+                          .automateCardEffects = automate};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 2; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+    }
+
+    static Server_CardZone *zone(Server_Player *player, const char *name)
+    {
+        return player->getZones().value(name, nullptr);
+    }
+
+    /// Moves the first card called @p name from hand or library to @p to and returns it.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE)
+    {
+        for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(player, to)->getCards();
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
+                              Response::RespOk);
+                    for (Server_Card *moved : zone(player, to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static void move(Server_Player *player, Server_Card *card, const char *from, const char *to)
+    {
+        CardToMove cardToMove;
+        cardToMove.set_card_id(card->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, zone(player, from), {&cardToMove}, zone(player, to), 0, 0), Response::RespOk);
+    }
+
+    static Server_Counter *counter(Server_Player *player, const QString &name)
+    {
+        for (Server_Counter *c : player->getCounters()) {
+            if (c->getName() == name) {
+                return c;
+            }
+        }
+        return nullptr;
+    }
+
+    static int pool(Server_Player *player, const QString &name)
+    {
+        const Server_Counter *c = counter(player, name);
+        return c ? c->getCount() : -1;
+    }
+
+    static void setPool(Server_Player *player, const QString &name, int value)
+    {
+        Server_Counter *c = counter(player, name);
+        ASSERT_NE(c, nullptr);
+        ASSERT_TRUE(c->setCount(value) || c->getCount() == value);
+    }
+
+    static Paid pay(Server_Player *player, const Server_Card *spell, GameEventStorage &ges, const Pay &p = {})
+    {
+        Command_PayCost cmd;
+        cmd.set_card_id(spell ? spell->getId() : 12345);
+        cmd.set_preview(p.preview);
+        if (p.kicks >= 0) {
+            cmd.set_kicks(p.kicks);
+        }
+        if (p.buyback) {
+            cmd.set_buyback(true);
+        }
+        if (p.alt) {
+            cmd.set_alt_cost(true);
+        }
+        if (p.hasPayment) {
+            auto *m = cmd.mutable_payment();
+            m->set_w(p.w);
+            m->set_u(p.u);
+            m->set_b(p.b);
+            m->set_r(p.r);
+            m->set_g(p.g);
+            m->set_c(p.c);
+        }
+        for (int i = 0; i < p.sources.size(); ++i) {
+            auto *source = cmd.add_sources();
+            source->set_card_id(p.sources[i]);
+            if (!p.sourceChoice.value(i).isEmpty()) {
+                source->add_choice(p.sourceChoice[i].toStdString());
+            }
+        }
+        ResponseContainer rc(0);
+        Paid result;
+        result.code = player->cmdPayCost(cmd, rc, ges);
+        if (auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension())) {
+            result.response = *re;
+            result.hasResponse = true;
+        }
+        return result;
+    }
+
+    static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoMana cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoMana(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card ? card->getId() : 12345);
+        ResponseContainer rc(0);
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    /// Moves every card called @p name out of the hand of @p player into the library.
+    static void emptyHandOf(Server_Player *player, const QString &name)
+    {
+        for (Server_Card *card : zone(player, ZoneNames::HAND)->getCards()) {
+            if (card->getName() == name) {
+                move(player, card, ZoneNames::HAND, ZoneNames::DECK);
+            }
+        }
+    }
+
+    /// Answers the open prompt with option @p index, or cancels it when negative.
+    void answer(Server_Player *player, int index)
+    {
+        const PendingResolve *prompt = game->getPendingResolve();
+        ASSERT_NE(prompt, nullptr);
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(prompt->promptId);
+        if (index < 0) {
+            cmd.set_cancel(true);
+        } else {
+            cmd.add_option(index);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    }
+
+    static int handSize(Server_Player *player)
+    {
+        return zone(player, ZoneNames::HAND)->getCards().size();
+    }
+};
+
+#define NEED_SCRIPTS()                                                                                                 \
+    if (realScript("e/exalted_angel.txt").isEmpty()) {                                                          \
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
+    }
+
+/// Casts @p name onto the stack and returns the spell.
+#define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
+
+
+/// Moves @p card between the sender's zones as a client's Command_MoveCard does, face down when asked.
+static Response::ResponseCode moveByCommand(Server_Player *p, Server_Card *card, const char *from, const char *to,
+                                            bool faceDown)
+{
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(p->getPlayerId());
+    cmd->set_start_zone(from);
+    auto *moved = cmd->mutable_cards_to_move()->add_card();
+    moved->set_card_id(card->getId());
+    moved->set_face_down(faceDown);
+    cmd->set_target_player_id(p->getPlayerId());
+    cmd->set_target_zone(to);
+    cmd->set_x(qstrcmp(to, ZoneNames::STACK) == 0 ? -1 : 0);
+    cmd->set_y(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return p->processGameCommand(command, rc, ges);
+}
+
+/// Sends Command_FlipCard face up for @p card on the sender's battlefield, paying its cost when @p payCost is set.
+static Response::ResponseCode turnFaceUp(Server_Player *p, Server_Card *card, bool payCost)
+{
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_FlipCard::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(card->getId());
+    cmd->set_face_down(false);
+    cmd->set_pay_cost(payCost);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return p->processGameCommand(command, rc, ges);
+}
+
+/// Finds the card called @p name in the hand or library of @p p, moves it to hand and returns it.
+static Server_Card *inHand(Server_Player *p, const QString &name)
+{
+    for (Server_Card *card : p->getZones().value(ZoneNames::HAND)->getCards()) {
+        if (card->getName() == name) {
+            return card;
+        }
+    }
+    return nullptr;
+}
+
+static QList<Server_Card *> offers(Server_Player *player)
+{
+    QList<Server_Card *> result;
+    for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (card->isOfferedTrigger()) {
+            result.append(card);
+        }
+    }
+    return result;
+}
+
+#define NEED_MORPH_SCRIPTS()                                                                                           \
+    if (realScript("e/exalted_angel.txt").isEmpty() || realScript("a/alley_assailant.txt").isEmpty()) {               \
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
+    }
+
+} // namespace
+
+/// Casts @p name face down from hand and lets it enter the battlefield face down; returns the permanent.
+#define MORPH_ONTO_TABLE(card, name, p)                                                                                \
+    Server_Card *card = put(p, name, ZoneNames::HAND);                                                                 \
+    ASSERT_NE(card, nullptr);                                                                                          \
+    ASSERT_EQ(moveByCommand(p, card, ZoneNames::HAND, ZoneNames::STACK, true), Response::RespOk);                      \
+    ASSERT_TRUE(card->getFaceDown());                                                                                  \
+    ASSERT_EQ(moveByCommand(p, card, ZoneNames::STACK, ZoneNames::TABLE, true), Response::RespOk);                     \
+    ASSERT_TRUE(card->getFaceDown())
+
+// A face-down spell of a card with Morph is priced {3}, not its mana cost or morph cost.
+TEST_F(MorphTest, FaceDownMorphSpellCostsThree)
+{
+    NEED_MORPH_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *angel = put(p, "Exalted Angel", ZoneNames::HAND);
+    ASSERT_NE(angel, nullptr);
+    ASSERT_EQ(moveByCommand(p, angel, ZoneNames::HAND, ZoneNames::STACK, true), Response::RespOk);
+    ASSERT_TRUE(angel->getFaceDown());
+    setPool(p, "x", 3);
+    GameEventStorage ges;
+    const Paid paid = pay(p, angel, ges);
+    EXPECT_EQ(paid.code, Response::RespOk);
+    EXPECT_TRUE(paid.hasIssueContaining("face-down spell"));
+    EXPECT_EQ(pool(p, "x"), 0);
+    // Undoing the payment refunds it.
+    GameEventStorage undoGes;
+    EXPECT_EQ(undoMana(p, undoGes), Response::RespOk);
+    EXPECT_EQ(pool(p, "x"), 3);
+}
+
+// Disguise is priced the same way.
+TEST_F(MorphTest, FaceDownDisguiseSpellCostsThree)
+{
+    NEED_MORPH_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *assailant = put(p, "Alley Assailant", ZoneNames::HAND);
+    ASSERT_NE(assailant, nullptr);
+    ASSERT_EQ(moveByCommand(p, assailant, ZoneNames::HAND, ZoneNames::STACK, true), Response::RespOk);
+    setPool(p, "x", 3);
+    GameEventStorage ges;
+    const Paid paid = pay(p, assailant, ges);
+    EXPECT_EQ(paid.code, Response::RespOk);
+    EXPECT_EQ(pool(p, "x"), 0);
+}
+
+// A face-down spell without Morph or Disguise still isn't priced by the server.
+TEST_F(MorphTest, FaceDownSpellWithoutMorphIsNotPriced)
+{
+    NEED_MORPH_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(moveByCommand(p, bear, ZoneNames::HAND, ZoneNames::STACK, true), Response::RespOk);
+    setPool(p, "x", 3);
+    GameEventStorage ges;
+    pay(p, bear, ges);
+    EXPECT_EQ(pool(p, "x"), 3);
+}
+
+// CR 708.2a: a face-down permanent is a 2/2, whatever its front says.
+TEST_F(MorphTest, FaceDownPermanentIsTwoTwo)
+{
+    NEED_MORPH_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    MORPH_ONTO_TABLE(angel, "Exalted Angel", p);
+    EXPECT_EQ(angel->getPT(), QStringLiteral("2/2"));
+}
+
+// Turning it face up pays the morph cost from the pool, flips it and gives it its own P/T; undo turns it face down
+// again and refunds the mana.
+TEST_F(MorphTest, TurnFaceUpPaysMorphCostAndUndoes)
+{
+    NEED_MORPH_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    MORPH_ONTO_TABLE(angel, "Exalted Angel", p);
+    setPool(p, "w", 2);
+    setPool(p, "x", 2);
+    ASSERT_EQ(turnFaceUp(p, angel, true), Response::RespOk);
+    EXPECT_FALSE(angel->getFaceDown());
+    EXPECT_EQ(pool(p, "w"), 0);
+    EXPECT_EQ(pool(p, "x"), 0);
+    EXPECT_EQ(angel->getPT(), QStringLiteral("4/5"));
+
+    GameEventStorage ges;
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_TRUE(angel->getFaceDown());
+    EXPECT_EQ(pool(p, "w"), 2);
+    EXPECT_EQ(pool(p, "x"), 2);
+}
+
+// Without enough mana the flip is refused and nothing changes.
+TEST_F(MorphTest, TurnFaceUpRefusedWithoutMana)
+{
+    NEED_MORPH_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    MORPH_ONTO_TABLE(angel, "Exalted Angel", p);
+    setPool(p, "x", 4);
+    EXPECT_NE(turnFaceUp(p, angel, true), Response::RespOk);
+    EXPECT_TRUE(angel->getFaceDown());
+    EXPECT_EQ(pool(p, "x"), 4);
+    // A plain flip (manual play) still works.
+    EXPECT_EQ(turnFaceUp(p, angel, false), Response::RespOk);
+    EXPECT_FALSE(angel->getFaceDown());
+}
+
+// Disguise: paying the disguise cost turns it face up and offers its TurnFaceUp trigger.
+TEST_F(MorphTest, TurnFaceUpDisguiseFiresTurnFaceUpTrigger)
+{
+    NEED_MORPH_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    MORPH_ONTO_TABLE(assailant, "Alley Assailant", p);
+    EXPECT_EQ(assailant->getPT(), QStringLiteral("2/2"));
+    setPool(p, "b", 2);
+    setPool(p, "x", 4);
+    ASSERT_EQ(turnFaceUp(p, assailant, true), Response::RespOk);
+    EXPECT_FALSE(assailant->getFaceDown());
+    EXPECT_EQ(pool(p, "b"), 0);
+    EXPECT_EQ(offers(p).size(), 1);
+}
+
+// A morph cost that isn't mana is turned up by hand: the server refuses to pay it.
+TEST_F(MorphTest, NonManaMorphCostStaysManual)
+{
+    NEED_MORPH_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    MORPH_ONTO_TABLE(horror, "Test Life Morph", p);
+    EXPECT_EQ(turnFaceUp(p, horror, true), Response::RespFunctionNotAllowed);
+    EXPECT_TRUE(horror->getFaceDown());
+}
+
+// Automation off: pay_cost is refused, the plain flip works.
+TEST_F(MorphTest, AutomationOffPaysNothing)
+{
+    NEED_MORPH_SCRIPTS();
+    startGame(false, false);
+    Server_Player *p = players[0];
+    MORPH_ONTO_TABLE(angel, "Exalted Angel", p);
+    EXPECT_EQ(turnFaceUp(p, angel, true), Response::RespFunctionNotAllowed);
+    EXPECT_TRUE(angel->getFaceDown());
+    EXPECT_EQ(turnFaceUp(p, angel, false), Response::RespOk);
+    EXPECT_FALSE(angel->getFaceDown());
+}
+
+// Zone change: a turned-up card that leaves and comes back face down is a 2/2 again (nothing is remembered).
+TEST_F(MorphTest, ZoneChangeForgetsFaceUp)
+{
+    NEED_MORPH_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    MORPH_ONTO_TABLE(angel, "Exalted Angel", p);
+    setPool(p, "w", 2);
+    setPool(p, "x", 2);
+    ASSERT_EQ(turnFaceUp(p, angel, true), Response::RespOk);
+    ASSERT_EQ(moveByCommand(p, angel, ZoneNames::TABLE, ZoneNames::HAND, false), Response::RespOk);
+    Server_Card *again = inHand(p, "Exalted Angel");
+    ASSERT_NE(again, nullptr);
+    ASSERT_EQ(moveByCommand(p, again, ZoneNames::HAND, ZoneNames::TABLE, true), Response::RespOk);
+    EXPECT_TRUE(again->getFaceDown());
+    EXPECT_EQ(again->getPT(), QStringLiteral("2/2"));
+    // The old payment no longer undoes (its permanent left).
+    GameEventStorage ges;
+    EXPECT_NE(undoMana(p, ges), Response::RespOk);
+}
