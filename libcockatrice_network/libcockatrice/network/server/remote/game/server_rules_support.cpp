@@ -227,7 +227,12 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         } else if (attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Equipment"))) {
             facts.equipped = true;
         }
+        if (attachedFace &&
+            attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Aura"))) {
+            facts.enchanted = true;
+        }
     }
+    facts.enchantedKnown = facts.enchanted || attachmentsKnown;
     facts.equippedKnown = facts.equipped || attachmentsKnown; // a found Equipment is certain; otherwise every attachment must be known
     facts.countersKnown = true;
     for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {

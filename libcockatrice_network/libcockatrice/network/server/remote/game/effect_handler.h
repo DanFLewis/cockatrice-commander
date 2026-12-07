@@ -321,12 +321,17 @@ std::shared_ptr<const EffectHandler> makeManifestHandler();
 std::shared_ptr<const EffectHandler> makeIncubateHandler();
 std::shared_ptr<const EffectHandler> makeProtectionHandler();
 std::shared_ptr<const EffectHandler> makeAttachHandler();
+// TOKEN-ATTACHED: `DB$ Token | AttachedTo$` links (defined in effects/attach_handler.cpp)
+std::shared_ptr<const EffectHandler> makeTokenAttachedHandler();
 std::shared_ptr<const EffectHandler> makePermanentEntersHandler();
 std::shared_ptr<const EffectHandler> makeChooseHandler();
 /// CHOSEN-STATE: ChooseCard of permanents; its family also undoes the chosen / imprinted cards kept on a permanent.
 std::shared_ptr<const EffectHandler> makeChooseCardHandler();
 /// CHOSEN-STATE: adds @p cards to the cards imprinted on @p source when the plan runs (undone by the ChooseCard family).
 std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards);
+/// CHANGEZONE-V4: shuffles @p player's library (library_search_handler.cpp). Its undo step is refused: the old order is
+/// gone.
+std::shared_ptr<PlannedEffect> makeShuffleEffect(Server_Player *player);
 std::shared_ptr<const EffectHandler> makeLibraryLookHandler();
 std::shared_ptr<const EffectHandler> makeDigUntilHandler();
 std::shared_ptr<const EffectHandler> makeDiscoverHandler();
@@ -353,6 +358,16 @@ std::shared_ptr<const EffectHandler> makePreventDamageHandler();
 std::shared_ptr<const EffectHandler> makeDebuffHandler();
 std::shared_ptr<const EffectHandler> makeFogHandler();
 std::shared_ptr<const EffectHandler> makeGoadHandler();
+/// CHARM-CHOICE-TAIL (effects/charm_memory_handler.cpp): a Charm's `ChoiceRestriction$` ("choose one that hasn't been
+/// chosen"). charmModeBarred: whether @p mode of @p charm may not be picked now; charmMemoryLink: the zero-effect link
+/// that records the picks (with their undo) once the Charm's answer is in.
+bool charmModeBarred(const Server_Card *source,
+                     const Server_Game *game,
+                     int casterId,
+                     const rules::ScriptAbility &charm,
+                     const QString &mode);
+rules::ScriptAbility charmMemoryLink(const rules::ScriptAbility &charm, const QStringList &picked);
+std::shared_ptr<const EffectHandler> makeCharmMemoryHandler();
 std::shared_ptr<const EffectHandler> makeAlterAttributeHandler();
 /// COMBAT-REQS: MustBlock (effects/must_block_handler.cpp).
 std::shared_ptr<const EffectHandler> makeMustBlockHandler();

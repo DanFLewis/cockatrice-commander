@@ -28,7 +28,9 @@ set(MOVECARD_STANDARD_TESTS
   cast_restrict_test
   change_targets_test
   changezone_duration_test
+  changezone_v4_test
   charm_num_test
+  charm_restriction_test
   choose_test
   class_test
   combat_damage_test
@@ -169,6 +171,7 @@ set(MOVECARD_STANDARD_TESTS
   targets_many_test
   tgtzone_stack_test
   token_ateot_test
+  token_attached_test
   token_attacking_test
   token_etb_test
   token_row_test

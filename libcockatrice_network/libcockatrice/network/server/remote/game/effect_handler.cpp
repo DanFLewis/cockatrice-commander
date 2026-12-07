@@ -65,6 +65,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeCascadeHandler());
     add(effecthandlers::makeZoneAllHandler());
     add(effecthandlers::makeFixedTokensHandler());
+    add(effecthandlers::makeTokenAttachedHandler());
     add(effecthandlers::makeGainControlHandler());
     add(effecthandlers::makeFightHandler());
     add(effecthandlers::makeTargetOnlyHandler());
@@ -86,6 +87,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeDebuffHandler());
     add(effecthandlers::makeFogHandler());
     add(effecthandlers::makeGoadHandler());
+    add(effecthandlers::makeCharmMemoryHandler());
     add(effecthandlers::makeAlterAttributeHandler());
     add(effecthandlers::makeMustBlockHandler());
     add(effecthandlers::makeLearnHandler());

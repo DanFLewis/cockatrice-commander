@@ -284,3 +284,38 @@ TEST(ValidSelectorState, HasABasicLandType)
     CardFacts unknown;
     EXPECT_EQ(test(QStringLiteral("Card.hasABasicLandType"), unknown), Match::Unknown);
 }
+
+TEST(ValidSelectorState, HasCountersAndEnchanted)
+{
+    CardFacts c = creature(2, 2, 2);
+    c.countersKnown = true;
+    EXPECT_EQ(test(QStringLiteral("Creature.HasCounters"), c), Match::No);
+    EXPECT_EQ(test(QStringLiteral("Creature.!HasCounters"), c), Match::Yes);
+    c.counters.insert(QStringLiteral("LORE"), 1);
+    EXPECT_EQ(test(QStringLiteral("Creature.YouCtrl+HasCounters"), c), Match::No); // not controlled: facts say so
+    EXPECT_EQ(test(QStringLiteral("Creature.HasCounters"), c), Match::Yes);
+    CardFacts unnamed = creature(2, 2, 2); // an unnamed counter may be on it: only "has some" is certain
+    EXPECT_EQ(test(QStringLiteral("Creature.HasCounters"), unnamed), Match::Unknown);
+    CardFacts e = creature(2, 2, 2);
+    EXPECT_EQ(test(QStringLiteral("Creature.enchanted"), e), Match::Unknown);
+    e.enchantedKnown = true;
+    EXPECT_EQ(test(QStringLiteral("Creature.enchanted"), e), Match::No);
+    EXPECT_EQ(test(QStringLiteral("Creature.!enchanted"), e), Match::Yes);
+    e.enchanted = true;
+    EXPECT_EQ(test(QStringLiteral("Creature.enchanted"), e), Match::Yes);
+}
+
+TEST(ValidSelectorNumeric, BoundXFillsInForTheFacts)
+{
+    ValidSelector s = ValidSelector::parse(QStringLiteral("Creature.cmcLEX"), true);
+    ASSERT_TRUE(s.isSupported());
+    const CardFacts c = creature(2, 2, 3);
+    EXPECT_EQ(s.matches(c), Match::Unknown); // no X anywhere
+    s.bindX(2);
+    EXPECT_EQ(s.matches(c), Match::No);
+    s.bindX(3);
+    EXPECT_EQ(s.matches(c), Match::Yes);
+    CardFacts own = c;
+    own.xValue = 1; // the facts' own X wins
+    EXPECT_EQ(s.matches(own), Match::No);
+}

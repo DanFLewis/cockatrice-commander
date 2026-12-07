@@ -9,6 +9,7 @@ namespace rules
 void registerDebuffChecks(EffectRegistry &registry);
 void registerFogChecks(EffectRegistry &registry);
 void registerGoadChecks(EffectRegistry &registry);
+void registerCharmMemoryChecks(EffectRegistry &registry);    // CHARM-CHOICE-TAIL
 void registerAlterAttributeChecks(EffectRegistry &registry); // ALTER-ATTRIBUTE
 void registerMustBlockChecks(EffectRegistry &registry);
 void registerLearnChecks(EffectRegistry &registry);
@@ -69,6 +70,7 @@ EffectRegistry::EffectRegistry()
     registerDebuffChecks(*this);
     registerFogChecks(*this);
     registerGoadChecks(*this);
+    registerCharmMemoryChecks(*this);
     registerExtraTurnChecks(*this);
     registerAlterAttributeChecks(*this); // ALTER-ATTRIBUTE
     registerMustBlockChecks(*this);

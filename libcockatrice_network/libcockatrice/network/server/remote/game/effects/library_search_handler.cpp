@@ -14,21 +14,21 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-
+#include "defined_choosers.h"
 #include "server_response_containers.h"
-#include "../server_mutators.h"
 
+#include <QSet>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/replacement_spec.h>
-#include <QSet>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -217,10 +217,15 @@ bool paramTrue(const rules::ScriptAbility &link, const QString &key)
 
 } // namespace
 
-QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
-                                          const rules::ZoneMoveSpec &spec,
-                                          const EffectPlanContext &ctx,
-                                          EffectPlan &out)
+namespace
+{
+
+/// One player's search of their own library (the whole of a `ChangeZone` out of a library for that player).
+QString planSearchBy(const rules::ScriptAbility &link,
+                     const rules::ZoneMoveSpec &spec,
+                     const EffectPlanContext &ctx,
+                     Server_Player *searcher,
+                     EffectPlan &out)
 {
     const QString manual = QStringLiteral("this library search is not resolved by the server yet");
     using Zone = rules::ZoneMoveSpec::Zone;
@@ -248,23 +253,10 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
     // `Shuffle$ False` is automated only when a later link shuffles (the support check); the move itself doesn't.
     const bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False");
     const QString destination = spec.destination == Zone::Battlefield ? QString(ZoneNames::TABLE)
-                                : spec.destination == Zone::Hand       ? QString(ZoneNames::HAND)
-                                : spec.destination == Zone::Graveyard  ? QString(ZoneNames::GRAVE)
-                                : spec.destination == Zone::Library    ? QString(ZoneNames::DECK)
-                                                                       : QString(ZoneNames::EXILE);
-    const QString definedPlayer = link.param(QStringLiteral("DefinedPlayer")).trimmed();
-    Server_Player *searcher = ctx.caster;
-    if (definedPlayer == QLatin1String("TargetedController")) {
-        if (ctx.targets.size() > 1 || !ctx.targetController) {
-            return QStringLiteral("this library search needs a targeted permanent or spell's controller");
-        }
-        searcher = ctx.targetController;
-        if (searcher->getConceded()) {
-            return {};
-        }
-    } else if (!definedPlayer.isEmpty() && definedPlayer != QLatin1String("You")) {
-        return manual;
-    }
+                                : spec.destination == Zone::Hand      ? QString(ZoneNames::HAND)
+                                : spec.destination == Zone::Graveyard ? QString(ZoneNames::GRAVE)
+                                : spec.destination == Zone::Library   ? QString(ZoneNames::DECK)
+                                                                      : QString(ZoneNames::EXILE);
     Server_CardZone *deck = searcher ? searcher->getZones().value(ZoneNames::DECK) : nullptr;
     if (!deck) {
         return QStringLiteral("the library is unavailable");
@@ -418,6 +410,8 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
     return {};
 }
 
+} // namespace
+
 QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
                                               const rules::ZoneMoveSpec &spec,
                                               const EffectPlanContext &ctx,
@@ -551,7 +545,34 @@ public:
 
 } // namespace
 
+std::shared_ptr<PlannedEffect> effecthandlers::makeShuffleEffect(Server_Player *player)
+{
+    return std::make_shared<ShuffleEffect>(player);
+}
+
 std::shared_ptr<const EffectHandler> effecthandlers::makeShuffleHandler()
 {
     return std::make_shared<ShuffleHandler>();
+}
+
+QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
+                                          const rules::ZoneMoveSpec &spec,
+                                          const EffectPlanContext &ctx,
+                                          EffectPlan &out)
+{
+    const QString definedPlayer = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+    if (definedPlayer == QLatin1String("TargetedController")) {
+        if (ctx.targets.size() > 1 || !ctx.targetController) {
+            return QStringLiteral("this library search needs a targeted permanent or spell's controller");
+        }
+        if (ctx.targetController->getConceded()) {
+            return {};
+        }
+        return planSearchBy(link, spec, ctx, ctx.targetController, out);
+    }
+    // CHANGEZONE-V5: `DefinedPlayer$ Player` (each player), `Player.Opponent` / `Player.Other` and the like: each named
+    // player searches their own library and answers their own prompt.
+    return effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
+        return planSearchBy(link, spec, inner, who, out);
+    });
 }

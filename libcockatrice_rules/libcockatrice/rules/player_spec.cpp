@@ -18,7 +18,8 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::You;
     } else if (f == QLatin1String("Player")) {
         spec.kind = K::Each;
-    } else if (f == QLatin1String("Opponent") || f == QLatin1String("Player.Opponent")) {
+    } else if (f == QLatin1String("Opponent") || f == QLatin1String("Player.Opponent") ||
+               f == QLatin1String("Player.Other")) {
         spec.kind = K::Opponents;
     } else if (f == QLatin1String("ChosenPlayer")) {
         spec.kind = K::ChosenPlayer;

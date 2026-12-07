@@ -92,7 +92,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
-        {"Charm", {"Choices", "CharmNum", "MinCharmNum"}},
+        {"Charm", {"Choices", "CharmNum", "MinCharmNum", "ChoiceRestriction"}},
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
         {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
@@ -410,6 +410,14 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
                    !definedPlayerSupported(token.owner.form, triggerScope)) {
             reasons.append(QStringLiteral("token-owner:") + token.owner.form);
         }
+        if (!token.attachedTo.isEmpty()) {
+            // TOKEN-ATTACHED: the host must exist when the token is made.
+            const DefinedSpec host = DefinedSpec::parse(token.attachedTo);
+            if ((host.kind == DefinedSpec::Targeted && !ability.has(QStringLiteral("ValidTgts")) && !hasTarget) ||
+                (host.usesTriggered() && !triggerScope.hasTriggeredCard)) {
+                reasons.append(QStringLiteral("token-param:AttachedTo"));
+            }
+        }
         if (!token.amountExpr.isEmpty() && svars &&
             !triggerValuesAvailable(CountExpr::parseAmount(token.amountExpr, *svars), triggerScope)) {
             reasons.append(QStringLiteral("expr:Token.TokenAmount"));
@@ -621,6 +629,16 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("Charm")) {
             continue; // the mode SVars are checked as chains
         }
+        if (key == QLatin1String("ChoiceRestriction") && ability.api == QLatin1String("Charm")) {
+            // CHARM-CHOICE-TAIL: "choose one that hasn't been chosen" remembered on the source
+            // (effects/charm_memory_handler.cpp).
+            const QString v = value.trimmed();
+            // YourLastCombat stays unsupported: there is no per-player combat history to read "your last combat".
+            if (v != QLatin1String("ThisGame") && v != QLatin1String("ThisTurn")) {
+                reasons.append(QStringLiteral("param:Charm.ChoiceRestriction"));
+            }
+            continue;
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) && isCounterApi(ability.api)) {
             // Counters go on cards, so only the effect's own permanent can be named without a target.
             const QString who = value.trimmed();
@@ -659,7 +677,11 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if ((key == QLatin1String("ValidCards") || key == QLatin1String("DiscardValid") ||
              key == QLatin1String("SacValid")) &&
             allowed.contains(key)) {
-            for (const QString &part : ValidSelector::parse(value).unsupported) {
+            // VALID-TAIL: a DestroyAll reads SVar X for `cmcEQX` style tests when the server can compute it.
+            const bool selectorX = ability.api == QLatin1String("DestroyAll") && svars &&
+                                   svars->contains(QStringLiteral("X")) &&
+                                   CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
+            for (const QString &part : ValidSelector::parse(value, selectorX).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
             continue;

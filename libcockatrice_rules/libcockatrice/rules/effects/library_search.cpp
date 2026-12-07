@@ -101,12 +101,6 @@ QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool player
         reasons.append(QStringLiteral("param:ChangeZone.NoLooking"));
     }
     reasons.append(checkChangeNum(ability, svars));
-    if (ability.has(QStringLiteral("DefinedPlayer"))) {
-        const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
-        if (who != QLatin1String("You") && who != QLatin1String("TargetedController")) {
-            reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
-        }
-    }
     if (ability.has(QStringLiteral("ShuffleNonMandatory"))) {
         const QString val = ability.param(QStringLiteral("ShuffleNonMandatory")).trimmed();
         if (val != QLatin1String("True") && val != QLatin1String("False")) {

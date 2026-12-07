@@ -37,6 +37,7 @@ struct ZoneMoveSpec
     bool hasDestination = false;
     bool attacking = false;       ///< KW-NINJUTSU `Attacking$ True`: enters attacking the defender the returned attacker had.
     bool tapped = false;          ///< `Tapped$ True`: enters tapped.
+    bool shuffle = false;         ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
     bool gainControl = false;     ///< `GainControl$ True`: the caster controls it on the battlefield.
     QString changeType;           ///< `ChangeType$` selector, unparsed (see valid_selector.h).
     int changeNum = 1;            ///< `ChangeNum$` when an integer, else 1.
