@@ -56,7 +56,9 @@ struct DefinedSpec
         TriggeredNew,
         /// LKI-TRIGGERED: TriggeredAttacker / TriggeredAttackerLKICopy: the attacking creature of an attack or block
         /// trigger
-        TriggeredAttacker
+        TriggeredAttacker,
+        /// TRIGGERED-TARGET-2: TriggeredTarget / TriggeredTargetLKICopy: the permanent a DamageDone trigger's damage went to
+        TriggeredTarget
     };
 
     Kind kind = Unsupported;
@@ -108,6 +110,11 @@ struct DefinedSpec
     [[nodiscard]] bool usesTriggeredAttacker() const
     {
         return kind == TriggeredAttacker || anyPart(&DefinedSpec::usesTriggeredAttacker);
+    }
+    /// Reads the permanent the damage went to (TriggeredTarget*), so the trigger must be a DamageDone trigger.
+    [[nodiscard]] bool usesTriggeredTargetCard() const
+    {
+        return kind == TriggeredTarget || anyPart(&DefinedSpec::usesTriggeredTargetCard);
     }
     /// The refusal reasons for @p api: empty when supported, else `defined:<api>.<form>` or the selector's `valid:` parts.
     /// @p allowValid says whether `Valid <selector>` is a form this API reads.

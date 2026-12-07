@@ -269,6 +269,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasDamageAmount = true;
             scope.hasTriggeredCardController = true;
             scope.hasTriggeredTarget = true;
+            scope.hasTriggeredTargetCard = true;
             break;
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
@@ -1222,7 +1223,8 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
         const DefinedSpec named = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
         if ((named.usesTriggered() && !triggerScope.hasTriggeredCard) ||
             (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
-            (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker)) {
+            (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker) ||
+            (named.usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard)) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         }
     }
