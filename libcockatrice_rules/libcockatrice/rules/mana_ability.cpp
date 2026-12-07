@@ -422,8 +422,10 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability)
         return result; // a static on cards in another zone changes nothing on the battlefield
     }
     result.present = true;
-    static const QSet<QString> allowed = {"Affected", "AffectedDefined", "AddType", "AffectedZone", "EffectZone",
-                                          "AddKeyword", "AddPower", "AddToughness"}; // the last three: other readers
+    // All but Station: other readers (KeywordGrant, PtStatic).
+    static const QSet<QString> allowed = {"Affected",   "AffectedDefined", "AddType",  "AffectedZone",
+                                          "EffectZone", "AddKeyword",      "AddPower", "AddToughness",
+                                          "SetPower",   "SetToughness",    "Station"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
@@ -432,6 +434,13 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("EffectZone")) &&
         ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
         result.unsupported.append(QStringLiteral("param:EffectZone"));
+    }
+    if (ability.has(QStringLiteral("Station"))) {
+        bool ok = false;
+        result.station = ability.param(QStringLiteral("Station")).trimmed().toInt(&ok);
+        if (!ok || result.station < 1) {
+            result.unsupported.append(QStringLiteral("param:Station"));
+        }
     }
     const bool hasAffected = ability.has(QStringLiteral("Affected"));
     const QString affected = ability.param(QStringLiteral("Affected")).trimmed();

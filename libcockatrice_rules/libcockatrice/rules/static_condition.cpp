@@ -166,7 +166,27 @@ StaticCondition StaticCondition::parse(const ScriptAbility &ability)
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
         return {};
     }
-    return parseParams(ability);
+    StaticCondition result = parseParams(ability);
+    // SET-PT-STATION: `Station$ N` (CR 702.184c) holds while the source has N or more charge counters, the same gate as
+    // `IsPresent$ Card.Self+counters_GEN_CHARGE`. Only Continuous statics carry it, so parseParams doesn't read it.
+    if (ability.has(QStringLiteral("Station"))) {
+        result.conditional = true;
+        bool ok = false;
+        const int threshold = ability.param(QStringLiteral("Station")).trimmed().toInt(&ok);
+        if (!ok || threshold < 1 || result.hasPresence) {
+            result.reasons.append(QStringLiteral("param:Station"));
+        } else {
+            result.hasPresence = true;
+            result.presentSelector =
+                ValidSelector::parse(QStringLiteral("Card.Self+counters_GE%1_CHARGE").arg(threshold));
+            result.presentCompare = ConditionCompare{}; // GE1: the source itself is there
+            result.presentZone = QStringLiteral("Battlefield");
+            for (const QString &part : result.presentSelector.unsupported) {
+                result.reasons.append(QStringLiteral("selector:") + part);
+            }
+        }
+    }
+    return result;
 }
 
 StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)

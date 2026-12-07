@@ -94,7 +94,18 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
                                                "PresentZone",  "AddType",       "Condition"}; // AddType: TypeGrant reads it
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
                                                "SetToughness"};
-    const QSet<QString> &allowed = result.defining ? definingKeys : additiveKeys;
+    // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It
+    // can't also add (AddPower$ belongs to 7c, a later sublayer of the same line) and may be gated by `Station$ N`.
+    const bool sets =
+        !result.defining && (ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")));
+    static const QSet<QString> setKeys = {"Affected",   "AffectedDefined", "SetPower",    "SetToughness",
+                                          "AddKeyword", "AffectedZone",    "CheckSVar",   "SVarCompare",
+                                          "IsPresent",  "PresentCompare",  "PresentZone", "AddType",
+                                          "Condition",  "Station",         "EffectZone"};
+    if (sets && (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")))) {
+        return result;
+    }
+    const QSet<QString> &allowed = result.defining ? definingKeys : sets ? setKeys : additiveKeys;
     for (const auto &[key, value] : ability.params) {
         if (!isIgnoredParam(key) && !allowed.contains(key)) {
             return result;
@@ -130,6 +141,21 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
             result.reasons.append(unmeasurable);
             return result;
         }
+    }
+    if (sets) {
+        if (ability.has(QStringLiteral("EffectZone")) &&
+            ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+            return result;
+        }
+        result.setsPower = ability.has(QStringLiteral("SetPower"));
+        result.setsToughness = ability.has(QStringLiteral("SetToughness"));
+        if (!result.affected.isSupported() ||
+            !parseAmount(ability, QStringLiteral("SetPower"), svars, result.power, result.reasons) ||
+            !parseAmount(ability, QStringLiteral("SetToughness"), svars, result.toughness, result.reasons)) {
+            return result;
+        }
+        result.kind = Set;
+        return result;
     }
     if (!result.affected.isSupported() ||
         !parseAmount(ability, QStringLiteral("AddPower"), svars, result.power, result.reasons) ||
