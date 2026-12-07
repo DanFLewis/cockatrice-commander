@@ -23,6 +23,9 @@ struct CardFacts
     bool ownerKnown = false; ///< youOwn is meaningful (graveyard and hand cards; on the battlefield the owner is not tracked)
     bool youOwn = false;     ///< owned by the player resolving the effect
     bool isSource = false;   ///< the card whose effect is resolving
+    /// The card is counted from a zone that is not the battlefield (graveyard, hand): `Permanent` then means a card with a
+    /// permanent type, not any card (an instant in a graveyard is not a permanent card).
+    bool offBattlefield = false;
     bool onStackZone = false; ///< I-009: the object is on a stack (`inZoneStack`); a spell or an ability token alike
     bool targetPlayerKnown = false;  ///< controlledByTarget is meaningful (the effect has a player target)
     bool controlledByTarget = false; ///< controlled by the effect's targeted player (`TargetedPlayerCtrl`)

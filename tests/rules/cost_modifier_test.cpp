@@ -220,3 +220,69 @@ TEST(CostModifierAffinity, ReducesGenericOnly)
     EXPECT_EQ(floor.mana.genericAmount(), 0);
     EXPECT_EQ(floor.mana.manaValue(), 1);
 }
+
+namespace
+{
+CardFacts gyCard(const QStringList &types)
+{
+    CardFacts card;
+    card.typesKnown = true;
+    card.types = types;
+    card.ownerKnown = true;
+    card.youOwn = true;
+    return card;
+}
+} // namespace
+
+// REDUCECOST-X: a cost reduction whose X counts the permanent cards (or historic cards) in your graveyard.
+TEST(CostModifierAmountX, PermanentCardsInYourGraveyardSkipInstantsAndSorceries)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$ValidGraveyard Permanent.YouOwn"}};
+    const CostModifier m = CostModifier::parse(
+        ScriptAbility::parse(QStringLiteral("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All")),
+        svars);
+    ASSERT_TRUE(m.isSupported());
+    ASSERT_TRUE(m.counted);
+    BoardView board;
+    board.yourGraveyard = {gyCard({"Creature"}), gyCard({"Instant"}), gyCard({"Artifact"}), gyCard({"Sorcery"}), gyCard({"Land"})};
+    EXPECT_EQ(m.count.evaluate(board), 3);
+}
+
+TEST(CostModifierAmountX, HistoricCardsCountLegendaryArtifactAndSaga)
+{
+    const QMap<QString, QString> svars = {{"X", "Count$ValidGraveyard Card.Historic+YouOwn"}};
+    const CostModifier m = CostModifier::parse(
+        ScriptAbility::parse(QStringLiteral("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All")),
+        svars);
+    ASSERT_TRUE(m.isSupported());
+    BoardView board;
+    board.yourGraveyard = {gyCard({"Legendary", "Creature"}), gyCard({"Creature"}), gyCard({"Artifact"}),
+                           gyCard({"Enchantment", "Saga"}), gyCard({"Instant"})};
+    EXPECT_EQ(m.count.evaluate(board), 3);
+}
+
+TEST(CostModifierAmountX, StartingLifeMinusLifeTotal)
+{
+    const QMap<QString, QString> svars = {{"X", "SVar$Z/Minus.Y"}, {"Y", "Count$YourLifeTotal"}, {"Z", "Count$YourStartingLife"}};
+    const CostModifier m = CostModifier::parse(
+        ScriptAbility::parse(QStringLiteral("Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All")),
+        svars);
+    ASSERT_TRUE(m.isSupported());
+    BoardView board;
+    EXPECT_FALSE(m.count.evaluate(board).has_value()); // the server did not fill the life totals: stays manual
+    board.yourLife = 25;
+    board.startingLife = 40;
+    EXPECT_EQ(m.count.evaluate(board), 15);
+}
+
+TEST(CostModifierAmountX, GraveyardPermanentSelectorNeverMatchesAHandInstant)
+{
+    // A hand count of `Permanent` must not match an instant either.
+    const QMap<QString, QString> svars = {{"X", "Count$ValidHand Permanent.YouOwn"}};
+    const CountExpr e = CountExpr::parseAmount(QStringLiteral("X"), svars);
+    if (e.isSupported()) {
+        BoardView board;
+        board.yourHand = QList<CardFacts>{gyCard({"Instant"}), gyCard({"Creature"})};
+        EXPECT_EQ(e.evaluate(board), 1);
+    }
+}

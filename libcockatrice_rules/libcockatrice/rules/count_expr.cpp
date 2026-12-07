@@ -41,6 +41,7 @@ struct CountExpr::Node
         SourcePower,
         SourceToughness,
         YourLife,
+        StartingLife,
         XPaid,
         TimesKicked,
         ManaSpentColors,
@@ -192,9 +193,11 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     QSet<QString> colorsSeen;
     QSet<int> distinctSeen;
     QSet<QString> typesSeen;
-    const auto scan = [&](const QList<CardFacts> &cards) {
+    const auto scan = [&](const QList<CardFacts> &cards, bool offField = false) {
         for (const CardFacts &card : cards) {
-            const Match m = node.selector.matches(card);
+            CardFacts seen = card;
+            seen.offBattlefield = seen.offBattlefield || offField;
+            const Match m = node.selector.matches(seen);
             if (m == Match::Unknown) {
                 return false;
             }
@@ -256,8 +259,8 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
         }
         return true;
     };
-    if ((node.battlefield && !scan(board.battlefield)) || (node.graveyard && !scan(board.yourGraveyard)) ||
-        (node.graveyard && !scan(board.oppGraveyards))) {
+    if ((node.battlefield && !scan(board.battlefield)) || (node.graveyard && !scan(board.yourGraveyard, true)) ||
+        (node.graveyard && !scan(board.oppGraveyards, true))) {
         return std::nullopt;
     }
     if (!node.distinctProp.isEmpty()) {
@@ -343,7 +346,9 @@ std::optional<int> countHandCards(const Node &node, const BoardView &board)
     }
     int total = 0;
     for (const CardFacts &card : *board.yourHand) {
-        const Match m = node.selector.matches(card);
+        CardFacts inHand = card;
+        inHand.offBattlefield = true;
+        const Match m = node.selector.matches(inHand);
         if (m == Match::Unknown) {
             return std::nullopt;
         }
@@ -671,6 +676,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::YourLife:
             value = board.yourLife;
             break;
+        case Node::StartingLife:
+            value = board.startingLife;
+            break;
         case Node::XPaid:
             value = board.xPaid;
             break;
@@ -808,8 +816,7 @@ bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QSt
         for (const QString &word : words) {
             // These need the card's relationship to the source, which counts don't carry; a graveyard card
             // has no tapped state and isn't a permanent for `Permanent`.
-            const bool offOnly = word == QLatin1String("Permanent") || word == QLatin1String("tapped") ||
-                                 word == QLatin1String("untapped");
+            const bool offOnly = word == QLatin1String("tapped") || word == QLatin1String("untapped");
             if (offBattlefield && offOnly) {
                 reasons.append(QStringLiteral("valid:") + word);
                 ok = false;
@@ -1270,6 +1277,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("YourLifeTotal") && arg.isEmpty()) {
         node->kind = Node::YourLife;
+        return node;
+    }
+    if (keyword == QLatin1String("YourStartingLife") && arg.isEmpty()) {
+        node->kind = Node::StartingLife;
         return node;
     }
     if (keyword == QLatin1String("Compare")) {
