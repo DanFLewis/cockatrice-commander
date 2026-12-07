@@ -3484,9 +3484,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             } else {
                 // Defined$ Self: the permanent an offered trigger came from, while it is still on a battlefield.
+                // KW-SUSPEND: RemoveCounter also reaches a source card in exile (a suspended card's time counters).
                 Server_CardZone *zone = sourcePermanent ? sourcePermanent->getZone() : nullptr;
                 auto *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-                if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                const bool exiledSource = controller && api == QLatin1String("RemoveCounter") &&
+                                          zone->getName() == QLatin1String(ZoneNames::EXILE) &&
+                                          !sourcePermanent->getFaceDown();
+                if (!controller || (zone->getName() != QLatin1String(ZoneNames::TABLE) && !exiledSource)) {
                     return QStringLiteral("%1 needs its own permanent on the battlefield; resolve it by hand").arg(api);
                 }
                 reason = addCounters(sourcePermanent, controller);
@@ -3952,6 +3956,28 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 const int counterId = step.card->counterIdForType(step.counterType);
                 const int before = step.card->getCounter(counterId);
+                if (Server_CardZone *cardZone = step.card->getZone();
+                    cardZone && cardZone->getName() == QLatin1String(ZoneNames::EXILE)) {
+                    // KW-SUSPEND: a card in exile (no coordinates, so no client command): set it directly.
+                    if (cardZone->getPlayer() != step.controller) {
+                        break; // the card moved since the plan; nothing to change
+                    }
+                    (void)mutators::setCardCounterByType(ges, step.controller->getPlayerId(), cardZone, step.card,
+                                                         step.counterType, qMax(0, before + step.amount));
+                    const int exileDelta = step.card->getCounter(counterId) - before;
+                    if (exileDelta != 0) {
+                        ResolveUndoStep undoStep;
+                        undoStep.kind = ResolveUndoStep::CardCounter;
+                        undoStep.playerId = step.controller->getPlayerId();
+                        undoStep.cardId = step.card->getId();
+                        undoStep.counterId = counterId;
+                        undoStep.counterType = Server_Card::normalizeCounterType(step.counterType);
+                        undoStep.counterZone = QString::fromLatin1(ZoneNames::EXILE);
+                        undoStep.delta = exileDelta;
+                        record.steps.append(undoStep);
+                    }
+                    break;
+                }
                 Command_SetCardCounter cmd;
                 cmd.set_zone(ZoneNames::TABLE);
                 cmd.set_card_id(step.card->getId());
@@ -4644,6 +4670,9 @@ bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
         }
         case ResolveUndoStep::Handler:
             return !restored.contains(cardKey(step.playerId, step.data.value(QStringLiteral("zone")).toString(), step.cardId));
+        case ResolveUndoStep::CardCounter:
+            // KW-SUSPEND: a suspended card cast later in the same resolve comes back to exile before this is undone.
+            return step.counterZone.isEmpty() || !restored.contains(cardKey(step.playerId, step.counterZone, step.cardId));
         default:
             return true;
     }
@@ -4671,6 +4700,11 @@ void remapRestoredIds(ResolveUndoStep &step, const QHash<CardIdKey, int> &remap)
         case ResolveUndoStep::Handler:
             step.cardId =
                 remap.value(cardKey(step.playerId, step.data.value(QStringLiteral("zone")).toString(), step.cardId), step.cardId);
+            break;
+        case ResolveUndoStep::CardCounter:
+            if (!step.counterZone.isEmpty()) {
+                step.cardId = remap.value(cardKey(step.playerId, step.counterZone, step.cardId), step.cardId);
+            }
             break;
         default:
             break;
@@ -4855,6 +4889,14 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break; // damage that is gone (turn change, card moved by hand) is skipped, not a refusal
             case ResolveUndoStep::CardCounter: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
+                if (!step.counterZone.isEmpty()) {
+                    // KW-SUSPEND: counters taken off a card in exile.
+                    Server_CardZone *holder = p ? p->getZones().value(step.counterZone) : nullptr;
+                    if (!holder || !holder->getCard(step.cardId)) {
+                        return QStringLiteral("a card whose counters changed has left %1").arg(step.counterZone);
+                    }
+                    break;
+                }
                 Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
                 bool leftLater = false; // a later step of this resolve moved it away; its undo puts it back first
                 for (int later = stepIndex + 1; later < int(record.steps.size()) && !leftLater; ++later) {
@@ -5077,6 +5119,15 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             case ResolveUndoStep::CardCounter: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
+                if (!step.counterZone.isEmpty()) {
+                    // KW-SUSPEND: a card in exile has no client command for counters; set it directly.
+                    Server_CardZone *holder = p ? p->getZones().value(step.counterZone) : nullptr;
+                    if (Server_Card *held = holder ? holder->getCard(step.cardId) : nullptr) {
+                        (void)mutators::setCardCounter(ges, p->getPlayerId(), holder, held, step.counterId, step.counterType,
+                                                       qMax(0, held->getCounter(step.counterId) - step.delta));
+                    }
+                    break;
+                }
                 Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
                 const Server_Card *c = table ? table->getCard(step.cardId) : nullptr;
                 if (c) {

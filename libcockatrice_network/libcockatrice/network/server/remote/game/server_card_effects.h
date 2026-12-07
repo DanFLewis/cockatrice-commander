@@ -160,6 +160,9 @@ struct ResolveUndoStep
     int cardId = -1;    ///< Damage, CardCounter, Tap: the permanent on playerId's battlefield
     int counterId = 0;  ///< CardCounter, Counter
     QString counterType; ///< CardCounter: the name the counter had, empty for an unnamed one
+    /// CardCounter: KW-SUSPEND: the zone of a card that is not a permanent (a suspended card in exile); empty is the
+    /// battlefield.
+    QString counterZone;
     int delta = 0;      ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered); Counter: change of playerId's counter
     QList<int> drawnCardIds;
     QList<int> milledCardIds;   ///< Mill: ids in the graveyard, in the order they were milled (top first)
