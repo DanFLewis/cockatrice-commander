@@ -1427,6 +1427,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     PromptCursor cursor(answers);
     QString partialWarning;
     const int gapsBefore = game->gapRecorder().total();
+    const int promptBefore = game->getPendingResolve() ? game->getPendingResolve()->promptId : -1;
     const QString reason =
         CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning, &cursor, faceName);
     Event_GameLogNotice event;
@@ -1445,7 +1446,11 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         ges.enqueueGameEvent(event, playerId);
         return Response::RespContextError;
     }
-    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    // KW-MADNESS: a madness question the resolve itself opened (a discard) stays open; the answered prompt is closed.
+    const PendingResolve *opened = game->getPendingResolve();
+    if (!(opened && opened->madness && opened->promptId != promptBefore)) {
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    }
     if (cursor.needed.valid) {
         PendingResolve pending;
         pending.promptId = game->newPromptId();
