@@ -30,7 +30,7 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability)
                                              "PrecostDesc", "Planeswalker", "Ultimate", "InstantSpeed", "LockInText"};
         static const QSet<QString> dice = {"Sides", "ResultSubAbilities", "Defined", "Amount", rolledParam()};
         static const QSet<QString> coin = {"WinSubAbility", "LoseSubAbility", "HeadsSubAbility", "TailsSubAbility",
-                                           "NoCall", "Defined"};
+                                           "NoCall", "Defined", rolledParam()};
         if (shared.contains(key) || (spec.isCoin ? coin : dice).contains(key)) {
             continue;
         }
