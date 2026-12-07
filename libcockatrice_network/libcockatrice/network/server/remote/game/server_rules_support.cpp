@@ -92,6 +92,9 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
         const auto lookup = library.find(card->getCopyOf());
         return lookup ? &lookup.script->faces[lookup.face] : nullptr;
     }
+    if (!card->getManualTypes().isEmpty()) {
+        return nullptr; // manual token with explicit/agreed types, never falls through to a cardsfolder card
+    }
     const FaceChoice choice = chooseFace(library, card);
     return choice ? &choice.script->faces[choice.face] : nullptr;
 }
@@ -213,6 +216,31 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.types = {QStringLiteral("Creature")};
         facts.cmcKnown = true; // a face-down permanent has mana value 0
         facts.colorsKnown = true; // and is colourless
+    } else if (!card->getManualTypes().isEmpty() && card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
+        facts.typesKnown = true;
+        facts.types = card->getManualTypes();
+        if (card->getDestroyOnZoneChange()) {
+            facts.cmcKnown = true; // a manual token has no mana cost (mana value 0)
+        }
+        const QString c = card->getColor().trimmed().toLower();
+        if (c.isEmpty() || c == QLatin1String("c")) {
+            facts.colorsKnown = true;
+        } else if (c == QLatin1String("w")) {
+            facts.colorsKnown = true;
+            facts.colors = {QStringLiteral("White")};
+        } else if (c == QLatin1String("u")) {
+            facts.colorsKnown = true;
+            facts.colors = {QStringLiteral("Blue")};
+        } else if (c == QLatin1String("b")) {
+            facts.colorsKnown = true;
+            facts.colors = {QStringLiteral("Black")};
+        } else if (c == QLatin1String("r")) {
+            facts.colorsKnown = true;
+            facts.colors = {QStringLiteral("Red")};
+        } else if (c == QLatin1String("g")) {
+            facts.colorsKnown = true;
+            facts.colors = {QStringLiteral("Green")};
+        }
     } else if (const rules::CardFace *face = faceOf(library, card)) {
         facts.typesKnown = true;
         // CHOSEN-STATE: printed colours, for `ChosenColor`.

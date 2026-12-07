@@ -1,0 +1,5 @@
+Name:Sim Green Brute
+ManaCost:2 G G
+Types:Creature Sim Brute
+PT:4/3
+Oracle:

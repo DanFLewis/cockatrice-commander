@@ -1,0 +1,5 @@
+Name:Sim Black Scout
+ManaCost:1 B
+Types:Creature Sim Scout
+PT:2/1
+Oracle:

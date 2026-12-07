@@ -977,6 +977,22 @@ void Server_Game::addPlayer(Server_AbstractUserInterface *userInterface,
     createGameJoinedEvent(newParticipant, rc, false);
 }
 
+void Server_Game::captureEventCardFacts(TriggerEvent &event) const
+{
+    if (event.facts.typesKnown || event.facts.powerKnown || event.facts.cmcKnown || event.faceDown) {
+        return;
+    }
+    if (!rules::triggerScopeFor(event.kind).hasTriggeredCardFacts || event.kind == rules::TriggerSpec::Event::ZoneChanged ||
+        event.kind == rules::TriggerSpec::Event::SpellCast) {
+        return; // a hidden move stays hidden; a cast spell carries its own SpellFacts
+    }
+    const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (card && library && !card->getFaceDown()) {
+        event.facts = serverrules::factsOf(*library, card, true);
+    }
+}
+
 void Server_Game::noteEntered(QObject *card)
 {
     noteCardEvent(rules::TriggerSpec::Event::Entered, card);
@@ -990,6 +1006,7 @@ void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, i
     event.sourceControllerId = sourceControllerId;
     event.subject = card;
     if (const auto *c = qobject_cast<const Server_Card *>(card)) {
+        event.subjectZoneChanges = c->getZoneChanges();
         event.name = c->getName();
         event.activeFace = c->getActiveFace();
         event.providerId = c->getProviderId();
@@ -1227,8 +1244,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                                                landing);
             }
         }
-        if (rules::checkSupport(*face).vetoed) {
-            continue; // an unsupported static or replacement keeps the face manual
+        if (rules::checkSupport(*face).etbVetoed) {
+            continue; // an unsupported static or replacement that may affect ETB keeps the face manual
         }
         applyEtbCounters(this, *library, controller, card, *face, ges); // ETB-COUNTERS
         bool tap = false;

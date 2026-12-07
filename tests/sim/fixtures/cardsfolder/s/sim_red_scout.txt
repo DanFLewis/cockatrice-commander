@@ -1,0 +1,5 @@
+Name:Sim Red Scout
+ManaCost:1 R
+Types:Creature Sim Scout
+PT:2/1
+Oracle:

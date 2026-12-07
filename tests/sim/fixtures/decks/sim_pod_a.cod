@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cockatrice_deck version="1">
+    <deckname>sim pod a</deckname>
+    <comments>Tier A synthetic deck (clean-room scripts in tests/sim/fixtures/cardsfolder)</comments>
+    <zone name="main">
+        <card number="17" name="Forest"/>
+        <card number="3" name="Sim Green Sprout"/>
+        <card number="5" name="Sim Green Scout"/>
+        <card number="3" name="Sim Green Brute"/>
+        <card number="4" name="Sim Green Herald"/>
+        <card number="3" name="Sim Green Bolt"/>
+        <card number="2" name="Sim Sun Stone"/>
+    </zone>
+</cockatrice_deck>

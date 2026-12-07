@@ -6,6 +6,7 @@
 #include <QList>
 
 class Server_Game;
+class Server_Card;
 
 namespace rules
 {
@@ -28,5 +29,12 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                            const rules::CardScriptLibrary &library,
                                            const QList<CombatAttack> &attacks,
                                            bool blockersDeclared);
+
+/// Whether a `Mode$ CanAttackDefender` static (condition holding, attacker matching) lets @p attacker, controlled by
+/// @p attackerPlayerId, attack despite the defender keyword. Only battlefield statics of face-up permanents count.
+bool combatIgnoresDefender(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const Server_Card *attacker,
+                           int attackerPlayerId);
 
 #endif

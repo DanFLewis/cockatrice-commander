@@ -38,6 +38,8 @@ struct FaceVerdict
     QStringList reasons;
     int automated = 0;
     int total = 0;
+    bool vetoed = false;
+    bool etbAutomated = false;
 };
 
 FaceVerdict judge(const rules::CardFace &face)
@@ -45,6 +47,8 @@ FaceVerdict judge(const rules::CardFace &face)
     const rules::FaceSupport support = rules::checkSupport(face);
     FaceVerdict v;
     v.reasons = support.vetoReasons;
+    v.vetoed = support.vetoed;
+    v.etbAutomated = support.hasAutomatedEtb(face);
     for (const rules::AbilitySupport &a : support.abilities) {
         ++v.total;
         if (a.supported) {
@@ -54,12 +58,13 @@ FaceVerdict judge(const rules::CardFace &face)
         }
     }
     if (support.vetoed) {
-        v.status = Response_CardSupport::MANUAL;
+        v.status = (v.automated > 0 || v.etbAutomated) ? Response_CardSupport::PARTIAL
+                                                       : Response_CardSupport::MANUAL;
     } else if (v.total == 0) {
         v.status = Response_CardSupport::AUTOMATED; // nothing on the face for the server to run
     } else if (v.automated == v.total) {
         v.status = Response_CardSupport::AUTOMATED;
-    } else if (support.anythingAutomated(face)) {
+    } else if (support.anythingAutomated(face) || v.etbAutomated) {
         v.status = Response_CardSupport::PARTIAL;
     } else {
         v.status = Response_CardSupport::MANUAL;
@@ -269,6 +274,8 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
         }
         combined.automated += v.automated;
         combined.total += v.total;
+        combined.vetoed = combined.vetoed || v.vetoed;
+        combined.etbAutomated = combined.etbAutomated || v.etbAutomated;
         for (const QString &reason : v.reasons) {
             if (!seen.contains(reason)) {
                 seen.insert(reason);
@@ -293,7 +300,15 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
                                           : QStringLiteral("all %1 abilities are automated").arg(combined.total);
             break;
         case Response_CardSupport::PARTIAL:
-            summary = QStringLiteral("%1 of %2 abilities are automated").arg(combined.automated).arg(combined.total);
+            if (combined.vetoed && combined.total > 0 && combined.automated > 0) {
+                summary = QStringLiteral("%1 of %2 abilities are automated; unsupported static/replacement stays manual")
+                              .arg(combined.automated)
+                              .arg(combined.total);
+            } else if (combined.etbAutomated && combined.automated == 0) {
+                summary = QStringLiteral("enters-the-battlefield effects are automated; other effects stay manual");
+            } else {
+                summary = QStringLiteral("%1 of %2 abilities are automated").arg(combined.automated).arg(combined.total);
+            }
             break;
         default:
             summary = QStringLiteral("resolved by hand");

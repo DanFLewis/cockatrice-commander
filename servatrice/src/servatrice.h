@@ -22,6 +22,9 @@
 
 #include "metrics_registry.h"
 #include "issue_reporter.h"
+#include "queue_gap_sink.h"
+#include "submission_queue.h"
+#include "external_deck_fetcher.h"
 #include "ratelimiter.h"
 #include "smtpclient.h"
 
@@ -172,7 +175,6 @@ protected:
 
 private:
     std::unique_ptr<rules::CardScriptLibrary> cardScripts;
-    std::unique_ptr<gaplog::GapSink> gapSink; ///< GAP-LOG: one JSON file per finished game, null when switched off
     int triggerCapPerCommand = 25;
     int triggerCapPerPlayer = 50;
     enum DatabaseType
@@ -220,6 +222,10 @@ private:
 
     RateLimiter rateLimiter;
     IssueReporter *issueReporter = nullptr; ///< lives in the main thread; created by initServer()
+    std::unique_ptr<SubmissionQueue> submissionQueue; ///< thread-safe; created by initServer()
+    ExternalDeckFetcher *deckFetcher = nullptr; ///< lives in the main thread; created by initServer()
+
+    std::unique_ptr<gaplog::GapSink> gapSink; ///< (after submissionQueue, which it uses) GAP-LOG: a queue item (and optionally a file) per finished game, null when off
 
     mutable QMutex serverListMutex;
     QList<ServerProperties> serverList;
@@ -412,10 +418,20 @@ public:
      */
     void watchWorkerThread(QThread *thread);
 
+    /// Queue of player-submitted decks and issue reports; null before initServer().
+    SubmissionQueue *getSubmissionQueue() const
+    {
+        return submissionQueue.get();
+    }
     /// Files client bug reports as GitHub issues; null before initServer().
     IssueReporter *getIssueReporter() const
     {
         return issueReporter;
+    }
+    /// Fetches public decks from Archidekt/Moxfield for players; null before initServer().
+    ExternalDeckFetcher *getDeckFetcher() const
+    {
+        return deckFetcher;
     }
     RateLimiter *getRateLimiter()
     {

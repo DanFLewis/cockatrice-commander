@@ -20,6 +20,8 @@ set(servatrice_SOURCES
     src/settingscache.cpp
     src/isl_interface.cpp
     src/issue_reporter.cpp
+    src/submission_queue.cpp
+    src/external_deck_fetcher.cpp
     src/signalhandler.cpp
     src/trusted_sources.cpp
     ${VERSION_STRING_CPP}

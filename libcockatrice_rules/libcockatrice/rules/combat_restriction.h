@@ -3,6 +3,7 @@
 
 #include "card_script.h"
 #include "cost.h"
+#include "static_condition.h"
 #include "valid_selector.h"
 
 #include <QString>
@@ -42,7 +43,28 @@ struct CombatRestriction
         ControllerPermanent = 1 << 2,  ///< `Permanent.YouCtrl`: attacking any permanent the controller controls
     };
 
+    /// One test of `UnlessDefender$` on the player (or planeswalker controller) being attacked.
+    struct DefenderTest
+    {
+        enum Test
+        {
+            Controls,       ///< `controls<Valid>`: the defender controls a permanent matching `selector`
+            Monarch,        ///< `isMonarch`
+            Poisoned,       ///< `IsPoisoned`: at least one poison counter
+            FewerCreatures, ///< `hasFewerCreaturesInPlayThanYou`: fewer creatures than the static's controller
+            FewerLands,     ///< `hasFewerLandsInPlayThanYou`
+        };
+        Test test = Controls;
+        bool negate = false; ///< a leading `!`
+        ValidSelector selector;
+    };
+
     Kind kind = None;
+    /// The gate (IsPresent$/PresentCompare$/PresentZone$, CheckSVar$/SVarCompare$, Condition$): the restriction
+    /// applies only while it holds. The server evaluates it at declare time; unsupported ones are in `reasons`.
+    StaticCondition condition;
+    /// CantAttack `UnlessDefender$`: the creature may attack when ANY test holds for the defender (comma = or).
+    QList<DefenderTest> unlessDefender;
     /// The creature that attacks (ValidAttacker$, ValidCard$ or ValidCreature$ by mode). Card when absent
     /// on CantBlockBy.
     ValidSelector attacker;

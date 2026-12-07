@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cockatrice_deck version="1">
+    <deckname>sim pod counters</deckname>
+    <comments>Tier B real-card deck; runs only with FORGE_CARDSFOLDER</comments>
+    <zone name="main">
+        <card number="1" name="Sol Ring"/>
+        <card number="1" name="Arcane Signet"/>
+        <card number="1" name="Llanowar Elves"/>
+        <card number="1" name="Elvish Mystic"/>
+        <card number="1" name="Avacyn's Pilgrim"/>
+        <card number="1" name="Birds of Paradise"/>
+        <card number="1" name="Hardened Scales"/>
+        <card number="1" name="Winding Constrictor"/>
+        <card number="1" name="Walking Ballista"/>
+        <card number="1" name="Hangarback Walker"/>
+        <card number="1" name="Cultivate"/>
+        <card number="1" name="Rampant Growth"/>
+        <card number="1" name="Farseek"/>
+        <card number="1" name="Pridemalkin"/>
+        <card number="1" name="Experiment One"/>
+        <card number="1" name="Ranger's Guile"/>
+        <card number="1" name="Giant Growth"/>
+        <card number="1" name="Gift of Orzhova"/>
+        <card number="1" name="Swords to Plowshares"/>
+        <card number="1" name="Path to Exile"/>
+        <card number="1" name="Wrath of God"/>
+        <card number="1" name="Generous Gift"/>
+        <card number="1" name="Mind Stone"/>
+        <card number="1" name="Fellwar Stone"/>
+        <card number="1" name="Selesnya Signet"/>
+        <card number="1" name="Selesnya Guildgate"/>
+        <card number="1" name="Command Tower"/>
+        <card number="1" name="Evolving Wilds"/>
+        <card number="1" name="Terramorphic Expanse"/>
+        <card number="1" name="Sunpetal Grove"/>
+        <card number="1" name="Temple Garden"/>
+        <card number="1" name="Selesnya Sanctuary"/>
+        <card number="1" name="Oracle of Mul Daya"/>
+        <card number="1" name="Armadillo Cloak"/>
+        <card number="1" name="Rancor"/>
+        <card number="1" name="Sylvan Library"/>
+        <card number="1" name="Adventurous Impulse"/>
+        <card number="1" name="Guardian Project"/>
+        <card number="1" name="Bramble Sovereign"/>
+        <card number="1" name="Reclamation Sage"/>
+        <card number="1" name="Acidic Slime"/>
+        <card number="1" name="Duskmantle Seer"/>
+        <card number="1" name="Thrun, the Last Troll"/>
+        <card number="1" name="Craterhoof Behemoth"/>
+        <card number="1" name="Overrun"/>
+        <card number="1" name="Soul Warden"/>
+        <card number="1" name="Auramancer"/>
+        <card number="1" name="Cloudgoat Ranger"/>
+        <card number="1" name="Mulldrifter"/>
+        <card number="1" name="Beast Within"/>
+        <card number="25" name="Forest"/>
+        <card number="25" name="Plains"/>
+    </zone>
+</cockatrice_deck>
