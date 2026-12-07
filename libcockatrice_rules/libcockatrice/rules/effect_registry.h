@@ -93,6 +93,7 @@ void registerTapUntapChecks(EffectRegistry &registry);
 void registerTapUntapAllChecks(EffectRegistry &registry);
 void registerPhasesChecks(EffectRegistry &registry);
 void registerProliferateChecks(EffectRegistry &registry);
+void registerDiceChecks(EffectRegistry &registry);
 void registerAmassChecks(EffectRegistry &registry);
 void registerProtectionChecks(EffectRegistry &registry);
 void registerAttachChecks(EffectRegistry &registry);

@@ -11,6 +11,7 @@ EffectRegistry::EffectRegistry()
     registerPhasesChecks(*this);
     registerManaChecks(*this);
     registerProliferateChecks(*this);
+    registerDiceChecks(*this);
     registerAmassChecks(*this);
     registerProtectionChecks(*this);
     registerZoneAllChecks(*this);
