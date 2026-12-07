@@ -7,6 +7,7 @@
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_keyword_statics.h"
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
@@ -991,6 +992,13 @@ bool effectPreventsDamage(Server_Game *game,
 {
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
         return false;
+    }
+    // KW-PROTECTION: damage from a source the victim permanent has protection from is prevented.
+    if (victimCard && source && protectedFrom(library, victimCard, source) == rules::Match::Yes) {
+        if (effectName) {
+            *effectName = QStringLiteral("protection");
+        }
+        return true;
     }
     const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId) {
         return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat);
