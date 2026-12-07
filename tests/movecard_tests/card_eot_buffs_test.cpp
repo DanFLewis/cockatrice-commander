@@ -17,7 +17,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
@@ -119,6 +121,11 @@ const char *kScripts[][2] = {
               "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilHostLeavesPlay\n"},
     {"ward", "Name:Test Warding\nManaCost:W\nTypes:Instant\n"
              "A:SP$ Pump | ValidTgts$ Creature | KW$ Protection from red\n"},
+    {"ogre", "Name:Test Ogre
+ManaCost:2 R
+Types:Creature Ogre
+PT:3/1
+"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"banner", "Name:Test Banner\nManaCost:2 W\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
@@ -129,7 +136,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Giant", "Test Giant", "Test Gust", "Test Overrun", "Test Shrivel", "Test Crown",
-                             "Test Vigil", "Test Warding", "Test Bear", "Test Bear", "Test Bear", "Test Banner"}) {
+                             "Test Vigil", "Test Warding", "Test Bear", "Test Bear", "Test Bear", "Test Banner", "Test Ogre", "Demonic Dread", "About Face", "Chilling Grasp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -149,12 +156,25 @@ protected:
     Server_Game *game = nullptr;
     Server_Player *players[2] = {};
     ResponseContainer rc{0};
+    bool realCards = false;
 
     void SetUp() override
     {
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        // PUMP-HIDDEN-KW: real Forge scripts when FORGE_CARDSFOLDER is set (the real-card tests skip without them).
+        QString root = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+        if (!root.isEmpty() && QFile::exists(root + QStringLiteral("/forge-gui/res/cardsfolder"))) {
+            root += QStringLiteral("/forge-gui/res/cardsfolder");
+        }
+        for (const char *rel : {"d/demonic_dread.txt", "a/about_face.txt", "c/chilling_grasp.txt"}) {
+            QFile file(root + QStringLiteral("/") + QString::fromLatin1(rel));
+            if (!root.isEmpty() && file.open(QIODevice::ReadOnly)) {
+                server.library.addScript(rel, QString::fromUtf8(file.readAll()));
+                realCards = true;
+            }
         }
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -554,4 +574,103 @@ TEST_F(EotBuffsTest, SpellsWithUnsupportedPumpAreRefused)
     }
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_EQ(pt(bear), "2/2");
+}
+
+// PUMP-HIDDEN-KW: the three hidden keywords a Pump grants, with real Forge scripts.
+TEST_F(EotBuffsTest, RealCantBlockPumpIsAnEotKeywordAndUndoRemovesIt)
+{
+    if (!realCards) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(cast(players[0], "Demonic Dread", bear, ges), Response::RespOk);
+    ASSERT_TRUE(resolved(ges));
+    EXPECT_TRUE(game->eotKeywordsOf(players[1]->getPlayerId(), bear->getId()).contains(QString::fromLatin1(rules::kPumpCantBlock)));
+    GameEventStorage undoGes;
+    ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(game->eotKeywordsOf(players[1]->getPlayerId(), bear->getId()).isEmpty());
+    game->setActivePlayer(1);
+}
+
+TEST_F(EotBuffsTest, RealPtSwitchSwapsPowerAndToughnessAndUndoRestoresThem)
+{
+    if (!realCards) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre", ZoneNames::TABLE);
+    ASSERT_EQ(pt(ogre), "3/1");
+    GameEventStorage ges;
+    ASSERT_EQ(cast(players[0], "About Face", ogre, ges), Response::RespOk);
+    ASSERT_TRUE(resolved(ges));
+    EXPECT_EQ(pt(ogre), "1/3");
+    GameEventStorage undoGes;
+    ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(pt(ogre), "3/1");
+    // Cast again; the turn ending drops the switch.
+    GameEventStorage again;
+    ASSERT_EQ(cast(players[0], "About Face", ogre, again), Response::RespOk);
+    ASSERT_EQ(pt(ogre), "1/3");
+    game->setActivePlayer(1);
+    EXPECT_EQ(pt(ogre), "3/1");
+}
+
+TEST_F(EotBuffsTest, RealDoesntUntapSkipsExactlyOneUntapAllAndUndoClearsTheMark)
+{
+    if (!realCards) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre", ZoneNames::TABLE);
+    auto untapAll = [&]() {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_attribute(AttrTapped);
+        cmd->set_attr_value("0");
+        GameEventStorage ges;
+        EXPECT_EQ(send(players[0], command, ges), Response::RespOk);
+    };
+    GameEventStorage ges;
+    ASSERT_EQ(cast(players[0], "Chilling Grasp", ogre, ges), Response::RespOk);
+    ASSERT_TRUE(resolved(ges));
+    EXPECT_TRUE(ogre->getTapped());
+    EXPECT_TRUE(ogre->getDoesntUntap());
+    EXPECT_TRUE(ogre->getDoesntUntapOnce());
+    untapAll();
+    EXPECT_TRUE(ogre->getTapped()) << "the next untap step is skipped";
+    EXPECT_FALSE(ogre->getDoesntUntap());
+    untapAll();
+    EXPECT_FALSE(ogre->getTapped()) << "the one after untaps it";
+    // Undo takes the mark and the tap back.
+    Server_Card *second = put(players[0], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges2;
+    ASSERT_EQ(cast(players[0], "Chilling Grasp", second, ges2), Response::RespOk);
+    ASSERT_TRUE(second->getDoesntUntapOnce());
+    GameEventStorage undoGes;
+    ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
+    EXPECT_FALSE(second->getDoesntUntap());
+    EXPECT_FALSE(second->getDoesntUntapOnce());
+    EXPECT_FALSE(second->getTapped());
+}
+
+TEST_F(EotBuffsTest, RealHiddenKeywordsAreSupportedAndAutomationOffChangesNothing)
+{
+    if (!realCards) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame(false);
+    Server_Card *ogre = put(players[0], "Test Ogre", ZoneNames::TABLE);
+    GameEventStorage ges;
+    cast(players[0], "About Face", ogre, ges);
+    EXPECT_FALSE(resolved(ges));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_FALSE(ogre->getDoesntUntapOnce());
+    EXPECT_TRUE(reasonsFor("Name:Test Spell
+ManaCost:G
+Types:Instant
+A:SP$ Pump | ValidTgts$ Creature | KW$ HIDDEN CARDNAME can't block.
+").isEmpty());
 }
