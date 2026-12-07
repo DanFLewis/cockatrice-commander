@@ -96,13 +96,15 @@ const char *kScripts[][2] = {
     {"chainsteal", "Name:Test Chain Steal\nManaCost:3 U\nTypes:Sorcery\n"
         "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBSteal\n"
         "SVar:DBSteal:DB$ GainControl | Defined$ Targeted\n"},
+    {"swap", "Name:Test Swap\nManaCost:3 U\nTypes:Sorcery\n"
+             "A:SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Threaten", "Test Steal", "Test Borrow", "Test Aura Steal", "Test Giver", "Test Chain Steal", "Test Bear"}) {
+    for (const char *name : {"Test Threaten", "Test Steal", "Test Borrow", "Test Aura Steal", "Test Giver", "Test Chain Steal", "Test Swap", "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -242,6 +244,15 @@ protected:
         return resolve(caster, onStack);
     }
 
+    /// Casts the two-target @p spell at @p a and @p b.
+    Response::ResponseCode castAtTwo(Server_Player *caster, const QString &spell, Server_Card *a, Server_Card *b)
+    {
+        Server_Card *onStack = put(caster, spell, ZoneNames::STACK);
+        (void)arrow(caster, onStack, a);
+        (void)arrow(caster, onStack, b);
+        return resolve(caster, onStack);
+    }
+
     /// Enters a card from hand onto the battlefield by a move, as a client would, and returns it.
     Server_Card *enter(Server_Player *player, const QString &name)
     {
@@ -294,7 +305,7 @@ TEST_F(GainControlTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | Bogus$ 1")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ExchangeControl | ValidTgts$ Creature")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2")), QStringList{});
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("GainControl")), nullptr);
 }
 
@@ -401,6 +412,55 @@ TEST_F(GainControlTest, ADefinedTargetedStealTakesTheEarlierLinksTargetAndUndoGi
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(GainControlTest, AnExchangeSwapsTwoCreaturesAndUndoSwapsThemBack)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAtTwo(players[0], "Test Swap", mine, theirs), Response::RespOk);
+    Server_CardZone *t0 = players[0]->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *t1 = players[1]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(t0->getCards().size(), 1);
+    ASSERT_EQ(t1->getCards().size(), 1);
+    EXPECT_EQ(t0->getCards().first(), theirs);
+    EXPECT_EQ(t1->getCards().first(), mine);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(t0->getCards().size(), 1);
+    ASSERT_EQ(t1->getCards().size(), 1);
+    EXPECT_EQ(t0->getCards().first(), mine);
+    EXPECT_EQ(t1->getCards().first(), theirs);
+}
+
+TEST_F(GainControlTest, AnExchangeOfTwoCreaturesOfOneControllerDoesNothing)
+{
+    startGame();
+    Server_Card *a = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *b = put(players[1], "Test Bear", ZoneNames::TABLE);
+    (void)castAtTwo(players[0], "Test Swap", a, b);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 2);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
+}
+
+TEST_F(GainControlTest, AnExchangeWithATargetThatLeftDoesNothing)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *onStack = put(players[0], "Test Swap", ZoneNames::STACK);
+    (void)arrow(players[0], onStack, mine);
+    (void)arrow(players[0], onStack, theirs);
+    Server_CardZone *t1 = players[1]->getZones().value(ZoneNames::TABLE);
+    CardToMove move;
+    move.set_card_id(theirs->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->moveCard(ges, t1, {&move}, players[1]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    (void)resolve(players[0], onStack);
+    ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().first(), mine);
+    EXPECT_EQ(t1->getCards().size(), 0);
 }
 
 } // namespace
