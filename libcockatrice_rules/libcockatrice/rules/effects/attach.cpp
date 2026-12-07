@@ -2,13 +2,18 @@
 // The Aura spell (`SP$ Attach` with one battlefield target) and the activated `AB$ Attach` (Equip included, read
 // as one by AttachSpec::equipAsAbility) are automated here; Curses and moving an Aura stay manual.
 // ATTACH-NONSPELL: a `DB$ Attach` step (a trigger's or an ability's sub-step) attaches what `Object$` names (default:
-// the source permanent) to its one target or to the one card `Defined$` names. Choices$, Move$, several targets and
-// player hosts stay manual. SorcerySpeed$ and ActivationLimit$ are advisory and never enforced.
+// the source permanent) to its one target or to the one card `Defined$` names. ATTACH-PARAMS: `TargetMin$ 0` /
+// `TargetMax$ 1` ("up to one target": none chosen does nothing) and `Object$ Targeted` with a `Defined$` host ("attach
+// up to one target Equipment to CARDNAME") are read too. ATTACH-CHOICES: `Choices$` (with ChoiceTitle$, Optional$,
+// Move$) lets the caster pick the host, or the Aura / Equipment, from a battlefield selector. Several targets, player
+// hosts, another player choosing and RememberAttached$ stay manual. SorcerySpeed$ and ActivationLimit$ are advisory and
+// never enforced.
 
 #include "../attach_spec.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
+#include "../valid_selector.h"
 
 namespace rules
 {
@@ -24,9 +29,45 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
     rest.params.removeIf([](const QPair<QString, QString> &p) {
         return p.first == QLatin1String("Defined") || p.first == QLatin1String("Object");
     });
-    QStringList reasons = checkLinkParams(rest, {"ValidTgts"}, playerChosen);
+    const bool choosing = ability.has(QStringLiteral("Choices"));
+    QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax"};
+    if (choosing) {
+        allowed.unite({"Choices", "ChoiceTitle", "Chooser", "Move"});
+    }
+    QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    // ATTACH-CHOICES: `Choices$` is picked by the caster from a battlefield selector: the host when `Object$` (default
+    // Self) is attached, the Aura or Equipment when only `Defined$` names the host.
+    if (choosing) {
+        const QString chooser = ability.param(QStringLiteral("Chooser")).trimmed();
+        if (!chooser.isEmpty() && chooser != QLatin1String("You")) {
+            reasons.append(QStringLiteral("attach:chooser"));
+        }
+        const QString choices = ability.param(QStringLiteral("Choices")).trimmed();
+        if (!rules::ValidSelector::parse(choices).unsupported.isEmpty()) {
+            reasons.append(QStringLiteral("attach:choices"));
+        }
+        if (TargetSpec::parse(choices).players != TargetSpec::None) {
+            reasons.append(QStringLiteral("attach:player"));
+        }
+        if (ability.has(QStringLiteral("Object")) && ability.has(QStringLiteral("Defined"))) {
+            reasons.append(QStringLiteral("attach:choices-defined"));
+        }
+    }
     const QString valid = ability.param(QStringLiteral("ValidTgts")).trimmed();
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    // ATTACH-PARAMS: one target at most, and zero only when TargetMin$ says so.
+    const QString targetMin = ability.param(QStringLiteral("TargetMin")).trimmed();
+    const QString targetMax = ability.param(QStringLiteral("TargetMax")).trimmed();
+    if ((ability.has(QStringLiteral("TargetMin")) && targetMin != QLatin1String("0") &&
+         targetMin != QLatin1String("1")) ||
+        (ability.has(QStringLiteral("TargetMax")) && targetMax != QLatin1String("1")) ||
+        ((ability.has(QStringLiteral("TargetMin")) || ability.has(QStringLiteral("TargetMax"))) && valid.isEmpty())) {
+        reasons.append(QStringLiteral("attach:targets"));
+    }
+    // `Object$ Targeted`: the target is what is attached and `Defined$` names the host.
+    const QString objectForm = ability.param(QStringLiteral("Object")).trimmed();
+    const bool targetIsObject = !valid.isEmpty() && (objectForm == QLatin1String("Targeted") ||
+                                                     objectForm == QLatin1String("ThisTargetedCard"));
     if (!valid.isEmpty() && TargetSpec::parse(valid).players != TargetSpec::None) {
         reasons.append(QStringLiteral("attach:player"));
     }
@@ -36,13 +77,20 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
         if (host.kind == DefinedSpec::Combined) {
             reasons.append(QStringLiteral("defined:Attach.") + defined); // one host only
         }
-        if (!valid.isEmpty() && host.kind != DefinedSpec::Targeted) {
+        if (targetIsObject) {
+            if (host.kind == DefinedSpec::Targeted) {
+                reasons.append(QStringLiteral("defined:Attach.with-ValidTgts")); // the target can't be both
+            }
+        } else if (!valid.isEmpty() && host.kind != DefinedSpec::Targeted) {
             reasons.append(QStringLiteral("defined:Attach.with-ValidTgts"));
         }
-    } else if (valid.isEmpty()) {
+    } else if (valid.isEmpty() && !choosing) {
         reasons.append(QStringLiteral("targets:none"));
     }
-    if (ability.has(QStringLiteral("Object"))) {
+    if (targetIsObject && !ability.has(QStringLiteral("Defined")) && !choosing) {
+        reasons.append(QStringLiteral("defined:Attach.with-ValidTgts")); // no host named
+    }
+    if (ability.has(QStringLiteral("Object")) && !targetIsObject) {
         const DefinedSpec object = DefinedSpec::parse(ability.param(QStringLiteral("Object")));
         reasons.append(object.reasons(QStringLiteral("Attach"), true));
     }
@@ -52,7 +100,7 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
 
 QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
 {
-    if (ability.kind == QLatin1String("DB")) {
+    if (ability.kind == QLatin1String("DB") || ability.has(QStringLiteral("Choices"))) {
         return checkAttachStep(ability, playerChosen);
     }
     static const QSet<QString> allowed = {"ValidTgts", "SorcerySpeed", "ActivationLimit"};

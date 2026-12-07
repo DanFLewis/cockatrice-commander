@@ -76,7 +76,8 @@ bool setCardCounter(GameEventStorage &ges,
                     int counterId,
                     const QString &type,
                     int value,
-                    ResolveUndoStep *undo)
+                    ResolveUndoStep *undo,
+                    bool raiseTrigger)
 {
     const int before = card->getCounter(counterId);
     Event_SetCardCounter event;
@@ -94,6 +95,16 @@ bool setCardCounter(GameEventStorage &ges,
         undo->counterType = type;
         undo->delta = card->getCounter(counterId) - before;
     }
+    auto *owner = zone->getPlayer();
+    Server_Game *game = owner ? owner->getGame() : nullptr;
+    if (raiseTrigger && game && game->getAutomateCardEffects() && card->getCounter(counterId) > before &&
+        zone->getName() == QLatin1String(ZoneNames::TABLE) && !card->getFaceDown() && !card->isOfferedTrigger()) {
+        QString kind = card->getCounterType(counterId);
+        if (kind.isEmpty()) {
+            kind = Server_Card::canonicalCounterType(counterId);
+        }
+        game->noteCardEvent(rules::TriggerSpec::Event::CounterAddedOnce, card, -1, nullptr, QString(), kind);
+    }
     return true;
 }
 
@@ -103,13 +114,15 @@ bool setCardCounterByType(GameEventStorage &ges,
                           Server_Card *card,
                           const QString &type,
                           int value,
-                          ResolveUndoStep *undo)
+                          ResolveUndoStep *undo,
+                          bool raiseTrigger)
 {
     const int id = card->counterIdForType(type);
     if (id < 0) {
         return false;
     }
-    return setCardCounter(ges, ownerId, zone, card, id, Server_Card::normalizeCounterType(type), value, undo);
+    return setCardCounter(ges, ownerId, zone, card, id, Server_Card::normalizeCounterType(type), value, undo,
+                          raiseTrigger);
 }
 
 Response::ResponseCode

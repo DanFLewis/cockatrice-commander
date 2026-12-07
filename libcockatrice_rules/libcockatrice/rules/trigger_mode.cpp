@@ -32,6 +32,10 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerTapsForManaTrigger(*this);
     registerTurnFaceUpTrigger(*this);
     registerBecomeMonstrousTrigger(*this);
+    registerLibraryLookTriggers(*this);
+    registerLandPlayedTrigger(*this);
+    registerCounterAddedOnceTrigger(*this);
+    registerRingTemptsTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()

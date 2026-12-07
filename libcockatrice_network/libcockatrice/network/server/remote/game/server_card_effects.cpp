@@ -5,6 +5,7 @@
 #include "defined_resolver.h"
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "effects/earlier_targets.h"
 #include "effects/link_condition_gate.h"
 #include "effects/minigame_expand.h"
 #include "effects/resolve_arms.h"
@@ -448,6 +449,7 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         facts.youOwn = controller == caster;
     }
     facts.xValue = xValue;
+    effectsupport::applyTriggeredTargetFacts(facts, targeting, controller->getPlayerId());
     const rules::Match m = spec.cards.matches(facts);
     if (m == rules::Match::No) {
         reason = QStringLiteral("%1 is not a legal target (%2)").arg(nameOf(card), valid);
@@ -3040,8 +3042,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (targeted && !target.player) {
                 return QStringLiteral("this spell targets a player, not a card");
             }
-            const QList<Server_Player *> affected = targeted ? QList<Server_Player *>{target.player}
-                                                             : definedPlayers(defined);
+            QList<Server_Player *> affected = targeted ? QList<Server_Player *>{target.player} : QList<Server_Player *>{};
+            if (!targeted && !earliertargets::names(defined)) {
+                affected = definedPlayers(defined);
+            } else if (!targeted) {
+                if (const QString why = earliertargets::players(handlerContext, affected); !why.isEmpty()) {
+                    return why;
+                }
+            }
             if (const QString reason = blocked(api == QLatin1String("GainLife") ? rules::ReplacementSpec::LifeGainEvent
                                                                                  : rules::ReplacementSpec::LifeLossEvent);
                 !reason.isEmpty()) {
@@ -3362,8 +3370,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         steps.append(hurt);
                     }
                 }
-            } else if (targeted) {
-                // Every arrow's target takes the damage: cards one by one, then the players together.
+            } else if (targeted || earliertargets::names(defined)) {
+                // Every arrow's target takes the damage (Defined$ Targeted: the earlier link's, still in allTargets): cards one by one, then the players together.
                 QList<Server_Player *> hurtPlayers;
                 for (const Target &each : allTargets) {
                     if (each.card) {
