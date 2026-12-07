@@ -109,6 +109,19 @@ private:
     }
 };
 
+/// PutCounter on a player: the name a player's counter of Forge kind @p forgeType has in the counter list, empty for a
+/// kind the server doesn't put on players. Poison is the player's existing "poison" counter; the others are found by
+/// name (case-insensitive) or created on first use.
+inline QString playerCounterName(const QString &forgeType)
+{
+    const QString t = forgeType.trimmed().toLower();
+    if (t == QLatin1String("poison") || t == QLatin1String("energy") || t == QLatin1String("experience") ||
+        t == QLatin1String("ticket")) {
+        return t;
+    }
+    return {};
+}
+
 } // namespace rules
 
 #endif

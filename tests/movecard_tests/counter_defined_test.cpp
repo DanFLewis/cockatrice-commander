@@ -128,13 +128,17 @@ const char *kScripts[][2] = {
                   "A:AB$ PutCounter | Cost$ 0 | Monstrosity$ 3\n"
                   "T:Mode$ BecomeMonstrous | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"energizer", "Name:Test Energizer\nManaCost:G\nTypes:Sorcery\n"
+                  "A:SP$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 2\n"},
+    {"venom", "Name:Test Venom\nManaCost:B\nTypes:Sorcery\n"
+              "A:SP$ PutCounter | Defined$ Player.Opponent | CounterType$ POISON | CounterNum$ 3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Adapter", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Lifehydra"}) {
+    for (const char *name : {"Test Adapter", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker", "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Lifehydra", "Test Energizer", "Test Energizer", "Test Venom"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -178,6 +182,7 @@ protected:
     QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
+    bool commanderGame = false;
 
     void SetUp() override
     {
@@ -218,7 +223,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commanderGame,
                           .automateCardEffects = true};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
@@ -642,6 +647,88 @@ TEST_F(CounterDefinedTest, ALineTheServerCannotReadKeepsTheEffectByHand)
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], put2, ges), Response::RespOk);
     EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+}
+
+static int playerCounter(const Server_Player *p, const QString &name)
+{
+    for (const Server_Counter *counter : p->getCounters()) {
+        if (counter->getName().compare(name, Qt::CaseInsensitive) == 0) {
+            return counter->getCount();
+        }
+    }
+    return -1;
+}
+
+TEST_F(CounterDefinedTest, PlayerCounterSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 1")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Player.Opponent | CounterType$ POISON | CounterNum$ 1")),
+              QStringList{});
+    // A kind the server doesn't put on players, and a player form it can't name, stay manual.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ You | CounterType$ P1P1 | CounterNum$ 1"))
+                    .contains(QStringLiteral("defined:PutCounter.You")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Imaginary | CounterType$ ENERGY | CounterNum$ 1"))
+                    .contains(QStringLiteral("defined:PutCounter.Imaginary")));
+    EXPECT_TRUE(EffectHandlerRegistry::instance().find(QStringLiteral("PutCounter"))->handles(
+        ScriptAbility::parse("DB$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 1")));
+}
+
+TEST_F(CounterDefinedTest, EnergyGoesOnTheCasterCreatedOnFirstUseAndUndoes)
+{
+    startGame();
+    EXPECT_EQ(playerCounter(players[0], "energy"), -1);
+    Server_Card *spell = cast(players[0], "Test Energizer");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(playerCounter(players[0], "energy"), 2);
+    EXPECT_EQ(playerCounter(players[1], "energy"), -1);
+    Server_Card *second = cast(players[0], "Test Energizer");
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], second, again), Response::RespOk) << refusalOf(again).toStdString();
+    EXPECT_EQ(playerCounter(players[0], "energy"), 4); // the same counter, not a second one
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(playerCounter(players[0], "energy"), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(playerCounter(players[0], "energy"), 0);
+}
+
+TEST_F(CounterDefinedTest, PoisonGoesOnEachOpponentAndUndoes)
+{
+    commanderGame = true; // the poison counter is a commander-rules counter
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Venom");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(playerCounter(players[0], "poison"), 0);
+    EXPECT_EQ(playerCounter(players[1], "poison"), 3);
+    EXPECT_EQ(playerCounter(players[2], "poison"), 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(playerCounter(players[1], "poison"), 0);
+    EXPECT_EQ(playerCounter(players[2], "poison"), 0);
+}
+
+TEST_F(CounterDefinedTest, RealEnergyScriptsAreSupportedWhenTheCardsFolderIsSet)
+{
+    const QByteArray folder = qgetenv("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
+    }
+    for (const char *path : {"a/aether_hub.txt", "a/aethersphere_harvester.txt"}) {
+        QFile file(QString::fromLocal8Bit(folder) + QLatin1Char('/') + QLatin1String(path));
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << path;
+        server.library.addScript(QString::fromLatin1(path), QString::fromUtf8(file.readAll()));
+    }
+    for (const char *name : {"Aether Hub", "Aethersphere Harvester"}) {
+        const auto card = server.library.find(QString::fromLatin1(name)).script;
+        ASSERT_NE(card, nullptr) << name;
+        const QString link = card->faces.first().svars.value(QStringLiteral("TrigEnergy"));
+        ASSERT_FALSE(link.isEmpty()) << name;
+        EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse(link), false, nullptr, {}, false),
+                  QStringList{});
+    }
 }
 
 TEST_F(CounterDefinedTest, RealScriptsAreSupportedWhenTheCardsFolderIsSet)
