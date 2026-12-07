@@ -546,7 +546,7 @@ TEST_F(AttachNonSpellTest, ACantAttachStaticThatDoesNotCoverTheAttachLetsItGoAhe
 TEST_F(AttachNonSpellTest, ConsecrateLandStopsAnotherAuraButNotOnADifferentLand)
 {
     // CANTATTACH: `ValidCard$ Aura.Other | Target$ Land.EnchantedBy`. an Aura spell can't be attached to the land
-    // Consecrate Land enchants; onto another Forest it resolves, and undo puts it back on the stack.
+    // Consecrate Land enchants (it fizzles); onto another Forest it resolves, and undo puts it back on the stack.
     startGame();
     Server_Card *consecrated = put(players[0], "Forest", ZoneNames::TABLE);
     Server_Card *plain = put(players[0], "Forest", ZoneNames::TABLE);
@@ -563,10 +563,12 @@ TEST_F(AttachNonSpellTest, ConsecrateLandStopsAnotherAuraButNotOnADifferentLand)
 
     Server_Card *growth = put(players[0], "Test Land Aura", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], growth, consecrated), Response::RespOk);
-    EXPECT_NE(resolve(players[0], growth), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], growth), Response::RespOk); // 608.3b: the land isn't a legal host, the Aura fizzles
     EXPECT_EQ(growth->getParentCard(), nullptr);
     EXPECT_EQ(consecrated->getAttachedCards().size(), 1);
-    EXPECT_EQ(growth->getZone(), players[0]->getZones().value(ZoneNames::STACK)); // refused: nothing moved
+    EXPECT_EQ(growth->getZone(), players[0]->getZones().value(ZoneNames::GRAVE));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(growth->getZone(), players[0]->getZones().value(ZoneNames::STACK));
     CardToMove away;
     away.set_card_id(growth->getId());
     GameEventStorage moved;
