@@ -99,6 +99,8 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"swamp", "Name:Swamp\nTypes:Basic Land Swamp\n"},
+    {"plains", "Name:Plains\nTypes:Basic Land Plains\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"life", "Name:Test Life\nManaCost:2 G\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ PayLife<3> | IsPresent$ Forest.YouCtrl\nA:SP$ Draw | NumCards$ 1\n"},
     {"night", "Name:Test Night\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ 0 | Condition$ NotPlayerTurn\nA:SP$ Draw | NumCards$ 1\n"},
@@ -123,14 +125,20 @@ const char *kRealScripts[][2] = {
     {"d/deadly_rollick.txt", "rollick"},
     {"f/force_of_negation.txt", "negation"},
     {"i/invigorate.txt", "invigorate"},
+    {"r/refreshing_rain.txt", "rain"},
+    {"m/massacre.txt", "massacre"},
     {"f/force_of_vigor.txt", "vigor"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Life", "Test Night", "Test Odd", "Test Kick", "Test Blue Card", "Test Sac", "Test Return", "Test Tap Alt", "Force of Vigor", "Fierce Guardianship", "Deadly Rollick", "Force of Negation", "Invigorate"}) {
+    for (const char *name : {"Test Bear", "Test Life", "Test Night", "Test Odd", "Test Kick", "Test Blue Card", "Test Sac", "Test Return", "Test Tap Alt", "Force of Vigor", "Fierce Guardianship", "Deadly Rollick", "Force of Negation", "Invigorate", "Refreshing Rain", "Massacre"}) {
         deck.addCard(name, "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Swamp", "main");
+        deck.addCard("Plains", "main");
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Forest", "main");
@@ -586,6 +594,72 @@ TEST_F(AltCostTest, InvigorateNeedsAForest)
     Paid paid = pay(p, invigorate, ges, Pay{.alt = true});
     EXPECT_FALSE(paid.response.paid());
     EXPECT_TRUE(paid.hasIssueContaining("condition isn't met"));
+}
+
+// ALTCOST-SVAR: CheckSVar$ and CheckSecondSVar$ must both hold (Refreshing Rain: an opponent controls a Swamp and you
+// control a Forest; Massacre: an opponent controls a Plains and you control a Swamp).
+TEST_F(AltCostTest, TwoSVarConditionsBothTrueFreeAndUndone)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    put(players[1], "Swamp");
+    put(p, "Forest");
+    CAST(rain, "Refreshing Rain", p);
+    GameEventStorage previewEvents;
+    Paid preview = pay(p, rain, previewEvents, Pay{.preview = true, .alt = true});
+    ASSERT_EQ(preview.code, Response::RespOk);
+    EXPECT_EQ(preview.response.cost(), "0");
+    GameEventStorage ges;
+    Paid paid = pay(p, rain, ges, Pay{.alt = true});
+    EXPECT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_TRUE(paid.response.alt_cost_paid());
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
+    GameEventStorage again;
+    Paid repaid = pay(p, rain, again, Pay{.alt = true});
+    EXPECT_TRUE(repaid.response.paid()) << "after undo the spell can be paid again: " << repaid.response.DebugString();
+}
+
+TEST_F(AltCostTest, TwoSVarConditionsFirstFalseIsRefused)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Forest"); // you have the Forest, but no opponent Swamp
+    CAST(rain, "Refreshing Rain", p);
+    GameEventStorage ges;
+    Paid paid = pay(p, rain, ges, Pay{.alt = true});
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_TRUE(paid.hasIssueContaining("condition isn't met"));
+}
+
+TEST_F(AltCostTest, TwoSVarConditionsSecondFalseIsRefused)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    put(players[1], "Swamp"); // an opponent Swamp, but you have no Forest
+    CAST(rain, "Refreshing Rain", p);
+    GameEventStorage ges;
+    Paid paid = pay(p, rain, ges, Pay{.alt = true});
+    EXPECT_FALSE(paid.response.paid());
+    EXPECT_TRUE(paid.hasIssueContaining("condition isn't met"));
+}
+
+TEST_F(AltCostTest, MassacreNeedsAnOpponentPlainsAndYourSwamp)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Player *p = players[0];
+    put(p, "Swamp");
+    CAST(massacre, "Massacre", p);
+    GameEventStorage refusedEvents;
+    EXPECT_FALSE(pay(p, massacre, refusedEvents, Pay{.alt = true}).response.paid());
+    put(players[1], "Plains");
+    GameEventStorage ges;
+    Paid paid = pay(p, massacre, ges, Pay{.alt = true});
+    EXPECT_TRUE(paid.response.paid()) << paid.response.DebugString();
+    EXPECT_EQ(undoMana(p, ges), Response::RespOk);
 }
 
 TEST_F(AltCostTest, SacrificeAsksWhichPermanentAndUndoBringsItBack)

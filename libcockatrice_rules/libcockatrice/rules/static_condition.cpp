@@ -56,7 +56,7 @@ bool parseCompare(const QString &text, ConditionCompare &out)
 bool isOtherConditionKey(const QString &key)
 {
     static const QStringList keys = {"IsPresent2",         "PresentCompare2", "PresentZone2",
-                                     "PresentPlayer",   "PresentDefined",     "CheckSecondSVar", "SecondSVarCompare",
+                                     "PresentPlayer",   "PresentDefined",
                                      "CheckThirdSVar",  "ThirdSVarCompare",   "IsPresent3",      "PresentCompare3",
                                      "PresentZone3",    "ConditionDefined",   "ConditionPresent", "ConditionCompare",
                                      "ConditionZone",   "ConditionCheckSVar", "ConditionSVarCompare"};
@@ -214,6 +214,25 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
         result.reasons.append(QStringLiteral("param:SVarCompare"));
     }
 
+    // CheckSecondSVar$ / SecondSVarCompare$: a second count expression, ANDed with the first.
+    if (ability.has(QStringLiteral("CheckSecondSVar"))) {
+        result.conditional = true;
+        result.hasSecondSVarCheck = true;
+        result.secondSvarName = ability.param(QStringLiteral("CheckSecondSVar")).trimmed();
+        if (result.secondSvarName.isEmpty()) {
+            result.reasons.append(QStringLiteral("param:CheckSecondSVar"));
+        }
+        if (ability.has(QStringLiteral("SecondSVarCompare"))) {
+            const QString text = ability.param(QStringLiteral("SecondSVarCompare"));
+            if (!parseCompare(text, result.secondSvarCompare)) {
+                result.reasons.append(QStringLiteral("compare:") + text.trimmed());
+            }
+        }
+    } else if (ability.has(QStringLiteral("SecondSVarCompare"))) {
+        result.conditional = true;
+        result.reasons.append(QStringLiteral("param:SecondSVarCompare"));
+    }
+
     if (ability.has(QStringLiteral("IsPresent"))) {
         result.conditional = true;
         result.hasPresence = true;
@@ -261,6 +280,12 @@ QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars) c
             check(svarCompare.operandSVar);
         }
     }
+    if (hasSecondSVarCheck && !secondSvarName.isEmpty()) {
+        check(secondSvarName);
+        if (!secondSvarCompare.operandSVar.isEmpty()) {
+            check(secondSvarCompare.operandSVar);
+        }
+    }
     if (hasPresence && !presentCompare.operandSVar.isEmpty()) {
         check(presentCompare.operandSVar);
     }
@@ -277,6 +302,12 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
         counts.svar = evalSVar(svarName, board, svars);
         if (!svarCompare.operandSVar.isEmpty()) {
             counts.svarOperand = evalSVar(svarCompare.operandSVar, board, svars);
+        }
+    }
+    if (hasSecondSVarCheck) {
+        counts.secondSvar = evalSVar(secondSvarName, board, svars);
+        if (!secondSvarCompare.operandSVar.isEmpty()) {
+            counts.secondSvarOperand = evalSVar(secondSvarCompare.operandSVar, board, svars);
         }
     }
     if (hasPresence) {
@@ -325,6 +356,15 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
     if (hasSVarCheck) {
         Match m;
         if (!holds(svarCompare, counts.svar, counts.svarOperand, m)) {
+            { reportGap(QStringLiteral("static:unknown"), QString()); return Match::Unknown; } // GAP-LOG-2
+        }
+        if (m == Match::No) {
+            return Match::No;
+        }
+    }
+    if (hasSecondSVarCheck) {
+        Match m;
+        if (!holds(secondSvarCompare, counts.secondSvar, counts.secondSvarOperand, m)) {
             { reportGap(QStringLiteral("static:unknown"), QString()); return Match::Unknown; } // GAP-LOG-2
         }
         if (m == Match::No) {
