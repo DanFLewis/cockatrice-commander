@@ -44,6 +44,7 @@ struct AltCastSpec
         Kicker,      ///< `Kicker:<cost>[:<cost>]`: optional additional cost(s)
         Multikicker, ///< `Multikicker:<cost>`: optional additional cost, any number of times
         Buyback,     ///< `Buyback:<cost>`: optional additional cost; returns to hand
+        Foretell,    ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
     };
 
     Kind kind = None;

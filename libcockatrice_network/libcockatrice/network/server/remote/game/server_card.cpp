@@ -115,6 +115,10 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         ++zoneChanges; // a new object (rule 400.7)
         vanishedTargets = 0;
     }
+    // KW-FORETELL: a foretold card stays foretold in exile and while it is cast from there; any other move ends it.
+    if (fromZone != toZone && !(fromZone == ZoneNames::EXILE && toStack)) {
+        foretoldEpoch = -1;
+    }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
     if (toTable && fromZone == ZoneNames::STACK) {
         enteredCastFrom = castFromZone;
