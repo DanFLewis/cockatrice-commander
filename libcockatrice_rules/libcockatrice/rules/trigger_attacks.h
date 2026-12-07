@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_TRIGGER_ATTACKS_H
 
 #include "card_script.h"
+#include "trigger_self_state.h"
 #include "valid_selector.h"
 
 #include <QStringList>
@@ -46,6 +47,7 @@ struct AttacksSpec
     bool declaredBatch = false; ///< Mode$ AttackersDeclared (once per declaration) instead of Mode$ Attacks (per attacker)
     ValidSelector attackers;    ///< `ValidCard$` (Attacks) or `ValidAttackers$` (AttackersDeclared; absent means any card)
     bool selfOnly = false;      ///< `ValidCard$ Card.Self` exactly
+    TriggerSelfState selfState; ///< Attacks: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     AttackTargets attacked;     ///< `Attacked$` / `AttackedTarget$`
     Who attackingPlayer = Who::Any; ///< `AttackingPlayer$` (AttackersDeclared)
     bool alone = false;         ///< `Alone$ True`: the attacker is the only creature declared

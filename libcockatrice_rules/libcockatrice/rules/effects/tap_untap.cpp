@@ -70,6 +70,24 @@ QStringList checkStation(const ScriptAbility &ability, bool)
     return reasons;
 }
 
+/// KW-SADDLE: the synthetic `AB$ Saddle | CrewPower$ N | SorcerySpeed$ True` a `K:Saddle:N` keyword expands to.
+QStringList checkSaddle(const ScriptAbility &ability, bool)
+{
+    static const QSet<QString> allowed = {"CrewPower", "Cost", "SorcerySpeed", "SpellDescription"};
+    QStringList reasons;
+    bool numeric = false;
+    ability.param(QStringLiteral("CrewPower")).trimmed().toInt(&numeric);
+    if (!numeric) {
+        reasons.append(QStringLiteral("saddle:power"));
+    }
+    for (const auto &[key, value] : ability.params) {
+        if (!allowed.contains(key)) {
+            reasons.append(QStringLiteral("param:Saddle.%1").arg(key));
+        }
+    }
+    return reasons;
+}
+
 } // namespace
 
 void registerTapUntapChecks(EffectRegistry &registry)
@@ -87,6 +105,10 @@ void registerTapUntapChecks(EffectRegistry &registry)
     station.check = checkStation;
     station.changesBoard = true;
     registry.add(QStringLiteral("Station"), station);
+    EffectCheck saddle;
+    saddle.check = checkSaddle;
+    saddle.changesBoard = true;
+    registry.add(QStringLiteral("Saddle"), saddle);
 }
 
 } // namespace rules

@@ -77,6 +77,9 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     if (valid.isEmpty() && spec.declaredBatch) {
         valid = QStringLiteral("Card"); // no ValidAttackers: any declared attacker
     }
+    if (!spec.declaredBatch) {
+        valid = TriggerSelfState::strip(valid, spec.selfState);
+    }
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.attackers = ValidSelector::parse(valid);
     if (valid.isEmpty() || !spec.attackers.isSupported()) {

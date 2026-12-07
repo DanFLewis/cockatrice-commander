@@ -105,6 +105,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     phasedOut = false;
     phasedOutIndirectly = false;
     exerted = false;
+    saddledEpoch = -1;
     suspected = false;
 }
 
@@ -169,6 +170,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
         exerted = false; // OPT-ATTACK-COST: a new object is not exerted
+        saddledEpoch = -1; // TRIGGER-VALID-SADDLE
         suspected = false; // ALTER-ATTRIBUTE: a new object is not suspected
     }
     // ACTIVATION-LIMIT: the caller has already handed the count back to the source (if it was owed).

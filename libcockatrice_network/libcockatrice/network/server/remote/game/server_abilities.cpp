@@ -304,7 +304,8 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                            false);
         }
     }
-    if (ability.api == QLatin1String("Crew")) {
+    if (ability.api == QLatin1String("Crew") || ability.api == QLatin1String("Saddle")) {
+        // KW-SADDLE shares this cost: the same tap-creatures-of-total-power-N payment (CR 702.171a).
         // KW-CREW-COST (CR 702.122, 602.2b): tapping the crew is the cost, so it is chosen as the ability is activated
         // and an activation that cannot be paid never reaches the stack. Manual play (tapping by hand) is untouched.
         bool numeric = false;

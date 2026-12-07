@@ -35,7 +35,7 @@ bool attackMatches(const TriggerSpec &spec, const TriggerContext &context)
             return false;
         }
     }
-    return spec.validCard.matches(context.facts) == Match::Yes;
+    return spec.validCard.matches(context.facts) == Match::Yes && attacks.selfState.matches(context.facts);
 }
 
 } // namespace

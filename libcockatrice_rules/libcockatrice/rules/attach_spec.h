@@ -109,6 +109,13 @@ struct AttachSpec
     /// taps untapped creatures of total power N or more and the Vehicle becomes an artifact creature until end of turn
     /// (the `Crew` effect, resolved by the Tap/Untap handler family).
     static ScriptAbility crewAsAbility(int power, int activationLimit);
+    /// KW-SADDLE: a `K:Saddle:N` line (CR 702.171), @p power its N. False when it is not a Saddle line or N is not a
+    /// plain number.
+    static bool parseSaddle(const QString &keyword, int &power);
+    /// KW-SADDLE: a Saddle keyword as the activated ability it is, `AB$ Saddle | Cost$ 0 | SorcerySpeed$ True |
+    /// CrewPower$ N`: the controller taps other untapped creatures of total power N or more and the Mount becomes
+    /// saddled until end of turn (the `Saddle` effect, resolved by the Tap/Untap handler family).
+    static ScriptAbility saddleAsAbility(int power);
     /// An ability whose API is `Attach`; face may be null for a `DB$` SVar. False for other APIs.
     static bool parseAbility(const CardFace *face, const ScriptAbility &line, Ability &out);
 

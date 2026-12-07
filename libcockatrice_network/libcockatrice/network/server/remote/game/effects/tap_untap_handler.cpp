@@ -58,6 +58,37 @@ private:
     bool tap;
 };
 
+/// KW-SADDLE (CR 702.171): the Mount becomes saddled until end of turn (Server_Card::saddledEpoch). Undo puts the
+/// epoch it had before back; it is refused once the Mount has left the battlefield.
+class SaddleEffect : public PlannedEffect
+{
+public:
+    SaddleEffect(Server_Card *_card, Server_Player *_controller) : card(_card), controller(_controller)
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        const int epoch = controller->getGame()->getTurnEpoch();
+        if (card->isSaddled(epoch)) {
+            return; // already saddled this turn: nothing to change or undo
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = controller->getPlayerId();
+        undoStep.cardId = card->getId();
+        undoStep.data.insert(QStringLiteral("saddledBefore"), card->getSaddledEpoch());
+        undoStep.data.insert(QStringLiteral("saddledNow"), epoch);
+        card->setSaddledEpoch(epoch);
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Card *card;
+    Server_Player *controller;
+};
+
 /// RAMP-SEARCH: untaps the cards an earlier link remembered, if the link's condition holds when it runs (the cards the
 /// search put onto the battlefield are counted among the lands: "if you control four or more lands, untap that land").
 class UntapRememberedEffect : public PlannedEffect
@@ -116,8 +147,8 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("Tap"), QStringLiteral("Untap"), QStringLiteral("TapOrUntap"), QStringLiteral("Crew"),
-                QStringLiteral("Station")};
+        return {QStringLiteral("Tap"),  QStringLiteral("Untap"),   QStringLiteral("TapOrUntap"),
+                QStringLiteral("Crew"), QStringLiteral("Station"), QStringLiteral("Saddle")};
     }
 
     /// KW-CREW (CR 702.122): "Tap any number of untapped creatures you control with total power N or greater: this
@@ -238,8 +269,28 @@ public:
                              ctx, out);
     }
 
+    /// KW-SADDLE (CR 702.171): "Tap any number of other untapped creatures you control with total power N or greater:
+    /// this Mount becomes saddled until end of turn. Saddle only as a sorcery." As with Crew, tapping the creatures was
+    /// the cost, paid when the ability was activated (Server_Player::answerCrewCost); resolving only marks the Mount.
+    QString planSaddle(const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        Server_Card *mount = ctx.sourcePermanent;
+        Server_CardZone *zone = mount ? mount->getZone() : nullptr;
+        if (!mount || !zone || zone->getName() != QLatin1String(ZoneNames::TABLE) || zone->getPlayer() != ctx.caster) {
+            return QStringLiteral("only a Mount on your battlefield can be saddled by the server");
+        }
+        if (mount->getFaceDown()) {
+            return QStringLiteral("a face-down permanent is saddled by hand");
+        }
+        out.effects.append(std::make_shared<SaddleEffect>(mount, ctx.caster));
+        return {};
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("Saddle")) {
+            return planSaddle(ctx, out);
+        }
         if (link.api == QLatin1String("Station")) {
             return planStation(ctx, out);
         }
@@ -336,6 +387,12 @@ public:
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
         const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
+        if (step.data.contains(QStringLiteral("saddledNow"))) {
+            if (!permanent || permanent->getSaddledEpoch() != step.data.value(QStringLiteral("saddledNow")).toInt()) {
+                return QStringLiteral("a saddled Mount is no longer saddled");
+            }
+            return {};
+        }
         if (!permanent) {
             return QStringLiteral("a tapped or untapped permanent is no longer on the battlefield");
         }
@@ -348,6 +405,13 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
+        if (step.data.contains(QStringLiteral("saddledNow"))) {
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (Server_Card *mount = table ? table->getCard(step.cardId) : nullptr) {
+                mount->setSaddledEpoch(step.data.value(QStringLiteral("saddledBefore")).toInt());
+            }
+            return;
+        }
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrTapped,
                              step.tappedBefore ? QStringLiteral("1") : QStringLiteral("0"));
     }
