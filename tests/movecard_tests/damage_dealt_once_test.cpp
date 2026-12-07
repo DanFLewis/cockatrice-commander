@@ -121,17 +121,23 @@ public:
 const char *kScripts[][2] = {
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"turnwatch", "Name:Test Turn Watch\nManaCost:2\nTypes:Artifact\n"
+        "T:Mode$ DamageDealtOnce | CombatDamage$ True | PlayerTurn$ True | ValidSource$ Creature.YouCtrl | "
+        "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"odd", "Name:Test Odd Watch\nManaCost:2\nTypes:Artifact\n"
+        "T:Mode$ DamageDealtOnce | CombatDamage$ True | Bogus$ True | ValidSource$ Creature.YouCtrl | "
+        "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 /// Real Forge scripts (FORGE_CARDSFOLDER), Mode$ DamageDealtOnce.
-const char *kRealCards[] = {"e/exalted_angel.txt", "n/noble_purpose.txt", "q/quilled_greatwurm.txt"};
+const char *kRealCards[] = {"e/exalted_angel.txt", "n/noble_purpose.txt"};
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Exalted Angel", "Noble Purpose", "Quilled Greatwurm", "Test Ogre", "Test Bear"}) {
+         {"Exalted Angel", "Noble Purpose", "Test Turn Watch", "Test Odd Watch", "Test Ogre", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -244,7 +250,7 @@ protected:
                     if (!before.contains(card)) {
                         // The server only knows P/T from the client's card database; tests set it.
                         static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},      {"Exalted Angel", "4/5"},
-                                                                   {"Test Ogre", "4/4"},      {"Quilled Greatwurm", "7/7"}};
+                                                                   {"Test Ogre", "4/4"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
@@ -416,28 +422,38 @@ TEST_F(DamageDealtOnceTest, UndoRemovesTheOffersAndRestoresLife)
 
 TEST_F(DamageDealtOnceTest, PlayerTurnOnlyOffersOnYourOwnTurn)
 {
-    NEED_FORGE();
     startGame();
-    place(players[0], "Quilled Greatwurm", ZoneNames::TABLE);
-    Server_Card *wurm = place(players[1], "Quilled Greatwurm", ZoneNames::TABLE);
+    place(players[0], "Test Turn Watch", ZoneNames::TABLE);
+    place(players[1], "Test Turn Watch", ZoneNames::TABLE);
+    Server_Card *blocker = place(players[1], "Test Ogre", ZoneNames::TABLE);
     game->setActivePhase(kDeclareAttackers);
-    Server_Card *ogre = attack("Test Ogre");
-    toDamage(ogre, wurm);
+    Server_Card *bear = attack("Test Bear");
+    toDamage(bear, blocker);
     ASSERT_EQ(deal(), Response::RespOk);
-    // The ogre is player 0's creature on player 0's turn: the first wurm offers. Player 1's blocker dealt damage on
-    // a turn that is not theirs: no offer for the second wurm.
+    // Both creatures dealt combat damage on player 0's turn: only player 0's watcher offers.
     EXPECT_EQ(offers(players[0]).size(), 1);
     EXPECT_TRUE(offers(players[1]).isEmpty());
 }
 
-TEST_F(DamageDealtOnceTest, AutomationOffOffersNothing)
+TEST_F(DamageDealtOnceTest, UnknownParamsStayManual)
 {
-    NEED_FORGE();
-    startGame(false);
-    place(players[0], "Noble Purpose", ZoneNames::TABLE);
+    startGame();
+    place(players[0], "Test Odd Watch", ZoneNames::TABLE);
     game->setActivePhase(kDeclareAttackers);
     attack("Test Ogre");
     toDamage();
-    deal();
+    ASSERT_EQ(deal(), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
+
+TEST_F(DamageDealtOnceTest, AutomationOffOffersNothing)
+{
+    startGame(false);
+    place(players[0], "Test Turn Watch", ZoneNames::TABLE);
+    place(players[0], "Test Ogre", ZoneNames::TABLE);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+    EXPECT_NE(deal(), Response::RespOk) << "combat damage is not automated";
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+} // namespace
