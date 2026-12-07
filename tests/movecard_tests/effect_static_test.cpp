@@ -805,6 +805,7 @@ TEST_F(EffectStaticTest, MayPlaySupportCheckReadsRealForgeCards)
         {"Free", "Mode$ Continuous | MayPlay$ True | MayPlayWithoutManaCost$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile"},
         {"Alt", "Mode$ Continuous | MayPlay$ True | MayPlayAltManaCost$ 1 | Affected$ Card.IsRemembered | AffectedZone$ Exile"},
         {"All", "Mode$ Continuous | MayPlay$ True | Affected$ Card.YouOwn | AffectedZone$ Graveyard"},
+        {"Gated", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | IsPresent$ Creature.YouCtrl"},
     };
     auto link = [&](const char *name) {
         return EffectStaticSpec::parse(
@@ -814,6 +815,9 @@ TEST_F(EffectStaticTest, MayPlaySupportCheckReadsRealForgeCards)
     EXPECT_TRUE(link("Free").supported()) << link("Free").reasons.join(",").toStdString();
     EXPECT_TRUE(link("Alt").supported()) << link("Alt").reasons.join(",").toStdString();
     EXPECT_TRUE(link("All").reasons.contains("static:MayPlay:not-remembered"));
+    // A stored grant is not re-judged against the board, so a gated effect permission stays manual.
+    EXPECT_FALSE(link("Gated").supported());
+    EXPECT_TRUE(link("Gated").reasons.contains("static:MayPlay:effect-condition"));
 }
 
 TEST_F(EffectStaticTest, ImpulseThisTurnGrantsAdvisoryPermissionsThatEndWithTheTurnAndUndoTakesBack)
