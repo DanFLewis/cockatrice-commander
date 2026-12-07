@@ -279,6 +279,8 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
     QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
     subject.remove(QStringLiteral("+inZoneBattlefield"));
     subject.remove(QStringLiteral(".inZoneBattlefield"));
+    // REPLACE-QW: commander-rules games have no teams, so "your team" is you (Pir, Imaginative Rascal).
+    subject.replace(QStringLiteral("YourTeamCtrl"), QStringLiteral("YouCtrl"));
     out.validCard = ValidSelector::parse(subject);
     if (!out.validCard.isSupported()) {
         return false;
