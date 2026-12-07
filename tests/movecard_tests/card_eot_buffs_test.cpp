@@ -135,7 +135,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Giant", "Test Giant", "Test Gust", "Test Overrun", "Test Shrivel", "Test Crown",
-                             "Test Vigil", "Test Warding", "Test Bear", "Test Bear", "Test Bear", "Test Banner", "Test Ogre", "Demonic Dread", "About Face", "Chilling Grasp"}) {
+                             "Test Vigil", "Test Warding", "Test Bear", "Test Bear", "Test Bear", "Test Banner", "Test Ogre", "Demonic Dread", "About Face", "About Face", "Chilling Grasp", "Chilling Grasp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
