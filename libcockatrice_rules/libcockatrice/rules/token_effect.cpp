@@ -138,12 +138,13 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                     bool attachesToken = false;
                     if (link.api == QLatin1String("Attach") && !link.has(QStringLiteral("ValidTgts")) &&
                         !link.has(QStringLiteral("Optional")) && !link.has(QStringLiteral("Choices")) &&
-                        !link.has(QStringLiteral("ConditionDefined")) && !link.has(QStringLiteral("ConditionPresent")) &&
-                        !link.has(QStringLiteral("Move"))) {
+                        !link.has(QStringLiteral("ConditionDefined")) &&
+                        !link.has(QStringLiteral("ConditionPresent")) && !link.has(QStringLiteral("Move"))) {
                         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
                         const QString object = link.param(QStringLiteral("Object"), QStringLiteral("Self")).trimmed();
-                        attachesToken = (defined == QLatin1String("Remembered") && object != QLatin1String("Remembered")) ||
-                                        (object == QLatin1String("Remembered") && defined != QLatin1String("Remembered"));
+                        attachesToken =
+                            (defined == QLatin1String("Remembered") && object != QLatin1String("Remembered")) ||
+                            (object == QLatin1String("Remembered") && defined != QLatin1String("Remembered"));
                         if (attachesToken) {
                             effect.attachesRemembered = true;
                         }

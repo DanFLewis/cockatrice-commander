@@ -131,7 +131,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Wicked Spell", "Test Optional Role", "Test Land Role", "Test Troll", "Test Bear",
-                                    "Test Monster Spell", "Test Hammer", "Test Squire"}) {
+                             "Test Monster Spell", "Test Hammer", "Test Squire"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -167,8 +167,10 @@ protected:
                                                          "AddPower$ 1 | AddToughness$ 1\n")
                                               .arg(QString::fromLatin1(role)));
         }
-        server.library.addTokenScript("tok_soldier", "Name:Soldier\nManaCost:no cost\nTypes:Creature Soldier\nPT:1/1\n");
-        server.library.addTokenScript("tok_shield", "Name:Shield\nManaCost:no cost\nTypes:Artifact Equipment\nK:Equip:1\n");
+        server.library.addTokenScript("tok_soldier",
+                                      "Name:Soldier\nManaCost:no cost\nTypes:Creature Soldier\nPT:1/1\n");
+        server.library.addTokenScript("tok_shield",
+                                      "Name:Shield\nManaCost:no cost\nTypes:Artifact Equipment\nK:Equip:1\n");
         server.library.addTokenScript("role_land", "Name:Land Role\nManaCost:no cost\nTypes:Enchantment Aura Role\n"
                                                    "K:Enchant:Land\n");
         for (int i = 0; i < 3; ++i) {
@@ -458,7 +460,8 @@ TEST_F(TokenAttachedTest, ASecondRoleFromTheSamePlayerReplacesTheOlderOneAndUndo
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     ASSERT_EQ(roles(players[0]).size(), 1);
-    EXPECT_EQ(roles(players[0]).first()->getTokenScript(), QStringLiteral("role_wicked")) << "undo makes the old Role again";
+    EXPECT_EQ(roles(players[0]).first()->getTokenScript(), QStringLiteral("role_wicked"))
+        << "undo makes the old Role again";
     EXPECT_EQ(roles(players[0]).first()->getParentCard(), bear);
     EXPECT_EQ(bear->getAttachedCards().size(), 1);
 }

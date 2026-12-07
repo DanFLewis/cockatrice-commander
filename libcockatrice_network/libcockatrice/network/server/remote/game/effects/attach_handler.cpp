@@ -317,9 +317,9 @@ QString cantAttachRefusal(Server_Game *game,
 
 /// TOKEN-TAIL: `DB$ Attach` after a `RememberTokens$` Token link. The token does not exist while the chain is planned,
 /// so the step finds it when it runs: the one token the nearest earlier CreateTokens step of this resolve made. Either
-/// the fixed permanent goes onto the token (`Defined$ Remembered`, the Equipment or Aura is `Object$`) or the token goes
-/// onto the fixed permanent (`Object$ Remembered`). Anything but exactly one token on the battlefield, or an attach the
-/// rules forbid, does nothing. The attach itself is an EquipEffect, so its undo is the equip undo.
+/// the fixed permanent goes onto the token (`Defined$ Remembered`, the Equipment or Aura is `Object$`) or the token
+/// goes onto the fixed permanent (`Object$ Remembered`). Anything but exactly one token on the battlefield, or an
+/// attach the rules forbid, does nothing. The attach itself is an EquipEffect, so its undo is the equip undo.
 class TokenLaterAttachEffect : public PlannedEffect
 {
 public:
@@ -358,10 +358,12 @@ public:
         }
         const bool hostYours = fixedController == tokenOwner;
         if (!attachRefusal(*library, attacher, host, hostYours).isEmpty() ||
-            !protectionRefusal(*library, host, attacher).isEmpty() || !cantAttachRefusal(game, *library, attacher, host).isEmpty()) {
+            !protectionRefusal(*library, host, attacher).isEmpty() ||
+            !cantAttachRefusal(game, *library, attacher, host).isEmpty()) {
             return;
         }
-        EquipEffect(fixedIsHost ? tokenOwner : fixedController, attacher, host, fixedIsHost ? fixedController : tokenOwner)
+        EquipEffect(fixedIsHost ? tokenOwner : fixedController, attacher, host,
+                    fixedIsHost ? fixedController : tokenOwner)
             .execute(ges, undoSteps);
     }
 
@@ -614,8 +616,9 @@ public:
         const bool tokenIsHost = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered");
         const bool tokenIsObject = link.param(QStringLiteral("Object")).trimmed() == QLatin1String("Remembered");
         if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty() && (tokenIsHost || tokenIsObject)) {
-            if (ctx.remembered->pendingTokenGroups.size() != 1 || !ctx.remembered->cards.isEmpty() || tokenIsHost == tokenIsObject ||
-                link.has(QStringLiteral("ValidTgts")) || link.has(QStringLiteral("Choices"))) {
+            if (ctx.remembered->pendingTokenGroups.size() != 1 || !ctx.remembered->cards.isEmpty() ||
+                tokenIsHost == tokenIsObject || link.has(QStringLiteral("ValidTgts")) ||
+                link.has(QStringLiteral("Choices"))) {
                 return QStringLiteral("this attaches tokens made earlier in this resolve; attach by hand");
             }
             QList<EffectTarget> fixedCards;
@@ -857,7 +860,9 @@ public:
 class OlderRoleLeavesEffect : public PlannedEffect
 {
 public:
-    OlderRoleLeavesEffect(Server_Card *_role, Server_Player *_controller) : role(_role), controller(_controller) {}
+    OlderRoleLeavesEffect(Server_Card *_role, Server_Player *_controller) : role(_role), controller(_controller)
+    {
+    }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {

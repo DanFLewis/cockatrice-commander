@@ -1102,7 +1102,8 @@ TEST(TokenEffectParse, EndStepAndRememberedTokens)
     const TokenEffect attach = parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Attach");
     EXPECT_TRUE(attach.unsupported.isEmpty());
     EXPECT_TRUE(attach.attachesRemembered);
-    EXPECT_TRUE(parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ AttachTo").unsupported.isEmpty());
+    EXPECT_TRUE(
+        parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ AttachTo").unsupported.isEmpty());
     EXPECT_EQ(parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ AttachOptional").unsupported,
               QStringList{"token-param:RememberTokens"});
     EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Hand | Cost$ 1").unsupported.isEmpty());
