@@ -148,6 +148,29 @@ rules::ManaPool unlessPayment(const rules::Cost &cost, const rules::ManaPool &po
     return {};
 }
 
+/// UNLESS-VARIABLE-MANA: what the payer owes for @p unless, with the text the prompt shows. A literal cost is
+/// @p literalText as written; a variable one is the generic mana its SVar works out to now. Returns false when that
+/// amount can't be known (a manual cast that charged no X). @p free is set when the amount is zero or less: nothing
+/// is owed, so the payer has paid.
+bool unlessOwed(const rules::UnlessSpec &unless, const QString &literalText, const EffectPlanContext &ctx,
+                rules::Cost &cost, QString &text, bool &free)
+{
+    free = false;
+    if (!unless.variable) {
+        cost = unless.cost;
+        text = literalText;
+        return true;
+    }
+    int amount = 0;
+    if (!effectsupport::evalAmount(unless.amountText, ctx, &amount)) {
+        return false;
+    }
+    free = amount <= 0;
+    cost = rules::Cost::parse(QString::number(qMax(0, amount)));
+    text = QStringLiteral("{%1}").arg(qMax(0, amount));
+    return true;
+}
+
 using resolvearms::Target;
 
 bool isIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -1570,7 +1593,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             rules::ScriptAbility toRun = link;
-            const rules::UnlessSpec unless = rules::UnlessSpec::parse(link);
+            const rules::UnlessSpec unless = rules::UnlessSpec::parse(link, &face.svars);
             // UnlessPayer$ TargetedController (COUNTER-UNLESS) is asked once the targets are read, further down.
             if (run && linkCheck.isEmpty() && unless.isSupported() && unless.payer != rules::UnlessSpec::Payer::Targeted) {
                 // UnlessCost$ (PROMPT-S6): the payer may pay; the effect then does not happen (UnlessSwitched$: it
@@ -1583,7 +1606,30 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 bool paid = false;
                 if (payer && !payer->getConceded()) {
-                    const QString costText = link.param(QStringLiteral("UnlessCost")).trimmed();
+                    // UNLESS-VARIABLE-MANA: `UnlessCost$ X` is worked out now, from the spell as it was cast.
+                    EffectPlanContext unlessContext;
+                    unlessContext.game = game;
+                    unlessContext.caster = caster;
+                    unlessContext.library = &library;
+                    unlessContext.spell = card;
+                    unlessContext.svars = &face.svars;
+                    unlessContext.sourcePermanent = sourcePermanent;
+                    unlessContext.triggeredCard =
+                        card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventCard() : nullptr;
+                    unlessContext.triggeredSpell =
+                        card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSpell() : nullptr;
+                    unlessContext.players = players;
+                    rules::Cost owedCost;
+                    QString costText;
+                    bool owedFree = false;
+                    if (!unlessOwed(unless, link.param(QStringLiteral("UnlessCost")).trimmed(), unlessContext, owedCost,
+                                    costText, owedFree)) {
+                        halted = true;
+                        prompts.refusal = QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); "
+                                                         "resolve it by hand")
+                                              .arg(link.param(QStringLiteral("UnlessCost")).trimmed());
+                        return;
+                    }
                     PromptSpec spec;
                     spec.kind = PromptSpec::UnlessPay;
                     spec.responderId = payer->getPlayerId();
@@ -1592,16 +1638,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                     : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
                     spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
                                     {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
-                    if (!ask(spec, keys)) {
+                    if (owedFree) {
+                        keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
+                    } else if (!ask(spec, keys)) {
                         return;
                     }
                     paid = keys.first() == QLatin1String("pay");
-                    if (paid) {
+                    if (paid && !owedFree) {
                         if (!unlessPoolLeft.contains(payer->getPlayerId())) {
                             unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
                         }
                         rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
-                        const rules::ManaPool spend = unlessPayment(unless.cost, pool);
+                        const rules::ManaPool spend = unlessPayment(owedCost, pool);
                         if (!spend.isEmpty()) {
                             for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
                                 pool.at(i) -= spend.at(i);
@@ -2009,7 +2057,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             break;
         }
         const rules::ScriptAbility withUnless = supportedLinks.at(index);
-        const rules::UnlessSpec unless = rules::UnlessSpec::parse(withUnless);
+        const rules::UnlessSpec unless = rules::UnlessSpec::parse(withUnless, &face.svars);
         if (!unless.isSupported() || unless.payer != rules::UnlessSpec::Payer::Targeted) {
             continue;
         }
@@ -2028,7 +2076,27 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         bool paid = false;
         if (!payer->getConceded()) {
-            const QString costText = withUnless.param(QStringLiteral("UnlessCost")).trimmed();
+            EffectPlanContext unlessContext;
+            unlessContext.game = game;
+            unlessContext.caster = caster;
+            unlessContext.library = &library;
+            unlessContext.spell = card;
+            unlessContext.svars = &face.svars;
+            unlessContext.sourcePermanent = sourcePermanent;
+            unlessContext.triggeredCard = card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventCard() : nullptr;
+            unlessContext.triggeredSpell = card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSpell() : nullptr;
+            unlessContext.players = players;
+            unlessContext.targetPlayer = paidFor.player;
+            unlessContext.targetCard = paidFor.card;
+            unlessContext.targetController = paidFor.controller;
+            rules::Cost owedCost;
+            QString costText;
+            bool owedFree = false;
+            if (!unlessOwed(unless, withUnless.param(QStringLiteral("UnlessCost")).trimmed(), unlessContext, owedCost,
+                            costText, owedFree)) {
+                return QStringLiteral("can't work out what the payer owes (UnlessCost$ %1); resolve it by hand")
+                    .arg(withUnless.param(QStringLiteral("UnlessCost")).trimmed());
+            }
             const QString what = paidFor.card ? nameOf(paidFor.card) : payer->getPlayerName();
             PromptSpec spec;
             spec.kind = PromptSpec::UnlessPay;
@@ -2044,16 +2112,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
                             {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
             QStringList keys;
-            if (!ask(spec, keys)) {
+            if (owedFree) {
+                keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
+            } else if (!ask(spec, keys)) {
                 return prompts.refusal; // empty when cursor->needed holds the question to ask
             }
             paid = keys.first() == QLatin1String("pay");
-            if (paid) {
+            if (paid && !owedFree) {
                 if (!unlessPoolLeft.contains(payer->getPlayerId())) {
                     unlessPoolLeft.insert(payer->getPlayerId(), CostPayer::poolOf(payer));
                 }
                 rules::ManaPool &pool = unlessPoolLeft[payer->getPlayerId()];
-                const rules::ManaPool spend = unlessPayment(unless.cost, pool);
+                const rules::ManaPool spend = unlessPayment(owedCost, pool);
                 if (!spend.isEmpty()) {
                     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
                         pool.at(i) -= spend.at(i);
