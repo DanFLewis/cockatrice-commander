@@ -144,11 +144,6 @@ TEST(ForgeCoverage, Report)
                 }
             }
             const FaceSupport support = checkSupport(face);
-            if (dump.isOpen() && !support.vetoReasons.isEmpty()) { // FORGE_COVERAGE_DUMP: one line per vetoed face
-                QStringList rs = support.vetoReasons;
-                rs.sort();
-                dump.write((face.name + QChar(9) + rs.join(QLatin1Char(',')) + QChar(10)).toUtf8());
-            }
             vetoed += support.vetoed ? 1 : 0;
             vetoedOnlyByReplacement += support.vetoedByReplacement && !support.vetoedByStatic ? 1 : 0;
             if (!face.replacements.isEmpty()) {
@@ -287,6 +282,11 @@ TEST(ForgeCoverage, Report)
             }
             for (const QString &r : seen) {
                 reasons[r]++;
+            }
+            if (dump.isOpen() && !seen.isEmpty()) { // FORGE_COVERAGE_DUMP: one line per face, every blocking reason
+                QStringList all(seen.cbegin(), seen.cend());
+                all.sort();
+                dump.write((face.name + QChar(9) + all.join(QLatin1Char(',')) + QChar(10)).toUtf8());
             }
             if (seen.size() == 1) {
                 const QString only = *seen.cbegin();

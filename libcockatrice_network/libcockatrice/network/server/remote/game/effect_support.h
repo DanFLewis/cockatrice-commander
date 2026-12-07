@@ -164,7 +164,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
 /// REPL-S4: damage of @p amount is about to be dealt to @p card on @p controller's battlefield. Uses up the card's
 /// prevention shields (PreventDamage) against it, records one undo step per shield touched in @p record, tells the
 /// players (DAMAGE_PREVENTED, sent to @p noticePlayerId's view) and returns how much is prevented. Manual damage
-/// never calls this.
+/// never calls this. A null @p card is the shield on the player himself (card id -1).
 int usePreventShields(Server_Game *game,
                       Server_Player *controller,
                       const Server_Card *card,

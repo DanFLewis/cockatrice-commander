@@ -1545,6 +1545,16 @@ QString CombatResolver::deal(Server_Player *dealer,
                 noteDamage(source, controller, victim, target, target->getDamage() - before);
             }
         } else {
+            // A prevention shield on the player stops what it can; nothing is dealt for what is stopped.
+            const int shielded = effectsupport::usePreventShields(game, victim, nullptr, a.amount(), record, ges,
+                                                                  game->getActivePlayer());
+            if (shielded > 0) {
+                preventedTotal += shielded;
+            }
+            if (shielded >= a.amount()) {
+                continue;
+            }
+            dealtAmount = a.amount() - shielded;
             ResolveUndoStep undoStep;
             undoStep.playerId = victim->getPlayerId();
             if (a.poison() || a.commander()) {
@@ -1552,15 +1562,15 @@ QString CombatResolver::deal(Server_Player *dealer,
                 undoStep.kind = ResolveUndoStep::Counter;
                 undoStep.counterId =
                     a.poison() ? victim->getPoisonCounterId() : victim->getCommanderDamageCounterId(source);
-                undoStep.delta = a.amount();
-                if (!victim->changeCounter(undoStep.counterId, a.amount(), ges)) {
+                undoStep.delta = dealtAmount;
+                if (!victim->changeCounter(undoStep.counterId, dealtAmount, ges)) {
                     continue;
                 }
             } else {
-                mutators::changeLife(victim, ges, -a.amount(), &undoStep);
+                mutators::changeLife(victim, ges, -dealtAmount, &undoStep);
             }
             record.steps.append(undoStep);
-            noteDamage(source, controller, victim, nullptr, a.amount());
+            noteDamage(source, controller, victim, nullptr, dealtAmount);
         }
         if (a.lifelink()) {
             ResolveUndoStep gain;

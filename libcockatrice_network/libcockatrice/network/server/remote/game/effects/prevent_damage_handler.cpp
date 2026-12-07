@@ -3,8 +3,8 @@
 // A prevention shield is an until-end-of-turn buff (EndOfTurnBuff::preventAmount) on one permanent, cleared by the
 // turn-ended hook with the other buffs. The resolver's damage steps and the combat damage deal use it up
 // (effectsupport::usePreventShields): the next that much damage dealt to the permanent is not dealt. This handler grants
-// the shield and undoes both that grant and a use. Shields on players are not modelled (the support check refuses
-// them), and manual damage never passes through a shield.
+// the shield and undoes both that grant and a use. A shield on a player is keyed with card id -1 (the resolver's player damage steps and combat
+// damage to a player use it too); manual damage never passes through a shield.
 
 #include "../effect_handler.h"
 #include "../server_card.h"
@@ -39,7 +39,7 @@ public:
     {
         EndOfTurnBuff shield;
         shield.targetPlayerId = controller->getPlayerId();
-        shield.targetCardId = card->getId();
+        shield.targetCardId = card ? card->getId() : -1;
         shield.sourceName = sourceName;
         shield.preventAmount = amount;
         game->addEotBuffs({shield});
@@ -79,11 +79,17 @@ public:
         Server_Card *card = nullptr;
         Server_AbstractPlayer *controller = nullptr;
         if (link.has(QStringLiteral("ValidTgts"))) {
-            if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
+            if (ctx.targeted && !ctx.targetCard && ctx.targetPlayer) {
+                // A player target: the shield is keyed to the player with card id -1.
+                card = nullptr;
+                controller = ctx.targetPlayer;
+            } else if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target; prevent the damage by hand");
             }
-            card = ctx.targetCard;
-            controller = ctx.targetController;
+            else {
+                card = ctx.targetCard;
+                controller = ctx.targetController;
+            }
         } else {
             card = ctx.sourcePermanent;
             if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
@@ -91,8 +97,8 @@ public:
             }
             controller = card->getZone()->getPlayer();
         }
-        if (!controller || (ctx.isLeaving && ctx.isLeaving(card))) {
-            return QStringLiteral("%1 is leaving the battlefield; prevent the damage by hand").arg(nameOf(card));
+        if (!controller || (card && ctx.isLeaving && ctx.isLeaving(card))) {
+            return QStringLiteral("%1 is leaving the battlefield; prevent the damage by hand").arg(card ? nameOf(card) : QString());
         }
         const QString text = link.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
         bool ok = false;

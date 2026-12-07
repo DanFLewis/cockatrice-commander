@@ -850,6 +850,7 @@ int usePreventShields(Server_Game *game,
                       int noticePlayerId)
 {
     const int playerId = controller->getPlayerId();
+    const int cardId = card ? card->getId() : -1; // no card: a shield on the player
     int remaining = amount;
     QStringList sources;
     const QList<EndOfTurnBuff> buffs = game->getEotBuffs();
@@ -857,7 +858,7 @@ int usePreventShields(Server_Game *game,
         if (remaining <= 0) {
             break;
         }
-        if (buff.preventAmount <= 0 || buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
+        if (buff.preventAmount <= 0 || buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
             continue;
         }
         const int taken = qMin(remaining, buff.preventAmount);
@@ -873,7 +874,7 @@ int usePreventShields(Server_Game *game,
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = QStringLiteral("PreventDamage");
         undoStep.playerId = playerId;
-        undoStep.cardId = card->getId();
+        undoStep.cardId = cardId;
         undoStep.delta = left; // what the shield had left; the step's buff is the shield as it was
         undoStep.addedBuffs = {buff};
         record.steps.append(undoStep);
@@ -885,8 +886,8 @@ int usePreventShields(Server_Game *game,
     if (prevented > 0) {
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::DAMAGE_PREVENTED);
-        notice.set_card_id(card->getId());
-        notice.set_card_name(card->getName().toStdString());
+        notice.set_card_id(cardId);
+        notice.set_card_name(card ? card->getName().toStdString() : controller->getPlayerName().toStdString());
         notice.set_value(prevented);
         notice.set_reason(sources.join(QStringLiteral(", ")).toStdString());
         ges.enqueueGameEvent(notice, noticePlayerId);
