@@ -73,4 +73,24 @@ struct GrantedManaSet
  */
 GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
+/// A trigger grant a static gives a permanent right now (CONT-ADDTRIGGER): the SVars of @c face name the trigger
+/// lines, and the offer is made in the grantor's name, as for an Animate-granted trigger.
+struct GrantedTriggerSet
+{
+    struct Line
+    {
+        const Server_Card *grantor = nullptr;
+        const rules::CardFace *face = nullptr;
+        QStringList svars; ///< the AddTrigger$ names, in script order
+    };
+    QList<Line> lines;
+};
+
+/**
+ * Triggers granted to @p card by `AddTrigger$` statics on the live board. Derived on every call, never stored: the
+ * trigger exists exactly as long as the static is on and @p card is in its affected set. Only grants
+ * `AbilityGrant::triggerOnly` accepts are read; a line whose gate or selector can't be decided grants nothing.
+ */
+GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
 #endif
