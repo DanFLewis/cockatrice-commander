@@ -14,6 +14,7 @@
 #include "../server.h"
 #include "../server_room.h"
 #include "server_card.h"
+#include "server_granted_abilities.h"
 #include "server_gap_recorder.h"
 #include "server_combat.h"
 #include "server_cant_target.h"
@@ -50,6 +51,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
@@ -911,7 +913,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     if (!choice) {
         return QStringLiteral("split card: resolve the half you cast by hand");
     }
-    const rules::CardFace &face = choice.script->faces[choice.face];
+    // CONT-ADDABILITY: a granted ability's line and chain are SVars of the grantor's face, not of the token's own.
+    GrantedAbilityLine grantedLine;
+    if (card->isOfferedAbility() && card->getOfferedAbility() == rules::kGrantedAbilityOffer) {
+        grantedLine = grantedAbilityLineOf(library, card);
+        if (!grantedLine.face || grantedLine.line.kind != QLatin1String("AB")) {
+            return QStringLiteral("the ability this came from is no longer on its card; move it away");
+        }
+    }
+    const rules::CardFace &face = grantedLine.face ? *grantedLine.face : choice.script->faces[choice.face];
     const rules::FaceSupport support = rules::checkSupport(face);
 
     rules::ScriptAbility firstLink;
@@ -924,7 +934,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool conditionLapsed = false; // TRIG-RECHECK: the trigger's intervening-if is false now; it does nothing
     bool wardOffer = false;
     QString wardCost;
-    if (card->isOfferedAbility()) {
+    if (grantedLine.face) {
+        if (const QStringList why = rules::checkAbilityChain(face, grantedLine.line); !why.isEmpty()) {
+            return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
+        }
+        firstLink = grantedLine.line;
+        sourcePermanent = card->getOfferedTriggerSource();
+    } else if (card->isOfferedAbility()) {
         const int index = card->getOfferedAbility();
         // Numbers past the `A:` lines are the Equip keywords (ATT-S3), whose attach does not depend on the rest of the face.
         const bool equipKeyword = index >= face.abilities.size();

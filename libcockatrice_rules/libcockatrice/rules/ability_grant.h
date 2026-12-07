@@ -34,6 +34,9 @@ struct AbilityGrant
     /// CONT-ADDTRIGGER: the grant adds only triggers (AddTrigger$, with at most AddSVar$ beside it), each of which the
     /// trigger path can judge; the server offers them for the affected permanent while the static is on.
     bool triggerOnly = false;
+    /// CONT-ADDABILITY: the grant adds only activated abilities (`AB$`, not mana) the activate path can run for the
+    /// affected permanent: a cost the payer reads, no zone or per-turn limit, a chain the grantor face passes.
+    bool activatedOnly = false;
 
     [[nodiscard]] bool supported() const
     {
@@ -52,6 +55,13 @@ constexpr bool kManaGrantsRun = true;
 
 /// CONT-ADDTRIGGER turns on the second case: a grant whose lines are all triggers (`AbilityGrant::triggerOnly`).
 constexpr bool kTriggerGrantsRun = true;
+
+/// CONT-ADDABILITY turns on the third case: a grant whose lines are all activated abilities (`AbilityGrant::activatedOnly`).
+constexpr bool kActivatedGrantsRun = true;
+
+/// The `Server_Card::offeredAbility` number of an ability token that stands for a granted ability. The token's
+/// `offeredTriggerSvar` is `<grantor face name><SVar>`, which names the line on the grantor's face.
+constexpr int kGrantedAbilityOffer = 92002;
 
 } // namespace rules
 
