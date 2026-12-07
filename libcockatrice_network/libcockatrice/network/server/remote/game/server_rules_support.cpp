@@ -1,6 +1,7 @@
 #include "server_rules_support.h"
 
 #include "server_card.h"
+#include "server_combat.h"
 #include "server_cardzone.h"
 #include "server_game.h"
 #include "server_counter.h"
@@ -183,6 +184,14 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.attachedBy.append(reinterpret_cast<quintptr>(attached)); // identity only, safe after the card is gone
     }
     facts.attacking = card->getAttacking();
+    if (card->getAttacking() && card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
+        // KW-NINJUTSU: `unblocked` reads the combat state; blocked stays set when blockers leave (rule 509.1h).
+        const CombatState &combatState = card->getZone()->getPlayer()->getGame()->getCombat();
+        if (const CombatAttack *attack = combatState.findAttack(card->getZone()->getPlayer()->getPlayerId(), card->getId())) {
+            facts.unblockedKnown = true;
+            facts.unblocked = !attack->blocked && attack->blockers.isEmpty() && combatState.getBlockersConfirmed();
+        }
+    }
     facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
     facts.kicked = card->getTimesKicked() > 0;
     facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked

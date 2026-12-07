@@ -42,6 +42,8 @@ struct CardFacts
     bool attacking = false;
     bool blockingKnown = false; ///< blocking is meaningful; the server's combat state is not visible to factsOf
     bool blocking = false;
+    bool unblockedKnown = false; ///< KW-NINJUTSU: unblocked is meaningful (set from the server's combat state)
+    bool unblocked = false;      ///< an attacking creature no blockers were declared for
     bool tokenKnown = false;    ///< isToken is meaningful
     bool isToken = false;
     /// ALT-S3: `kicked`: the spell was cast with its kicker paid. kickedKnown is false for a card whose cast the server did

@@ -222,6 +222,7 @@ bool CombatState::clear()
     issues_.clear();
     attackOffers_.clear();
     blockOffers_.clear();
+    ninjutsuDefenders_.clear();
     return changed;
 }
 

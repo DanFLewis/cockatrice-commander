@@ -18,6 +18,7 @@
 #include "../effect_support.h"
 #include "../server_cant_target.h"
 #include "../server_card.h"
+#include "../server_combat.h"
 #include "../server_cardzone.h"
 #include "../server_card_effects.h"
 #include "../server_exile_links.h"
@@ -347,6 +348,34 @@ private:
     bool tapped;
     QString counterType;
     int counterAmount;
+};
+
+/// KW-NINJUTSU (`Attacking$ True`): the card that just entered the battlefield joins the combat attacking the defender
+/// of the attacker returned to pay for the ability (rule 508.4, 702.49c). Nothing happens when the defender is unknown
+/// (the combat was reset or the server restarted): the card stays an ordinary permanent and the players fix the board.
+class EnterAttackingEffect : public PlannedEffect
+{
+public:
+    EnterAttackingEffect(Server_Game *_game, Server_Card *_card, Server_Player *_owner, int _tokenId)
+        : game(_game), card(_card), owner(_owner), tokenId(_tokenId)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> & /*undoSteps*/) override
+    {
+        const auto pending = game->getCombat().getNinjutsuDefenders().value(tokenId, {-1, -1});
+        game->getCombat().clearNinjutsuDefender(tokenId);
+        if (pending.first < 0 || !card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+            return;
+        }
+        combat::enterAttacking(game, ges, owner, card, pending.first, pending.second);
+    }
+
+private:
+    Server_Game *game;
+    Server_Card *card;
+    Server_Player *owner;
+    int tokenId;
 };
 
 /// A remembered card (Defined$ Remembered) leaves a graveyard or exile. The card is found by object, not by id: when
@@ -737,6 +766,13 @@ public:
             origin == QLatin1String(ZoneNames::TABLE) && destination == QLatin1String(ZoneNames::EXILE)) {
             return planSelfExile(spec, ctx, out);
         }
+        // KW-NINJUTSU: the source card itself, in its owner's hand, goes to the battlefield (tapped, attacking).
+        if (handSelf && destination == QLatin1String(ZoneNames::TABLE)) {
+            return planSelfFromHand(spec, ctx, destination, out);
+        }
+        if (spec.attacking) {
+            return QStringLiteral("Attacking$ is only resolved for the source card entering from the hand");
+        }
         // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped) instead of an arrow of
         // this link, then move exactly like targeted ones.
         QList<EffectTarget> named;
@@ -948,6 +984,26 @@ private:
 
     /// "Exile this permanent" (no target): the source of the ability or offered trigger. It is remembered, and the
     /// support side only lets this through when the next link returns it transformed.
+    /// KW-NINJUTSU: `Defined$ Self | Origin$ Hand | Destination$ Battlefield` on an ability the card activated from its
+    /// owner's hand. Refused when the card is no longer there (nothing moves).
+    static QString planSelfFromHand(const rules::ZoneMoveSpec &spec,
+                                    const EffectPlanContext &ctx,
+                                    const QString &destination,
+                                    EffectPlan &out)
+    {
+        Server_Card *card = ctx.spell ? ctx.spell->getOfferedTriggerSource() : nullptr;
+        Server_Player *owner = ctx.caster;
+        Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
+        if (destination != QLatin1String(ZoneNames::TABLE) || !card || !hand || hand->getCard(card->getId()) != card) {
+            return QStringLiteral("the card is no longer in your hand; resolve it by hand");
+        }
+        out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, owner, destination, 0, spec.tapped));
+        if (spec.attacking) {
+            out.effects.append(std::make_shared<EnterAttackingEffect>(ctx.game, card, owner, ctx.spell->getId()));
+        }
+        return {};
+    }
+
     static QString planSelfExile(const rules::ZoneMoveSpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
     {
         Server_Card *card = ctx.sourcePermanent;

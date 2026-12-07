@@ -55,6 +55,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("IsCurse"),    QStringLiteral("ActivationZone"), // checked where the ability is activated
             QStringLiteral("SelectPrompt"),
         QStringLiteral("TgtZone"), // checked against Origin by the support check
+        QStringLiteral("ActivationZone"), // where an activated ability may be activated; read by the activation command
     };
 
     auto isTrue = [&](const QString &key, const QString &value, bool &out) {
@@ -91,6 +92,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.rememberTargets);
         } else if (key == QLatin1String("Tapped")) {
             isTrue(key, value, spec.tapped);
+        } else if (key == QLatin1String("Attacking")) {
+            isTrue(key, value, spec.attacking);
         } else if (key == QLatin1String("GainControl")) {
             isTrue(key, value, spec.gainControl);
         } else if (key == QLatin1String("Transformed") && !spec.all) {

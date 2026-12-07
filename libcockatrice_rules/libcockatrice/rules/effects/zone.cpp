@@ -166,7 +166,7 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerC
 QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"Origin", "Destination", "LibraryPosition", "Defined", "Tapped", "RememberChanged",
-                                          "Imprint", "WithCountersType", "WithCountersAmount"};
+                                          "Imprint", "Attacking", "WithCountersType", "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(imprintReasons(ability));
     const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
@@ -176,15 +176,18 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     static const QSet<QString> fromExile = {"Graveyard", "Hand", "Library", "Battlefield"};
     // CHOSEN-STATE: the cards imprinted on the source are usually in exile ("return the exiled card").
     const bool imprinted = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted");
+    const bool self = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self");
     if (imprinted && origin == QLatin1String("Exile")) {
         if (!fromExile.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
     } else if (origin == QLatin1String("Hand")) {
-        // ZONE-COUNTERS: `Defined$ Self` leaves the hand (a suspend-like move: exile with counters on it).
-        static const QSet<QString> fromHand = {"Exile", "Graveyard"};
-        if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") || !fromHand.contains(destination)) {
+        // ZONE-COUNTERS / KW-NINJUTSU: `Defined$ Self` leaves the hand (exile/graveyard with counters, or battlefield).
+        static const QSet<QString> fromHand = {"Exile", "Graveyard", "Battlefield"};
+        if (!self) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.Hand"));
+        } else if (!fromHand.contains(destination)) {
+            reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
     } else if (origin == QLatin1String("Battlefield")) {
         if (!fromBattlefield.contains(destination)) {
@@ -203,6 +206,12 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     if (hasType != ability.has(QStringLiteral("WithCountersAmount")) || (hasType && (!amountOk || amount < 1)) ||
         (hasType && (origin != QLatin1String("Hand") || ability.param(QStringLiteral("WithCountersType")).trimmed().isEmpty()))) {
         reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
+    }
+    const QString attacking = ability.param(QStringLiteral("Attacking"), QStringLiteral("False")).trimmed();
+    if ((attacking != QLatin1String("True") && attacking != QLatin1String("False")) ||
+        (attacking == QLatin1String("True") &&
+         (origin != QLatin1String("Hand") || destination != QLatin1String("Battlefield") || !self))) {
+        reasons.append(QStringLiteral("param:ChangeZone.Attacking"));
     }
     const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();
     if ((tapped != QLatin1String("True") && tapped != QLatin1String("False")) ||

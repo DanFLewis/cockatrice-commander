@@ -1310,6 +1310,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (line.trimmed() != QLatin1String("Convoke")) {
                 entry.reasons.append(QStringLiteral("keyword:Convoke.shape"));
             }
+        } else if (entry.family == QLatin1String("Ninjutsu")) {
+            // KW-NINJUTSU: CardScript::parse expands `Ninjutsu:<cost>` into an activated ChangeZone from the hand, which the
+            // `A:` checks judge. Commander ninjutsu is another family and stays manual.
+            entry.recognised = true;
         } else if (line.trimmed() == QLatin1String("Storm")) {
             // KW-STORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell; the trigger and
             // its SVars are checked as ordinary lines, so the keyword itself is recognised.
