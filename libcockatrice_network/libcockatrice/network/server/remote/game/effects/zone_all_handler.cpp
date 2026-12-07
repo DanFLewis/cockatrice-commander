@@ -4,6 +4,7 @@
 
 #include "../effect_handler.h"
 #include <libcockatrice/rules/gap_report.h>
+#include "../defined_resolver.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_card_effects.h"
@@ -18,6 +19,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -259,11 +261,31 @@ public:
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         QString valid;
+        bool onlyCasterControlled = false;
+        bool useDefined = false;
+        QList<QPair<Server_Player *, Server_Card *>> definedCards;
         bool fromBattlefield = true;
         bool gainControl = false;
         QString destination = ZoneNames::GRAVE;
         if (link.api == QLatin1String("SacrificeAll")) {
             valid = link.param(QStringLiteral("ValidCards"));
+            // Controller$ You: only the caster's own permanents (SACRIFICE-PARAMS; the checker admits no other form).
+            onlyCasterControlled = link.param(QStringLiteral("Controller")).trimmed() == QLatin1String("You");
+            if (link.has(QStringLiteral("Defined"))) {
+                const rules::DefinedSpec defined = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
+                if (!defined.isSupported() || link.has(QStringLiteral("ValidCards"))) {
+                    return QStringLiteral("this SacrificeAll is not resolved by the server yet");
+                }
+                QList<EffectTarget> named;
+                if (const QString reason = definedresolver::resolveCards(defined, ctx, ZoneNames::TABLE, named);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                for (const EffectTarget &each : named) {
+                    definedCards.append({each.controller, each.card});
+                }
+                useDefined = true;
+            }
         } else {
             const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
             destination = zoneNamed(spec.destination);
@@ -281,7 +303,7 @@ public:
             gainControl = spec.gainControl;
             valid = spec.changeType;
         }
-        const rules::ValidSelector selector = rules::ValidSelector::parse(valid, true);
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid, true);
         // VALID-SELECTOR-EXT: cmcLEX style tests read X from the ability's SVar.
         std::optional<int> selectorX;
         if (selector.usesX()) {
@@ -298,9 +320,25 @@ public:
         int omitted = 0;
         int auras = 0;
         const QList<Server_Player *> scanned = playerTargeted ? QList<Server_Player *>{ctx.targetPlayer} : ctx.players;
-        for (Server_Player *p : scanned) {
-            Server_CardZone *zone = p->getZones().value(fromBattlefield ? ZoneNames::TABLE : ZoneNames::GRAVE);
-            for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+        // Every (holder, card) the link looks at: the Defined$ cards, else each card of the scanned zones.
+        QList<QPair<Server_Player *, Server_Card *>> pool;
+        if (useDefined) {
+            pool = definedCards;
+        } else {
+            for (Server_Player *p : scanned) {
+                Server_CardZone *zone = p->getZones().value(fromBattlefield ? ZoneNames::TABLE : ZoneNames::GRAVE);
+                for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    pool.append({p, card});
+                }
+            }
+        }
+        for (const auto &entry : pool) {
+            Server_Player *p = entry.first;
+            Server_Card *card = entry.second;
+            {
+                if (onlyCasterControlled && p != ctx.caster) {
+                    continue;
+                }
                 if (!serverrules::exists(card)) {
                     continue; // PHASING: it does not exist
                 }
@@ -312,7 +350,7 @@ public:
                     facts.youOwn = p == ctx.caster;
                 }
                 facts.xValue = selectorX;
-                const rules::Match m = selector.matches(facts);
+                const rules::Match m = useDefined ? rules::Match::Yes : selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
                 }

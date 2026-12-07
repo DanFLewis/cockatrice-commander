@@ -2,6 +2,7 @@
 // network library.
 
 #include "../count_expr.h"
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
@@ -78,14 +79,36 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     return reasons;
 }
 
-/// SacrificeAll: every permanent matching ValidCards$ goes to its owner's graveyard. Controller$, Defined$ and
-/// the rest keep the link manual.
+/// SacrificeAll: every permanent matching ValidCards$, or the cards Defined$ names (Self, Enchanted, Equipped), goes
+/// to its owner's graveyard. Controller$ You keeps only the caster's own permanents. Defined$ with ValidCards$, other
+/// Defined$ / Controller$ forms and targets keep the link manual.
 QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidCards"};
+    static const QSet<QString> allowed = {"ValidCards", "Defined", "Controller"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    if (!ability.has(QStringLiteral("ValidCards"))) {
+    const bool hasValid = ability.has(QStringLiteral("ValidCards"));
+    const bool hasDefined = ability.has(QStringLiteral("Defined"));
+    if (!hasValid && !hasDefined) {
         reasons.append(QStringLiteral("valid:SacrificeAll.nothing-valid"));
+    }
+    if (hasValid && hasDefined) {
+        reasons.append(QStringLiteral("param:SacrificeAll.Defined"));
+    }
+    if (hasDefined && !hasValid) {
+        const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
+        const bool readable = spec.kind == DefinedSpec::Self || spec.kind == DefinedSpec::Enchanted ||
+                              spec.kind == DefinedSpec::Equipped;
+        if (!readable) {
+            // checkLinkParams may already have named it as defined:SacrificeAll.<form>.
+            const QString reason = QStringLiteral("defined:SacrificeAll.") + spec.form;
+            if (!reasons.contains(reason)) {
+                reasons.append(reason);
+            }
+        }
+    }
+    if (ability.has(QStringLiteral("Controller")) &&
+        ability.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")) {
+        reasons.append(QStringLiteral("param:SacrificeAll.Controller"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:SacrificeAll"));
