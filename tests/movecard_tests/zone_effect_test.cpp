@@ -502,9 +502,13 @@ TEST_F(ZoneEffectTest, TgtZoneMatchingOriginIsAutomated)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature | TgtZone$ Battlefield")),
               QStringList{});
-    // A target in a zone the targeting path doesn't list (the stack), or one that differs from the origin, stays manual.
+    // I009-STACK: Stack is now supported alongside Battlefield and Graveyard.
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ ChangeZone | Origin$ Stack | Destination$ Hand | ValidTgts$ Card | TgtZone$ Stack")),
+              QStringList{});
+    // A target in a zone the targeting path doesn't list (exile), or one that differs from the origin, stays manual.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                     "DB$ ChangeZone | Origin$ Stack | Destination$ Hand | ValidTgts$ Card | TgtZone$ Stack")).isEmpty());
+                     "DB$ ChangeZone | Origin$ Exile | Destination$ Hand | ValidTgts$ Card | TgtZone$ Exile")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
                      "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Card | TgtZone$ Graveyard")).isEmpty());
 }

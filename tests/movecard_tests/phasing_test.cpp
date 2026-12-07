@@ -339,7 +339,7 @@ TEST_F(PhasingTest, TargetsPhaseOutWithAttachmentsAndUndo)
     Server_Card *cloak = put(players[1], "Test Cloak", ZoneNames::TABLE);
     cloak->setParentCard(bear);
     bear->setTapped(true);
-    bear->setCounter(100, 2);
+    ASSERT_TRUE(bear->setCounter(100, 2));
     Server_Card *mist = put(players[0], "Test Mist", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], mist, bear), Response::RespOk);
     GameEventStorage ges;

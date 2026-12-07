@@ -261,10 +261,16 @@ protected:
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = to->getCards();
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
+                for (Server_Card *card : to->getCards()) {
+                    if (!before.contains(card)) {
+                        return card;
+                    }
+                }
                 return to->getCards().last();
             }
         }
@@ -460,13 +466,15 @@ TEST_F(EffectStaticTest, ReplacementAndMultiStaticSupportCheck)
         {"Turn", "Event$ DamageDone | Prevent$ True | PlayerTurn$ True | ValidTarget$ Creature.YouCtrl"},
         {"Next", "Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Shield | PreventionEffect$ True"},
         {"Color", "Event$ DamageDone | Prevent$ True | ValidSource$ Card.Red"},
+        {"OddProp", "Event$ DamageDone | Prevent$ True | ValidSource$ Card.nonPurple"},
     };
     auto parseOdd = [&](const char *text) { return EffectStaticSpec::parse(ScriptAbility::parse(text), odd); };
     EXPECT_TRUE(parseOdd("SP$ Effect | ReplacementEffects$ Fog").supported());
     EXPECT_FALSE(parseOdd("SP$ Effect | ReplacementEffects$ Mine").supported());
     EXPECT_TRUE(parseOdd("SP$ Effect | ReplacementEffects$ Turn").reasons.contains("replacement:prevent:PlayerTurn"));
     EXPECT_FALSE(parseOdd("SP$ Effect | ReplacementEffects$ Next").supported());
-    EXPECT_FALSE(parseOdd("SP$ Effect | ReplacementEffects$ Color").supported());
+    EXPECT_TRUE(parseOdd("SP$ Effect | ReplacementEffects$ Color").supported());
+    EXPECT_FALSE(parseOdd("SP$ Effect | ReplacementEffects$ OddProp").supported());
     EXPECT_FALSE(parse("SP$ Effect | ReplacementEffects$ Missing").supported());
 }
 
