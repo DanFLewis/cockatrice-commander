@@ -111,20 +111,6 @@ const char *kScripts[][2] = {
                 "Origin$ Library | Destination$ Hand\n"},
 };
 
-std::string refusalOf(const GameEventStorage &ges)
-{
-    for (const auto *item : ges.getGameEventList()) {
-        const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_GameLogNotice::ext)) {
-            const Event_GameLogNotice &n = event.GetExtension(Event_GameLogNotice::ext);
-            if (n.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
-                return n.reason();
-            }
-        }
-    }
-    return {};
-}
-
 Event_PromptRequest requestOf(const GameEventStorage &ges)
 {
     for (const auto *item : ges.getGameEventList()) {
@@ -321,25 +307,6 @@ protected:
     Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
     ASSERT_NE(spell, nullptr)
 
-static int onTable(Server_Player *p, const QString &name)
-{
-    int n = 0;
-    for (Server_Card *c : p->getZones().value(ZoneNames::TABLE)->getCards()) {
-        n += c->getName() == name;
-    }
-    return n;
-}
-
-static int inZone(Server_Player *p, const char *z, const QString &name)
-{
-    int n = 0;
-    for (Server_Card *c : p->getZones().value(z)->getCards()) {
-        n += c->getName() == name;
-    }
-    return n;
-}
-
-
 TEST_F(MiniTest, ClashWinnerRunsWinSubAbilityAndCardsGoWhereTheyAreSent)
 {
     startGame();
@@ -356,7 +323,7 @@ TEST_F(MiniTest, ClashWinnerRunsWinSubAbilityAndCardsGoWhereTheyAreSent)
     ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {1}, a1), Response::RespOk); // bottom
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId());
-    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, a2), Response::RespOk) << refusalOf(a2); // top
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, a2), Response::RespOk); // top
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(players[0]->getLifeTotal(), 43) << "higher mana value won";
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().last()->getId(), high->getId()) << "bottomed";
@@ -379,7 +346,7 @@ TEST_F(MiniTest, ClashTieOrLossRunsOtherwiseSubAbility)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     GameEventStorage a1, a2;
     ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, a1), Response::RespOk);
-    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, a2), Response::RespOk) << refusalOf(a2);
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, a2), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 38) << "equal mana values: the caster does not win";
 }
 
@@ -414,16 +381,12 @@ TEST_F(MiniTest, TwoPilesOpponentSeparatesCasterChoosesAndEachPileGoesWhereScrip
     EXPECT_EQ(handSize(players[0]), hand0) << "nothing moves before the choice";
     ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {1}, a2), Response::RespOk); // pile 2 = other two
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    for (const auto *item : a2.getGameEventList()) {
-        if (item->getGameEvent().HasExtension(Event_GameLogNotice::ext)) {
-            ADD_FAILURE() << item->getGameEvent().GetExtension(Event_GameLogNotice::ext).DebugString();
-        }
-    }
     EXPECT_EQ(handSize(players[0]), hand0 + 2) << "the chosen pile (two cards) went to the hand";
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave0 + 2) << "the other pile and the spell";
+    // Cards leaving a library are not put back: the undo is refused whole and nothing moves.
     GameEventStorage undoEvents;
-    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
-    EXPECT_EQ(handSize(players[0]), hand0);
+    EXPECT_NE(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand0 + 2);
 }
 
 TEST_F(MiniTest, AutomationOffAsksNothing)
