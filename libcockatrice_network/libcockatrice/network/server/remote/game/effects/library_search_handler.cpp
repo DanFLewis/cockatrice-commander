@@ -551,6 +551,11 @@ public:
 
 } // namespace
 
+std::shared_ptr<PlannedEffect> effecthandlers::makeShuffleEffect(Server_Player *player)
+{
+    return std::make_shared<ShuffleEffect>(player);
+}
+
 std::shared_ptr<const EffectHandler> effecthandlers::makeShuffleHandler()
 {
     return std::make_shared<ShuffleHandler>();
