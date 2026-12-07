@@ -1174,6 +1174,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (const EtbChooseSpec choose = EtbChooseSpec::parseLine(line, face); choose.present) {
             entry.recognised = true;
             prefixed(choose.unsupported);
+        } else if (entry.family == QLatin1String("Affinity")) {
+            entry.recognised = true;
+            prefixed(CostModifier::fromAffinityKeyword(line).reasons);
         } else if (entry.family == QLatin1String("Devour")) {
             entry.recognised = true;
             const EtbDevour devour = EtbDevour::parse(line);
