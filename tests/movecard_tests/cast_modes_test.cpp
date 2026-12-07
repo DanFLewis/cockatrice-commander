@@ -112,7 +112,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Twin", "Archdruid's Charm", "Akroma's Will"}) {
+    for (const char *name : {"Test Twin", "Archdruid's Charm", "Family Reunion"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -545,7 +545,7 @@ TEST_F(ModesAtCastTest, SecondCharmTakingNoTargetsAndUndoOfTheCast)
     NEED_FORGE();
     startGame();
     GameEventStorage ges;
-    Server_Card *spell = castFromHand(game, players[0], "Akroma's Will", ges);
+    Server_Card *spell = castFromHand(game, players[0], "Family Reunion", ges);
     ASSERT_NE(spell, nullptr);
     const Event_PromptRequest ask = requestOf(ges);
     ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
@@ -568,13 +568,13 @@ TEST_F(ModesAtCastTest, SecondCharmTakingNoTargetsAndUndoOfTheCast)
     ASSERT_EQ(players[0]->moveCard(ret, stack, {&move}, zone(players[0], ZoneNames::HAND), 0, 0), Response::RespOk);
     Server_Card *inHand = nullptr;
     for (Server_Card *card : zone(players[0], ZoneNames::HAND)->getCards()) {
-        inHand = card->getName() == "Akroma's Will" ? card : inHand;
+        inHand = card->getName() == "Family Reunion" ? card : inHand;
     }
     ASSERT_NE(inHand, nullptr);
     EXPECT_FALSE(inHand->getCastModesChosen());
     EXPECT_FALSE(inHand->getAnnotation().contains("Chosen mode"));
     GameEventStorage again;
-    Server_Card *recast = castFromHand(game, players[0], "Akroma's Will", again);
+    Server_Card *recast = castFromHand(game, players[0], "Family Reunion", again);
     ASSERT_NE(recast, nullptr);
     EXPECT_EQ(requestOf(again).prompt().kind(), ServerInfo_Prompt::PICK_MODE);
 }
