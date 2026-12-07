@@ -256,10 +256,16 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
         facts.keywordsKnown = true;
         facts.keywords = face->keywords;
+        for (const QString &keyword : card->getCopyMods().addKeywords) { // ETB-CLONE-MODS
+            if (!facts.keywords.contains(keyword)) {
+                facts.keywords.append(keyword);
+            }
+        }
         if (!facts.powerKnown && card->getPT().isEmpty()) {
             int p = 0;
             int t = 0;
             if (face->basePowerToughness(p, t)) {
+                applyCopyPt(card, p, t);
                 facts.powerKnown = true;
                 facts.power = p;
                 facts.toughness = t;
@@ -269,6 +275,13 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
         }
         facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        for (const QString &type : card->getCopyMods().addTypes) { // ETB-CLONE-MODS: "except it's also an X"
+            for (const QString &word : type.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+                if (!facts.types.contains(word)) {
+                    facts.types.append(word);
+                }
+            }
+        }
         const bool creature = facts.types.contains(QStringLiteral("Creature")) ||
                               facts.types.contains(QStringLiteral("Kindred")) ||
                               facts.types.contains(QStringLiteral("Tribal"));
@@ -383,10 +396,25 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
     return spell;
 }
 
+void applyCopyPt(const Server_Card *card, int &power, int &toughness)
+{
+    const auto &mods = card->getCopyMods();
+    if (mods.setsPower) {
+        power = mods.power;
+    }
+    if (mods.setsToughness) {
+        toughness = mods.toughness;
+    }
+}
+
 bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &power, int &toughness)
 {
     if (const rules::CardFace *face = faceOf(library, card)) {
-        return face->basePowerToughness(power, toughness); // the script wins over the client's value
+        if (!face->basePowerToughness(power, toughness)) { // the script wins over the client's value
+            return false;
+        }
+        applyCopyPt(card, power, toughness);
+        return true;
     }
     return rules::parsePT(card->getBasePT(), power, toughness);
 }

@@ -298,12 +298,26 @@ TEST(EtbReplacementCopyKeyword, LinesAreRecognisedAndJudgedByEtbCopySpec)
     EXPECT_TRUE(s.keywordLines[0].parsed) << s.keywordLines[0].reasons.join(",").toStdString();
     EXPECT_EQ(s.keywordLines[0].family, QStringLiteral("ETBReplacement"));
 
-    // A Clone the server cannot read (AddTypes$) stays recognised but unparsed, with the etbcopy reason.
-    face.svars.insert("DBCopy", "DB$ Clone | Choices$ Creature.Other | AddTypes$ Artifact");
+    // ETB-CLONE-MODS: the copy exceptions AddTypes$, AddKeywords$, SetPower$/SetToughness$ are read.
+    face.svars.insert("DBCopy", "DB$ Clone | Choices$ Creature.Other | AddTypes$ Artifact | AddKeywords$ Haste | SetPower$ 7 | SetToughness$ 7");
     s = checkSupport(face);
-    EXPECT_TRUE(s.keywordLines[0].recognised);
-    EXPECT_FALSE(s.keywordLines[0].parsed);
-    EXPECT_FALSE(s.keywordLines[0].reasons.isEmpty());
+    EXPECT_TRUE(s.keywordLines[0].parsed) << s.keywordLines[0].reasons.join(",").toStdString();
+    const EtbCopySpec mods = EtbCopySpec::parse(face);
+    EXPECT_EQ(mods.clone.addTypes, QStringList({"Artifact"}));
+    EXPECT_EQ(mods.clone.addKeywords, QStringList({"Haste"}));
+    EXPECT_TRUE(mods.clone.setsPower);
+    EXPECT_EQ(mods.clone.setToughness, 7);
+
+    // A Clone the server cannot read (a computed P/T, a rename, a duration) stays recognised but unparsed.
+    for (const char *line : {"DB$ Clone | Choices$ Creature.Other | SetPower$ X", "DB$ Clone | Choices$ Creature.Other | NewName$ Foo",
+                             "DB$ Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn",
+                             "DB$ Clone | Choices$ Creature.Other | AddKeywords$ Crew:3"}) {
+        face.svars.insert("DBCopy", line);
+        s = checkSupport(face);
+        EXPECT_TRUE(s.keywordLines[0].recognised);
+        EXPECT_FALSE(s.keywordLines[0].parsed) << line;
+        EXPECT_FALSE(s.keywordLines[0].reasons.isEmpty());
+    }
 
     // Two copy lines: the server refuses the face (etbcopy:several), so neither line counts as parsed.
     face.svars.insert("DBCopy", "DB$ Clone | Choices$ Creature.Other");
