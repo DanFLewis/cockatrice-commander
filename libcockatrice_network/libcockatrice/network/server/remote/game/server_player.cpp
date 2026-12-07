@@ -708,6 +708,10 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     }
                     if (changed) {
                         why << QStringLiteral("a foretelling cost change applies");
+                        // The server does not price foretelling cost changers: a coverage gap. Too little mana is
+                        // the player's own state, not a gap.
+                        gaplog::recordGap(game, QStringLiteral("refused:foretell-cost"), card->getName(),
+                                          QStringLiteral("foretell"), {}, why.last(), QStringLiteral("activate"));
                     }
                     notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                     notice.set_reason(QStringLiteral("foretold: pay {2} by hand (%1)")
