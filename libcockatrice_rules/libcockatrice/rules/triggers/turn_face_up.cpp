@@ -1,6 +1,7 @@
 // Mode$ TurnFaceUp: a face-down permanent on a battlefield was turned face up (the flip command). ValidCard$ is
-// judged against the permanent as it is face up. The server has no morph or manifest costs: it only sees the flip,
-// so whether turning it up was legal stays the players' business.
+// judged against the permanent as it is face up. The trigger fires on any flip that turns the permanent face up. A
+// flip sent with pay_cost pays the card's turn-face-up cost first (server_morph.cpp); a plain flip pays nothing, so
+// whether turning it up was legal stays the players' business.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
