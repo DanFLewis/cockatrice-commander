@@ -371,3 +371,48 @@ TEST(ExprEval, RealScriptGreatestPowerSVars)
     ASSERT_TRUE(abundance.contains("Z"));
     EXPECT_EQ(eval("Z", abundance, board), 7);
 }
+
+TEST(ExprEval, TriggeredCardCountersAndColors)
+{
+    // Real shape: Bloodtracker-style `TriggeredCard$CardCounters.P1P1`.
+    const QMap<QString, QString> svars = {{"X", "TriggeredCard$CardCounters.P1P1"},
+                                          {"A", "TriggeredCard$CardCounters.ALL"},
+                                          {"N", "TriggeredCard$CardNumColors"}};
+    BoardView board;
+    EXPECT_EQ(eval("X", svars, board), std::nullopt); // no triggered card: manual
+    CardFacts card;
+    card.countersKnown = true;
+    card.counters = {{"P1P1", 3}, {"LORE", 2}};
+    card.colorsKnown = true;
+    card.colors = {"White", "Blue"};
+    board.triggeredCard = card;
+    EXPECT_EQ(eval("X", svars, board), 3);
+    EXPECT_EQ(eval("A", svars, board), 5);
+    EXPECT_EQ(eval("N", svars, board), 2);
+    EXPECT_TRUE(CountExpr::parseAmount("X", svars).usesTriggeredCard());
+    board.triggeredCard->countersKnown = false; // an unnamed counter may be any kind
+    EXPECT_EQ(eval("X", svars, board), std::nullopt);
+}
+
+TEST(ExprEval, TriggeredSpellManaValueAndTargetedPlayerZones)
+{
+    // Bounteous Kirin: X = TriggeredSpellAbility$CardManaCostLKI. Kitsune's Technique: TargetedPlayer$CardsInLibrary/HalfUp.
+    const QMap<QString, QString> svars = {{"X", "TriggeredSpellAbility$CardManaCostLKI"},
+                                          {"L", "TargetedPlayer$CardsInLibrary/HalfUp"},
+                                          {"G", "TargetedPlayer$CardsInGraveyard"}};
+    BoardView board;
+    const CountExpr spell = CountExpr::parseAmount("X", svars);
+    ASSERT_TRUE(spell.isSupported());
+    EXPECT_TRUE(spell.usesTriggeredSpell());
+    EXPECT_EQ(eval("X", svars, board), std::nullopt);
+    CardFacts card;
+    card.cmcKnown = true;
+    card.cmc = 4;
+    board.triggeredCard = card;
+    EXPECT_EQ(eval("X", svars, board), 4);
+    EXPECT_EQ(eval("L", svars, board), std::nullopt);
+    board.targetPlayerLibrary = 33;
+    board.targetPlayerGraveyard = 6;
+    EXPECT_EQ(eval("L", svars, board), 17);
+    EXPECT_EQ(eval("G", svars, board), 6);
+}

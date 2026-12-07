@@ -166,6 +166,8 @@ const char *kScripts[][2] = {
     {"inspiration",
      "Name:Test Inspiration\nManaCost:3 U\nTypes:Instant\n"
      "A:SP$ Draw | NumCards$ 2 | ValidTgts$ Player | SpellDescription$ Target player draws two cards.\n"},
+    {"halfmill", "Name:Test Half Mill\nManaCost:4 U U\nTypes:Instant\n"
+                 "A:SP$ Mill | ValidTgts$ Opponent | NumCards$ X\nSVar:X:TargetedPlayer$CardsInLibrary/HalfUp\n"},
     {"grind", "Name:Test Grind\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | NumCards$ 3 | Defined$ You\n"},
     {"crown", "Name:Test Crown\nManaCost:2 W\nTypes:Sorcery\nA:SP$ BecomeMonarch | Defined$ You\n"},
     {"dare", "Name:Test Dare\nManaCost:2 B\nTypes:Sorcery\nA:SP$ TakeInitiative | Defined$ You\n"},
@@ -468,7 +470,7 @@ std::string makeDeck()
                              "Test Golem", "Test Sword", "Mystery Card", "Test Smite", "Test Banish", "Test Recall",
                              "Test Bury", "Test Tuck", "Test Jab", "Test Ward Bear", "Test Mantle", "Test Maybe",
                              "Test Shroud Bear", "Test Pro Bear", "Test Warded Bear", "Test Cheap Smite", "Test Modal",
-                             "Test Twice", "Test Ember // Test Frost", "Test Churn", "Test Grind", "Test Crown",
+                             "Test Twice", "Test Ember // Test Frost", "Test Churn", "Test Half Mill", "Test Grind", "Test Crown",
                              "Test Dare", "Test Rival", "Test Chill", "Test Thaw", "Test Boon", "Test Pick",
                              "Test Twin Mode", "Test Favor", "Test Bad Favor", "Test Hollow", "Test Blast",
                              "Test Titan", "Test Phoenix", "Test Wisp", "Test Walker", "Test Siege", "Test Leech",
@@ -2405,6 +2407,29 @@ TEST_F(CardEffectsTest, DrawTargetedPlayerDrawsAndUndoPutsTheCardsBack)
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::HAND), handBefore);
     EXPECT_EQ(count(players[1], ZoneNames::DECK), deckBefore);
+}
+
+TEST_F(CardEffectsTest, MillHalfTheTargetedPlayersLibraryRoundedUpAndUndo)
+{
+    // EXPR-AMOUNTS: TargetedPlayer$CardsInLibrary/HalfUp (Kitsune's Technique).
+    startGame();
+    const QList<Server_Card *> deckBefore = zone(players[1], ZoneNames::DECK)->getCards();
+    const int size = deckBefore.size();
+    ASSERT_GE(size, 3);
+    const QString top0 = deckBefore[0]->getName();
+    Server_Card *spell = put(players[0], "Test Half Mill", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), (size + 1) / 2);
+    EXPECT_EQ(count(players[1], ZoneNames::DECK), size - (size + 1) / 2);
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    ASSERT_EQ(zone(players[1], ZoneNames::DECK)->getCards().size(), size);
+    EXPECT_EQ(zone(players[1], ZoneNames::DECK)->getCards()[0]->getName(), top0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Half Mill"), 1);
 }
 
 TEST_F(CardEffectsTest, MillTakesTheTopCardsEvenWhenTheirIdsAreNotZero)
