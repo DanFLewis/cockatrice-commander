@@ -137,6 +137,15 @@ const char *kScripts[][2] = {
      "S:Mode$ CantAttach | ValidCard$ Aura.Other | Target$ Land.EnchantedBy | Description$ Enchanted land "
      "can't be enchanted by other Auras.\n"
      "SVar:NonStackingAttachEffect:True\n"},
+    // The older Forge Aura shape (an `SP$ Attach` line), which the server attaches on resolve; a K:Enchant-only Aura
+    // spell enters unattached and is attached by hand.
+    {"landaura", "Name:Test Land Aura
+ManaCost:G
+Types:Enchantment Aura
+K:Enchant:Land
+"
+                 "A:SP$ Attach | Cost$ G | ValidTgts$ Land | AILogic$ Pump
+"},
     {"bears", "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"brawler", "Name:Goblin Brawler\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
                 "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't be "
@@ -148,7 +157,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse",
                              "Holy Strength", "Bonesplitter", "Isamaru, Hound of Konda", "Amphin Cutthroat",
-                             "Wild Growth", "Forest", "Goblin Brawler", "Consecrate Land"}) {
+                             "Wild Growth", "Forest", "Goblin Brawler", "Consecrate Land", "Test Land Aura"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -389,7 +398,7 @@ TEST_F(AttachNonSpellTest, ACantAttachStaticThatDoesNotCoverTheAttachLetsItGoAhe
 
 TEST_F(AttachNonSpellTest, ConsecrateLandStopsAnotherAuraButNotOnADifferentLand)
 {
-    // CANTATTACH: `ValidCard$ Aura.Other | Target$ Land.EnchantedBy`. Wild Growth can't be cast onto the land
+    // CANTATTACH: `ValidCard$ Aura.Other | Target$ Land.EnchantedBy`. an Aura spell can't be attached to the land
     // Consecrate Land enchants; onto another Forest it resolves, and undo puts it back on the stack.
     startGame();
     Server_Card *consecrated = put(players[0], "Forest", ZoneNames::TABLE);
@@ -405,13 +414,13 @@ TEST_F(AttachNonSpellTest, ConsecrateLandStopsAnotherAuraButNotOnADifferentLand)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdAttachCard(attach, rc, ges), Response::RespOk);
 
-    Server_Card *growth = put(players[0], "Wild Growth", ZoneNames::STACK);
+    Server_Card *growth = put(players[0], "Test Land Aura", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], growth, consecrated), Response::RespOk);
     EXPECT_NE(resolve(players[0], growth), Response::RespOk);
     EXPECT_EQ(growth->getParentCard(), nullptr);
     EXPECT_EQ(consecrated->getAttachedCards().size(), 1);
 
-    Server_Card *second = put(players[0], "Wild Growth", ZoneNames::STACK);
+    Server_Card *second = put(players[0], "Test Land Aura", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], second, plain), Response::RespOk);
     ASSERT_EQ(resolve(players[0], second), Response::RespOk);
     EXPECT_EQ(second->getParentCard(), plain);
