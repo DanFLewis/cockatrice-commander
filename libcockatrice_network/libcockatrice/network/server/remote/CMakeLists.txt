@@ -14,6 +14,7 @@ set(HEADERS
     game/server_turn_hooks.h
     game/server_combat_restrictions.h
     game/server_cast_restrictions.h
+    game/server_cant_target.h
     game/server_cardzone.h
     game/server_counter.h
     game/game_config.h
@@ -106,6 +107,7 @@ add_library(
   game/server_phasing.cpp
   game/server_combat_restrictions.cpp
   game/server_cast_restrictions.cpp
+  game/server_cant_target.cpp
   game/server_cardzone.cpp
   game/server_counter.cpp
   game/server_game.cpp

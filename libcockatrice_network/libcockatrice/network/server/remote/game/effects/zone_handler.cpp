@@ -16,6 +16,7 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
+#include "../server_cant_target.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -526,6 +527,11 @@ public:
                     facts.xValue = xValue;
                     const rules::Match m = (zoneName == QLatin1String(ZoneNames::STACK) ? stackSpec : spec).cards.matches(facts);
                     if (m == rules::Match::No) {
+                        continue;
+                    }
+                    // CANT-TARGET: a `Mode$ CantTarget` static names this card.
+                    if (zoneName != QLatin1String(ZoneNames::STACK) &&
+                        !serverrules::cantTargetCardRefusal(player->getGame(), *ctx.library, ctx.caster, spell, card).isEmpty()) {
                         continue;
                     }
                     bool legal = m == rules::Match::Yes;
