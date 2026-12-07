@@ -389,7 +389,7 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
     QStringList &reasons = out.reasons;
     QStringList &perm = out.permanentReasons;
     static const QSet<QString> keys = {"Event", "Prevent", "IsCombat", "ActiveZones", "ValidSource", "ValidTarget",
-                                       "Description", "Secondary"};
+                                       "Description", "Secondary", "PlayerTurn", "DamageAmount"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);
@@ -416,21 +416,57 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
         // An Effect's `IsCombat$ False` stays unread (the effect path never evaluated it).
         reasons.append(QStringLiteral("prevent:IsCombat"));
     }
+    // DAMAGE-PARAMS-2: `PlayerTurn$ True` (the holder's controller's turn) and `DamageAmount$ <op><n>` are read by the
+    // server's damage check, but only a permanent's own line uses them: an Effect's line stays unsupported.
+    if (r.has(QStringLiteral("PlayerTurn"))) {
+        if (r.param(QStringLiteral("PlayerTurn")).trimmed() == QLatin1String("True")) {
+            out.playerTurn = true;
+        } else {
+            perm.append(QStringLiteral("prevent:PlayerTurn"));
+        }
+        reasons.append(QStringLiteral("prevent:PlayerTurn"));
+    }
+    if (r.has(QStringLiteral("DamageAmount"))) {
+        static const QRegularExpression amountShape(QStringLiteral("^(LE|LT|GE|GT|EQ)(\\d+)$"));
+        const QRegularExpressionMatch amount = amountShape.match(r.param(QStringLiteral("DamageAmount")).trimmed());
+        if (amount.hasMatch()) {
+            out.amountOp = amount.captured(1);
+            out.amountN = amount.captured(2).toInt();
+        } else {
+            perm.append(QStringLiteral("prevent:DamageAmount"));
+        }
+        reasons.append(QStringLiteral("prevent:DamageAmount"));
+    }
+    // "Chosen" reads the choice the holder made (`Card.ChosenColor`); an Effect has none to read.
     const auto holderRelative = [](const QString &text) {
-        return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("Chosen")) ||
-               text.contains(QLatin1String("EffectSource")) || text.contains(QLatin1String("Named"));
+        return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("EffectSource")) ||
+               text.contains(QLatin1String("Named"));
     };
     QString source = r.param(QStringLiteral("ValidSource")).trimmed();
-    if (amountForm) {
+    if (source.contains(QLatin1String("Chosen"))) {
+        reasons.append(QStringLiteral("prevent:ValidSource"));
+    }
+    {
         // An emblem never deals damage the server automates (no emblem is a source on its board), so the `Emblem`
-        // alternative of `Card,Emblem` only repeats what `Card` says for the sources that exist.
+        // alternative of `Card,Emblem` only repeats what `Card` says for the sources that exist. `inZoneBattlefield`
+        // only rules out a spell on the stack, which a creature or artifact type word already does.
         QStringList kept;
-        for (const QString &alt : source.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            if (alt.trimmed() != QLatin1String("Emblem") && !alt.trimmed().startsWith(QLatin1String("Emblem."))) {
-                kept.append(alt.trimmed());
+        for (const QString &raw : source.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            QString alt = raw.trimmed();
+            if (alt == QLatin1String("Emblem") || alt.startsWith(QLatin1String("Emblem."))) {
+                continue;
             }
+            const int dot = alt.indexOf(QLatin1Char('.'));
+            if (dot > 0 && alt.left(dot) != QLatin1String("Card") && alt.left(dot) != QLatin1String("Permanent")) {
+                QStringList props = alt.mid(dot + 1).split(QLatin1Char('+'));
+                props.removeAll(QStringLiteral("inZoneBattlefield"));
+                alt = props.isEmpty() ? alt.left(dot) : alt.left(dot) + QLatin1Char('.') + props.join(QLatin1Char('+'));
+            }
+            kept.append(alt);
         }
-        source = kept.join(QLatin1Char(','));
+        if (!kept.isEmpty()) {
+            source = kept.join(QLatin1Char(','));
+        }
     }
     if (!source.isEmpty()) {
         out.anySource = false;

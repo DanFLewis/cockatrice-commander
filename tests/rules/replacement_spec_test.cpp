@@ -481,6 +481,32 @@ TEST(ReplacementUntapPrevent, UntapLinesOnPermanents)
               ReplacementSpec::Unsupported);
 }
 
+TEST(ReplacementUntapPrevent, DamagePreventionDamageParams2Shapes)
+{
+    const ReplacementSpec lancer =
+        parse(face("Event$ DamageDone | Prevent$ True | ValidSource$ Creature.inZoneBattlefield | ValidTarget$ Creature.Self"));
+    EXPECT_EQ(lancer.kind, ReplacementSpec::DamagePrevention);
+    const ReplacementSpec field = parse(face("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | "
+                                             "ValidSource$ Card.YouDontCtrl,Emblem.YouDontCtrl"));
+    EXPECT_EQ(field.kind, ReplacementSpec::DamagePrevention);
+    const ReplacementSpec giant =
+        parse(face("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Card.Self | DamageAmount$ LE3"));
+    EXPECT_EQ(giant.kind, ReplacementSpec::DamagePrevention);
+    EXPECT_EQ(giant.prevention.amountOp, QStringLiteral("LE"));
+    EXPECT_EQ(giant.prevention.amountN, 3);
+    EXPECT_FALSE(giant.prevention.supported()); // an Effect's line does not read the amount
+    const ReplacementSpec sanctuary =
+        parse(face("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | PlayerTurn$ True"));
+    EXPECT_EQ(sanctuary.kind, ReplacementSpec::DamagePrevention);
+    EXPECT_TRUE(sanctuary.prevention.playerTurn);
+    const ReplacementSpec armor = parse(face("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | "
+                                             "ValidTarget$ Creature.EnchantedBy | ValidSource$ Card.ChosenColor"));
+    EXPECT_EQ(armor.kind, ReplacementSpec::DamagePrevention);
+    // Stays manual: an emblem alone, and a condition the server does not read.
+    EXPECT_EQ(parse(face("Event$ DamageDone | Prevent$ True | ValidTarget$ You | PlayerTurn$ False")).kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse(face("Event$ DamageDone | Prevent$ True | ValidTarget$ Card.Self | DamageAmount$ LTX")).kind, ReplacementSpec::Unsupported);
+}
+
 TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
 {
     const ReplacementSpec desert = parse(face("Event$ DamageDone | Prevent$ True | ValidSource$ Desert | ValidTarget$ Creature.Self"));
@@ -494,7 +520,7 @@ TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
     EXPECT_TRUE(you.prevention.targetYou);
 
     // Conditional or unreadable shields stay manual.
-    for (const char *line : {"Event$ DamageDone | Prevent$ True | ValidTarget$ Card.Self | PlayerTurn$ True",
+    for (const char *line : {"Event$ DamageDone | Prevent$ True | ValidTarget$ Card.Self | PlayerTurn$ False",
                              "Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.Self | IsPresent$ Artifact.Creature+YouCtrl+attacking",
                              "Event$ DamageDone | Prevent$ True | ValidSource$ Creature.blockedBySource | ValidTarget$ Creature.Self",
                              "Event$ DamageDone | ActiveZones$ Command | Prevent$ True | ValidTarget$ Creature.YouCtrl"}) {
