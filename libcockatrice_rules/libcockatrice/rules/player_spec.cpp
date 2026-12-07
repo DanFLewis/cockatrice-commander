@@ -38,6 +38,8 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::TriggeredDefendingPlayer;
     } else if (f == QLatin1String("TriggeredAttackerController")) {
         spec.kind = K::TriggeredAttackerController;
+    } else if (f == QLatin1String("TriggeredTarget")) {
+        spec.kind = K::TriggeredTarget;
     }
     return spec;
 }
@@ -46,7 +48,8 @@ bool PlayerSpec::usesTriggered() const
 {
     return kind == Kind::TriggeredPlayer || kind == Kind::TriggeredActivator ||
            kind == Kind::TriggeredCardController || kind == Kind::TriggeredCardOwner ||
-           kind == Kind::TriggeredDefendingPlayer || kind == Kind::TriggeredAttackerController;
+           kind == Kind::TriggeredDefendingPlayer || kind == Kind::TriggeredAttackerController ||
+           kind == Kind::TriggeredTarget;
 }
 
 } // namespace rules

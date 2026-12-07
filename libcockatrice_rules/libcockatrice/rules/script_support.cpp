@@ -186,6 +186,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
             return scope.hasTriggeredDefendingPlayer;
         case PlayerSpec::Kind::TriggeredAttackerController:
             return scope.hasTriggeredAttackerController;
+        case PlayerSpec::Kind::TriggeredTarget:
+            return scope.hasTriggeredTarget;
         default:
             return false;
     }
@@ -266,6 +268,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::DamageDone:
             scope.hasDamageAmount = true;
             scope.hasTriggeredCardController = true;
+            scope.hasTriggeredTarget = true;
             break;
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:

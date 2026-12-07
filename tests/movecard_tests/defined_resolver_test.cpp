@@ -807,6 +807,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsEachTriggeredNameFromItsOwnRecord
     record.owner = players[1]->getPlayerId();
     record.defendingPlayer = players[2]->getPlayerId();
     record.attackerController = players[0]->getPlayerId();
+    record.damagedPlayer = players[1]->getPlayerId();
     offer->setOfferedEvent(record);
     EffectPlanContext ctx;
     ctx.game = game;
@@ -824,9 +825,11 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsEachTriggeredNameFromItsOwnRecord
     EXPECT_EQ(run("TriggeredCardOwner"), QList<int>{players[1]->getPlayerId()});
     EXPECT_EQ(run("TriggeredDefendingPlayer"), QList<int>{players[2]->getPlayerId()});
     EXPECT_EQ(run("TriggeredAttackerController"), QList<int>{players[0]->getPlayerId()});
+    EXPECT_EQ(run("TriggeredTarget"), QList<int>{players[1]->getPlayerId()});
     // A mode that leaves a field unset names nobody (never "every opponent").
     offer->setOfferedEvent(TriggerEventRecord());
     EXPECT_TRUE(run("TriggeredActivator").isEmpty());
+    EXPECT_TRUE(run("TriggeredTarget").isEmpty());
 }
 
 TEST(DefinedSpecSupport, TriggeredPlayerNamesAreGatedByTheFieldsTheModeFills)
@@ -845,6 +848,8 @@ TEST(DefinedSpecSupport, TriggeredPlayerNamesAreGatedByTheFieldsTheModeFills)
     EXPECT_FALSE(ok("TriggeredDefendingPlayer", TriggerSpec::Event::Blocks));
     EXPECT_TRUE(ok("TriggeredAttackerController", TriggerSpec::Event::Blocks));
     EXPECT_FALSE(ok("TriggeredAttackerController", TriggerSpec::Event::Drawn));
+    EXPECT_TRUE(ok("TriggeredTarget", TriggerSpec::Event::DamageDone));
+    EXPECT_FALSE(ok("TriggeredTarget", TriggerSpec::Event::Drawn));
     EXPECT_TRUE(ok("TriggeredPlayer", TriggerSpec::Event::Drawn));
     EXPECT_FALSE(ok("TriggeredPlayer", TriggerSpec::Event::SpellCast));
 }

@@ -148,6 +148,17 @@ const char *kScripts[][2] = {
               "many tokens.\n"
               "SVar:TrigToken:DB$ Token | TokenAmount$ X | TokenScript$ g_1_1_saproling | TokenOwner$ You\n"
               "SVar:X:TriggerCount$DamageAmount\n"},
+    {"specter", "Name:Test Specter
+ManaCost:1 B B
+Types:Creature Specter
+PT:2/2
+"
+                "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Opponent | Execute$ TrigDiscard | "
+                "TriggerZones$ Battlefield | TriggerDescription$ Whenever CARDNAME deals damage to an opponent, that "
+                "player discards a card at random.
+"
+                "SVar:TrigDiscard:DB$ Discard | Defined$ TriggeredTarget | NumCards$ 1 | Mode$ Random
+"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -157,7 +168,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Scout", "Test Brawler", "Test Guard Dog", "Test Watcher", "Test Pack Banner",
-                             "Test Lightning Rod", "Test Zap", "Test Odd Scout", "Test Ogre", "Test Bear", "Test Biter"}) {
+                             "Test Lightning Rod", "Test Zap", "Test Odd Scout", "Test Specter", "Test Ogre", "Test Bear", "Test Biter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -546,6 +557,28 @@ TEST_F(DamageDoneOffersTest, DamageFromASpellIsOfferedAndUndoRemovesIt)
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+// DISCARD-TRIGGERED: Defined$ TriggeredTarget names the player the damage went to, not the trigger's controller.
+TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheDamagedPlayer)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    place(players[0], "Test Ogre", ZoneNames::HAND);
+    place(players[1], "Test Bear", ZoneNames::HAND);
+    attack("Test Specter");
+    toDamage();
+    ASSERT_EQ(deal(), Response::RespOk);
+    const QList<Server_Card *> mine = offers(players[0]);
+    ASSERT_EQ(mine.size(), 1);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mine[0]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 0);
+    ASSERT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Bear");
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1) << "the controller discards nothing";
 }
 
 TEST_F(DamageDoneOffersTest, CombatDamageIsNotNoncombatDamage)

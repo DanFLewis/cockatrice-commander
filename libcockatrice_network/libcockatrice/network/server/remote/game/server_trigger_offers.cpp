@@ -106,6 +106,9 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event)
     if (scope.hasTriggeredDefendingPlayer) {
         record.defendingPlayer = event.defenderPlayerId;
     }
+    if (scope.hasTriggeredTarget && event.damageToPlayer) {
+        record.damagedPlayer = event.damagedPlayerId;
+    }
     if (scope.hasTriggeredAttackerController) {
         // Blocks: the subject is the blocker, so the attacker's controller is the other party.
         record.attackerController =

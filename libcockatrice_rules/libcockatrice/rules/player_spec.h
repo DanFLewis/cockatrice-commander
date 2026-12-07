@@ -28,7 +28,8 @@ struct PlayerSpec
         TriggeredCardController, ///< the controller of the triggering card
         TriggeredCardOwner,      ///< the owner of the triggering card
         TriggeredDefendingPlayer, ///< the player (or planeswalker controller) an attacker is attacking
-        TriggeredAttackerController ///< the controller of the attacking creature
+        TriggeredAttackerController, ///< the controller of the attacking creature
+        TriggeredTarget ///< the player a DamageDone trigger's damage went to
     };
 
     Kind kind = Kind::Unsupported;
