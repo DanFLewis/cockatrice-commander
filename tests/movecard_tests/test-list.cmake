@@ -107,6 +107,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_qw_test
   mana_sub_test
   mana_test
+  manifest_test
   manual_token_trigger_test
   may_look_at_test
   minigames2_test
