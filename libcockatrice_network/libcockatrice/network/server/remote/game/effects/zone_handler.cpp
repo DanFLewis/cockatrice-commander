@@ -243,9 +243,10 @@ public:
                          int _x,
                          Server_Player *_taker = nullptr,
                          QString _counterType = QString(),
-                         int _counterAmount = 0)
+                         int _counterAmount = 0,
+                         bool _tapped = false)
         : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), taker(_taker),
-          counterType(std::move(_counterType)), counterAmount(_counterAmount)
+          counterType(std::move(_counterType)), counterAmount(_counterAmount), tapped(_tapped)
     {
     }
 
@@ -267,6 +268,11 @@ public:
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             game->applyEnterReplacements(ges); // enters tapped, as a card put onto the battlefield by hand does
+            if (tapped && !card->getTapped()) {
+                // CHANGEZONE-V4 `Tapped$ True`. State of this battlefield visit: undo moves the card back, which clears
+                // it.
+                mutators::setCardTapped(enterer, ges, card->getId(), true, false);
+            }
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -300,6 +306,7 @@ private:
     Server_Player *taker;
     QString counterType;
     int counterAmount;
+    bool tapped;
 };
 
 /// A card leaves the caster's hand for the battlefield or the library. Undo records the destination and the card's
@@ -729,6 +736,19 @@ public:
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
+        // CHANGEZONE-V4: `Shuffle$ True` shuffles each owner's library after a targeted or Defined$ move from the
+        // battlefield or a graveyard into a library (the library searches read it themselves); any other shape stays
+        // manual.
+        const bool shuffleAfter = spec.shuffle && origin != QLatin1String(ZoneNames::DECK);
+        if (shuffleAfter && (stackLink || destination != QLatin1String(ZoneNames::DECK) ||
+                             (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE)) ||
+                             (!ctx.targeted && (spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered") ||
+                                                spec.defined == QLatin1String("Imprinted") ||
+                                                spec.defined == QLatin1String("ChosenCard"))))) {
+            return QStringLiteral(
+                "this shuffles a library after the move, which the server only does for a targeted card or a "
+                "Defined$ card moved from the battlefield or a graveyard; do it by hand");
+        }
         // BLINK: `Origin$ All` is only read for the remembered cards (a flicker's return link); there is no zone name for it.
         const bool anyOrigin = spec.origins.first() == rules::ZoneMoveSpec::Zone::Any;
         if (anyOrigin && (ctx.targeted || spec.defined != QLatin1String("Remembered") || spec.transformed)) {
@@ -889,15 +909,33 @@ public:
                                                                      spec.tapped, spec.withCountersType,
                                                                      spec.withCountersAmount));
             } else if (origin == QLatin1String(ZoneNames::GRAVE)) {
-                if (const QString reason = planFromGraveyard(ctx, each.card, each.controller, destination, x, out,
-                                                             spec.gainControl ? ctx.caster : nullptr,
-                                                             spec.withCountersType, spec.withCountersAmount);
+                if (const QString reason = planFromGraveyard(
+                        ctx, each.card, each.controller, destination, x, out, spec.gainControl ? ctx.caster : nullptr,
+                        spec.withCountersType, spec.withCountersAmount, spec.tapped);
                     !reason.isEmpty()) {
                     return reason;
                 }
             } else {
                 return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
                     .arg(link.param(QStringLiteral("Origin")));
+            }
+        }
+        if (shuffleAfter) {
+            // CHANGEZONE-V4: "its owner shuffles it into their library", once per owner after the moves.
+            QList<Server_Player *> shuffled;
+            for (const EffectTarget &each : targets) {
+                Server_Player *owner = each.controller;
+                if (origin == QLatin1String(ZoneNames::TABLE)) {
+                    owner = nullptr;
+                    if (const QString reason = findOwner(ctx.game, each.card, each.controller, owner);
+                        !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+                if (owner && !shuffled.contains(owner)) {
+                    shuffled.append(owner);
+                    out.effects.append(effecthandlers::makeShuffleEffect(owner));
+                }
             }
         }
         if (untilHost) {
@@ -1577,7 +1615,8 @@ private:
                                      EffectPlan &out,
                                      Server_Player *taker = nullptr,
                                      const QString &counterType = QString(),
-                                     int counterAmount = 0)
+                                     int counterAmount = 0,
+                                     bool tapped = false)
     {
         Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
         if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::GRAVE) || !grave ||
@@ -1604,7 +1643,7 @@ private:
             return QStringLiteral("%1 can't take control of %2; resolve it by hand").arg(taker->getPlayerName(), nameOf(card));
         }
         out.effects.append(std::make_shared<LeaveGraveyardEffect>(ctx.game, card, owner, destination, x, taker,
-                                                                  counterType, counterAmount));
+                                                                  counterType, counterAmount, tapped));
         return {};
     }
 };
