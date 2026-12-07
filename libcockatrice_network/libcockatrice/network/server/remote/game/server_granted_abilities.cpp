@@ -134,3 +134,62 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
     });
     return result;
 }
+
+QList<GrantedActivatedAbility>
+grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    QList<GrantedActivatedAbility> result;
+    if (!game || !card || card->getFaceDown() || !serverrules::exists(card)) {
+        return result;
+    }
+    ContinuousWalk walk(game, library, card);
+    walk.forEach([&](const ContinuousStatic &line) {
+        if (line.effect || !line.ability->has(QStringLiteral("AddAbility"))) {
+            return; // cheap test first: most statics grant nothing
+        }
+        const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
+        if (!grant.present || !grant.supported() || !grant.activatedOnly) {
+            return;
+        }
+        if (grant.condition.conditional && walk.gate(line, grant.condition) != rules::Match::Yes) {
+            return;
+        }
+        if (walk.affects(line, grant.affected) != rules::Match::Yes) {
+            return;
+        }
+        for (const QString &name : grant.abilities) {
+            result.append({line.source, line.face, name,
+                           QStringLiteral("G:%1:%2").arg(line.source->getId()).arg(name),
+                           rules::ScriptAbility::parse(line.face->svars.value(name))});
+        }
+    });
+    return result;
+}
+
+QString grantedAbilityToken(const rules::CardFace &face, const QString &svar)
+{
+    return face.name + QChar(0x1f) + svar;
+}
+
+GrantedAbilityLine grantedAbilityLineOf(const rules::CardScriptLibrary &library, const Server_Card *token)
+{
+    GrantedAbilityLine result;
+    const QStringList parts = token->getOfferedTriggerSvar().split(QChar(0x1f));
+    if (parts.size() != 2) {
+        return result;
+    }
+    const auto lookup = library.find(parts[0]);
+    if (!lookup) {
+        return result;
+    }
+    const rules::CardFace &face = lookup.script->faces[lookup.script->faceIndex(parts[0]) >= 0
+                                                           ? lookup.script->faceIndex(parts[0])
+                                                           : lookup.face];
+    if (!face.svars.contains(parts[1])) {
+        return result;
+    }
+    result.face = &face;
+    result.svar = parts[1];
+    result.line = rules::ScriptAbility::parse(face.svars.value(parts[1]));
+    return result;
+}

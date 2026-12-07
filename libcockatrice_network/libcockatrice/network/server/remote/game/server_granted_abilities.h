@@ -93,4 +93,37 @@ struct GrantedTriggerSet
  */
 GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
+
+/// An activated ability a static gives a permanent right now (CONT-ADDABILITY).
+struct GrantedActivatedAbility
+{
+    const Server_Card *grantor = nullptr;
+    const rules::CardFace *face = nullptr; ///< the grantor's face: its SVars hold the line and its SubAbility chain
+    QString svar;
+    QString key; ///< `G:<grantorCardId>:<SVar>`, what Command_ActivateAbility.ability_key names
+    rules::ScriptAbility line;
+};
+
+/**
+ * Activated abilities granted to @p card by `AddAbility$` statics on the live board. Derived on every call, never
+ * stored: the ability exists exactly as long as the static is on and @p card is in its affected set, so it is gone
+ * the moment the grantor leaves, and a reconnecting client sees it again with no state of its own. Only grants
+ * `AbilityGrant::activatedOnly` accepts are read; a line whose gate or selector can't be decided grants nothing.
+ */
+QList<GrantedActivatedAbility>
+grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// What an ability token that stands for a granted ability (`isOfferedAbility` with kGrantedAbilityOffer) runs: the
+/// line and the grantor's face, found by the face name the token carries. Null face when the grantor is not scripted.
+struct GrantedAbilityLine
+{
+    const rules::CardFace *face = nullptr;
+    rules::ScriptAbility line;
+    QString svar;
+};
+GrantedAbilityLine grantedAbilityLineOf(const rules::CardScriptLibrary &library, const Server_Card *token);
+
+/// The text a granted-ability token keeps in `offeredTriggerSvar`.
+QString grantedAbilityToken(const rules::CardFace &face, const QString &svar);
+
 #endif
