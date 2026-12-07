@@ -154,7 +154,7 @@ std::string makeDeck(bool withBanner)
         deck.setBannerCard(CardRef{"Test Leader"});
     }
     for (const char *name : {"Test Charm", "Test Bear", "Test Crowd", "Test Pricey", "Test Tool", "Test Hag",
-                             "Test Demon", "Test Wrecker", "Test Channel", "Test King", "Test Targeted Reducer", "Otawara, Soaring City", "Test Petal", "Test Edict", "Test Mass Sac", "Test Ifbear", "Test Chk", "Test Unk", "Test Aimed", "Test Taxed", "Test Wizard", "Test Warrior", "Test Shifter", "Coveted Prize", "Ghalta, Primal Hunger", "Academy Journeymage", "Ajani's Response"}) {
+                             "Test Demon", "Test Wrecker", "Test Channel", "Test King", "Test Targeted Reducer", "Otawara, Soaring City", "Test Petal", "Test Edict", "Test Mass Sac", "Test Ifbear", "Test Chk", "Test Unk", "Test Aimed", "Test Taxed", "Test Wizard", "Test Warrior", "Test Shifter", "Coveted Prize", "Ghalta, Primal Hunger", "Academy Journeymage", "Ajani's Response", "Frogmite", "Thoughtcast"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -796,6 +796,64 @@ TEST_F(CostChangeTest, RealPartyAndTotalPowerReductionsAreCountedByTheServer)
     EXPECT_EQ(price(prize), "1 B");
     // Pricing is a read: nothing was spent or moved.
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 2);
+}
+
+TEST_F(CostChangeTest, RealAffinityForArtifactsCostsLessAndFloorsAtTheColouredPart)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile a(folder + "/f/frogmite.txt");
+    QFile b(folder + "/t/thoughtcast.txt");
+    if (folder.isEmpty() || !a.open(QIODevice::ReadOnly) || !b.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("f/frogmite.txt", QString::fromUtf8(a.readAll()));
+    server.library.addScript("t/thoughtcast.txt", QString::fromUtf8(b.readAll()));
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *frog = put(p, "Frogmite", ZoneNames::STACK);
+    Server_Card *cast = put(p, "Thoughtcast", ZoneNames::STACK);
+    ASSERT_NE(frog, nullptr);
+    ASSERT_NE(cast, nullptr);
+    auto price = [&](Server_Card *c) {
+        GameEventStorage preview;
+        Paid planned = pay(p, c, preview, Pay{.preview = true});
+        EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
+        return planned.response.cost();
+    };
+    EXPECT_EQ(price(frog), "4");
+    EXPECT_EQ(price(cast), "4 U");
+    put(p, "Test Petal");
+    put(p, "Test Petal");
+    put(players[1], "Test Petal"); // an opponent's artifact doesn't count
+    put(p, "Test Bear");           // neither does a non-artifact
+    EXPECT_EQ(price(frog), "2");
+    EXPECT_EQ(price(cast), "2 U");
+    put(p, "Test Petal");
+    put(p, "Test Petal");
+    put(p, "Test Petal");
+    EXPECT_EQ(price(frog), "0"); // five artifacts: never below zero
+    EXPECT_EQ(price(cast), "U"); // the coloured part stays
+    // Pricing is a read: nothing was spent or moved.
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 2);
+}
+
+TEST_F(CostChangeTest, AffinityWithAutomationOffLeavesTheCostManual)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile b(folder + "/t/thoughtcast.txt");
+    if (folder.isEmpty() || !b.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("t/thoughtcast.txt", QString::fromUtf8(b.readAll()));
+    startGame(false, false);
+    Server_Player *p = players[0];
+    put(p, "Test Petal");
+    Server_Card *cast = put(p, "Thoughtcast", ZoneNames::STACK);
+    ASSERT_NE(cast, nullptr);
+    GameEventStorage g;
+    pay(p, cast, g, Pay{.preview = true});
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
 }
 
 TEST_F(CostChangeTest, AutomationOffPricingDoesNotChangeTheBoard)
