@@ -29,6 +29,10 @@ struct CardFacts
     bool onStackZone = false; ///< I-009: the object is on a stack (`inZoneStack`); a spell or an ability token alike
     bool targetPlayerKnown = false;  ///< controlledByTarget is meaningful (the effect has a player target)
     bool controlledByTarget = false; ///< controlled by the effect's targeted player (`TargetedPlayerCtrl`)
+    bool triggeredTargetKnown =
+        false; ///< controlledByTriggeredTarget is meaningful (a DamageDone trigger that damaged a player)
+    bool controlledByTriggeredTarget =
+        false; ///< controlled by the player the trigger's damage went to (`ControlledBy TriggeredTarget`)
     bool sourceAttachedTo = false; ///< the source is attached to this card (EquippedBy, EnchantedBy)
     /// Identities (opaque, compared only) of the cards attached to this card when the facts were taken. A trigger
     /// watcher is attached to the card it judges when its identity is in this list (`Card.AttachedBy` and kin).
@@ -43,6 +47,10 @@ struct CardFacts
     bool keywordsKnown = false; ///< keywords lists the card's printed K: lines (granted keywords are not included)
     QStringList keywords;       ///< keyword names as written after `K:`, e.g. "Flying", "Protection:Card.Red"
     bool attacking = false;
+    /// COMBAT-REQS-2: `DefenderCtrl`: controlled by the player the attack is aimed at. defenderKnown is false except
+    /// when a combat restriction is judged for one attack, which makes the property unanswerable.
+    bool defenderKnown = false;
+    bool defenderCtrl = false;
     bool blockingKnown = false; ///< blocking is meaningful; the server's combat state is not visible to factsOf
     bool blocking = false;
     bool unblockedKnown = false; ///< KW-NINJUTSU: unblocked is meaningful (set from the server's combat state)
@@ -147,6 +155,11 @@ public:
     QStringList unsupported;
     /// The selector text as parsed (GAP-LOG: names the selector when matches() answers Unknown).
     QString source;
+    /// The selector reads the defending player (`DefenderCtrl`), so it can only be answered per attack.
+    [[nodiscard]] bool usesDefender() const
+    {
+        return source.contains(QLatin1String("DefenderCtrl"));
+    }
 
     [[nodiscard]] Match matches(const CardFacts &card) const;
 

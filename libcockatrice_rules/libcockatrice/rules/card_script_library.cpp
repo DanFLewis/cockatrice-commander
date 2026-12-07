@@ -514,4 +514,18 @@ QStringList CardScriptLibrary::creatureTypes() const
     return types;
 }
 
+QStringList CardScriptLibrary::tokenKeysWithType(const QString &type) const
+{
+    QMutexLocker locker(&mutex);
+    QStringList keys;
+    for (const QList<TokenIndexEntry> &entries : tokensByFoldedName) {
+        for (const TokenIndexEntry &entry : entries) {
+            if (entry.types.contains(type) && !keys.contains(entry.key)) {
+                keys.append(entry.key);
+            }
+        }
+    }
+    return keys;
+}
+
 } // namespace rules

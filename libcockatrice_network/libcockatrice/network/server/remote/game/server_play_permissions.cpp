@@ -19,6 +19,7 @@
 #include <libcockatrice/rules/land_play_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 namespace serverrules
 {
@@ -103,10 +104,20 @@ void addStaticPermissions(Server_Game *game,
             if (!face) {
                 continue;
             }
+            std::optional<rules::BoardView> board; // built only for a gated static, once per host
             for (const rules::ScriptAbility &ability : face->statics) {
                 const rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
                 if (!spec.isSupported() || !hostZoneMatches(spec.effectZone, hostZoneName)) {
                     continue;
+                }
+                if (spec.condition.conditional) {
+                    // A gated permission lists nothing while the gate fails, and nothing while it can't be told.
+                    if (!board) {
+                        board = buildBoard(players, library, host, source, anyTypeChangingStatic(players, library));
+                    }
+                    if (spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
+                        continue;
+                    }
                 }
                 const QString zone = zoneNameFor(spec.zone);
                 for (Server_Player *owner : players) {
@@ -335,6 +346,10 @@ void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, G
             continue;
         }
         const int played = game->noteLandPlayed(playerId);
+        if (game->getAutomateCardEffects()) {
+            game->noteCardEvent(rules::TriggerSpec::Event::LandPlayed, const_cast<Server_Card *>(card), -1, nullptr,
+                                check.startZone);
+        }
         const int most = maxLandPlays(game, playerId);
         if (most != kUnlimitedLandPlays && played > most) {
             Event_GameLogNotice notice;

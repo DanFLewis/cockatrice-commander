@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_PLAY_PERMISSION_STATIC_H
 
 #include "card_script.h"
+#include "static_condition.h"
 #include "valid_selector.h"
 
 #include <QString>
@@ -14,9 +15,11 @@ namespace rules
  * A static that lets its controller play cards from a zone other than the hand:
  * `S:Mode$ Continuous | Affected$ <selector> | AffectedZone$ Graveyard|Exile|Library | MayPlay$ True`.
  *
- * Only the plain permission is read. Lines that also change the price (`RaiseCost$`, `MayPlayWithoutManaCost$`,
- * `MayPlayAltManaCost$`), limit the use (`MayPlayLimit$`, `ValidSA$`), grant a look (`MayLookAt$`) or carry a
- * condition keep a specific reason and stay manual. Lines without `MayPlay$` are not this static (kind None).
+ * The permission is read. Price words (`RaiseCost$`, `MayPlayWithoutManaCost$`, `MayPlayAltManaCost$`,
+ * `MayPlayIgnoreType$`, `MayPlayIgnoreColor$`) are recorded but not applied: nothing here pays costs. A condition
+ * (`CheckSVar$`, `IsPresent$`, `Condition$`) is kept in `condition` for the server to judge. Lines that limit the use
+ * (`MayPlayLimit$`, `ValidSA$`) or grant a look the server can't show keep a specific reason and stay manual. Lines
+ * without `MayPlay$` are not this static (kind None).
  *
  * `TopLibrary` in the selector is read out of it: it sets `topOnly` and the selector is left with the rest.
  * "You" in the selector means the host's controller; for a card in a graveyard or exile the server judges
@@ -29,6 +32,13 @@ struct PlayPermissionStatic
     QString effectZone; ///< where the host must be for the static to apply: Battlefield (default), Graveyard, Exile, All
     bool topOnly = false;
     ValidSelector affected;
+    StaticCondition condition; ///< CheckSVar$ / IsPresent$ / Condition$ on the host; judged by the server on every call
+    // Price words, read and recorded but not applied: the player pays by hand, as for any manual play.
+    bool withoutManaCost = false;
+    QString altCost;   ///< MayPlayAltManaCost$ / MayPlayAlternativeCost$ as written
+    QString raiseCost; ///< RaiseCost$ as written
+    bool ignoreType = false;
+    bool ignoreColor = false;
     QStringList reasons;
 
     [[nodiscard]] bool isSupported() const

@@ -69,6 +69,7 @@ QString definedCards(const rules::LinkGate &gate,
             return one(ctx.triggeredCard);
         case Kind::TriggeredNew:
         case Kind::TriggeredAttacker:
+        case Kind::TriggeredTarget:
             return manual; // not a ConditionDefined form the rules side accepts
         case Kind::Remembered:
             if (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty()) {
