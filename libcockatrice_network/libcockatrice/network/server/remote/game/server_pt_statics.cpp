@@ -158,12 +158,15 @@ void recomputePtStatics(Server_Game *game,
             continue;
         }
         for (Server_Card *card : table->getCards()) {
-            if (card->getFaceDown() || card->getPtOverride() || !serverrules::exists(card)) {
+            if (card->getPtOverride() || !serverrules::exists(card)) {
                 continue; // PHASING: a phased-out permanent's P/T is left as it was
             }
             int power = 0;
             int toughness = 0;
-            const rules::CardFace *face = serverrules::faceOf(library, card);
+            // KW-MORPH (CR 708.2a): a face-down permanent is a 2/2 with no text, whatever its front says; statics,
+            // counters and buffs still apply on top of that base. Its face is not read.
+            const bool faceDown = card->getFaceDown();
+            const rules::CardFace *face = faceDown ? nullptr : serverrules::faceOf(library, card);
             bool hasCda = false;
             if (face) {
                 // Layer 7a: a characteristic-defining static sets the card's own base P/T.
@@ -232,7 +235,10 @@ void recomputePtStatics(Server_Game *game,
             // Layer 7b: an Animate until end of turn sets the base power and toughness, over a printed or
             // characteristic-defining one and for a permanent that has none (ANIM-S1b).
             const bool animated = game->eotSetPtOf(player->getPlayerId(), card->getId(), power, toughness);
-            if (!animated && !hasCda && !serverrules::basePtOf(library, card, power, toughness)) {
+            if (!animated && faceDown) {
+                power = 2;
+                toughness = 2;
+            } else if (!animated && !hasCda && !serverrules::basePtOf(library, card, power, toughness)) {
                 if (face && face->pt.isEmpty() && !card->getPT().isEmpty()) {
                     // The animation ended: the permanent has no P/T of its own again.
                     updates.append({player, card, QString()});

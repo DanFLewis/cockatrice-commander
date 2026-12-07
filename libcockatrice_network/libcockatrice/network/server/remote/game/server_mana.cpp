@@ -16,10 +16,12 @@
 #include "server_rules_support.h"
 
 #include <QHash>
+#include <algorithm>
 #include <QSet>
 #include <optional>
 #include <tuple>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/event_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -1029,9 +1031,18 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             }
         }
     } else {
-        // A payment is undone only while its spell is still on the stack it was paid on.
+        // A payment is undone only while its spell is still on the stack it was paid on. KW-MORPH: a turn-face-up
+        // payment, while its permanent is still on the battlefield face up.
         Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
-        const Server_Card *spell = stack ? stack->getCard(record.cardId) : nullptr;
+        const Server_Card *spell = record.turnedUpRecorded ? (table ? table->getCard(record.cardId) : nullptr)
+                                   : stack                 ? stack->getCard(record.cardId)
+                                                           : nullptr;
+        if (record.turnedUpRecorded && (!spell || spell->getName() != record.cardName)) {
+            return QStringLiteral("the permanent turned face up is no longer on the battlefield");
+        }
+        if (record.turnedUpRecorded && spell->getFaceDown()) {
+            return QStringLiteral("%1 was turned face down since").arg(record.cardName);
+        }
         if (!spell || (!record.cardName.isEmpty() && spell->getName() != record.cardName)) {
             return QStringLiteral("the spell is no longer on the stack");
         }
@@ -1166,6 +1177,17 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             mutators::setCardCounterByType(ges, player->getPlayerId(), table, source, QStringLiteral("loyalty"),
                                            record.loyaltyBefore);
             source->setLoyaltyPaidEpoch(record.loyaltyPrevEpoch);
+        }
+    }
+    if (record.turnedUpRecorded && record.kind == ManaRecord::PayCost && table) {
+        // KW-MORPH: the permanent goes back face down, as it was before the payment (its P/T is recomputed as a 2/2).
+        if (Server_Card *permanent = table->getCard(record.cardId); permanent && !permanent->getFaceDown()) {
+            permanent->setFaceDown(true);
+            Event_FlipCard event;
+            event.set_zone_name(ZoneNames::TABLE);
+            event.set_card_id(permanent->getId());
+            event.set_face_down(true);
+            ges.enqueueGameEvent(event, player->getPlayerId());
         }
     }
     if ((record.xRecorded || record.evokeRecorded || record.kickRecorded || record.paidRecorded ||
@@ -1680,7 +1702,20 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (request.hasCost) {
         cost = request.cost;
     } else if (spell->getFaceDown()) {
-        costProblems << QStringLiteral("cost:face-down");
+        // KW-MORPH (CR 702.37c, 702.168a): a face-down spell of a card with Morph or Disguise was cast for {3}, whatever
+        // its turn-face-up cost is. Cost changes are not worked out for it (they would read its hidden face); the issue
+        // says so.
+        const rules::CardFace *hidden = library && !spell->isOfferedAbility() ? serverrules::faceOf(*library, spell) : nullptr;
+        if (hidden && std::any_of(hidden->keywords.cbegin(), hidden->keywords.cend(), [](const QString &k) {
+                const rules::AltCastSpec::Kind kind = rules::AltCastSpec::parse(k).kind;
+                return kind == rules::AltCastSpec::Morph || kind == rules::AltCastSpec::Disguise;
+            })) {
+            cost = rules::Cost::parse(QStringLiteral("3"));
+            result.faceDownCharged = true;
+            result.issues << QStringLiteral("priced as a face-down spell ({3}); cost changes are not applied");
+        } else {
+            costProblems << QStringLiteral("cost:face-down");
+        }
     } else if (!library) {
         costProblems << QStringLiteral("cost:no-scripts");
     } else {

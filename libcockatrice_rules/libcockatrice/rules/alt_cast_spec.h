@@ -45,6 +45,8 @@ struct AltCastSpec
         Multikicker, ///< `Multikicker:<cost>`: optional additional cost, any number of times
         Buyback,     ///< `Buyback:<cost>`: optional additional cost; returns to hand
         Madness,     ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost
+        Morph,       ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH)
+        Disguise,    ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
         Foretell,    ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
     };
 

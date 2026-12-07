@@ -1717,6 +1717,47 @@ void PlayerActions::actPlayFacedown(QList<CardState *> selectedCards)
     playSelectedCards(selectedCards, true);
 }
 
+void PlayerActions::actCastFacedown(QList<CardState *> selectedCards)
+{
+    std::sort(selectedCards.begin(), selectedCards.end(),
+              [](const auto &card1, const auto &card2) { return card1->getId() > card2->getId(); });
+    for (auto &card : selectedCards) {
+        if (!card || isUnwritableRevealZone(card->getZone()) || card->getZone()->getName() == ZoneNames::STACK ||
+            card->getZone()->getName() == ZoneNames::TABLE) {
+            continue;
+        }
+        Command_MoveCard cmd;
+        cmd.set_start_player_id(card->getZone()->getPlayer()->getPlayerInfo().id);
+        cmd.set_start_zone(card->getZone()->getName().toStdString());
+        cmd.set_target_player_id(player->getPlayerInfo().id);
+        cmd.set_target_zone(ZoneNames::STACK);
+        cmd.set_x(-1);
+        cmd.set_y(0);
+        CardToMove *cardToMove = cmd.mutable_cards_to_move()->add_card();
+        cardToMove->set_card_id(card->getId());
+        cardToMove->set_face_down(true);
+        sendGameCommand(cmd);
+    }
+}
+
+void PlayerActions::actTurnFaceUpPaid(QList<CardState *> selectedCards)
+{
+    for (auto &card : selectedCards) {
+        if (!card || !card->getFaceDown() || card->getZone()->getName() != ZoneNames::TABLE) {
+            continue;
+        }
+        Command_FlipCard cmd;
+        cmd.set_zone(ZoneNames::TABLE);
+        cmd.set_card_id(card->getId());
+        cmd.set_face_down(false);
+        cmd.set_pay_cost(true);
+        if (ExactCard ec = card->getCard()) {
+            cmd.set_pt(ec.getInfo().getPowTough().toStdString());
+        }
+        sendGameCommand(cmd);
+    }
+}
+
 void PlayerActions::actHide(QList<CardState *> selectedCards)
 {
     for (const auto &card : selectedCards) {

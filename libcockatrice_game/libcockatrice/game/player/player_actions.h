@@ -194,6 +194,10 @@ public slots:
 
     void actPlay(QList<CardState *> selectedCards);
     void actPlayFacedown(QList<CardState *> selectedCards);
+    /// KW-MORPH: casts the cards face down onto the stack (Morph or Disguise; the server prices the spell {3}).
+    void actCastFacedown(QList<CardState *> selectedCards);
+    /// KW-MORPH: turns face-down permanents face up, having the server pay their Morph or Disguise cost.
+    void actTurnFaceUpPaid(QList<CardState *> selectedCards);
     void actHide(QList<CardState *> selectedCards);
 
     void actMoveTopCardToPlay();
