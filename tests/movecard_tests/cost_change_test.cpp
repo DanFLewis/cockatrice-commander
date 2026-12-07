@@ -136,17 +136,8 @@ const char *kScripts[][2] = {
               "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ Creature.Bear\n"},
     {"taxed", "Name:Test Taxed\nManaCost:W\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1\n"
               "S:Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ Creature.Bear\n"},
-    {"warrior", "Name:Test Warrior
-ManaCost:1
-Types:Creature Orc Warrior
-PT:3/1
-"},
-    {"shifter", "Name:Test Shifter
-ManaCost:1
-Types:Creature Shapeshifter
-PT:1/2
-K:Changeling
-"},
+    {"warrior", "Name:Test Warrior\nManaCost:1\nTypes:Creature Orc Warrior\nPT:3/1\n"},
+    {"shifter", "Name:Test Shifter\nManaCost:1\nTypes:Creature Shapeshifter\nPT:1/2\nK:Changeling\n"},
     {"wiz", "Name:Test Wizard\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"},
     {"petal", "Name:Test Petal\nManaCost:0\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ R\n"},
@@ -163,7 +154,7 @@ std::string makeDeck(bool withBanner)
         deck.setBannerCard(CardRef{"Test Leader"});
     }
     for (const char *name : {"Test Charm", "Test Bear", "Test Crowd", "Test Pricey", "Test Tool", "Test Hag",
-                             "Test Demon", "Test Wrecker", "Test Channel", "Test King", "Test Targeted Reducer", "Otawara, Soaring City", "Test Petal", "Test Edict", "Test Mass Sac", "Test Ifbear", "Test Chk", "Test Unk", "Test Aimed", "Test Taxed", "Test Wizard", "Academy Journeymage", "Ajani's Response"}) {
+                             "Test Demon", "Test Wrecker", "Test Channel", "Test King", "Test Targeted Reducer", "Otawara, Soaring City", "Test Petal", "Test Edict", "Test Mass Sac", "Test Ifbear", "Test Chk", "Test Unk", "Test Aimed", "Test Taxed", "Test Wizard", "Test Warrior", "Test Shifter", "Coveted Prize", "Ghalta, Primal Hunger", "Academy Journeymage", "Ajani's Response"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
