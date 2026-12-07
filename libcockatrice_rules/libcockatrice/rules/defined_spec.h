@@ -46,15 +46,16 @@ struct DefinedSpec
         Equipped,
         Remembered,
         ValidCards,
-        Triggered, ///< TriggeredCard / TriggeredCardLKICopy: the permanent whose entering set the trigger off
-        Combined,  ///< `A & B`: the union of the parts (DEFINED-MORE)
+        Triggered,  ///< TriggeredCard / TriggeredCardLKICopy: the permanent whose entering set the trigger off
+        Combined,   ///< `A & B`: the union of the parts (DEFINED-MORE)
         ChosenCard, ///< the cards a ChooseCard chose (CHOSEN-STATE)
         Imprinted,  ///< the cards imprinted on the source permanent (CHOSEN-STATE)
         PlayerPart, ///< `You`, `Player`, `Opponent` as one part of a Combined value: names players, no cards
-        /// LKI-TRIGGERED: TriggeredNewCard / TriggeredNewCardLKICopy: the event card as the object it became in the zone it
-        /// moved to (a dies trigger's card in the graveyard); for an entering permanent, the permanent itself
+        /// LKI-TRIGGERED: TriggeredNewCard / TriggeredNewCardLKICopy: the event card as the object it became in the
+        /// zone it moved to (a dies trigger's card in the graveyard); for an entering permanent, the permanent itself
         TriggeredNew,
-        /// LKI-TRIGGERED: TriggeredAttacker / TriggeredAttackerLKICopy: the attacking creature of an attack or block trigger
+        /// LKI-TRIGGERED: TriggeredAttacker / TriggeredAttackerLKICopy: the attacking creature of an attack or block
+        /// trigger
         TriggeredAttacker
     };
 

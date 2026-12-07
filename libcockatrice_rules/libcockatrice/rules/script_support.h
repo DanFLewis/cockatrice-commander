@@ -75,8 +75,9 @@ struct TriggerScope
     bool hasTriggeredCardController = false; ///< Defined$ TriggeredCardController
     bool hasTriggeredCardOwner = false;      ///< Defined$ TriggeredCardOwner
     bool hasTriggeredCard = false;           ///< Defined$ TriggeredCard / TriggeredCardLKICopy: the permanent that entered, still on a battlefield
-    bool hasTriggeredNewCard = false;        ///< Defined$ TriggeredNewCard(LKICopy): the event card in the zone it moved to (LKI-TRIGGERED)
-    bool hasTriggeredAttacker = false;       ///< Defined$ TriggeredAttacker(LKICopy): the attacking creature (LKI-TRIGGERED)
+    bool hasTriggeredNewCard =
+        false; ///< Defined$ TriggeredNewCard(LKICopy): the event card in the zone it moved to (LKI-TRIGGERED)
+    bool hasTriggeredAttacker = false; ///< Defined$ TriggeredAttacker(LKICopy): the attacking creature (LKI-TRIGGERED)
     bool hasTriggeredDefendingPlayer = false;   ///< Defined$ TriggeredDefendingPlayer: the attacked player
     bool hasTriggeredAttackerController = false; ///< Defined$ TriggeredAttackerController: the attacker's controller
     bool hasTriggeredActivator = false;      ///< UnlessPayer$ TriggeredActivator: the player who cast the spell

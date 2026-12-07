@@ -238,14 +238,20 @@ const char *kScripts[][2] = {
 };
 
 /// TRIG-RECHECK: real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
-const char *kRealCards[] = {"l/lagonna_band_elder.txt", "s/settlement_blacksmith.txt", "s/saruli_gatekeepers.txt",
-                            "p/pacifism.txt", "s/short_sword.txt", "a/azorius_guildgate.txt", "f/faerie_mastermind.txt",
-                            "a/alandra_sky_dreamer.txt", "h/hero_of_iroas.txt", "c/colleen_wing_street_samurai.txt",
-                            "d/divination.txt", "i/immortal_phoenix.txt", "b/bottle_golems.txt"};
-const char *kRealNames[] = {"Lagonna-Band Elder", "Settlement Blacksmith", "Saruli Gatekeepers",
-                            "Pacifism", "Short Sword", "Azorius Guildgate", "Faerie Mastermind",
-                            "Alandra, Sky Dreamer", "Hero of Iroas", "Colleen Wing, Street Samurai", "Divination",
-                            "Immortal Phoenix", "Bottle Golems"};
+const char *kRealCards[] = {"l/lagonna_band_elder.txt", "s/settlement_blacksmith.txt",
+                            "s/saruli_gatekeepers.txt", "p/pacifism.txt",
+                            "s/short_sword.txt",        "a/azorius_guildgate.txt",
+                            "f/faerie_mastermind.txt",  "a/alandra_sky_dreamer.txt",
+                            "h/hero_of_iroas.txt",      "c/colleen_wing_street_samurai.txt",
+                            "d/divination.txt",         "i/immortal_phoenix.txt",
+                            "b/bottle_golems.txt"};
+const char *kRealNames[] = {"Lagonna-Band Elder", "Settlement Blacksmith",
+                            "Saruli Gatekeepers", "Pacifism",
+                            "Short Sword",        "Azorius Guildgate",
+                            "Faerie Mastermind",  "Alandra, Sky Dreamer",
+                            "Hero of Iroas",      "Colleen Wing, Street Samurai",
+                            "Divination",         "Immortal Phoenix",
+                            "Bottle Golems"};
 
 QString realScript(const QString &file)
 {
@@ -1248,7 +1254,8 @@ TEST_F(EventTriggersTest, ImmortalPhoenixDiesReturnsToHandAndUndoes)
     EXPECT_EQ(namedIn(zone(players[0], ZoneNames::GRAVE), "Immortal Phoenix"), 0);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(namedIn(zone(players[0], ZoneNames::HAND), "Immortal Phoenix"), handBefore);
-    EXPECT_EQ(namedIn(zone(players[0], ZoneNames::GRAVE), "Immortal Phoenix"), 1) << "undo puts it back in the graveyard";
+    EXPECT_EQ(namedIn(zone(players[0], ZoneNames::GRAVE), "Immortal Phoenix"), 1)
+        << "undo puts it back in the graveyard";
 }
 
 TEST_F(EventTriggersTest, ImmortalPhoenixThatLeftTheGraveyardIsNotReturned)
