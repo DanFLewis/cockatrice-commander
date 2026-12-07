@@ -97,10 +97,13 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // run VoteTiedAbility$, or each tied one). Vote counts (StoreVoteNum$), secret, card and player votes stay
         // manual.
         {"Vote", {"Defined", "Choices", "VoteTiedAbility"}},
-        // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); TwoPiles separates the
-        // cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ / UnchosenPile$ on each pile.
+        // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); TwoPiles
+        // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
+        // UnchosenPile$ on each pile.
         {"Clash", {"WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog"}},
-        {"TwoPiles", {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic", "StackDescription", "PileStep"}},
+        {"TwoPiles",
+         {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
+          "StackDescription", "PileStep"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         {"Discard",
@@ -889,8 +892,8 @@ void checkChain(const CardFace &face,
         }
     }
     if (ability.api == QLatin1String("Clash") || ability.api == QLatin1String("TwoPiles")) {
-        // MINIGAMES-2: each sub-ability is checked on its own, like a Vote choice. Clash and TwoPiles expand while the chain
-        // is planned, before any arrow could be drawn, so a targeted sub-ability stays manual.
+        // MINIGAMES-2: each sub-ability is checked on its own, like a Vote choice. Clash and TwoPiles expand while the
+        // chain is planned, before any arrow could be drawn, so a targeted sub-ability stays manual.
         const bool clash = ability.api == QLatin1String("Clash");
         if (!clash && !ability.has(QStringLiteral("DefinedCards"))) {
             reasons.append(QStringLiteral("param:TwoPiles.DefinedCards"));
@@ -901,8 +904,8 @@ void checkChain(const CardFace &face,
         if (ability.has(QStringLiteral("ValidTgts"))) {
             reasons.append(QStringLiteral("param:%1.ValidTgts").arg(ability.api));
         }
-        const QStringList keys = clash ? QStringList{"WinSubAbility", "OtherwiseSubAbility"}
-                                       : QStringList{"ChosenPile", "UnchosenPile"};
+        const QStringList keys =
+            clash ? QStringList{"WinSubAbility", "OtherwiseSubAbility"} : QStringList{"ChosenPile", "UnchosenPile"};
         for (const QString &key : keys) {
             if (!ability.has(key)) {
                 continue;
