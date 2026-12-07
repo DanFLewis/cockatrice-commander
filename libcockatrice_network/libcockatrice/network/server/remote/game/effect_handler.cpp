@@ -31,6 +31,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makePhasesHandler());
     add(effecthandlers::makeManaHandler());
     add(effecthandlers::makeProliferateHandler());
+    add(effecthandlers::makeDiceHandler());
     add(effecthandlers::makeAmassHandler());
     add(effecthandlers::makeProtectionHandler());
     add(effecthandlers::makeSetStateHandler());

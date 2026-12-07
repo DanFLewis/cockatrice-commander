@@ -24,6 +24,7 @@
 #include "server_mana.h"
 #include "server_player.h"
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/dice_spec.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include "server_response_containers.h"
 #include "server_rules_support.h"
@@ -1164,6 +1165,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool playerWasChosen = false;
     bool expandedHasTarget = false;
     bool choiceResolvedToNoOp = false;
+    int rollsPlanned = 0; // DICE-AND-COINS: rolls made so far in this plan (their results are kept on the spell by number)
     bool charmModeChosen = false; // a Charm answer spliced its mode chain in (its targets can't have had arrows yet)
     QList<std::pair<Server_Player *, rules::ManaPool>> unlessPayments; // UnlessCost$ payments, in plan order
     QMap<int, rules::ManaPool> unlessPoolLeft; // payer id -> pool after the payments planned so far
@@ -1558,6 +1560,34 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (halted) {
                     return;
                 }
+            }
+        } else if ((link.api == QLatin1String("RollDice") || link.api == QLatin1String("FlipCoin")) && linkCheck.isEmpty()) {
+            // DICE-AND-COINS: roll now, because the result picks the sub-ability that is spliced in (like a Charm mode). The
+            // result is kept on the spell, so planning again after a prompt answer reads the same roll instead of rolling anew.
+            const rules::DiceSpec dice = rules::DiceSpec::parse(link);
+            const int rollNumber = rollsPlanned++;
+            int result = 0;
+            if (const std::optional<int> kept = card->getRolledResult(rollNumber)) {
+                result = *kept;
+            } else {
+                result = static_cast<int>(rng->rand(1, dice.sides));
+                card->setRolledResult(rollNumber, result);
+            }
+            rules::ScriptAbility rolled = link;
+            rolled.params.append({rules::rolledParam(), QString::number(result)});
+            chain.append(rolled);
+            const QString branch = dice.branchFor(result);
+            if (!branch.isEmpty()) {
+                const rules::ScriptAbility branchLink = rules::ScriptAbility::parse(face.svars.value(branch));
+                if (!branchLink.isValid()) {
+                    halted = true;
+                    prompts.refusal = QStringLiteral("this roll's result effect (%1) can't be read; resolve it by hand").arg(branch);
+                    return;
+                }
+                if (branchLink.has(QStringLiteral("ValidTgts"))) {
+                    expandedHasTarget = true;
+                }
+                self(self, branchLink, depth + 1);
             }
         } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty()) {
             PromptSpec spec;
