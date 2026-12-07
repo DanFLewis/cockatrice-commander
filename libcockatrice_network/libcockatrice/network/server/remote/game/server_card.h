@@ -79,8 +79,20 @@ struct TriggerEventRecord
     /// Z: n/a (on the offer token); R: no; U: yes (with the whole record).
     int cardZoneChanges = -1;
 
+    /// LKI-TRIGGERED: the event card as the object it became in the zone it moved to (Defined$ TriggeredNewCard*): for
+    /// Entered the permanent (same as card); for Dies / ZoneChanged the card one zone change after the event. Null once
+    /// it moved again or was a token that ceased to exist. Z: n/a (on the offer token); R: no; U: yes (whole record).
+    QPointer<Server_ArrowTarget> newCard;
+    int newCardZoneChanges = -1;
+    /// LKI-TRIGGERED: the attacking creature of an attack or block trigger (Defined$ TriggeredAttacker*), and its zone
+    /// count at offer time. Z: n/a (on the offer token); R: no; U: yes (whole record).
+    QPointer<Server_ArrowTarget> attacker;
+    int attackerZoneChanges = -1;
+
     [[nodiscard]] Server_Card *cardPtr() const;
     [[nodiscard]] Server_Card *spellPtr() const;
+    [[nodiscard]] Server_Card *newCardPtr() const;
+    [[nodiscard]] Server_Card *attackerPtr() const;
 };
 
 /// Per-card rules state: everything the rules engine tracks on a Server_Card beyond its board attributes (tapped,
@@ -1022,6 +1034,18 @@ inline Server_Card *TriggerEventRecord::cardPtr() const
 {
     auto *seen = static_cast<Server_Card *>(card.data());
     return seen && cardZoneChanges >= 0 && seen->getZoneChanges() != cardZoneChanges ? nullptr : seen;
+}
+
+inline Server_Card *TriggerEventRecord::newCardPtr() const
+{
+    auto *seen = static_cast<Server_Card *>(newCard.data());
+    return seen && newCardZoneChanges >= 0 && seen->getZoneChanges() == newCardZoneChanges ? seen : nullptr;
+}
+
+inline Server_Card *TriggerEventRecord::attackerPtr() const
+{
+    auto *seen = static_cast<Server_Card *>(attacker.data());
+    return seen && attackerZoneChanges >= 0 && seen->getZoneChanges() == attackerZoneChanges ? seen : nullptr;
 }
 
 inline Server_Card *TriggerEventRecord::spellPtr() const
