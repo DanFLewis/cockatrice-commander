@@ -171,6 +171,7 @@ set(MOVECARD_STANDARD_TESTS
   targets_many_test
   tgtzone_stack_test
   token_ateot_test
+  token_attached_test
   token_attacking_test
   token_etb_test
   token_row_test

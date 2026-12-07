@@ -1,0 +1,461 @@
+/** @file token_attached_test.cpp
+ *  @brief TOKEN-ATTACHED: a Token link with AttachedTo$ makes an Aura (Role) token already attached to its host: a
+ *         targeted spell, an enters trigger naming Self, up to one target, a second Role, an illegal host, undo and the
+ *         attachment a reconnecting client is told. Scripts are inline; Forge Role token shapes.
+ *  @ingroup Tests
+ */
+
+#include "game/effect_handler.h"
+#include "game/game_config.h"
+#include "game/server_card.h"
+#include "game/server_cardzone.h"
+#include "game/server_counter.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "game/server_sba.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+
+namespace
+{
+
+class LowestRng : public RNG_Abstract
+{
+public:
+    unsigned int rand(int min, int) override
+    {
+        return static_cast<unsigned int>(min);
+    }
+};
+
+class QuietUserInterface : public Server_AbstractUserInterface
+{
+public:
+    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
+    {
+        setUserInfo(_userInfo);
+    }
+    int getLastCommandTime() const override
+    {
+        return 0;
+    }
+    bool addSaidMessageSize(int) override
+    {
+        return true;
+    }
+    void sendProtocolItem(const Response &) override
+    {
+    }
+    void sendProtocolItem(const SessionEvent &) override
+    {
+    }
+    void sendProtocolItem(const GameEventContainer &) override
+    {
+    }
+    void sendProtocolItem(const RoomEvent &) override
+    {
+    }
+};
+
+class ScriptedServer : public FakeServer
+{
+public:
+    rules::CardScriptLibrary library;
+    const rules::CardScriptLibrary *getCardScriptLibrary() const override
+    {
+        return &library;
+    }
+};
+
+const char *kScripts[][2] = {
+    {"wicked",
+     "Name:Test Wicked Spell\nManaCost:1 B\nTypes:Sorcery\n"
+     "A:SP$ Token | TokenScript$ role_wicked | TokenOwner$ You | AttachedTo$ Targeted | ValidTgts$ Creature | "
+     "TgtPrompt$ Select target creature\n"},
+    {"optional", "Name:Test Optional Role\nManaCost:1 B\nTypes:Sorcery\n"
+                 "A:SP$ Token | TokenScript$ role_wicked | TokenOwner$ You | AttachedTo$ ThisTargetedCard | "
+                 "ValidTgts$ Creature.YouCtrl | TargetMin$ 0 | TargetMax$ 1\n"},
+    {"landrole",
+     "Name:Test Land Role\nManaCost:1 B\nTypes:Sorcery\n"
+     "A:SP$ Token | TokenScript$ role_land | TokenOwner$ You | AttachedTo$ Targeted | ValidTgts$ Creature\n"},
+    {"troll",
+     "Name:Test Troll\nManaCost:3 R\nTypes:Creature Troll\nPT:3/3\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigToken | "
+     "TriggerDescription$ When CARDNAME enters, create a Monster Role token attached to it.\n"
+     "SVar:TrigToken:DB$ Token | TokenScript$ role_monster | AttachedTo$ Self\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+std::string makeDeck()
+{
+    DeckList deck;
+    for (const char *name : {"Test Wicked Spell", "Test Optional Role", "Test Land Role", "Test Troll", "Test Bear"}) {
+        for (int i = 0; i < 4; ++i) {
+            deck.addCard(name, "main");
+        }
+    }
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard("Test Bear", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+class TokenAttachedTest : public ::testing::Test
+{
+protected:
+    LowestRng testRng;
+    ScriptedServer server;
+    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
+    ServerInfo_User users[3];
+    QuietUserInterface *uis[3] = {};
+    Server_Game *game = nullptr;
+    Server_Player *players[3] = {};
+
+    void SetUp() override
+    {
+        rng = &testRng;
+        for (const auto &script : kScripts) {
+            server.library.addScript(script[0], script[1]);
+        }
+        for (const char *role : {"role_wicked", "role_monster"}) {
+            server.library.addTokenScript(role,
+                                          QStringLiteral("Name:%1\nManaCost:no cost\nTypes:Enchantment Aura Role\n"
+                                                         "K:Enchant:Creature\n"
+                                                         "S:Mode$ Continuous | Affected$ Creature.EnchantedBy | "
+                                                         "AddPower$ 1 | AddToughness$ 1\n")
+                                              .arg(QString::fromLatin1(role)));
+        }
+        server.library.addTokenScript("role_land", "Name:Land Role\nManaCost:no cost\nTypes:Enchantment Aura Role\n"
+                                                   "K:Enchant:Land\n");
+        for (int i = 0; i < 3; ++i) {
+            users[i].set_name(std::string(1, char('A' + i)));
+            users[i].set_user_level(ServerInfo_User::IsRegistered);
+            uis[i] = new QuietUserInterface(&server, users[i]);
+        }
+    }
+
+    void TearDown() override
+    {
+        delete game;
+        for (auto *ui : uis) {
+            delete ui;
+        }
+        rng = nullptr;
+    }
+
+    void startGame()
+    {
+        GameConfig config{.creatorInfo = users[0],
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 3,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
+        game = new Server_Game(config, &room);
+        ResponseContainer rc(0);
+        for (auto *ui : uis) {
+            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        }
+        const auto all = game->getPlayers();
+        for (int i = 0; i < 3; ++i) {
+            players[i] = qobject_cast<Server_Player *>(all.value(i));
+            ASSERT_NE(players[i], nullptr);
+            Command_DeckSelect cmd;
+            cmd.set_deck(makeDeck());
+            GameEventStorage ges;
+            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
+            players[i]->setReadyStart(true);
+        }
+        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
+        ASSERT_TRUE(game->getGameStarted());
+    }
+
+    /// Moves the first card called @p name from the library to @p zone.
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        Server_CardZone *to = player->getZones().value(zone);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i); // the library addresses cards by position
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
+                return to->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    static Response::ResponseCode resolve(Server_Player *player, Server_Card *card)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdResolveCard(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode undoResolve(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(spell->getZone()->getPlayer()->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(target->getZone()->getName().toStdString());
+        cmd.set_target_card_id(target->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    /// Casts @p spell at @p target (or at nothing): puts it on the stack with an arrow and resolves it.
+    Response::ResponseCode castAt(Server_Player *caster, const QString &spell, Server_Card *target)
+    {
+        Server_Card *onStack = put(caster, spell, ZoneNames::STACK);
+        if (target) {
+            EXPECT_EQ(arrow(caster, onStack, target), Response::RespOk);
+        }
+        return resolve(caster, onStack);
+    }
+
+    /// Enters a card from hand onto the battlefield by a move, as a client would, and returns it.
+    Server_Card *enter(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = put(player, name, ZoneNames::HAND);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        return player->getZones().value(ZoneNames::TABLE)->getCard(card->getId());
+    }
+
+    static Server_Card *offerOn(Server_Player *player)
+    {
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
+    /// The Role tokens (any token script starting `role_`) on @p player's battlefield.
+    static QList<Server_Card *> roles(Server_Player *player)
+    {
+        QList<Server_Card *> out;
+        for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+            if (card->getTokenScript().startsWith(QLatin1String("role_"))) {
+                out.append(card);
+            }
+        }
+        return out;
+    }
+
+    QList<SbaFinding> sbasOfKind(SbaFinding::Kind kind)
+    {
+        QList<SbaFinding> out;
+        for (const SbaFinding &finding : computeAdvisorySbas(game, server.library)) {
+            if (finding.kind == kind) {
+                out.append(finding);
+            }
+        }
+        return out;
+    }
+
+    /// What a client joining (or rejoining) the game is told about @p card.
+    static ServerInfo_Card reported(Server_Card *card)
+    {
+        ServerInfo_Card info;
+        card->getInfo(&info);
+        return info;
+    }
+};
+
+TEST_F(TokenAttachedTest, SupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    for (const char *line :
+         {"DB$ Token | TokenScript$ role_wicked | TokenOwner$ You | AttachedTo$ Targeted | ValidTgts$ Creature",
+          "DB$ Token | TokenScript$ role_wicked | AttachedTo$ ThisTargetedCard | ValidTgts$ Creature.YouCtrl | "
+          "TargetMin$ 0 | TargetMax$ 1",
+          "DB$ Token | TokenScript$ role_monster | AttachedTo$ Self"}) {
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
+    }
+    // Several hosts, a host that isn't found when the token is made, a target nothing reads, and a token that is also
+    // tapped or attacking stay manual. A trigger's card needs a trigger that hands one over.
+    for (const char *line : {"DB$ Token | TokenScript$ role_wicked | AttachedTo$ Valid Creature",
+                             "DB$ Token | TokenScript$ role_wicked | AttachedTo$ Remembered",
+                             "DB$ Token | TokenScript$ role_wicked | AttachedTo$ Targeted",
+                             "DB$ Token | TokenScript$ role_wicked | AttachedTo$ Self | ValidTgts$ Creature",
+                             "DB$ Token | TokenScript$ role_wicked | ValidTgts$ Creature",
+                             "DB$ Token | TokenScript$ role_wicked | AttachedTo$ Self | TokenTapped$ True",
+                             "DB$ Token | TokenScript$ role_wicked | AttachedTo$ TriggeredCardLKICopy",
+                             "DB$ Token | TokenScript$ role_wicked | AttachedTo$ Targeted | ValidTgts$ Creature | "
+                             "TargetMax$ 2"}) {
+        EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(line)).isEmpty()) << line;
+    }
+    EXPECT_NE(EffectHandlerRegistry::instance().findFamily(QStringLiteral("TokenAttached")), nullptr);
+}
+
+TEST_F(TokenAttachedTest, ASpellMakesTheRoleAttachedToItsTargetAndUndoRemovesIt)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Wicked Spell", bear), Response::RespOk);
+    const QList<Server_Card *> made = roles(players[0]);
+    ASSERT_EQ(made.size(), 1);
+    EXPECT_EQ(made.first()->getParentCard(), bear) << "the token enters already attached";
+    EXPECT_EQ(bear->getAttachedCards(), QList<Server_Card *>{made.first()});
+    EXPECT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(roles(players[0]).isEmpty());
+    EXPECT_TRUE(bear->getAttachedCards().isEmpty());
+}
+
+TEST_F(TokenAttachedTest, TheAttachmentIsWhatAReconnectingClientIsTold)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Wicked Spell", bear), Response::RespOk);
+    ASSERT_EQ(roles(players[0]).size(), 1);
+    Server_Card *role = roles(players[0]).first();
+    EXPECT_EQ(role->getParentCard(), bear);
+
+    ResponseContainer joined(1);
+    game->createGameJoinedEvent(players[0], joined, true);
+    const ServerInfo_Card info = reported(role);
+    EXPECT_EQ(info.attach_card_id(), bear->getId());
+    EXPECT_EQ(info.attach_player_id(), players[0]->getPlayerId());
+    EXPECT_EQ(role->getParentCard(), bear) << "a reconnect changes nothing server side";
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(roles(players[0]).isEmpty());
+    EXPECT_TRUE(bear->getAttachedCards().isEmpty());
+    ASSERT_EQ(castAt(players[0], "Test Wicked Spell", bear), Response::RespOk);
+    EXPECT_EQ(roles(players[0]).size(), 1) << "undo leaves no stale Role that blocks making it again";
+    EXPECT_EQ(roles(players[0]).first()->getParentCard(), bear);
+}
+
+TEST_F(TokenAttachedTest, AnEntersTriggerAttachesTheRoleToItsOwnSource)
+{
+    startGame();
+    Server_Card *troll = enter(players[0], "Test Troll");
+    ASSERT_NE(troll, nullptr);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_EQ(roles(players[0]).size(), 1);
+    EXPECT_EQ(roles(players[0]).first()->getParentCard(), troll);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(roles(players[0]).isEmpty());
+}
+
+TEST_F(TokenAttachedTest, UpToOneTargetMakesNothingWhenNoneIsChosen)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    (void)castAt(players[0], "Test Optional Role", nullptr);
+    EXPECT_TRUE(roles(players[0]).isEmpty());
+    ASSERT_EQ(castAt(players[0], "Test Optional Role", bear), Response::RespOk);
+    ASSERT_EQ(roles(players[0]).size(), 1);
+    EXPECT_EQ(roles(players[0]).first()->getParentCard(), bear);
+}
+
+TEST_F(TokenAttachedTest, ASecondRoleFromTheSamePlayerIsLeftToThePlayers)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Wicked Spell", bear), Response::RespOk);
+    EXPECT_EQ(castAt(players[0], "Test Wicked Spell", bear), Response::RespContextError);
+    EXPECT_EQ(roles(players[0]).size(), 1) << "the older Role goes to the graveyard by hand first";
+}
+
+TEST_F(TokenAttachedTest, AnIllegalHostLeavesTheTokenUnattachedForTheStateBasedAction)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Land Role", bear), Response::RespOk); // Enchant:Land on a creature
+    ASSERT_EQ(roles(players[0]).size(), 1);
+    Server_Card *role = roles(players[0]).first();
+    EXPECT_EQ(role->getParentCard(), nullptr);
+    EXPECT_TRUE(bear->getAttachedCards().isEmpty());
+    const QList<SbaFinding> found = sbasOfKind(SbaFinding::UnattachedAura);
+    ASSERT_EQ(found.size(), 1);
+    EXPECT_EQ(found.first().cardIds, QList<int>{role->getId()});
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(roles(players[0]).isEmpty());
+}
+
+TEST_F(TokenAttachedTest, WhenTheHostLeavesTheRoleIsLeftForTheStateBasedAction)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Wicked Spell", bear), Response::RespOk);
+    ASSERT_TRUE(sbasOfKind(SbaFinding::UnattachedAura).isEmpty());
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    EXPECT_EQ(roles(players[0]).size(), 1);
+    EXPECT_EQ(sbasOfKind(SbaFinding::UnattachedAura).size(), 1);
+}
+
+} // namespace

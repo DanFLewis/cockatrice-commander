@@ -16,6 +16,8 @@ std::shared_ptr<const EffectHandler> makeMakeCardHandler();
 std::shared_ptr<const EffectHandler> makeVentureHandler();
 // RING-TEMPTS
 std::shared_ptr<const EffectHandler> makeRingTemptsHandler();
+// TOKEN-ATTACHED: defined in effects/attach_handler.cpp
+std::shared_ptr<const EffectHandler> makeTokenAttachedHandler();
 } // namespace effecthandlers
 
 QStringList EffectHandler::targetZones() const
@@ -65,6 +67,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeCascadeHandler());
     add(effecthandlers::makeZoneAllHandler());
     add(effecthandlers::makeFixedTokensHandler());
+    add(effecthandlers::makeTokenAttachedHandler());
     add(effecthandlers::makeGainControlHandler());
     add(effecthandlers::makeFightHandler());
     add(effecthandlers::makeTargetOnlyHandler());
