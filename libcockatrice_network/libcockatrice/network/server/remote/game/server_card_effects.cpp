@@ -8,6 +8,8 @@
 #include "effect_support.h"
 #include "effects/token_replace.h"
 #include "effects/resolve_arms.h"
+#include "../server.h"
+#include "../server_room.h"
 #include "server_arrow.h"
 #include <libcockatrice/protocol/pb/event_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_arrow.pb.h>
@@ -714,7 +716,9 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
             return reason;
         }
         if (legality == Legality::Illegal) {
-            if (!dropIllegal) {
+            // FIZZLE-SINGLE-TARGET (608.2b): an arrow that was legal when drawn and is illegal now (hexproof, left the
+            // zone, changed controller...) is dropped like any other illegal target; a spell left with none fizzles.
+            if (!dropIllegal && arrow->getDrawnLegality() != Server_Arrow::DrawnLegality::Legal) {
                 return reason;
             }
             dropped.append(reason);
@@ -884,6 +888,80 @@ QString CardEffectResolver::resolvePermanentSpell(Server_Card *card,
         *recordOut = std::move(record);
     }
     return {};
+}
+
+Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
+                                                Server_Player *caster,
+                                                Server_Card *startCard,
+                                                Server_ArrowTarget *target)
+{
+    using Drawn = Server_Arrow::DrawnLegality;
+    const rules::CardScriptLibrary *library =
+        game && game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library || !caster || !startCard || !target || startCard->isOfferedTrigger() || startCard->getFaceDown()) {
+        return Drawn::Unknown;
+    }
+    const FaceChoice choice = chooseFace(*library, startCard);
+    if (!choice) {
+        return Drawn::Unknown;
+    }
+    const rules::CardFace &face = choice.script->faces[choice.face];
+    rules::ScriptAbility first;
+    Server_Card *sourcePermanent = nullptr;
+    if (startCard->isOfferedAbility()) {
+        if (!rules::AttachSpec::activatedAbility(face, startCard->getOfferedAbility(), first) ||
+            first.kind != QLatin1String("AB")) {
+            return Drawn::Unknown;
+        }
+        sourcePermanent = startCard->getOfferedTriggerSource();
+    } else {
+        int spell = -1;
+        for (int i = 0; i < face.abilities.size(); ++i) {
+            if (face.abilities[i].kind == QLatin1String("SP")) {
+                if (spell != -1) {
+                    return Drawn::Unknown; // several modes
+                }
+                spell = i;
+            }
+        }
+        if (spell == -1) {
+            return Drawn::Unknown;
+        }
+        first = face.abilities[spell];
+    }
+    // The links that take targets: the first link and its SubAbility chain. Anything modal reads as unknown.
+    bool anyLegal = false;
+    bool allIllegal = false;
+    bool sawTargeted = false;
+    rules::ScriptAbility link = first;
+    for (int depth = 0; depth < 8 && link.isValid(); ++depth) {
+        if (link.api == QLatin1String("Charm") || link.api == QLatin1String("GenericChoice")) {
+            return Drawn::Unknown;
+        }
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            QStringList otherZones;
+            if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
+                otherZones = handler->targetZonesFor(link);
+            }
+            Server_Arrow probe(-1, startCard, target, color(), 0, 0);
+            Target read;
+            QString reason;
+            const Legality legality = readTarget(*library, caster, startCard, sourcePermanent, link, &probe, read,
+                                                 otherZones, reason, hasComputableX(face.svars));
+            allIllegal = (!sawTargeted || allIllegal) && legality == Legality::Illegal;
+            anyLegal = anyLegal || legality == Legality::Legal;
+            sawTargeted = true;
+        }
+        const QString sub = link.param(QStringLiteral("SubAbility")).trimmed();
+        if (sub.isEmpty() || !face.svars.contains(sub)) {
+            break;
+        }
+        link = rules::ScriptAbility::parse(face.svars.value(sub));
+    }
+    if (!sawTargeted) {
+        return Drawn::Unknown;
+    }
+    return anyLegal ? Drawn::Legal : allIllegal ? Drawn::Illegal : Drawn::Unknown;
 }
 
 QString CardEffectResolver::resolve(Server_Card *card,
@@ -2038,7 +2116,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             for (const int index : targetedIdx) {
                 hasStackTargetLink = hasStackTargetLink || supportedLinks.at(index).api == QLatin1String("Counter");
             }
-            if ((card->isOfferedTrigger() || charmModeChosen) && arrows.isEmpty() && !hasStackTargetLink) {
+            if (arrows.isEmpty() && card->getVanishedTargets() > 0 && !card->isOfferedTrigger() && !charmModeChosen) {
+                // FIZZLE-SINGLE-TARGET (608.2b): every target the spell had was legal when it was drawn and has since
+                // left (bounced, killed, taken by another player), which deleted its arrow. Nothing is left to act on.
+                fizzled = true;
+            } else if ((card->isOfferedTrigger() || charmModeChosen) && arrows.isEmpty() && !hasStackTargetLink) {
                 // An offered trigger or chapter with no arrow, or a spell whose chosen Charm mode needs targets (the mode
                 // is only known now, so no arrow could have been drawn): the controller picks each link's targets from
                 // what is legal, so nobody has to know to draw one. An arrow, when there is one, wins (the branch below).
@@ -3649,12 +3731,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
     record.tableSlots = undoslots::capture(game);
+    record.spellVanishedTargets = card->getVanishedTargets();
     for (const Server_Arrow *arrow : arrowsFrom(caster, card)) {
         ResolveArrowSnapshot arrowSnap;
         arrowSnap.id = arrow->getId();
         arrowSnap.arrowColor = arrow->getColor();
         arrowSnap.phaseCreated = arrow->getPhaseCreated();
         arrowSnap.phaseDeleted = arrow->getPhaseDeleted();
+        arrowSnap.drawnLegality = int(arrow->getDrawnLegality());
         if (const auto *targetCard = qobject_cast<const Server_Card *>(arrow->getTargetItem())) {
             if (targetCard->getZone() && targetCard->getZone()->getPlayer()) {
                 arrowSnap.targetPlayerId = targetCard->getZone()->getPlayer()->getPlayerId();
@@ -4946,6 +5030,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     // The spell is back on the stack with the targets it had: draw its arrows again (this only restores them, so
     // nothing is noted as a new target).
     if (spellBack && spellBack->getZone() == casterStack) {
+        spellBack->setVanishedTargets(record.spellVanishedTargets);
         for (const ResolveArrowSnapshot &arrowSnap : record.spellArrows) {
             Server_Player *targetPlayer = findLivePlayer(game, arrowSnap.targetPlayerId);
             if (!targetPlayer) {
@@ -4969,6 +5054,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             }
             auto *arrow = new Server_Arrow(arrowId, spellBack, targetItem, arrowSnap.arrowColor, arrowSnap.phaseCreated,
                                            arrowSnap.phaseDeleted);
+            arrow->setDrawnLegality(static_cast<Server_Arrow::DrawnLegality>(arrowSnap.drawnLegality));
             caster->addArrow(arrow);
             Event_CreateArrow event;
             ServerInfo_Arrow *arrowInfo = event.mutable_arrow_info();

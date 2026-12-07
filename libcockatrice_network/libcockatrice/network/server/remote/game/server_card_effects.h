@@ -5,6 +5,7 @@
 #include <QMap>
 #include <QPair>
 #include <QSet>
+#include "server_arrow.h"
 #include "server_card.h"
 #include "server_prompt.h"
 
@@ -192,6 +193,7 @@ struct ResolveArrowSnapshot
     color arrowColor;
     int phaseCreated = 0;
     int phaseDeleted = 0;
+    int drawnLegality = 0; ///< Server_Arrow::DrawnLegality, as an int (FIZZLE-SINGLE-TARGET)
 };
 
 /// Where a permanent sat on a battlefield. Cards that stay on the battlefield slide to fill the gap a leaving card
@@ -237,6 +239,7 @@ struct ResolveRecord
     int globalStackIndex = -1; ///< slot in the game-wide stack order, bottom to top; -1 if unknown
     ResolveSnapshotCard spellSnapshot;
     QList<ResolveTableSlot> tableSlots; ///< every battlefield slot before the command, put back by undo
+    int spellVanishedTargets = 0; ///< targets that left while the spell waited (FIZZLE-SINGLE-TARGET), put back by undo
     QList<ResolveArrowSnapshot> spellArrows; ///< the targeting arrows the spell had on the stack, drawn again by undo
     QList<ResolveUndoStep> steps;
     /// DamageDone trigger offers (player id, card id of the stack token) this deal or resolve made; undo removes
@@ -319,6 +322,14 @@ private:
     Server_Player *caster;
     const rules::CardScriptLibrary &library;
 };
+
+/// FIZZLE-SINGLE-TARGET: whether pointing the arrow @p startCard -> @p target would be a legal target for the spell or
+/// ability on the stack, read from its script, as of now (the arrow is being drawn). Unknown for anything the server
+/// can't read here (triggers, modal spells, split cards, unsupported links).
+Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
+                                                Server_Player *caster,
+                                                Server_Card *startCard,
+                                                Server_ArrowTarget *target);
 
 namespace undoslots
 {

@@ -17,6 +17,21 @@ private:
     int phaseCreated, phaseDeleted;
 
 public:
+    /// FIZZLE-SINGLE-TARGET: whether the target was a legal one for the spell when the arrow was drawn. Server-side
+    /// only (never sent to clients). Unknown when the server could not tell; resolution then refuses an illegal target
+    /// instead of fizzling.
+    enum class DrawnLegality
+    {
+        Unknown,
+        Legal,
+        Illegal
+    };
+
+private:
+    DrawnLegality drawnLegality = DrawnLegality::Unknown;
+
+public:
+
     Server_Arrow(int _id,
                  Server_Card *_startCard,
                  Server_ArrowTarget *_targetItem,
@@ -62,6 +77,15 @@ public:
     bool checkPhaseDeletion(int phase) const // returns true if the arrow should be deleted in this phase
     {
         return phase < phaseCreated || phase >= phaseDeleted;
+    }
+
+    DrawnLegality getDrawnLegality() const
+    {
+        return drawnLegality;
+    }
+    void setDrawnLegality(DrawnLegality legality)
+    {
+        drawnLegality = legality;
     }
 
     void getInfo(ServerInfo_Arrow *info);

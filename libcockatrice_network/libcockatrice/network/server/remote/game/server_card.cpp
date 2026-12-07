@@ -112,6 +112,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     const bool toTable = toZone == ZoneNames::TABLE;
     if (fromZone != toZone) {
         ++zoneChanges; // a new object (rule 400.7)
+        vanishedTargets = 0;
     }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
     if (toTable && fromZone == ZoneNames::STACK) {
