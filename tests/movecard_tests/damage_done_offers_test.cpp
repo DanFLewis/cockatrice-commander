@@ -589,7 +589,6 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheDamagedPlayer)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), 1) << "the controller discards nothing";
 }
 
-<<<<<<< HEAD
 // DISCARD-TRIGGERED: with three players, TriggeredTarget is the player the damage went to, not the first opponent.
 TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheThirdPlayerItDamaged)
 {
@@ -599,16 +598,6 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheThirdPlayerItDamaged)
     place(players[2], "Test Bear", ZoneNames::HAND);
     attack("Test Specter", 2);
     toDamage(nullptr, nullptr, 2);
-=======
-// TRIGGERED-TARGET-2: Defined$ TriggeredTargetLKICopy names the permanent the damage went to.
-TEST_F(DamageDoneOffersTest, TriggeredTargetCardIsTheDamagedCreature)
-{
-    startGame();
-    game->setActivePhase(kDeclareAttackers);
-    Server_Card *basilisk = attack("Test Basilisk");
-    Server_Card *ogre = place(players[1], "Test Ogre", ZoneNames::TABLE);
-    toDamage(basilisk, ogre);
->>>>>>> 8c94e552c (TRIGGERED-TARGET-2: ControlledBy TriggeredTarget in Valid filters and card-valued TriggeredTarget)
     ASSERT_EQ(deal(), Response::RespOk);
     const QList<Server_Card *> mine = offers(players[0]);
     ASSERT_EQ(mine.size(), 1);
@@ -616,87 +605,10 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetCardIsTheDamagedCreature)
     cmd.set_card_id(mine[0]->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-<<<<<<< HEAD
     EXPECT_EQ(zone(players[2], ZoneNames::HAND)->getCards().size(), 0);
     ASSERT_EQ(zone(players[2], ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_EQ(zone(players[2], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Bear");
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), 1) << "the other opponent discards nothing";
-=======
-    ASSERT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
-    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Ogre");
-}
-
-// TRIGGERED-TARGET-2: ControlledBy TriggeredTarget in a ValidTgts filter: only the damaged player's artifact is legal.
-TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetLimitsTheTargets)
-{
-    startGame();
-    game->setActivePhase(kDeclareAttackers);
-    Server_Card *mine = place(players[0], "Test Rock", ZoneNames::TABLE);
-    Server_Card *theirs = place(players[1], "Test Rock", ZoneNames::TABLE);
-    attack("Test Ruiner");
-    toDamage();
-    ASSERT_EQ(deal(), Response::RespOk);
-    const QList<Server_Card *> found = offers(players[0]);
-    ASSERT_EQ(found.size(), 1);
-    ASSERT_NE(mine, nullptr);
-    ASSERT_NE(theirs, nullptr);
-    auto aim = [&](const Server_Card *target) {
-        Command_CreateArrow arrow;
-        arrow.set_start_player_id(0);
-        arrow.set_start_zone(ZoneNames::STACK);
-        arrow.set_start_card_id(found[0]->getId());
-        arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
-        arrow.set_target_zone(target->getZone()->getName().toStdString());
-        arrow.set_target_card_id(target->getId());
-        GameEventStorage ges;
-        EXPECT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
-    };
-    Command_ResolveCard cmd;
-    cmd.set_card_id(found[0]->getId());
-    aim(mine);
-    {
-        GameEventStorage ges;
-        players[0]->cmdResolveCard(cmd, rc, ges);
-    }
-    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2) << "the controller's own artifact is not a legal target";
-    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
-}
-
-// TRIGGERED-TARGET-2: the damaged player's artifact is a legal target and is destroyed.
-TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetAllowsTheDamagedPlayersArtifact)
-{
-    startGame();
-    game->setActivePhase(kDeclareAttackers);
-    Server_Card *mine = place(players[0], "Test Rock", ZoneNames::TABLE);
-    Server_Card *theirs = place(players[1], "Test Rock", ZoneNames::TABLE);
-    attack("Test Ruiner");
-    toDamage();
-    ASSERT_EQ(deal(), Response::RespOk);
-    const QList<Server_Card *> found = offers(players[0]);
-    ASSERT_EQ(found.size(), 1);
-    ASSERT_NE(mine, nullptr);
-    ASSERT_NE(theirs, nullptr);
-    auto aim = [&](const Server_Card *target) {
-        Command_CreateArrow arrow;
-        arrow.set_start_player_id(0);
-        arrow.set_start_zone(ZoneNames::STACK);
-        arrow.set_start_card_id(found[0]->getId());
-        arrow.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
-        arrow.set_target_zone(target->getZone()->getName().toStdString());
-        arrow.set_target_card_id(target->getId());
-        GameEventStorage ges;
-        EXPECT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
-    };
-    Command_ResolveCard cmd;
-    cmd.set_card_id(found[0]->getId());
-    aim(theirs);
-    {
-        GameEventStorage ges;
-        players[0]->cmdResolveCard(cmd, rc, ges);
-    }
-    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
-    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
->>>>>>> 8c94e552c (TRIGGERED-TARGET-2: ControlledBy TriggeredTarget in Valid filters and card-valued TriggeredTarget)
 }
 
 // TRIGGERED-TARGET-2: Defined$ TriggeredTargetLKICopy names the permanent the damage went to.

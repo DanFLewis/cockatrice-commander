@@ -307,6 +307,10 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
         if (target.any || target.cards || spec.damageDone.dealtOnce) {
             scope.hasTriggeredTarget = false;
         }
+        // TRIGGERED-TARGET-2: the card-valued form names the permanent hit; a player hit refuses it at resolve.
+        if (!(target.any || target.cards) || spec.damageDone.dealtOnce) {
+            scope.hasTriggeredTargetCard = false;
+        }
     }
     return scope;
 }
