@@ -1384,6 +1384,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  generic_choice_test
+  SOURCES
+  generic_choice_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   repeat_each_test
   SOURCES
   repeat_each_test.cpp
