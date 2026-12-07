@@ -207,6 +207,7 @@ private:
     QString annotation;
     bool destroyOnZoneChange;
     QString tokenScript; ///< Token script file name this card was made from (server-only); empty otherwise.
+    QStringList manualTypes; ///< Explicit/agreed types for a manual token without a unique tokenScript (server-only); empty otherwise.
     bool doesntUntap;
     // Commander format: set when the card is designated a commander. Survives zone changes
     // (unlike counters/PT/annotation, which resetState() clears) because the object persists.
@@ -626,6 +627,14 @@ public:
     void setTokenScript(const QString &_tokenScript)
     {
         tokenScript = _tokenScript;
+    }
+    const QStringList &getManualTypes() const
+    {
+        return manualTypes;
+    }
+    void setManualTypes(const QStringList &_manualTypes)
+    {
+        manualTypes = _manualTypes;
     }
     void setDestroyOnZoneChange(bool _destroy)
     {
