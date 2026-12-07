@@ -115,9 +115,15 @@ TriggerSpec phaseSpec(const QString &extra)
 
 TEST(TriggerSpecPhase, SupportedShapesMatchThePhaseEvent)
 {
-    for (const QString &p : QStringList{"Phase$ Upkeep | ValidPlayer$ You", "Phase$ Upkeep | ValidPlayer$ Player",
-                                        "Phase$ End of Turn | ValidPlayer$ Opponent", "Phase$ BeginCombat",
-                                        "Phase$ Upkeep | ValidPlayer$ You | OptionalDecider$ You"}) {
+    for (const QString &p :
+         QStringList{"Phase$ Upkeep | ValidPlayer$ You", "Phase$ Upkeep | ValidPlayer$ Player",
+                     "Phase$ End of Turn | ValidPlayer$ Opponent", "Phase$ BeginCombat",
+                     "Phase$ Upkeep | ValidPlayer$ You | OptionalDecider$ You",
+                     "Phase$ End Of Turn | ValidPlayer$ Player.Opponent", "Phase$ Upkeep | TriggerZones$ Graveyard",
+                     "Phase$ Upkeep | TriggerZones$ Command", "Phase$ Upkeep | TriggerZones$ Exile",
+                     "Phase$ Upkeep | TriggerZones$ Battlefield,Graveyard",
+                     "Phase$ Upkeep | WerewolfTransformCondition$ True | TriggerZones$ Battlefield",
+                     "Phase$ Upkeep | WerewolfUntransformCondition$ True | TriggerZones$ Battlefield"}) {
         const TriggerSpec s = phaseSpec(p);
         EXPECT_TRUE(s.supported()) << p.toStdString();
         EXPECT_TRUE(s.phaseReady) << p.toStdString();
@@ -136,6 +142,7 @@ TEST(TriggerSpecPhase, UnsupportedShapesKeepAReason)
         {"Phase$ Upkeep | IsPresent$ Creature | PresentCompare$ XX1", "trigger-param:Phase.PresentCompare"},
         {"Phase$ Upkeep | OptionalDecider$ Opponent", "trigger-param:Phase.OptionalDecider"},
         {"Phase$ Upkeep | ValidPlayer$ Player.Other", "trigger-param:Phase.ValidPlayer"},
+        {"Phase$ Upkeep | TriggerZones$ Hand", "trigger-param:Phase.TriggerZones"},
     };
     for (const auto &[p, reason] : cases) {
         const TriggerSpec s = phaseSpec(p);
@@ -160,6 +167,19 @@ TEST(TriggerSpecPhase, YourUpkeepAndPlayerFilters)
     EXPECT_TRUE(opp.phaseReady);
     EXPECT_EQ(opp.phase, 10);
     EXPECT_EQ(opp.player, TriggerSpec::PlayerFilter::Opponent);
+}
+
+TEST(TriggerSpecPhase, WerewolfConditionsAndWatchZones)
+{
+    EXPECT_EQ(phaseSpec("Phase$ Upkeep | WerewolfTransformCondition$ True").werewolf,
+              TriggerSpec::WerewolfCondition::NoSpellsLastTurn);
+    EXPECT_EQ(phaseSpec("Phase$ Upkeep | WerewolfUntransformCondition$ True").werewolf,
+              TriggerSpec::WerewolfCondition::TwoSpellsLastTurn);
+    EXPECT_EQ(phaseSpec("Phase$ Upkeep").werewolf, TriggerSpec::WerewolfCondition::None);
+    const TriggerSpec grave = phaseSpec("Phase$ Upkeep | TriggerZones$ Graveyard");
+    EXPECT_TRUE(grave.watchesFrom(QStringLiteral("grave")));
+    EXPECT_FALSE(grave.watchesFrom(QStringLiteral("table")));
+    EXPECT_EQ(phaseSpec("Phase$ End Of Turn").phase, 10);
 }
 
 TEST(TriggerSpecPhase, PhaseNamesMapToNumbers)
@@ -194,7 +214,8 @@ TEST(TriggerSpecPhase, OtherParametersAreNotReady)
     EXPECT_TRUE(presentSecond.unsupported.contains("trigger-param:Phase.IsPresent2"));
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | PlayerTurn$ True").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | OpponentTurn$ True").phaseReady);
-    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | TriggerZones$ Graveyard").phaseReady);
+    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | TriggerZones$ Hand").phaseReady);
+    EXPECT_TRUE(phaseSpec("Phase$ Upkeep | TriggerZones$ Graveyard").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | Bogus$ 1").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | ValidPlayer$ Player.Other").phaseReady);
 }
@@ -275,13 +296,15 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                      "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "DamageDone",
                                      "Drawn", "Taps", "Untaps", "LifeGained", "LifeLost", "BecomesTarget",
                                      "ChangesZoneAll", "Cycled", "FinalChapter", "Discarded", "Blocks", "Sacrificed",
-                                     "TapsForMana", "TurnFaceUp", "BecomeMonstrous"}));
+                                     "TapsForMana", "TurnFaceUp", "BecomeMonstrous", "Scry", "Surveil", "LandPlayed",
+                                     "CounterAddedOnce"}));
     EXPECT_EQ(apis, (QSet<QString>{"ChangesZone", "Phase", "Attacks", "AttackersDeclared", "AttackerBlocked",
                                     "AttackerBlockedByCreature", "AttackerUnblocked", "SpellCast", "SpellCastOrCopy",
                                     "DamageDone", "DamageDoneOnce", "DamageDealtOnce", "Drawn", "Taps", "Untaps",
                                     "LifeGained", "LifeLost", "BecomesTarget", "ChangesZoneAll", "Cycled",
                                     "AbilityResolves", "AbilityTriggered", "Discarded", "Blocks", "Sacrificed",
-                                    "TapsForMana", "TurnFaceUp", "BecomeMonstrous"}));
+                                    "TapsForMana", "TurnFaceUp", "BecomeMonstrous", "Scry", "Surveil", "LandPlayed",
+                                     "CounterAddedOnce"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ZoneChanged), nullptr);
@@ -441,4 +464,27 @@ TEST(TriggerSpecGate, UnsupportedConditionsKeepTheTriggerManualWithAReason)
     const TriggerSpec named = specOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | Condition$ Bogus | Execute$ X");
     EXPECT_FALSE(named.supported());
     EXPECT_TRUE(named.unsupported.contains("trigger-param:Drawn.Condition"));
+}
+
+TEST(TriggerModeTable, ScryLandPlayedAndCounterAddedOnceReadTheirParameters)
+{
+    const TriggerSpec scry = specOf("Mode$ Scry | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_EQ(scry.event, TriggerSpec::Event::Scry);
+    EXPECT_EQ(scry.player, TriggerSpec::PlayerFilter::You);
+    EXPECT_TRUE(scry.unsupported.isEmpty());
+    EXPECT_EQ(specOf("Mode$ Surveil | ValidPlayer$ Opponent | Execute$ X").event, TriggerSpec::Event::Surveil);
+    EXPECT_FALSE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ True | Execute$ X").unsupported.isEmpty());
+
+    const TriggerSpec land = specOf("Mode$ LandPlayed | ValidCard$ Land.YouCtrl | Origin$ Exile | Execute$ X");
+    EXPECT_EQ(land.event, TriggerSpec::Event::LandPlayed);
+    EXPECT_EQ(land.originZones, QStringList{"rfg"});
+    EXPECT_TRUE(land.unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ LandPlayed | ValidCard$ Land | ValidSA$ Spell | Execute$ X").unsupported.isEmpty());
+
+    const TriggerSpec counters = specOf("Mode$ CounterAddedOnce | ValidCard$ Card.Self | CounterType$ P1P1 | Execute$ X");
+    EXPECT_EQ(counters.event, TriggerSpec::Event::CounterAddedOnce);
+    EXPECT_EQ(counters.counterType, QStringLiteral("+1/+1"));
+    EXPECT_TRUE(counters.unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ CounterAddedOnce | ValidCard$ Card | CounterType$ P1P1,M1M1 | Execute$ X").unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ CounterAddedOnce | ValidCard$ Card | ValidSource$ Card | Execute$ X").unsupported.isEmpty());
 }

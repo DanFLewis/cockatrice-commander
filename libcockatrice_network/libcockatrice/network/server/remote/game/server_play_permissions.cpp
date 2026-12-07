@@ -335,6 +335,10 @@ void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, G
             continue;
         }
         const int played = game->noteLandPlayed(playerId);
+        if (game->getAutomateCardEffects()) {
+            game->noteCardEvent(rules::TriggerSpec::Event::LandPlayed, const_cast<Server_Card *>(card), -1, nullptr,
+                                check.startZone);
+        }
         const int most = maxLandPlays(game, playerId);
         if (most != kUnlimitedLandPlays && played > most) {
             Event_GameLogNotice notice;

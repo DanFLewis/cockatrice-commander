@@ -154,6 +154,8 @@ set(MOVECARD_STANDARD_TESTS
   token_attacking_test
   token_etb_test
   token_row_test
+  trigger_gates_test
+  trigger_modes_3_test
   trigger_zones_test
   turn_history_test
   turn_hooks_test

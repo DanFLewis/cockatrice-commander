@@ -533,6 +533,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         event.kind = rules::TriggerSpec::Event::Dies;
         event.destinationZone = targetzone->getName();
         event.subject = card;
+        event.subjectZoneChanges = card->getZoneChanges(); // LKI-TRIGGERED: before the move
         event.name = card->getName();
         event.activeFace = card->getActiveFace();
         event.providerId = card->getProviderId();
@@ -557,6 +558,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         TriggerEvent event;
         event.kind = rules::TriggerSpec::Event::ZoneChanged;
         event.subject = card;
+        event.subjectZoneChanges = card->getZoneChanges(); // LKI-TRIGGERED: before the move
         event.name = card->getName();
         event.activeFace = card->getActiveFace();
         event.providerId = card->getProviderId();
@@ -1609,7 +1611,7 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
                 // Reuses each counter's id and type. A clone that already holds other named counters could end up with
                 // different dynamic ids than the source, so ids are only guaranteed stable for undo, not for clones.
                 mutators::setCardCounter(ges, playerId, card->getZone(), card, i.key(),
-                                         targetCard->getCounterType(i.key()), i.value());
+                                         targetCard->getCounterType(i.key()), i.value(), nullptr, false);
             }
 
             // Copy parent card

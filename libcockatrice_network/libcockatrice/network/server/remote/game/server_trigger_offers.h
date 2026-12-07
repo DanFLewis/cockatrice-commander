@@ -59,6 +59,7 @@ struct TriggerEvent
     QList<SpellTargetRecord> priorTargets;    ///< SpellCast target events: the spell's earlier targets
     int eventCmc = -1;       ///< SpellCast events: the cast spell's mana value (TriggerRemembered$CardManaCost)
     QList<rules::SpellFacts> castHistory; ///< SpellCast events: caster's spells cast this turn up to and including this one
+    QString counterType;     ///< CounterAddedOnce events: the kind of counter put on, as the server names it
     int phase = -1;          ///< Phase events: the Cockatrice phase number that began
     QList<ZoneBatchCard> batch; ///< ChangesZoneAll events: every card moved together
     QString originZone;         ///< ChangesZone (ZoneChanged) / ChangesZoneAll events: the zone name left
