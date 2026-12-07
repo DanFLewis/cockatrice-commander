@@ -3681,7 +3681,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             resolvearms::ArmOutcome outcome;
             const QString armReason = resolvearms::planPumpArm(armContext, link, api, targeted, outcome);
             if (outcome == resolvearms::ArmOutcome::Return) {
-                return armReason;
+                return halted ? prompts.refusal : armReason; // PUMP-PARAMS: KWChoice asked a question
             }
             if (outcome == resolvearms::ArmOutcome::Break) {
                 break;
