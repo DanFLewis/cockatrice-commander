@@ -14,6 +14,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/static_condition.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -154,6 +155,45 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                       GameEventStorage &ges,
                                       bool payCost);
 
+QString crewCandidates(Server_Player *player,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *vehicle,
+                       int needed,
+                       QList<CrewCandidate> &out)
+{
+    static const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature.untapped+Other"));
+    out.clear();
+    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+    qint64 available = 0;
+    for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+        if (c == vehicle || c->getTapped() || c->getFaceDown() || !serverrules::exists(c)) {
+            continue;
+        }
+        const rules::CardFacts facts = serverrules::factsOf(library, c, true, false);
+        // A creature that is not one yet (an unanimated Vehicle) is not a candidate; a Vehicle animated earlier this
+        // turn reads as one through factsOf (EOT types), so it can crew another.
+        const rules::Match m = creature.matches(facts);
+        if (m == rules::Match::Unknown) {
+            return QStringLiteral("can't tell whether %1 is an untapped creature; crew by hand").arg(c->getName());
+        }
+        if (m != rules::Match::Yes) {
+            continue;
+        }
+        if (!facts.powerKnown) {
+            return QStringLiteral("can't tell %1's power; crew by hand").arg(c->getName());
+        }
+        out.append({c, qMax(0, facts.power)});
+        available += qMax(0, facts.power);
+    }
+    if (available < needed) {
+        return QStringLiteral("your untapped creatures have total power %1; crewing needs %2").arg(available).arg(needed);
+    }
+    if (out.size() > 100) {
+        return QStringLiteral("too many creatures to list; crew by hand");
+    }
+    return {};
+}
+
 AbilityActivation activateAbility(Server_Player *player,
                                   const rules::CardScriptLibrary &library,
                                   Server_Card *source,
@@ -263,6 +303,25 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
             return refused(result, QStringLiteral("%1 does not have enough loyalty counters").arg(source->getName()),
                            false);
         }
+    }
+    if (ability.api == QLatin1String("Crew")) {
+        // KW-CREW-COST (CR 702.122, 602.2b): tapping the crew is the cost, so it is chosen as the ability is activated
+        // and an activation that cannot be paid never reaches the stack. Manual play (tapping by hand) is untouched.
+        bool numeric = false;
+        const int needed = ability.param(QStringLiteral("CrewPower")).trimmed().toInt(&numeric);
+        if (!numeric || needed < 0 || sourceZone != QLatin1String(ZoneNames::TABLE)) {
+            return refused(result, QStringLiteral("this Crew is not one the server reads; crew by hand"), true);
+        }
+        if (player->getGame()->getPendingResolve()) {
+            return refused(result, QStringLiteral("another question is waiting for an answer; answer it, then crew"),
+                           false);
+        }
+        const QString why = crewCandidates(player, library, source, needed, result.crewOptions);
+        if (!why.isEmpty()) {
+            result.crewOptions.clear();
+            return refused(result, why, false);
+        }
+        result.crewNeeded = needed;
     }
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {

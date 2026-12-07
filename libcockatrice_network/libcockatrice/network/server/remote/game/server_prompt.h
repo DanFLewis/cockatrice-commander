@@ -185,6 +185,11 @@ struct PendingResolve
     /// ALT-COST-PICK: set when the question is the card or opponent pick of a spell's alternative cost; the request is
     /// the Command_PayCost that asked, paid again with the answer. casterId is the payer and cardId the spell on the stack.
     std::shared_ptr<CostPayRequest> altCostRequest;
+    /// KW-CREW-COST (CR 702.122, 602.2b): non-negative when the question is the crew a Vehicle's Crew ability taps as its
+    /// cost: the power N the chosen creatures must total. casterId is the activator, cardId the ability token on the
+    /// stack and crewVehicleId the Vehicle. Cancelling, timing out or going stale takes the token off the stack again.
+    int crewNeeded = -1;
+    int crewVehicleId = -1;
 };
 
 #endif

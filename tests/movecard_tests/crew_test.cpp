@@ -1,7 +1,7 @@
 /** @file crew_test.cpp
  *  @brief Tests for the Crew keyword (KW-CREW, CR 702.122) through Command_ActivateAbility: `K:Crew:N` is the
- *         synthetic ability `AB$ Crew`; resolving it asks which untapped creatures to tap, checks their total power,
- *         taps them and animates the Vehicle until end of turn. Made-up scripts plus real Forge Vehicles
+ *         synthetic ability `AB$ Crew`; activating it asks which untapped creatures to tap (the cost, CR 602.2b), checks
+ *         their total power and taps them; resolving only animates the Vehicle until end of turn. Made-up scripts plus real Forge Vehicles
  *         (FORGE_CARDSFOLDER; those tests are skipped when unset).
  *  @ingroup Tests
  */
@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -98,6 +99,8 @@ public:
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kGiant = "Name:Test Giant\nManaCost:3 G\nTypes:Creature Giant\nPT:3/3\n";
 const char *kRover = "Name:Test Rover\nManaCost:2\nTypes:Artifact Vehicle\nPT:4/4\nK:Crew:3\n";
+const char *kWatcher = "Name:Test Watcher\nManaCost:2\nTypes:Creature Bear\nPT:3/3\n"
+                       "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
 const char *kBadCrew = "Name:Test Xcrew\nManaCost:2\nTypes:Artifact Vehicle\nPT:4/4\nK:Crew:X\n";
 
 QString realScript(const QString &file)
@@ -110,7 +113,8 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rover", "Test Xcrew", "Smuggler's Copter", "Test Giant", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Rover", "Test Rover", "Test Xcrew", "Smuggler's Copter", "Cultivator's Caravan",
+                             "Test Giant", "Test Bear", "Test Bear", "Test Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -141,6 +145,11 @@ protected:
             server.library.addScript("copter", copter.toUtf8().constData());
         }
         server.library.addScript("bear", kBear);
+        server.library.addScript("watcher", kWatcher);
+        const QString caravan = realScript("c/cultivators_caravan.txt");
+        if (!caravan.isEmpty()) {
+            server.library.addScript("caravan", caravan.toUtf8().constData());
+        }
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -158,7 +167,7 @@ protected:
         rng = nullptr;
     }
 
-    void startGame()
+    void startGame(bool automate = true)
     {
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
@@ -176,7 +185,7 @@ protected:
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
                           .commanderRules = false,
-                          .automateCardEffects = true};
+                          .automateCardEffects = automate};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
         for (auto *ui : uis) {
@@ -312,6 +321,13 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
+    static Response::ResponseCode undoMana(Server_Player *player, GameEventStorage &ges)
+    {
+        Command_UndoMana cmd;
+        ResponseContainer rc(0);
+        return player->cmdUndoMana(cmd, rc, ges);
+    }
+
     static Server_CardZone *zone(Server_Player *p, const char *name)
     {
         return p->getZones().value(name);
@@ -326,15 +342,20 @@ protected:
 };
 
 
-/// Activates Crew on @p vehicle, resolves the token and returns the question it asks.
+/// Activates Crew on @p vehicle (ability 0) and returns the question that pays its cost: the crew is chosen as the
+/// ability is activated (CR 702.122, 602.2b), before anything resolves.
 #define ASK_CREW(vehicle, prompt)                                                                                      \
     GameEventStorage act;                                                                                              \
     ASSERT_EQ(activate(players[0], vehicle, 0, act), Response::RespOk);                                                \
     Server_Card *token = stackTop(players[0]);                                                                         \
     ASSERT_NE(token, nullptr);                                                                                         \
-    GameEventStorage asked;                                                                                            \
-    ASSERT_EQ(resolve(players[0], token, asked), Response::RespOk);                                                    \
-    const Event_PromptRequest prompt = requestOf(asked)
+    const Event_PromptRequest prompt = requestOf(act)
+
+/// The same again inside one test that already used ASK_CREW.
+#define ASK_CREW_AGAIN(vehicle, prompt)                                                                                \
+    GameEventStorage act2;                                                                                             \
+    ASSERT_EQ(activate(players[0], vehicle, 0, act2), Response::RespOk);                                               \
+    const Event_PromptRequest prompt = requestOf(act2)
 
 TEST_F(CrewTest, CrewIsASyntheticActivatedAbility)
 {
@@ -357,7 +378,7 @@ TEST_F(CrewTest, CrewIsASyntheticActivatedAbility)
     EXPECT_EQ(limit, 1);
 }
 
-TEST_F(CrewTest, EnoughPowerTapsTheCrewAndAnimatesTheVehicle)
+TEST_F(CrewTest, TheCrewIsTappedAsTheCostIsPaidNotWhenTheAbilityResolves)
 {
     startGame();
     Server_Card *rover = put(players[0], "Test Rover", ZoneNames::TABLE);
@@ -368,14 +389,20 @@ TEST_F(CrewTest, EnoughPowerTapsTheCrewAndAnimatesTheVehicle)
     ASK_CREW(rover, prompt);
     EXPECT_EQ(prompt.prompt().kind(), ServerInfo_Prompt::PICK_CARDS);
     ASSERT_EQ(prompt.prompt().options_size(), 3); // the Vehicle is not its own crew
-    EXPECT_FALSE(animated(rover));                // nothing changes until answered
-    EXPECT_FALSE(giant->getTapped());
+    EXPECT_FALSE(giant->getTapped());             // nothing is paid until the answer
     // Giant (3) alone is enough, whatever the other options are.
-    GameEventStorage done;
-    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
-    EXPECT_TRUE(giant->getTapped());
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, paid), Response::RespOk);
+    EXPECT_TRUE(giant->getTapped()) << "paid at activation";
     EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    // The ability is on the stack, the crew already tapped, and the Vehicle is not a creature yet.
+    EXPECT_EQ(stackTop(players[0]), token);
+    EXPECT_FALSE(animated(rover));
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
     EXPECT_TRUE(animated(rover));
+    EXPECT_TRUE(giant->getTapped());
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
 }
 
@@ -387,10 +414,12 @@ TEST_F(CrewTest, SeveralCreaturesAddTheirPower)
     Server_Card *spare = put(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_TRUE(rover && bear && spare);
     ASK_CREW(rover, prompt);
-    GameEventStorage done;
-    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0, 1}, done), Response::RespOk);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0, 1}, paid), Response::RespOk);
     EXPECT_TRUE(bear->getTapped());
     EXPECT_TRUE(spare->getTapped());
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
     EXPECT_TRUE(animated(rover));
 }
 
@@ -401,26 +430,41 @@ TEST_F(CrewTest, TooLittlePowerIsRefusedAndNothingChanges)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *spare = put(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_TRUE(rover && bear && spare);
-    // Picking one bear (2) is short of 3: the answer is refused (or the resolve stays pending), nothing taps.
+    // One bear (2) is short of 3: the answer is refused, the question stays open and nothing taps.
     ASK_CREW(rover, prompt);
     GameEventStorage done;
-    answer(players[0], prompt.prompt().prompt_id(), {0}, done);
+    EXPECT_NE(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
     EXPECT_FALSE(bear->getTapped());
     EXPECT_FALSE(spare->getTapped());
+    EXPECT_NE(game->getPendingResolve(), nullptr);
+    // The ability cannot resolve while its cost is unpaid.
+    GameEventStorage tried;
+    EXPECT_NE(resolve(players[0], token, tried), Response::RespOk);
+    EXPECT_FALSE(animated(rover));
+    // Cancelling drops the activation: the ability leaves the stack, nothing was tapped.
+    Command_PromptResponse cancel;
+    cancel.set_prompt_id(prompt.prompt().prompt_id());
+    cancel.set_cancel(true);
+    ResponseContainer rc(0);
+    GameEventStorage cancelled;
+    ASSERT_EQ(players[0]->cmdPromptResponse(cancel, rc, cancelled), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(bear->getTapped());
     EXPECT_FALSE(animated(rover));
 }
 
-TEST_F(CrewTest, NotEnoughUntappedPowerRefusesBeforeAsking)
+TEST_F(CrewTest, NotEnoughUntappedPowerRefusesTheActivation)
 {
     startGame();
     Server_Card *rover = put(players[0], "Test Rover", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_TRUE(rover && bear);
     GameEventStorage act;
-    ASSERT_EQ(activate(players[0], rover, 0, act), Response::RespOk);
-    GameEventStorage asked;
-    EXPECT_NE(resolve(players[0], stackTop(players[0]), asked), Response::RespOk);
-    EXPECT_EQ(requestOf(asked).prompt().options_size(), 0);
+    EXPECT_NE(activate(players[0], rover, 0, act), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0) << "an unpayable cost never reaches the stack";
+    EXPECT_EQ(requestOf(act).prompt().options_size(), 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_FALSE(animated(rover));
     EXPECT_FALSE(bear->getTapped());
 }
@@ -435,9 +479,90 @@ TEST_F(CrewTest, ATappedCreatureCannotCrew)
     players[0]->setCardAttrHelper(ges, players[0]->getPlayerId(), ZoneNames::TABLE, giant->getId(), AttrTapped,
                                   QStringLiteral("1"));
     GameEventStorage act;
-    ASSERT_EQ(activate(players[0], rover, 0, act), Response::RespOk);
-    GameEventStorage asked;
-    EXPECT_NE(resolve(players[0], stackTop(players[0]), asked), Response::RespOk);
+    EXPECT_NE(activate(players[0], rover, 0, act), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_FALSE(animated(rover));
+}
+
+TEST_F(CrewTest, ACreatureCannotCrewTwoVehicles)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Rover", ZoneNames::TABLE);
+    Server_Card *second = put(players[0], "Test Rover", ZoneNames::TABLE);
+    Server_Card *giant = put(players[0], "Test Giant", ZoneNames::TABLE);
+    ASSERT_TRUE(first && second && giant);
+    ASK_CREW(first, prompt);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, paid), Response::RespOk);
+    ASSERT_TRUE(giant->getTapped());
+    // The first ability has not resolved, but the giant is already tapped: it cannot pay for the second Vehicle.
+    GameEventStorage again;
+    EXPECT_NE(activate(players[0], second, 0, again), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    // And the animated first Vehicle (a tapped-or-not creature of its own) is the only other thing that could crew.
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
+    EXPECT_TRUE(animated(first));
+    EXPECT_FALSE(animated(second));
+}
+
+TEST_F(CrewTest, ACrewTappedForCostCannotAlsoTapForMana)
+{
+    startGame();
+    Server_Card *rover = put(players[0], "Test Rover", ZoneNames::TABLE);
+    Server_Card *giant = put(players[0], "Test Giant", ZoneNames::TABLE);
+    ASSERT_TRUE(rover && giant);
+    ASK_CREW(rover, prompt);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, paid), Response::RespOk);
+    // In response to the ability the opponent-visible state is already "giant tapped": it is a tapped creature now.
+    EXPECT_TRUE(giant->getTapped());
+}
+
+TEST_F(CrewTest, TheVehicleAnimatesEvenIfTheCrewLeftOrUntappedInResponse)
+{
+    startGame();
+    Server_Card *rover = put(players[0], "Test Rover", ZoneNames::TABLE);
+    Server_Card *giant = put(players[0], "Test Giant", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spare = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(rover && giant && bear && spare);
+    ASK_CREW(rover, prompt);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, paid), Response::RespOk); // the giant
+    // In response the giant dies (removed from the battlefield) and a bear is untapped by some effect: neither matters.
+    const int giantId = giant->getId();
+    CardToMove move;
+    move.set_card_id(giantId);
+    GameEventStorage gone;
+    ASSERT_EQ(players[0]->moveCard(gone, zone(players[0], ZoneNames::TABLE), {&move},
+                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
+    EXPECT_TRUE(animated(rover));
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+}
+
+TEST_F(CrewTest, ATapTriggerFiresWhenTheCostIsPaid)
+{
+    startGame();
+    Server_Card *rover = put(players[0], "Test Rover", ZoneNames::TABLE);
+    Server_Card *watcher = put(players[0], "Test Watcher", ZoneNames::TABLE);
+    ASSERT_TRUE(rover && watcher);
+    ASK_CREW(rover, prompt);
+    auto offered = [&]() {
+        int n = 0;
+        for (const Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+            n += c->isOfferedTrigger() ? 1 : 0;
+        }
+        return n;
+    };
+    const int before = offered();
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, paid), Response::RespOk);
+    game->offerZoneBatches(paid); // what processGameCommand does after every PROMPT_RESPONSE
+    EXPECT_EQ(offered(), before + 1) << "'becomes tapped' triggers fire as the crew is tapped for the cost";
     EXPECT_FALSE(animated(rover));
 }
 
@@ -449,9 +574,11 @@ TEST_F(CrewTest, ASummoningSickCreatureCanCrew)
     Server_Card *giant = put(players[0], "Test Giant", ZoneNames::TABLE);
     ASSERT_TRUE(rover && giant);
     ASK_CREW(rover, prompt);
-    GameEventStorage done;
-    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, paid), Response::RespOk);
     EXPECT_TRUE(giant->getTapped());
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
     EXPECT_TRUE(animated(rover));
 }
 
@@ -462,8 +589,10 @@ TEST_F(CrewTest, TheAnimationEndsWithTheTurn)
     Server_Card *giant = put(players[0], "Test Giant", ZoneNames::TABLE);
     ASSERT_TRUE(rover && giant);
     ASK_CREW(rover, prompt);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, paid), Response::RespOk);
     GameEventStorage done;
-    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
     ASSERT_TRUE(animated(rover));
     game->setActivePlayer(1);
     EXPECT_FALSE(animated(rover));
@@ -477,20 +606,41 @@ TEST_F(CrewTest, UndoUntapsTheCrewAndRevertsTheAnimation)
     Server_Card *giant = put(players[0], "Test Giant", ZoneNames::TABLE);
     ASSERT_TRUE(rover && giant);
     ASK_CREW(rover, prompt);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, paid), Response::RespOk);
+    // Undoing the activation (the payment) untaps the crew while the ability is still on the stack.
+    {
+        GameEventStorage ges;
+        ASSERT_EQ(undoMana(players[0], ges), Response::RespOk);
+        EXPECT_FALSE(giant->getTapped());
+        EXPECT_FALSE(animated(rover));
+    }
+    // Paid again and resolved: undoing the resolve drops the animation; the payment then undoes as before.
+    ASK_CREW_AGAIN(rover, prompt2);
+    GameEventStorage paid2;
+    ASSERT_EQ(answer(players[0], prompt2.prompt().prompt_id(), {0}, paid2), Response::RespOk);
     GameEventStorage done;
-    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], stackTop(players[0]), done), Response::RespOk);
     ASSERT_TRUE(animated(rover));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_FALSE(giant->getTapped());
     EXPECT_FALSE(animated(rover));
+    EXPECT_TRUE(giant->getTapped()) << "the cost stays paid while the ability is back on the stack";
+    GameEventStorage ges;
+    ASSERT_EQ(undoMana(players[0], ges), Response::RespOk);
+    EXPECT_FALSE(giant->getTapped());
 }
 
 TEST_F(CrewTest, AutomationOffAutomatesNothing)
 {
-    startGame();
+    startGame(false);
     Server_Card *rover = put(players[0], "Test Rover", ZoneNames::TABLE);
     Server_Card *giant = put(players[0], "Test Giant", ZoneNames::TABLE);
     ASSERT_TRUE(rover && giant);
+    GameEventStorage act;
+    EXPECT_EQ(activate(players[0], rover, 0, act), Response::RespFunctionNotAllowed);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_FALSE(giant->getTapped());
     // Manual play: tapping a creature by hand works and animates nothing.
     GameEventStorage ges;
     players[0]->setCardAttrHelper(ges, players[0]->getPlayerId(), ZoneNames::TABLE, giant->getId(), AttrTapped,
@@ -509,13 +659,45 @@ TEST_F(CrewTest, RealSmugglersCopterCrewsWithOnePower)
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_TRUE(copter && bear);
     ASK_CREW(copter, prompt);
-    GameEventStorage done;
-    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, done), Response::RespOk);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, paid), Response::RespOk);
     EXPECT_TRUE(bear->getTapped());
+    EXPECT_FALSE(animated(copter));
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
     EXPECT_TRUE(animated(copter));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_FALSE(bear->getTapped());
     EXPECT_FALSE(animated(copter));
+    GameEventStorage ges;
+    ASSERT_EQ(undoMana(players[0], ges), Response::RespOk);
+    EXPECT_FALSE(bear->getTapped());
+}
+
+TEST_F(CrewTest, RealCultivatorsCaravanCrewsAsItsSecondAbility)
+{
+    if (realScript("c/cultivators_caravan.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    // Ability 0 is the mana ability (it stays on TapForMana); Crew 3 follows it.
+    Server_Card *caravan = put(players[0], "Cultivator's Caravan", ZoneNames::TABLE);
+    Server_Card *giant = put(players[0], "Test Giant", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(caravan && giant && bear);
+    GameEventStorage act;
+    ASSERT_EQ(activate(players[0], caravan, 1, act), Response::RespOk);
+    Server_Card *token = stackTop(players[0]);
+    ASSERT_NE(token, nullptr);
+    const Event_PromptRequest prompt = requestOf(act);
+    ASSERT_EQ(prompt.prompt().options_size(), 2);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(players[0], prompt.prompt().prompt_id(), {0}, paid), Response::RespOk);
+    EXPECT_TRUE(giant->getTapped());
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_FALSE(animated(caravan));
+    GameEventStorage done;
+    ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
+    EXPECT_TRUE(animated(caravan));
 }
 
 } // namespace

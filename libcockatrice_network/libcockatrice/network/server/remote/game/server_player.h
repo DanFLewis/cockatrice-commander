@@ -10,6 +10,7 @@
 #include <qtmetamacros.h>
 
 struct PendingResolve;
+struct CrewCandidate;
 
 class GameEventStorage;
 class ServerInfo_User;
@@ -204,6 +205,11 @@ public:
     bool openCostPrompt(Server_Card *spell, const CostPayResult &result, CostPayRequest request, GameEventStorage &ges);
     /// ALT-COST-PICK: the answer to the pick prompt of a spell's alternative cost: pays the cost with it.
     Response::ResponseCode answerAltCostPay(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
+    /// KW-CREW-COST: opens the question that pays a Crew ability's cost, on the ability @p token of @p vehicle.
+    bool openCrewPrompt(Server_Card *vehicle, Server_Card *token, int needed, const QList<CrewCandidate> &options,
+                        GameEventStorage &ges);
+    /// KW-CREW-COST: the answer to that question: taps the chosen creatures as the cost (one undo unit, Command_UndoMana).
+    Response::ResponseCode answerCrewCost(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     Response::ResponseCode
     cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
