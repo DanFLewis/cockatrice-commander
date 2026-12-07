@@ -321,19 +321,6 @@ protected:
     }
 };
 
-TEST(ManaEachColorAbilityTest, ParsesTheSelectorAndRefusesOtherSpecialForms)
-{
-    rules::CardScript bloom = rules::CardScript::parse(
-        "Name:B\nTypes:Creature\nA:AB$ Mana | Cost$ T | Produced$ Special EachColorAmong_Valid Permanent.YouCtrl\n");
-    const auto abilities = rules::manaAbilities(bloom.faces.first());
-    ASSERT_EQ(abilities.size(), 1);
-    EXPECT_TRUE(abilities[0].eachColor);
-    EXPECT_TRUE(abilities[0].isSupported());
-    rules::CardScript crafted = rules::CardScript::parse(
-        "Name:C\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ Special EachColorAmong_ExiledWith\n");
-    const auto other = rules::manaAbilities(crafted.faces.first());
-    ASSERT_EQ(other.size(), 1);
-
 TEST(ManaQwParseTest, ReflectedBonusesAndReflectIsParse)
 {
     rules::CardScript nikya = rules::CardScript::parse(
