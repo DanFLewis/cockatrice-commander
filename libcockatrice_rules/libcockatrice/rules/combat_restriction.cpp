@@ -154,6 +154,10 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.kind = MustAttack;
         attackerKey = QStringLiteral("ValidCreature");
         allowed.insert(QStringLiteral("ValidCreature"));
+    } else if (mode == QLatin1String("MustBlock")) {
+        result.kind = MustBlock;
+        blockerKey = QStringLiteral("ValidCreature");
+        allowed.insert(QStringLiteral("ValidCreature"));
     } else if (mode == QLatin1String("CantAttackUnless")) {
         result.kind = AttackCost;
         attackerKey = QStringLiteral("ValidCard");
