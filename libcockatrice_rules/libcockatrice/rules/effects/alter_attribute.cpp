@@ -35,7 +35,8 @@ QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
     } else if (ability.has(QStringLiteral("Defined"))) {
         const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
         if (spec.kind != DefinedSpec::Self && spec.kind != DefinedSpec::Targeted && spec.kind != DefinedSpec::Enchanted &&
-            spec.kind != DefinedSpec::Equipped && spec.kind != DefinedSpec::Remembered) {
+            spec.kind != DefinedSpec::Equipped && spec.kind != DefinedSpec::Remembered &&
+            !(spec.kind == DefinedSpec::ValidCards && spec.isSupported())) {
             reasons.append(QStringLiteral("defined:AlterAttribute"));
         }
     }
