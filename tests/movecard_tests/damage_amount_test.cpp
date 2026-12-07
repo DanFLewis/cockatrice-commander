@@ -97,16 +97,8 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"anybolt", "Name:Test Any Bolt
-ManaCost:R
-Types:Instant
-A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3
-"},
-    {"bear", "Name:Test Bear
-ManaCost:1 G
-Types:Creature Bear
-PT:2/2
-"},
+    {"anybolt", "Name:Test Any Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 const std::pair<const char *, const char *> kRealCards[] = {
@@ -298,7 +290,7 @@ protected:
     }
 };
 
-
+} // namespace
 
 TEST_F(DamageAmountTest, FurnaceOfRathDoublesABoltOnAPlayerAndUndoRestores)
 {

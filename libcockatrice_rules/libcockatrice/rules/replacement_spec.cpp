@@ -387,7 +387,18 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
         return text.contains(QLatin1String("Remembered")) || text.contains(QLatin1String("Chosen")) ||
                text.contains(QLatin1String("EffectSource")) || text.contains(QLatin1String("Named"));
     };
-    const QString source = r.param(QStringLiteral("ValidSource")).trimmed();
+    QString source = r.param(QStringLiteral("ValidSource")).trimmed();
+    if (amountForm) {
+        // An emblem never deals damage the server automates (no emblem is a source on its board), so the `Emblem`
+        // alternative of `Card,Emblem` only repeats what `Card` says for the sources that exist.
+        QStringList kept;
+        for (const QString &alt : source.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (alt.trimmed() != QLatin1String("Emblem") && !alt.trimmed().startsWith(QLatin1String("Emblem."))) {
+                kept.append(alt.trimmed());
+            }
+        }
+        source = kept.join(QLatin1Char(','));
+    }
     if (!source.isEmpty()) {
         out.anySource = false;
         out.source = ValidSelector::parse(source);
