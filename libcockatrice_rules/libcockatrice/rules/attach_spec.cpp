@@ -94,6 +94,28 @@ bool AttachSpec::parseCrew(const QString &keyword, int &power, int &activationLi
     return true;
 }
 
+bool AttachSpec::parseSaddle(const QString &keyword, int &power)
+{
+    const QStringList f = keyword.split(QLatin1Char(':'));
+    if (f.size() != 2 || f.first().trimmed() != QLatin1String("Saddle")) {
+        return false;
+    }
+    bool numeric = false;
+    const int n = f.at(1).trimmed().toInt(&numeric);
+    if (!numeric || n < 0) {
+        return false;
+    }
+    power = n;
+    return true;
+}
+
+ScriptAbility AttachSpec::saddleAsAbility(int power)
+{
+    return ScriptAbility::parse(
+        QStringLiteral("AB$ Saddle | Cost$ 0 | SorcerySpeed$ True | CrewPower$ %1 | SpellDescription$ Saddle %1")
+            .arg(power));
+}
+
 bool AttachSpec::isStation(const QString &keyword)
 {
     return keyword.trimmed() == QLatin1String("Station");
@@ -191,6 +213,14 @@ bool AttachSpec::activatedAbility(const CardFace &face, int index, ScriptAbility
             return true;
         }
     }
+    // KW-SADDLE: the Saddle keywords follow the Station ones.
+    for (const QString &keyword : face.keywords) {
+        int power = 0;
+        if (parseSaddle(keyword, power) && n-- == 0) {
+            out = saddleAsAbility(power);
+            return true;
+        }
+    }
     return false;
 }
 
@@ -208,6 +238,10 @@ int AttachSpec::activatedAbilityCount(const CardFace &face)
     }
     for (const QString &keyword : face.keywords) {
         count += isStation(keyword) ? 1 : 0;
+    }
+    for (const QString &keyword : face.keywords) {
+        int power = 0;
+        count += parseSaddle(keyword, power) ? 1 : 0;
     }
     return count;
 }

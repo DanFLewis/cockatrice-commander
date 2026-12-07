@@ -59,7 +59,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         eventparams::parseZones(origin, QStringLiteral("Origin"), spec.originZones, spec);
         eventparams::parseZones(destination, QStringLiteral("Destination"), spec.destinationZones, spec);
     }
-    const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
+    const QString valid = TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState);
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard = ValidSelector::parse(valid);
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
@@ -84,7 +84,7 @@ bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
         !spec.destinationZones.contains(context.destinationZone)) {
         return false;
     }
-    return spec.validCard.matches(context.facts) == Match::Yes;
+    return spec.validCard.matches(context.facts) == Match::Yes && spec.selfState.matches(context.facts);
 }
 
 bool zoneChangedMatches(const TriggerSpec &spec, const TriggerContext &context)
@@ -93,7 +93,7 @@ bool zoneChangedMatches(const TriggerSpec &spec, const TriggerContext &context)
         (!spec.destinationZones.isEmpty() && !spec.destinationZones.contains(context.destinationZone))) {
         return false;
     }
-    return spec.validCard.matches(context.facts) == Match::Yes;
+    return spec.validCard.matches(context.facts) == Match::Yes && spec.selfState.matches(context.facts);
 }
 
 } // namespace

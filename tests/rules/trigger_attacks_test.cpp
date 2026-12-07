@@ -100,8 +100,12 @@ TEST(TriggerAttacks, AttackersDeclaredBatch)
 TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
 {
     auto reasons = [](const QString &line) { return specOf(line).attacks.unsupported; };
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self+IsSaddled | Execute$ X"),
+    // TRIGGER-VALID-SADDLE: IsSaddled is judged for Mode$ Attacks; a batch or a multi-alternative selector is not.
+    EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self+IsSaddled | Execute$ X").isEmpty());
+    EXPECT_EQ(reasons("Mode$ AttackersDeclared | ValidAttackers$ Card.Self+IsSaddled | Execute$ X"),
               QStringList{"trigger-valid:Card.Self+IsSaddled"});
+    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self+IsSaddled,Creature.YouCtrl | Execute$ X"),
+              QStringList{"trigger-valid:Card.Self+IsSaddled,Creature.YouCtrl"});
     // ATTACHED-BY-VALID: EquippedBy is judged now.
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.EquippedBy | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ Attacks | Execute$ X"), QStringList{"trigger-valid:(none)"});
@@ -132,4 +136,38 @@ TEST(TriggerAttacks, OtherAttackModesStayUnsupported)
     EXPECT_EQ(specOf("Mode$ AttackersDeclaredOneTarget | Execute$ X").unsupported,
               QStringList{"trigger:AttackersDeclaredOneTarget"});
     EXPECT_EQ(specOf("Mode$ Attacks | ValidCard$ Card.Self | Execute$ X").event, TriggerSpec::Event::Attacks);
+}
+
+TEST(TriggerAttacks, SaddledAttackerNeedsTheSaddledMarker)
+{
+    const TriggerSpec spec = specOf("Mode$ Attacks | ValidCard$ Card.Self+IsSaddled | Execute$ X");
+    EXPECT_TRUE(spec.selfOnly);
+    EXPECT_TRUE(spec.attacks.selfState.saddled);
+    EXPECT_FALSE(spec.attacks.selfState.castByYou);
+    CardFacts facts = creature(true, true);
+    EXPECT_FALSE(spec.attacks.selfState.matches(facts));
+    facts.keywords.append(TriggerSelfState::saddledMarker());
+    EXPECT_TRUE(spec.attacks.selfState.matches(facts));
+}
+
+TEST(TriggerAttacks, SelfStateIsLiftedOutOfASingleAlternative)
+{
+    TriggerSelfState state;
+    EXPECT_EQ(TriggerSelfState::strip("Card.Self+wasCastByYou", state), QStringLiteral("Card.Self"));
+    EXPECT_TRUE(state.castByYou);
+    EXPECT_EQ(TriggerSelfState::strip("Creature.IsSaddled+YouCtrl", state), QStringLiteral("Creature.YouCtrl"));
+    EXPECT_TRUE(state.saddled);
+    EXPECT_EQ(TriggerSelfState::strip("Card.Self", state), QStringLiteral("Card.Self"));
+    EXPECT_FALSE(state.any());
+    EXPECT_EQ(TriggerSelfState::strip("Card.Self+wasCastByYou,Creature.YouCtrl", state),
+              QStringLiteral("Card.Self+wasCastByYou,Creature.YouCtrl"));
+    EXPECT_FALSE(state.any()) << "alternatives are left to ValidSelector, which refuses the term";
+    CardFacts facts = creature(true, true);
+    TriggerSelfState cast;
+    cast.castByYou = true;
+    EXPECT_FALSE(cast.matches(facts));
+    facts.keywords.append(TriggerSelfState::castMarker());
+    EXPECT_TRUE(cast.matches(facts));
+    facts.youControl = false;
+    EXPECT_FALSE(cast.matches(facts));
 }
