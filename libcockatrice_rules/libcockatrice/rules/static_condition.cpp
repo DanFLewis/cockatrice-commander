@@ -1,4 +1,5 @@
 #include "static_condition.h"
+#include "gap_report.h"
 
 #include <QSet>
 
@@ -310,12 +311,12 @@ StaticConditionCounts StaticCondition::measure(const BoardView &board, const QMa
 Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
 {
     if (!isSupported()) {
-        return Match::Unknown;
+        { reportGap(QStringLiteral("static:unknown"), QString()); return Match::Unknown; } // GAP-LOG-2
     }
     Match result = Match::Yes;
     if (!named.isEmpty()) {
         if (!counts.named) {
-            return Match::Unknown;
+            { reportGap(QStringLiteral("static:unknown"), QString()); return Match::Unknown; } // GAP-LOG-2
         }
         if (!*counts.named) {
             return Match::No;
@@ -324,7 +325,7 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
     if (hasSVarCheck) {
         Match m;
         if (!holds(svarCompare, counts.svar, counts.svarOperand, m)) {
-            return Match::Unknown;
+            { reportGap(QStringLiteral("static:unknown"), QString()); return Match::Unknown; } // GAP-LOG-2
         }
         if (m == Match::No) {
             return Match::No;
@@ -333,7 +334,7 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
     if (hasPresence) {
         Match m;
         if (!holds(presentCompare, counts.present, counts.presentOperand, m)) {
-            return Match::Unknown;
+            { reportGap(QStringLiteral("static:unknown"), QString()); return Match::Unknown; } // GAP-LOG-2
         }
         if (m == Match::No) {
             return Match::No;

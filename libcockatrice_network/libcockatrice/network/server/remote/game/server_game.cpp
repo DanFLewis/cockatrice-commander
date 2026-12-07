@@ -18,6 +18,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_etb_counters.h"
 #include <libcockatrice/rules/effects/effect_static.h>
 
@@ -1343,6 +1344,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             if (!controller->hasLifeCounter() || controller->getLifeTotal() < tapUnlessLife) {
                 tapCard(controller, table, card); // cannot pay the life cost (rule 119.4)
             } else if (pendingResolve) {
+                gaplog::recordGap(this, QStringLiteral("pick:enter-pay-life-busy"), card->getName(), {}, {}, {},
+                                  QStringLiteral("enter")); // GAP-LOG-2
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                 notice.set_card_id(card->getId());
@@ -1386,6 +1389,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             if (choices.isEmpty()) {
                 tapCard(controller, table, card); // nothing to reveal
             } else if (pendingResolve) {
+                gaplog::recordGap(this, QStringLiteral("pick:enter-reveal-busy"), card->getName(), {}, {}, {},
+                                  QStringLiteral("enter")); // GAP-LOG-2
                 Event_GameLogNotice notice;
                 notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
                 notice.set_card_id(card->getId());
