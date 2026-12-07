@@ -3,11 +3,14 @@
 
 // CHANGEZONE-V5: `DefinedPlayer$` on an untargeted ChangeZone pick or search. Each named player makes their own pick
 // from their own zone ("each player searches their library", "target opponent puts a creature from their hand onto the
-// battlefield"); `You` or no DefinedPlayer$ is the caster alone. Players act in the order of ctx.players (turn order).
+// battlefield"); `You` or no DefinedPlayer$ is the caster alone. Players choose in APNAP order (CR 101.4): the active
+// player first, then the others in turn order.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../server_game.h"
 #include "../server_player.h"
+#include "vote_expand.h"
 
 #include <QList>
 #include <QString>
@@ -34,8 +37,20 @@ definedChoosers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, 
         !reason.isEmpty()) {
         return reason;
     }
+    // ctx.players is player-id order; walk seat order from the active player instead (the caster if that one is gone).
+    Server_Player *first = ctx.game ? effecthandlers::findLivePlayer(ctx.game, ctx.game->getActivePlayer()) : nullptr;
+    if (!first || !ctx.players.contains(first)) {
+        first = ctx.caster;
+    }
+    QList<Server_Player *> ordered =
+        first && ctx.players.contains(first) ? voteexpand::votersFrom(first, ctx.players) : ctx.players;
     for (Server_Player *p : named) {
-        if (p && !p->getConceded()) {
+        if (!ordered.contains(p)) {
+            ordered.append(p);
+        }
+    }
+    for (Server_Player *p : ordered) {
+        if (p && named.contains(p) && !p->getConceded()) {
             out.append(p);
         }
     }

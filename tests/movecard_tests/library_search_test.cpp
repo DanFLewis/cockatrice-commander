@@ -685,6 +685,36 @@ TEST_F(LibrarySearchTest, DefinedPlayerEachPlayerSearchesTheirOwnLibraryInTurn)
     }
 }
 
+// CHANGEZONE-V5: the choices go in APNAP order (CR 101.4): the active player first, then the rest in turn order, even
+// when the active player is neither the caster nor the lowest player id.
+TEST_F(LibrarySearchTest, DefinedPlayerEachPlayerSearchesInApnapOrder)
+{
+    startGame();
+    game->setActivePlayer(players[1]->getPlayerId());
+    Server_Card *spell = cast(players[0], "Test Each Search");
+    GameEventStorage start;
+    ASSERT_EQ(resolve(players[0], spell, start), Response::RespOk);
+    QList<int> responders;
+    while (pendingId() != 0u) {
+        const int responder = game->getPendingResolve()->responderId;
+        if (responders.isEmpty() || responders.last() != responder) {
+            responders.append(responder);
+        }
+        Server_Player *who = qobject_cast<Server_Player *>(game->getPlayers().value(responder));
+        GameEventStorage step;
+        ASSERT_EQ(answer(who, pendingId(), {0}, step), Response::RespOk);
+        ASSERT_LT(responders.size(), 6);
+    }
+    // The caster's Optional$ yes/no comes first; then the searches go active player first.
+    QStringList seen;
+    for (int r : responders) {
+        seen.append(QString::number(r));
+    }
+    EXPECT_EQ(responders, (QList<int>{players[0]->getPlayerId(), players[1]->getPlayerId(), players[2]->getPlayerId(),
+                                      players[0]->getPlayerId()}))
+        << seen.join(QLatin1Char(',')).toStdString();
+}
+
 // CHANGEZONE-V5: "target opponent puts a creature from their hand onto the battlefield": only the other players act,
 // each from their own hand.
 TEST_F(LibrarySearchTest, DefinedPlayerOpponentsPutACreatureFromTheirOwnHand)
