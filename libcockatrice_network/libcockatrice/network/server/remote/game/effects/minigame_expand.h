@@ -1,0 +1,591 @@
+#ifndef COCKATRICE_EFFECTS_MINIGAME_EXPAND_H
+#define COCKATRICE_EFFECTS_MINIGAME_EXPAND_H
+
+// MINIGAMES-2: Clash (CR 701.30) and TwoPiles (Fact or Fiction style separation).
+//
+// Both are expanded while the resolver plans the chain, like Vote (vote_expand.h): the players' answers are prompt
+// answers, so planning again replays them and nothing new is stored.
+//
+// Clash: the caster picks the opponent (asked only when there are several), both players reveal their top card, the
+// higher mana value wins, then each player answers a top/bottom prompt. WinSubAbility$ (or OtherwiseSubAbility$) is
+// spliced in after the clash link; the clash link itself only announces the reveal and moves the bottomed cards.
+//
+// TwoPiles: the cards an earlier link remembered (`DefinedCards$ Remembered`) are separated by the Separator$ player
+// (a PICK_CARDS prompt: the cards picked make pile 1, the rest pile 2) and the Chooser$ player picks a pile. The chain
+// becomes marker links around the two sub-abilities, so each of them sees its own pile as the remembered cards:
+//   TwoPiles(Split) TwoPiles(Chosen) <ChosenPile> TwoPiles(Unchosen) <UnchosenPile> TwoPiles(Restore)
+//
+// The handlers are registered here, the first time one of these links is expanded, so that this slice does not need
+// the registration files other open PRs edit (effect_handler.cpp, effect_registry.*, CMake lists).
+
+#include "../effect_handler.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_mutators.h"
+#include "../server_player.h"
+#include "../server_prompt.h"
+#include "../server_rules_support.h"
+#include "server_response_containers.h"
+
+#include <QHash>
+#include <QList>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+#include <QVariant>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/zone_names.h>
+
+namespace minigames
+{
+
+inline QString playerName(const Server_Player *p)
+{
+    return QString::fromStdString(p->getUserInfo()->name());
+}
+
+inline int libraryPosition(const Server_CardZone *deck, int cardId)
+{
+    const auto &cards = deck->getCards();
+    for (int i = 0; i < cards.size(); ++i) {
+        if (cards.at(i)->getId() == cardId) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+inline void announce(GameEventStorage &ges, Server_Player *who, const QString &what, const QString &reason, int value)
+{
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
+    notice.set_card_name(what.toStdString());
+    notice.set_zone_name(ZoneNames::DECK);
+    notice.set_value(value);
+    notice.set_reason(reason.toStdString());
+    ges.enqueueGameEvent(notice, who->getPlayerId());
+}
+
+inline bool moveLibraryCard(Server_Player *player, GameEventStorage &ges, int cardId, bool toBottom)
+{
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+    const int pos = deck ? libraryPosition(deck, cardId) : -1;
+    if (pos < 0) {
+        return false;
+    }
+    CardToMove move;
+    move.set_card_id(pos);
+    return mutators::moveCard(player, ges, deck, {&move}, deck, toBottom ? deck->getCards().size() - 1 : 0, 0, false) ==
+           Response::RespOk;
+}
+
+// ---------------------------------------------------------------------------------------------------- Clash
+
+/// Links that change the top of a library. A Clash planned after one of them would read a library that is not the one
+/// it will meet, so it is refused rather than guessed.
+inline bool changesLibraryTop(const QString &api)
+{
+    static const QSet<QString> apis = {"Draw",    "Mill", "Dig",     "DigUntil", "ChangeZone", "ChangeZoneAll",
+                                       "Shuffle", "Scry", "Surveil", "Cascade",  "Discover",   "Explore",
+                                       "Seek",    "Play", "Clash",   "Repeat",   "RepeatEach", "Rearrange"};
+    return apis.contains(api);
+}
+
+class ClashEffect : public PlannedEffect
+{
+public:
+    ClashEffect(QList<Server_Player *> _players, QList<int> _cardIds, QList<bool> _bottom, QString _log, QString _name)
+        : players(std::move(_players)), cardIds(std::move(_cardIds)), bottom(std::move(_bottom)), log(std::move(_log)),
+          name(std::move(_name))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        announce(ges, players.value(0), name, log, players.size());
+        for (int i = 0; i < players.size(); ++i) {
+            if (!bottom.value(i) || cardIds.value(i) < 0) {
+                continue;
+            }
+            if (moveLibraryCard(players.at(i), ges, cardIds.at(i), true)) {
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Handler;
+                step.handler = QStringLiteral("Clash");
+                step.playerId = players.at(i)->getPlayerId();
+                step.data.insert(QStringLiteral("card"), cardIds.at(i));
+                undoSteps.append(step);
+            }
+        }
+    }
+
+private:
+    QList<Server_Player *> players;
+    QList<int> cardIds;
+    QList<bool> bottom;
+    QString log;
+    QString name;
+};
+
+class ClashHandler : public EffectHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("Clash");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("Clash")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        // ClashMoves$ "playerId:cardId:top|bottom,..." and ClashLog$ were written by minigames::expand.
+        QList<Server_Player *> players;
+        QList<int> ids;
+        QList<bool> bottom;
+        for (const QString &part : link.param(QStringLiteral("ClashMoves")).split(',', Qt::SkipEmptyParts)) {
+            const QStringList f = part.split(':');
+            Server_Player *p = f.size() == 3 ? effecthandlers::findLivePlayer(ctx.game, f.at(0).toInt()) : nullptr;
+            if (!p) {
+                return QStringLiteral("a player in this clash has left the game; resolve it by hand");
+            }
+            players.append(p);
+            ids.append(f.at(1).toInt());
+            bottom.append(f.at(2) == QLatin1String("bottom"));
+        }
+        if (players.isEmpty()) {
+            return QStringLiteral("this clash has no players; resolve it by hand");
+        }
+        out.effects.append(std::make_shared<ClashEffect>(players, ids, bottom, link.param(QStringLiteral("ClashLog")),
+                                                         effecthandlers::nameOf(ctx.spell)));
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = effecthandlers::findLivePlayer(game, step.playerId);
+        Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
+        if (!deck || deck->getCards().isEmpty() ||
+            deck->getCards().last()->getId() != step.data.value(QStringLiteral("card")).toInt()) {
+            return QStringLiteral("a card clashed to the bottom of a library has moved since");
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        if (Server_Player *p = effecthandlers::findLivePlayer(game, step.playerId)) {
+            moveLibraryCard(p, ges, step.data.value(QStringLiteral("card")).toInt(), false);
+        }
+    }
+};
+
+// -------------------------------------------------------------------------------------------------- TwoPiles
+
+struct PileState
+{
+    QList<Server_Card *> all;
+    QList<Server_Card *> chosen;
+    QList<Server_Card *> unchosen;
+};
+
+class PileNoteEffect : public PlannedEffect
+{
+public:
+    PileNoteEffect(Server_Player *_who, QString _text, QString _name)
+        : who(_who), text(std::move(_text)), name(std::move(_name))
+    {
+    }
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        announce(ges, who, name, text, 2);
+    }
+
+private:
+    Server_Player *who;
+    QString text;
+    QString name;
+};
+
+inline QString pileLabel(const QList<Server_Card *> &cards)
+{
+    QStringList names;
+    for (const Server_Card *c : cards) {
+        names.append(c->getName());
+    }
+    return names.isEmpty() ? QStringLiteral("(no cards)") : names.join(QStringLiteral(", "));
+}
+
+class TwoPilesHandler : public EffectHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("TwoPiles");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("TwoPiles")};
+    }
+
+    /// The player a Defined$/Separator$/Chooser$ word names. A lone opponent is chosen without a question; with several
+    /// the caster is asked. Returns false when a question is open (plan must stop) or the word is unsupported (@p why).
+    static bool
+    playerFor(const QString &word, const EffectPlanContext &ctx, Server_Player *&out, QString &why, bool &waiting)
+    {
+        waiting = false;
+        if (word.isEmpty() || word == QLatin1String("You")) {
+            out = ctx.caster;
+            return true;
+        }
+        if (word != QLatin1String("Opponent")) {
+            why = QStringLiteral("this effect names its player as %1; resolve it by hand").arg(word);
+            return false;
+        }
+        QList<Server_Player *> opponents;
+        for (Server_Player *p : ctx.players) {
+            if (p != ctx.caster) {
+                opponents.append(p);
+            }
+        }
+        if (opponents.isEmpty()) {
+            why = QStringLiteral("there is no opponent to separate or choose");
+            return false;
+        }
+        if (opponents.size() == 1) {
+            out = opponents.first();
+            return true;
+        }
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickPlayer;
+        spec.text = QStringLiteral("Choose an opponent (%1)").arg(word);
+        for (Server_Player *p : opponents) {
+            spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()), playerName(p), p->getPlayerId()});
+        }
+        QStringList keys;
+        if (!ctx.ask(spec, keys)) {
+            waiting = true;
+            return false;
+        }
+        out = effecthandlers::findLivePlayer(ctx.game, keys.first().mid(1).toInt());
+        return out != nullptr;
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const QString step = link.param(QStringLiteral("PileStep"));
+        if (!ctx.remembered) {
+            return QStringLiteral("this effect has nowhere to keep its piles; resolve it by hand");
+        }
+        if (step == QLatin1String("Split")) {
+            return planSplit(link, ctx, out);
+        }
+        const auto it = states.constFind(ctx.remembered);
+        if (it == states.constEnd()) {
+            return QStringLiteral("these piles were not separated; resolve it by hand");
+        }
+        if (step == QLatin1String("Chosen")) {
+            ctx.remembered->cards = it->chosen;
+        } else if (step == QLatin1String("Unchosen")) {
+            ctx.remembered->cards = it->unchosen;
+        } else {
+            ctx.remembered->cards = it->all;
+            states.remove(ctx.remembered);
+        }
+        ctx.remembered->produced = true;
+        return {};
+    }
+
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+
+private:
+    QString planSplit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        if (!ctx.remembered->produced) {
+            return QStringLiteral("the cards to separate are not known here; resolve it by hand");
+        }
+        Server_Player *chooserDefault = nullptr;
+        Server_Player *separator = nullptr;
+        Server_Player *chooser = nullptr;
+        QString why;
+        bool waiting = false;
+        // Forge: Defined$ is the player who puts the piles to use (and chooses unless Chooser$ says otherwise).
+        if (!playerFor(link.param(QStringLiteral("Defined")), ctx, chooserDefault, why, waiting)) {
+            return waiting ? QString() : why;
+        }
+        if (!playerFor(link.param(QStringLiteral("Separator")), ctx, separator, why, waiting)) {
+            return waiting ? QString() : why;
+        }
+        const QString chooserWord = link.param(QStringLiteral("Chooser"));
+        if (chooserWord.isEmpty()) {
+            chooser = chooserDefault;
+        } else if (!playerFor(chooserWord, ctx, chooser, why, waiting)) {
+            return waiting ? QString() : why;
+        }
+        PileState state;
+        state.all = ctx.remembered->cards;
+        const int n = int(state.all.size());
+        if (n > 0) {
+            PromptSpec split;
+            split.kind = PromptSpec::PickCards;
+            split.responderId = separator->getPlayerId();
+            split.min = 0;
+            split.max = n;
+            split.text =
+                QStringLiteral("Separate the cards into two piles: pick the cards for pile 1, the rest make pile 2");
+            for (Server_Card *c : state.all) {
+                auto *holder = qobject_cast<Server_Player *>(c->getZone()->getPlayer());
+                PromptOption o;
+                o.key = QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(c->getId());
+                o.label = c->getName();
+                o.playerId = holder->getPlayerId();
+                o.zoneName = c->getZone()->getName();
+                o.cardId = c->getZone()->getName() == QLatin1String(ZoneNames::DECK)
+                               ? libraryPosition(c->getZone(), c->getId())
+                               : c->getId();
+                split.options.append(o);
+            }
+            QStringList picked;
+            if (!ctx.ask(split, picked)) {
+                return {};
+            }
+            for (Server_Card *c : state.all) {
+                auto *holder = qobject_cast<Server_Player *>(c->getZone()->getPlayer());
+                const bool inFirst =
+                    picked.contains(QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(c->getId()));
+                (inFirst ? state.chosen : state.unchosen).append(c);
+            }
+            // state.chosen holds pile 1 until the chooser answers.
+            PromptSpec pick;
+            pick.kind = PromptSpec::PickMode;
+            pick.responderId = chooser->getPlayerId();
+            pick.text = QStringLiteral("Choose a pile (%1 separated them)").arg(playerName(separator));
+            pick.options = {{QStringLiteral("pile1"), QStringLiteral("Pile 1: %1").arg(pileLabel(state.chosen))},
+                            {QStringLiteral("pile2"), QStringLiteral("Pile 2: %1").arg(pileLabel(state.unchosen))}};
+            pick.min = 1;
+            pick.max = 1;
+            QStringList answer;
+            if (!ctx.ask(pick, answer)) {
+                return {};
+            }
+            if (answer.value(0) == QLatin1String("pile2")) {
+                std::swap(state.chosen, state.unchosen);
+            }
+            out.effects.append(std::make_shared<PileNoteEffect>(
+                ctx.caster,
+                QStringLiteral("%1 separated the cards into two piles and %2 chose: %3 (the other: %4)")
+                    .arg(playerName(separator), playerName(chooser), pileLabel(state.chosen),
+                         pileLabel(state.unchosen)),
+                effecthandlers::nameOf(ctx.spell)));
+        }
+        states.insert(ctx.remembered, state);
+        return {};
+    }
+
+    mutable QHash<const RememberedCards *, PileState> states;
+};
+
+inline void ensureHandlers()
+{
+    static bool done = false;
+    if (done) {
+        return;
+    }
+    done = true;
+    EffectHandlerRegistry &registry = EffectHandlerRegistry::instance();
+    if (!registry.find(QStringLiteral("Clash"))) {
+        registry.add(std::make_shared<ClashHandler>());
+    }
+    if (!registry.find(QStringLiteral("TwoPiles"))) {
+        registry.add(std::make_shared<TwoPilesHandler>());
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- expansion
+
+/// Expands @p link when it is a Clash or a TwoPiles: appends its marker links to @p chain and hands the sub-ability
+/// SVars to @p spliceLink. Returns false (doing nothing) for any other API. @p ask is the resolver's prompt function;
+/// when it returns false the plan stops there, as for every other prompt.
+template <typename Ask, typename Splice>
+bool expand(const rules::ScriptAbility &link,
+            const rules::CardFace &face,
+            const rules::CardScriptLibrary &library,
+            Server_Player *caster,
+            const QList<Server_Player *> &players,
+            QList<rules::ScriptAbility> &chain,
+            Ask &&ask,
+            Splice &&spliceLink,
+            bool &halted,
+            QString &refusal)
+{
+    const bool clash = link.api == QLatin1String("Clash");
+    if (!clash && link.api != QLatin1String("TwoPiles")) {
+        return false;
+    }
+    ensureHandlers();
+    auto subLink = [&](const QString &key, rules::ScriptAbility &sub) {
+        const QString name = link.param(key).trimmed();
+        if (name.isEmpty()) {
+            return false;
+        }
+        sub = rules::ScriptAbility::parse(face.svars.value(name));
+        if (!sub.isValid()) {
+            halted = true;
+            refusal = QStringLiteral("this effect's sub-ability %1 can't be read; resolve it by hand").arg(name);
+        }
+        return sub.isValid();
+    };
+    auto marker = [&](const QString &step) {
+        rules::ScriptAbility m = link;
+        m.params.append({QStringLiteral("PileStep"), step});
+        chain.append(m);
+    };
+
+    if (!clash) {
+        marker(QStringLiteral("Split"));
+        marker(QStringLiteral("Chosen"));
+        rules::ScriptAbility sub;
+        if (link.has(QStringLiteral("ChosenPile")) && subLink(QStringLiteral("ChosenPile"), sub)) {
+            spliceLink(sub);
+        }
+        if (halted) {
+            return true;
+        }
+        marker(QStringLiteral("Unchosen"));
+        if (link.has(QStringLiteral("UnchosenPile")) && subLink(QStringLiteral("UnchosenPile"), sub)) {
+            spliceLink(sub);
+        }
+        if (halted) {
+            return true;
+        }
+        marker(QStringLiteral("Restore"));
+        return true;
+    }
+
+    for (const rules::ScriptAbility &earlier : chain) {
+        if (changesLibraryTop(earlier.api)) {
+            halted = true;
+            refusal = QStringLiteral(
+                "an earlier effect of this spell changes the library the clash reveals; resolve the clash by hand");
+            return true;
+        }
+    }
+    QList<Server_Player *> opponents;
+    for (Server_Player *p : players) {
+        if (p != caster) {
+            opponents.append(p);
+        }
+    }
+    if (opponents.isEmpty()) {
+        halted = true;
+        refusal = QStringLiteral("there is no opponent to clash with");
+        return true;
+    }
+    Server_Player *opponent = opponents.first();
+    QStringList keys;
+    if (opponents.size() > 1) {
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickPlayer;
+        spec.text = QStringLiteral("Clash with which opponent?");
+        for (Server_Player *p : opponents) {
+            spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()), playerName(p), p->getPlayerId()});
+        }
+        if (!ask(spec, keys)) {
+            return true;
+        }
+        opponent = nullptr;
+        for (Server_Player *p : opponents) {
+            if (QStringLiteral("p%1").arg(p->getPlayerId()) == keys.value(0)) {
+                opponent = p;
+            }
+        }
+        if (!opponent) {
+            halted = true;
+            refusal = QStringLiteral("that opponent is no longer in the game");
+            return true;
+        }
+    }
+    const QList<Server_Player *> clashers = {caster, opponent};
+    QList<int> values;
+    QList<Server_Card *> tops;
+    for (Server_Player *p : clashers) {
+        Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+        Server_Card *top = deck && !deck->getCards().isEmpty() ? deck->getCards().first() : nullptr;
+        tops.append(top);
+        int value = -1; // no card to reveal: it can't beat anything
+        if (top) {
+            const rules::CardFacts facts = serverrules::factsOf(library, top, p == caster, false);
+            if (!facts.cmcKnown) {
+                halted = true;
+                refusal = QStringLiteral("the server can't read the mana value of %1; resolve the clash by hand")
+                              .arg(top->getName());
+                return true;
+            }
+            value = facts.cmc;
+        }
+        values.append(value);
+    }
+    const bool won = values.at(0) > values.at(1);
+    QStringList moves;
+    for (int i = 0; i < clashers.size(); ++i) {
+        if (!tops.at(i)) {
+            continue;
+        }
+        PromptSpec spec;
+        spec.kind = PromptSpec::PickMode;
+        spec.responderId = clashers.at(i)->getPlayerId();
+        spec.text = QStringLiteral("Clash: %1 revealed %2 (mana value %3) and %4 revealed %5 (mana value %6). Put %7 "
+                                   "on the top or the bottom of your library?")
+                        .arg(playerName(caster), tops.at(0) ? tops.at(0)->getName() : QStringLiteral("nothing"))
+                        .arg(values.at(0))
+                        .arg(playerName(opponent), tops.at(1) ? tops.at(1)->getName() : QStringLiteral("nothing"))
+                        .arg(values.at(1))
+                        .arg(tops.at(i)->getName());
+        spec.options = {{QStringLiteral("top"), QStringLiteral("Top")},
+                        {QStringLiteral("bottom"), QStringLiteral("Bottom")}};
+        spec.min = 1;
+        spec.max = 1;
+        if (!ask(spec, keys)) {
+            return true;
+        }
+        moves.append(
+            QStringLiteral("%1:%2:%3")
+                .arg(clashers.at(i)->getPlayerId())
+                .arg(tops.at(i)->getId())
+                .arg(keys.value(0) == QLatin1String("bottom") ? QStringLiteral("bottom") : QStringLiteral("top")));
+    }
+    rules::ScriptAbility clashed = link;
+    clashed.params.append({QStringLiteral("ClashMoves"),
+                           moves.isEmpty() ? QStringLiteral("%1:-1:top").arg(caster->getPlayerId()) : moves.join(',')});
+    clashed.params.append(
+        {QStringLiteral("ClashLog"),
+         QStringLiteral("Clash: %1 revealed %2 (%3), %4 revealed %5 (%6); %7")
+             .arg(playerName(caster), tops.at(0) ? tops.at(0)->getName() : QStringLiteral("nothing"))
+             .arg(values.at(0))
+             .arg(playerName(opponent), tops.at(1) ? tops.at(1)->getName() : QStringLiteral("nothing"))
+             .arg(values.at(1))
+             .arg(won ? QStringLiteral("%1 won").arg(playerName(caster))
+                      : QStringLiteral("%1 did not win").arg(playerName(caster)))});
+    chain.append(clashed);
+    rules::ScriptAbility sub;
+    if (subLink(won ? QStringLiteral("WinSubAbility") : QStringLiteral("OtherwiseSubAbility"), sub)) {
+        spliceLink(sub);
+    }
+    return true;
+}
+
+} // namespace minigames
+
+#endif

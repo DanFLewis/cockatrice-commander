@@ -34,6 +34,9 @@ struct BoardView
     std::optional<int> sourceToughness;
     /// The caster's life total (`Count$YourLifeTotal`); unset when the server doesn't know it.
     std::optional<int> yourLife;
+    /// The life total each player started the game with (`Count$YourStartingLife`); unset when the server did not fill
+    /// it.
+    std::optional<int> startingLife;
     /// The X paid for the spell or ability being resolved (`Count$xPaid`); unset when the server didn't charge it
     /// (a manual cast), so the amount stays manual.
     std::optional<int> xPaid;

@@ -31,6 +31,14 @@ void registerVentureChecks(EffectRegistry &registry)
     };
     check.checkWithSvars = checkVenture;
     registry.add(QStringLiteral("Venture"), check);
+
+    // RING-TEMPTS: "The Ring tempts you" takes no parameters beyond `Defined$ You`, like Venture.
+    EffectCheck ring;
+    ring.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkVenture(ability, playerChosen, nullptr);
+    };
+    ring.checkWithSvars = checkVenture;
+    registry.add(QStringLiteral("RingTemptsYou"), ring);
 }
 
 } // namespace rules

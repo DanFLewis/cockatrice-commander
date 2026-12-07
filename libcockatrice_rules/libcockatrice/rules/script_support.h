@@ -80,6 +80,7 @@ struct TriggerScope
     bool hasTriggeredAttacker = false; ///< Defined$ TriggeredAttacker(LKICopy): the attacking creature (LKI-TRIGGERED)
     bool hasTriggeredDefendingPlayer = false;   ///< Defined$ TriggeredDefendingPlayer: the attacked player
     bool hasTriggeredAttackerController = false; ///< Defined$ TriggeredAttackerController: the attacker's controller
+    bool hasTriggeredTargetCard = false;         ///< Defined$ TriggeredTarget(LKICopy) as a card: the permanent damaged
     bool hasTriggeredTarget = false;             ///< Defined$ TriggeredTarget: the player damaged
     bool hasTriggeredActivator = false;      ///< UnlessPayer$ TriggeredActivator: the player who cast the spell
     bool hasTriggeredSpell = false;          ///< TriggeredSpellAbility$CardManaCostLKI: the trigger is a SpellCast

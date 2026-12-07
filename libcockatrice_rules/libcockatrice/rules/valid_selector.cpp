@@ -93,7 +93,7 @@ Match hasPermanentType(const CardFacts &card)
 }
 
 /// Type words that may follow a dot as a property (`Land.Snow`, `Creature.Legendary`). Colours and
-/// anything the server doesn't know (Token, Historic, Colorless, subtypes) stay unsupported.
+/// anything the server doesn't know (Token, Colorless, subtypes) stay unsupported; Historic is a property of its own.
 const QSet<QString> &typeProps()
 {
     static const QSet<QString> words = {"Basic",   "Legendary", "Snow",     "World",  "Artifact", "Creature",
@@ -320,7 +320,9 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "StrictlyOther",
                                         "inZoneStack",
                                         "TargetedPlayerCtrl",
-                                        "hasABasicLandType"};
+                                        "hasABasicLandType",
+                                        "Historic",
+                                        "ControlledBy TriggeredTarget"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn", "equipped", "Attached", "!equipped", "!Attached"};
     ValidSelector selector;
@@ -368,9 +370,11 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
 {
     // On the battlefield every card is a permanent, so Card and Permanent match anything.
     // A spell on the stack is a permanent spell only with a permanent type (an instant or sorcery spell is not).
-    Match result = (term.base == QLatin1String("Card") || (term.base == QLatin1String("Permanent") && !card.onStackZone))
+    Match result = (term.base == QLatin1String("Card") ||
+                    (term.base == QLatin1String("Permanent") && !card.onStackZone && !card.offBattlefield))
                        ? Match::Yes
-                       : term.base == QLatin1String("Permanent") ? hasPermanentType(card) : hasType(card, term.base);
+                   : term.base == QLatin1String("Permanent") ? hasPermanentType(card)
+                                                             : hasType(card, term.base);
     for (const QString &prop : term.props) {
         Match m = Match::Yes;
         if (prop == QLatin1String("YouCtrl")) {
@@ -382,6 +386,9 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
         } else if (prop == QLatin1String("TargetedPlayerCtrl")) {
             // Controlled by the player the effect targets; unanswerable when the effect has no player target.
             m = !card.targetPlayerKnown ? Match::Unknown : card.controlledByTarget ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ControlledBy TriggeredTarget")) {
+            // Controlled by the player a DamageDone trigger's damage went to; unanswerable anywhere else.
+            m = !card.triggeredTargetKnown ? Match::Unknown : card.controlledByTriggeredTarget ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("OppOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
@@ -449,6 +456,19 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
                 : card.castFromZone == QLatin1String("hand") && card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("token")) {
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("Historic")) {
+            // Legendary, an artifact, or a Saga (CR 700.6).
+            m = Match::No;
+            for (const char *word : {"Legendary", "Artifact", "Saga"}) {
+                const Match t = hasType(card, QLatin1String(word));
+                if (t == Match::Yes) {
+                    m = Match::Yes;
+                    break;
+                }
+                if (t == Match::Unknown) {
+                    m = Match::Unknown;
+                }
+            }
         } else if (prop == QLatin1String("hasABasicLandType")) {
             // Has at least one basic land type (Plains, Island, Swamp, Mountain or Forest), whatever its card types.
             m = Match::No;

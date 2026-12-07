@@ -109,6 +109,11 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event)
     if (scope.hasTriggeredTarget && event.damageToPlayer) {
         record.damagedPlayer = event.damagedPlayerId;
     }
+    if (scope.hasTriggeredTargetCard && !event.damageToPlayer) {
+        auto *damaged = qobject_cast<Server_Card *>(event.damagedCard.data());
+        record.damagedCard = damaged;
+        record.damagedCardZoneChanges = damaged ? damaged->getZoneChanges() : -1;
+    }
     if (scope.hasTriggeredAttackerController) {
         // Blocks: the subject is the blocker, so the attacker's controller is the other party.
         record.attackerController =
@@ -441,6 +446,7 @@ void offerTriggers(Server_Game *game,
         rules::TriggerContext context;
         context.phase = event.phase;
         context.produced = event.produced;
+        context.counterType = event.counterType;
         auto *subject = qobject_cast<Server_Card *>(event.subject.data());
         int subjectController = event.controllerId;
         rules::CardFacts subjectFacts = event.facts;
@@ -578,6 +584,9 @@ void offerTriggers(Server_Game *game,
                 } else if (rule->subjectOwnedByController) {
                     context.facts.ownerKnown = true; // it was in its controller's hand
                     context.facts.youOwn = context.facts.youControl;
+                }
+                if (event.kind == rules::TriggerSpec::Event::LandPlayed) {
+                    context.originZone = event.originZone; // the zone the land was played from
                 }
                 if (event.kind == rules::TriggerSpec::Event::ZoneChanged) {
                     context.originZone = event.originZone;

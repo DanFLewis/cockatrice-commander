@@ -481,6 +481,35 @@ TEST(ReplacementUntapPrevent, UntapLinesOnPermanents)
               ReplacementSpec::Unsupported);
 }
 
+TEST(ReplacementUntapPrevent, DamagePreventionDamageParams2Shapes)
+{
+    const ReplacementSpec lancer = parse(face(
+        "Event$ DamageDone | Prevent$ True | ValidSource$ Creature.inZoneBattlefield | ValidTarget$ Creature.Self"));
+    EXPECT_EQ(lancer.kind, ReplacementSpec::DamagePrevention);
+    const ReplacementSpec field =
+        parse(face("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | "
+                   "ValidSource$ Card.YouDontCtrl,Emblem.YouDontCtrl"));
+    EXPECT_EQ(field.kind, ReplacementSpec::DamagePrevention);
+    const ReplacementSpec giant = parse(face(
+        "Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Card.Self | DamageAmount$ LE3"));
+    EXPECT_EQ(giant.kind, ReplacementSpec::DamagePrevention);
+    EXPECT_EQ(giant.prevention.amountOp, QStringLiteral("LE"));
+    EXPECT_EQ(giant.prevention.amountN, 3);
+    EXPECT_FALSE(giant.prevention.supported()); // an Effect's line does not read the amount
+    const ReplacementSpec sanctuary = parse(
+        face("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | PlayerTurn$ True"));
+    EXPECT_EQ(sanctuary.kind, ReplacementSpec::DamagePrevention);
+    EXPECT_TRUE(sanctuary.prevention.playerTurn);
+    const ReplacementSpec armor = parse(face("Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | "
+                                             "ValidTarget$ Creature.EnchantedBy | ValidSource$ Card.ChosenColor"));
+    EXPECT_EQ(armor.kind, ReplacementSpec::DamagePrevention);
+    // Stays manual: an emblem alone, and a condition the server does not read.
+    EXPECT_EQ(parse(face("Event$ DamageDone | Prevent$ True | ValidTarget$ You | PlayerTurn$ False")).kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse(face("Event$ DamageDone | Prevent$ True | ValidTarget$ Card.Self | DamageAmount$ LTX")).kind,
+              ReplacementSpec::Unsupported);
+}
+
 TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
 {
     const ReplacementSpec desert = parse(face("Event$ DamageDone | Prevent$ True | ValidSource$ Desert | ValidTarget$ Creature.Self"));
@@ -494,11 +523,39 @@ TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
     EXPECT_TRUE(you.prevention.targetYou);
 
     // Conditional or unreadable shields stay manual.
-    for (const char *line : {"Event$ DamageDone | Prevent$ True | ValidTarget$ Card.Self | PlayerTurn$ True",
-                             "Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.Self | IsPresent$ Artifact.Creature+YouCtrl+attacking",
-                             "Event$ DamageDone | Prevent$ True | ValidSource$ Creature.blockedBySource | ValidTarget$ Creature.Self",
-                             "Event$ DamageDone | ActiveZones$ Command | Prevent$ True | ValidTarget$ Creature.YouCtrl"}) {
+    for (const char *line :
+         {"Event$ DamageDone | Prevent$ True | ValidTarget$ Card.Self | PlayerTurn$ False",
+          "Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.Self | IsPresent$ "
+          "Artifact.Creature+YouCtrl+attacking",
+          "Event$ DamageDone | Prevent$ True | ValidSource$ Creature.blockedBySource | ValidTarget$ Creature.Self",
+          "Event$ DamageDone | ActiveZones$ Command | Prevent$ True | ValidTarget$ Creature.YouCtrl"}) {
         const ReplacementSpec s = parse(face(line));
         EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << line;
     }
+}
+
+TEST(ReplacementRedirect, ValidLkiNamesTheDyingCard)
+{
+    const char *exile = "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard";
+    const CardFace opp =
+        face("Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
+             "ValidLKI$ Creature.OppCtrl | ReplaceWith$ Redir",
+             exile);
+    const ReplacementSpec s = parse(opp);
+    EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect);
+    EXPECT_TRUE(s.redirect.supported()) << s.redirect.reasons.join(",").toStdString();
+    EXPECT_FALSE(s.redirect.selfOnly);
+
+    // "Another creature" needs to know which permanent holds the line: stays manual.
+    const CardFace other =
+        face("Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
+             "ValidLKI$ Creature.Other | ReplaceWith$ Redir",
+             exile);
+    EXPECT_EQ(parse(other).kind, ReplacementSpec::Unsupported);
+
+    // ValidCard$ and ValidLKI$ together are ambiguous.
+    const CardFace both = face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card | ValidLKI$ Card.Black | "
+                               "ReplaceWith$ Redir",
+                               exile);
+    EXPECT_EQ(parse(both).kind, ReplacementSpec::Unsupported);
 }

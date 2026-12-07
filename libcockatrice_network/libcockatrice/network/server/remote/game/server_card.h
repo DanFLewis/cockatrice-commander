@@ -69,6 +69,11 @@ struct TriggerEventRecord
     int attackerController = -1;
     /// The player a DamageDone trigger's damage went to; -1 when it damaged a permanent (Defined$ TriggeredTarget).
     int damagedPlayer = -1;
+    /// TRIGGERED-TARGET-2: the permanent a DamageDone trigger's damage went to, and its zone count then (Defined$
+    /// TriggeredTarget as a card); null/-1 when it damaged a player. Z: n/a (on the offer token); R: no; U: yes (whole
+    /// record).
+    QPointer<Server_ArrowTarget> damagedCard;
+    int damagedCardZoneChanges = -1;
     /// EVENT-CARD-AMOUNTS: the event card's last-known facts (power, toughness, mana value, colours, types) as they were
     /// when the event happened, for `TriggeredCard$CardPower` and kin; unset when the mode supplies none or the card
     /// was hidden. Survives the card leaving its zone. Z: n/a (lives on the offer token, which is destroyed on resolve
@@ -95,6 +100,7 @@ struct TriggerEventRecord
     [[nodiscard]] Server_Card *spellPtr() const;
     [[nodiscard]] Server_Card *newCardPtr() const;
     [[nodiscard]] Server_Card *attackerPtr() const;
+    [[nodiscard]] Server_Card *damagedCardPtr() const;
 };
 
 /// Per-card rules state: everything the rules engine tracks on a Server_Card beyond its board attributes (tapped,
@@ -143,6 +149,9 @@ struct CardRulesState
     bool etbCountersApplied = false;
     /// A Monstrosity effect resolved on this permanent. Z: any reset; R: no; U: yes.
     bool monstrous = false;
+    /// RING-TEMPTS: this permanent is its controller's Ring-bearer (CR 701.54). Z: any reset; R: no (the Ring emblem's
+    /// annotation names the bearer); U: yes (whole-struct snapshot; the RingTempts undo step restores it by hand).
+    bool ringBearer = false;
     /// The type and colour chosen for this permanent by ChooseType / ChooseColor (statics read them as `ChosenType` /
     /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
@@ -243,6 +252,10 @@ struct CardRulesState
     /// controller's next untap step; that step clears it. Z: any reset and any move off the battlefield; R: exerted;
     /// U: yes.
     bool exerted = false;
+    /// ALTER-ATTRIBUTE: the permanent is suspected (CR 701.60: it has menace and can't block). It lasts until it is no
+    /// longer suspected or leaves the battlefield. Z: any reset and any move off the battlefield; R: suspected;
+    /// U: yes (restore() with the snapshot; the AlterAttribute step's own undo clears what it set).
+    bool suspected = false;
     /// TRIGGERED-CARD-DEFINED: how many times this object changed zone (rule 400.7: each move makes a new object). An
     /// event record remembers the count to tell whether the card it names is still the same object. Z: counts the
     /// move, never cleared; R: no (server-only); U: yes (restore() brings the count back with the zone).
@@ -418,6 +431,14 @@ public:
     bool getExerted() const
     {
         return rules.exerted;
+    }
+    bool isSuspected() const
+    {
+        return rules.suspected;
+    }
+    void setSuspected(bool value)
+    {
+        rules.suspected = value;
     }
     void setExerted(bool value)
     {
@@ -809,6 +830,14 @@ public:
     {
         rules.monstrous = value;
     }
+    bool isRingBearer() const
+    {
+        return rules.ringBearer;
+    }
+    void setRingBearer(bool value)
+    {
+        rules.ringBearer = value;
+    }
     bool getEtbCountersApplied() const
     {
         return rules.etbCountersApplied;
@@ -1048,6 +1077,12 @@ inline Server_Card *TriggerEventRecord::attackerPtr() const
 {
     auto *seen = static_cast<Server_Card *>(attacker.data());
     return seen && attackerZoneChanges >= 0 && seen->getZoneChanges() == attackerZoneChanges ? seen : nullptr;
+}
+
+inline Server_Card *TriggerEventRecord::damagedCardPtr() const
+{
+    auto *seen = static_cast<Server_Card *>(damagedCard.data());
+    return seen && damagedCardZoneChanges >= 0 && seen->getZoneChanges() == damagedCardZoneChanges ? seen : nullptr;
 }
 
 inline Server_Card *TriggerEventRecord::spellPtr() const

@@ -9,6 +9,7 @@ namespace rules
 void registerDebuffChecks(EffectRegistry &registry);
 void registerFogChecks(EffectRegistry &registry);
 void registerGoadChecks(EffectRegistry &registry);
+void registerAlterAttributeChecks(EffectRegistry &registry); // ALTER-ATTRIBUTE
 void registerMustBlockChecks(EffectRegistry &registry);
 void registerRepeatChecks(EffectRegistry &registry); // ALTER-REPEAT
 
@@ -22,6 +23,7 @@ EffectRegistry::EffectRegistry()
     registerProliferateChecks(*this);
     registerDiceChecks(*this);
     registerAmassChecks(*this);
+    registerManifestChecks(*this);
     registerProtectionChecks(*this);
     registerZoneAllChecks(*this);
     registerAttachChecks(*this);
@@ -58,11 +60,14 @@ EffectRegistry::EffectRegistry()
     registerBranchChecks(*this);
     registerShuffleChecks(*this);
     registerPeekAndRevealChecks(*this);
+    registerRearrangeTopChecks(*this);
     registerLifeEndChecks(*this);
     registerVentureChecks(*this);
     registerDebuffChecks(*this);
     registerFogChecks(*this);
     registerGoadChecks(*this);
+    registerExtraTurnChecks(*this);
+    registerAlterAttributeChecks(*this); // ALTER-ATTRIBUTE
     registerMustBlockChecks(*this);
 }
 
