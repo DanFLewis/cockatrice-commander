@@ -286,7 +286,11 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                 if (!restriction.isSupported()) {
                     continue;
                 }
-                if (restriction.condition.conditional) {
+                // COMBAT-REQS-2: "as long as defending player controls ..." is judged per attack, not once.
+                const bool perAttackGate = restriction.kind == rules::CombatRestriction::CantBeBlocked &&
+                                           restriction.condition.hasPresence &&
+                                           restriction.condition.presentSelector.usesDefender();
+                if (restriction.condition.conditional && !perAttackGate) {
                     const rules::CardFace *sourceFace = serverrules::faceOf(library, source);
                     if (!typesMutable) {
                         typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
@@ -355,6 +359,29 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                             }
                             break;
                         case R::CantBeBlocked:
+                            if (attackerMatches && perAttackGate) {
+                                if (!typesMutable) {
+                                    typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
+                                }
+                                rules::BoardView board =
+                                    serverrules::buildBoard(livePlayers, library, controller, source, *typesMutable);
+                                for (int i = 0; i < board.battlefield.size(); ++i) {
+                                    board.battlefield[i].defenderKnown = true;
+                                    board.battlefield[i].defenderCtrl =
+                                        board.battlefieldControllers.value(i) == attack.defenderPlayerId;
+                                }
+                                const rules::CardFace *gateFace = serverrules::faceOf(library, source);
+                                const rules::Match gate = restriction.condition.evaluate(restriction.condition.measure(
+                                    board, gateFace ? gateFace->svars : QMap<QString, QString>()));
+                                if (gate == rules::Match::Unknown && !holder.fromEffect) {
+                                    ctx.add(controllerId, source->getId(),
+                                            QStringLiteral("%1 has a %2 static whose condition can't be evaluated now; apply it by hand")
+                                                .arg(nameOf(source), ability.api));
+                                }
+                                if (gate != rules::Match::Yes) {
+                                    break;
+                                }
+                            }
                             if (attackerMatches) {
                                 for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
                                     const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);

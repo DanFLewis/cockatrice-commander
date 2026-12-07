@@ -286,7 +286,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
 {
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
                                         "Self",    "tapped",  "untapped", "EquippedBy",
-                                        "EnchantedBy", "AttachedBy", "!EquippedBy", "!EnchantedBy", "!AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking", "unblocked",
+                                        "EnchantedBy", "AttachedBy", "!EquippedBy", "!EnchantedBy", "!AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking", "unblocked", "DefenderCtrl",
                                         "nonToken", "!token", "token", "kicked", "evoked",
                                         "wasCastFromHand", "wasCastFromYourHand",
                                         "wasCastFromYourHandByYou",
@@ -378,6 +378,8 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = card.tapped ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("untapped")) {
             m = card.tapped ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("DefenderCtrl")) {
+            m = !card.defenderKnown ? Match::Unknown : card.defenderCtrl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("attacking")) {
             m = card.attacking ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("unblocked")) {

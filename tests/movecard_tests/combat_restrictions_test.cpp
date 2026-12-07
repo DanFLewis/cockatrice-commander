@@ -111,6 +111,8 @@ public:
 };
 
 const char *kScripts[][2] = {
+    {"defwall", "Name:Test Defwall\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl | IsPresent$ Enchantment.DefenderCtrl\n"},
+    {"plainench", "Name:Test Plain Ench\nManaCost:1 W\nTypes:Enchantment\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"moat", "Name:Test Moat\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature.OppCtrl\n"},
     {"fog", "Name:Test Fog Bank\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlock | ValidCard$ Creature.Other\n"},
@@ -153,7 +155,7 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Moat", "Test Fog Bank", "Test Veil", "Test Horde", "Test Rage", "Test Tax",
+    for (const char *name : {"Test Defwall", "Test Plain Ench", "Test Moat", "Test Fog Bank", "Test Veil", "Test Horde", "Test Rage", "Test Tax",
                               "Test Wall", "Test Wall", "Test Condx", "Test Swamphold", "Test Turnwall", "Test NegSwamp", "Test Crown", "Test Swarm", "Test CondReach", "Armored Galleon", "Test Reach", "Test Cond", "Test Gift", "Test Prison", "Test Annex", "Test Archon",
                               "Test Walker", "Test Tower", "Test Global Library", "Test Small Hand", "Test Shrink", "Test Muse", "Test Self Rock", "Test Gated Muse", "Battering Wurm", "Aura Gnarlid", "Cynical Loner", "Test Glimmer"}) {
         deck.addCard(name, "main");
@@ -405,6 +407,23 @@ TEST_F(RestrictionTest, PresenceConditionGatesTheRestriction)
     EXPECT_EQ(result[0].cardId, bear->getId());
     EXPECT_TRUE(result[0].reason.contains("can't attack because of Test Cond"));
     Q_UNUSED(cond);
+}
+
+TEST_F(RestrictionTest, DefenderCtrlConditionIsJudgedForTheDefendingPlayerOfEachAttack)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    put(players[0], "Test Defwall");
+    // The defending player controls no enchantment: nothing is restricted, and nothing is left manual.
+    EXPECT_TRUE(issues({attack(bear, 0, 1, {{1, blocker}})}, true).isEmpty());
+    // Another player's enchantment is not the defender's.
+    put(players[2], "Test Plain Ench");
+    EXPECT_TRUE(issues({attack(bear, 0, 1, {{1, blocker}})}, true).isEmpty());
+    put(players[1], "Test Plain Ench");
+    const auto result = issues({attack(bear, 0, 1, {{1, blocker}})}, true);
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_TRUE(result[0].reason.contains("can't block Test Bear because of Test Defwall"));
 }
 
 TEST_F(RestrictionTest, NamedConditionGatesCantBlockBy)
