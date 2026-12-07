@@ -65,6 +65,7 @@ EffectRegistry::EffectRegistry()
     registerDebuffChecks(*this);
     registerFogChecks(*this);
     registerGoadChecks(*this);
+    registerExtraTurnChecks(*this);
     registerAlterAttributeChecks(*this); // ALTER-ATTRIBUTE
     registerMustBlockChecks(*this);
 }

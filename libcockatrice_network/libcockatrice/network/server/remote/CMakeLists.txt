@@ -100,6 +100,7 @@ add_library(
   game/effects/set_state_handler.cpp
   game/effects/target_only_handler.cpp
   game/effects/phases_handler.cpp
+  game/effects/extra_turn_handler.cpp
   game/effects/tap_untap_handler.cpp
   game/effects/tap_untap_all_handler.cpp
   game/effects/proliferate_handler.cpp
