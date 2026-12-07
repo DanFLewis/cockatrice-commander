@@ -118,20 +118,27 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"yardpass", "Name:Yard Pass\nManaCost:2\nTypes:Enchantment\n"
                  "S:Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True\n"},
     {"freepass", "Name:Free Pass\nManaCost:2\nTypes:Enchantment\n"
-                 "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Exile | MayPlay$ True | MayPlayWithoutManaCost$ True\n"},
+                 "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Exile | MayPlay$ True | "
+                 "MayPlayWithoutManaCost$ True\n"},
+    {"gatepass", "Name:Gate Pass\nManaCost:2\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | "
+                 "IsPresent$ Creature.YouCtrl | PresentCompare$ GE1\n"},
+    {"altpass",
+     "Name:Alt Pass\nManaCost:2\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | "
+     "MayPlayAltManaCost$ PayLife<ConvertedManaCost> | MayPlayIgnoreType$ True | MayPlayIgnoreColor$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Yard Pass", "Free Pass"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Yard Pass", "Free Pass", "Gate Pass", "Alt Pass"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -307,17 +314,42 @@ TEST(PlayPermissionParser, ReadsPlainGraveyardAndTopLibraryPermissions)
     EXPECT_TRUE(notTop.reasons.contains(QStringLiteral("mayplay:library-not-top")));
 }
 
-TEST(PlayPermissionParser, PriceAndLimitVariantsKeepTheirOwnReasons)
+TEST(PlayPermissionParser, PriceWordsAndConditionsAreReadLimitsKeepTheirReasons)
 {
-    auto reasonsOf = [](const char *line) {
-        return rules::PlayPermissionStatic::parse(rules::ScriptAbility::parse(QString::fromUtf8(line))).reasons;
+    auto parse = [](const char *line) {
+        return rules::PlayPermissionStatic::parse(rules::ScriptAbility::parse(QString::fromUtf8(line)));
     };
-    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Exile | MayPlay$ True | MayPlayWithoutManaCost$ True")
-                    .contains(QStringLiteral("mayplay:without-mana-cost")));
-    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | RaiseCost$ Discard<1/Card>")
-                    .contains(QStringLiteral("mayplay:alt-cost")));
+    const auto free = parse("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Exile | MayPlay$ True | "
+                            "MayPlayWithoutManaCost$ True");
+    EXPECT_TRUE(free.isSupported());
+    EXPECT_TRUE(free.withoutManaCost);
+    const auto alt =
+        parse("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayAltManaCost$ "
+              "PayLife<ConvertedManaCost> | MayPlayIgnoreType$ True | MayPlayIgnoreColor$ True");
+    EXPECT_TRUE(alt.isSupported()) << alt.reasons.join(',').toStdString();
+    EXPECT_EQ(alt.altCost, QStringLiteral("PayLife<ConvertedManaCost>"));
+    EXPECT_TRUE(alt.ignoreType);
+    EXPECT_TRUE(alt.ignoreColor);
+    const auto tax = parse("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | "
+                           "RaiseCost$ Discard<1/Card>");
+    EXPECT_TRUE(tax.isSupported());
+    EXPECT_EQ(tax.raiseCost, QStringLiteral("Discard<1/Card>"));
+
+    const auto gated = parse("Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | "
+                             "CheckSVar$ X | SVarCompare$ GE3");
+    EXPECT_TRUE(gated.isSupported()) << gated.reasons.join(',').toStdString();
+    EXPECT_TRUE(gated.condition.conditional);
+    // A gate the condition type can't express stays manual under the old reason.
+    EXPECT_TRUE(parse("Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | CheckSVar$ "
+                      "X | SVarCompare$ ZZ")
+                    .reasons.contains(QStringLiteral("mayplay:condition")));
+
+    auto reasonsOf = [&](const char *line) { return parse(line).reasons; };
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell.Mutate")
                     .contains(QStringLiteral("mayplay:valid-sa")));
+    EXPECT_TRUE(
+        reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 1")
+            .contains(QStringLiteral("mayplay:limit")));
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | MayPlay$ True")
                     .contains(QStringLiteral("mayplay:zone.Hand")));
     // Not a MayPlay static at all: left to the other statics.
@@ -423,13 +455,37 @@ TEST_F(PlayPermissionTest, PermissionEndsWhenItsSourceLeaves)
     EXPECT_TRUE(permissions(p->getPlayerId()).isEmpty());
 }
 
-TEST_F(PlayPermissionTest, PriceVariantsGrantNothing)
+TEST_F(PlayPermissionTest, PriceVariantsStillListThePermissionAndPayIsByHand)
 {
     startGame();
     Server_Player *p = activePlayer();
-    place(p, "Forest", ZoneNames::DECK, ZoneNames::EXILE);
+    Server_Card *forest = place(p, "Forest", ZoneNames::DECK, ZoneNames::EXILE);
     place(p, "Free Pass", ZoneNames::DECK, ZoneNames::TABLE);
-    EXPECT_TRUE(permissions(p->getPlayerId()).isEmpty());
+    auto perms = permissions(p->getPlayerId());
+    ASSERT_EQ(perms.size(), 1);
+    EXPECT_EQ(perms[0].cardId, forest->getId());
+
+    Server_Card *grave = place(p, "Forest", ZoneNames::DECK, ZoneNames::GRAVE);
+    place(p, "Alt Pass", ZoneNames::DECK, ZoneNames::TABLE);
+    perms = permissions(p->getPlayerId());
+    ASSERT_EQ(perms.size(), 2);
+    EXPECT_EQ(perms[1].cardId, grave->getId());
+}
+
+TEST_F(PlayPermissionTest, ConditionGatesTheStaticAndLiftsWithTheBoard)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    const int id = p->getPlayerId();
+    place(p, "Forest", ZoneNames::DECK, ZoneNames::GRAVE);
+    place(p, "Gate Pass", ZoneNames::DECK, ZoneNames::TABLE);
+    EXPECT_TRUE(permissions(id).isEmpty()); // no creature yet
+
+    Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    EXPECT_EQ(permissions(id).size(), 1);
+
+    place(p, bear->getName(), ZoneNames::TABLE, ZoneNames::GRAVE);
+    EXPECT_TRUE(permissions(id).isEmpty()); // the gate is read from the board each time, nothing stored
 }
 
 TEST_F(PlayPermissionTest, StoredGrantsExpireByDuration)

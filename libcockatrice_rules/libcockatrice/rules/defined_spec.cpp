@@ -48,6 +48,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = TriggeredNew;
     } else if (v == QLatin1String("TriggeredAttacker") || v == QLatin1String("TriggeredAttackerLKICopy")) {
         spec.kind = TriggeredAttacker;
+    } else if (v == QLatin1String("TriggeredTarget") || v == QLatin1String("TriggeredTargetLKICopy")) {
+        spec.kind = TriggeredTarget;
     } else if (v == QLatin1String("ChosenCard")) {
         spec.kind = ChosenCard;
     } else if (v == QLatin1String("Imprinted")) {
