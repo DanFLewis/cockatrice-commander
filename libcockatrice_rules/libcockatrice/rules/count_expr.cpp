@@ -372,6 +372,10 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 if (paid) {
                     value = listProp(*paid, node);
                 }
+            } else if (node.listName == QLatin1String("ParentTargeted")) {
+                if (board.parentTargetedCard) {
+                    value = listProp(QList<CardFacts>{*board.parentTargetedCard}, node);
+                }
             } else if (board.targetedCard) {
                 value = listProp(QList<CardFacts>{*board.targetedCard}, node);
             }
@@ -681,7 +685,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return parseHead(QStringLiteral("Remembered$") + head.mid(14), svars, depth, reasons);
     }
     if (head.startsWith(QLatin1String("Remembered$")) || head.startsWith(QLatin1String("Targeted$")) ||
-        head.startsWith(QLatin1String("Sacrificed$")) || head.startsWith(QLatin1String("Discarded$"))) {
+        head.startsWith(QLatin1String("ParentTargeted$")) || head.startsWith(QLatin1String("Sacrificed$")) || head.startsWith(QLatin1String("Discarded$"))) {
         // `Remembered$CardPower`, `Targeted$CardManaCost`, `Remembered$Valid Card.nonLand`: one value summed over the
         // cards of the list.
         node->kind = Node::ListProp;
@@ -1077,6 +1081,7 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed = trimmed.mid(1).trimmed();
     }
     const bool inlineExpr = trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
+                            trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
                             trimmed.startsWith(QLatin1String("TriggerRemembered$")) ||
                             trimmed.startsWith(QLatin1String("TriggerCount$")) ||
                             trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
@@ -1102,7 +1107,9 @@ namespace
 {
 bool nodeUsesTarget(const Node &node)
 {
-    if (node.kind == Node::TargetPower || (node.kind == Node::ListProp && node.listName == QLatin1String("Targeted")) ||
+    if (node.kind == Node::TargetPower || node.kind == Node::ParentTargetPower ||
+        (node.kind == Node::ListProp &&
+         (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted"))) ||
         node.kind == Node::TargetHand) {
         return true;
     }
@@ -1118,7 +1125,8 @@ bool nodeUsesTarget(const Node &node)
 }
 bool nodeUsesParentTarget(const Node &node)
 {
-    if (node.kind == Node::ParentTargetPower) {
+    if (node.kind == Node::ParentTargetPower ||
+        (node.kind == Node::ListProp && node.listName == QLatin1String("ParentTargeted"))) {
         return true;
     }
     if (node.ref && nodeUsesParentTarget(*node.ref)) {
@@ -1208,14 +1216,14 @@ bool nodeUsesSacrificedThisTurn(const Node &node)
 }
 } // namespace
 
-bool CountExpr::usesParentTarget() const
-{
-    return root && nodeUsesParentTarget(*root);
-}
-
 bool CountExpr::usesTarget() const
 {
     return root && nodeUsesTarget(*root);
+}
+
+bool CountExpr::usesParentTarget() const
+{
+    return root && nodeUsesParentTarget(*root);
 }
 
 bool CountExpr::usesTriggerRememberedCmc() const

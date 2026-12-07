@@ -6348,8 +6348,6 @@ TEST_F(ColorMassTest, NonColorSelectorDestroysEverythingElse)
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
-} // namespace
-
 /// EXPR-GREATEST-POWER: the real script of a charm whose draw mode counts the greatest power among non-Human creatures
 /// you control, registered under the name of a scriptless deck card.
 TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
@@ -6385,6 +6383,10 @@ TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::HAND), hand);
+}
+
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    EXPECT_EQ(plusCounters(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId())), 0);
 }
 
 TEST_F(CardEffectsTest, ManualTokenTypesResolveDisambiguatedCustomAndCollisionCases)
@@ -6476,3 +6478,73 @@ TEST_F(CardEffectsTest, ManualTokenTypesResolveDisambiguatedCustomAndCollisionCa
     EXPECT_EQ(downFacts.types, (QStringList{"Creature"}));
     EXPECT_TRUE(downFacts.colors.isEmpty());
 }
+
+/// PUTCOUNTER-NUM: the real Ruinous Intrusion script (exile an artifact, then put X +1/+1 counters on a creature you
+/// control, X the exiled permanent's mana value) under the deck's scriptless "Mystery Card". Test Golem costs 4.
+class PutCounterNumTest : public CardEffectsTest
+{
+protected:
+    bool loadReal()
+    {
+        const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+        QFile f(folder + "/r/ruinous_intrusion.txt");
+        if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+            return false;
+        }
+        QString text = QString::fromUtf8(f.readAll());
+        text.replace("Name:Ruinous Intrusion", "Name:Mystery Card");
+        server.library.addScript("r/putcounter_num.txt", text);
+        return true;
+    }
+    static int plusCounters(const Server_Card *card)
+    {
+        const int id = card->counterIdForType(QStringLiteral("+1/+1"));
+        return id < 0 ? 0 : card->getCounter(id);
+    }
+};
+
+TEST_F(PutCounterNumTest, CountersEqualTheExiledPermanentsManaValueAndUndoRestores)
+{
+    if (!loadReal()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 0);
+    Server_Card *counted = zone(players[0], ZoneNames::TABLE)->getCard(bear->getId());
+    ASSERT_NE(counted, nullptr);
+    EXPECT_EQ(plusCounters(counted), 4);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    Server_Card *restored = zone(players[0], ZoneNames::TABLE)->getCard(bear->getId());
+    ASSERT_NE(restored, nullptr);
+    EXPECT_EQ(plusCounters(restored), 0);
+}
+
+TEST_F(PutCounterNumTest, AutomationOffLeavesTheSpellManual)
+{
+    if (!loadReal()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame(false);
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Mystery Card", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Golem"), 1);
+    EXPECT_EQ(plusCounters(zone(players[0], ZoneNames::TABLE)->getCard(bear->getId())), 0);
+}
+
+} // namespace

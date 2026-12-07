@@ -277,7 +277,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     if (ctx.parentTargetCard) {
         rules::CardFacts parent =
             serverrules::factsOf(library, ctx.parentTargetCard, ctx.parentTargetController == ctx.caster);
-        if (!ctx.parentTargetCard->getFaceDown() && parent.powerKnown) {
+        if (ctx.parentTargetCard->getFaceDown()) {
+            parent.typesKnown = false;
+            parent.powerKnown = false;
+            parent.cmcKnown = false;
+        }
+        board.parentTargetedCard = parent;
+        if (parent.powerKnown) {
             board.parentTargetPower =
                 parent.power + (ctx.plannedPowerDelta ? ctx.plannedPowerDelta(ctx.parentTargetCard) : 0);
         }
