@@ -11,7 +11,7 @@ set(HEADERS libcockatrice/rules/alt_cast_spec.h libcockatrice/rules/animate_spec
             libcockatrice/rules/trigger_attacks.h libcockatrice/rules/trigger_mode.h libcockatrice/rules/trigger_spec.h libcockatrice/rules/trigger_spellcast.h
             libcockatrice/rules/triggers/chapter.h libcockatrice/rules/triggers/damage_done.h
             libcockatrice/rules/triggers/event_params.h libcockatrice/rules/triggers/blocks.h
-            libcockatrice/rules/turn_history.h libcockatrice/rules/unless_spec.h libcockatrice/rules/valid_selector.h libcockatrice/rules/zone_move_spec.h
+            libcockatrice/rules/turn_history.h libcockatrice/rules/unless_spec.h libcockatrice/rules/gap_report.h libcockatrice/rules/valid_selector.h libcockatrice/rules/zone_move_spec.h
 )
 
 add_library(
@@ -45,7 +45,7 @@ add_library(
                              libcockatrice/rules/triggers/phase.cpp libcockatrice/rules/triggers/spell_cast.cpp
                              libcockatrice/rules/triggers/drawn.cpp libcockatrice/rules/triggers/taps.cpp libcockatrice/rules/triggers/untaps.cpp
                              libcockatrice/rules/triggers/blocks.cpp libcockatrice/rules/triggers/sacrificed.cpp libcockatrice/rules/triggers/taps_for_mana.cpp libcockatrice/rules/triggers/turn_face_up.cpp libcockatrice/rules/triggers/become_monstrous.cpp libcockatrice/rules/triggers/life_gained.cpp libcockatrice/rules/triggers/life_lost.cpp libcockatrice/rules/triggers/final_chapter.cpp libcockatrice/rules/triggers/becomes_target.cpp libcockatrice/rules/triggers/changes_zone_all.cpp libcockatrice/rules/triggers/discarded.cpp libcockatrice/rules/triggers/cycled.cpp
-                             libcockatrice/rules/turn_history.cpp libcockatrice/rules/unless_spec.cpp libcockatrice/rules/valid_selector.cpp libcockatrice/rules/zone_move_spec.cpp
+                             libcockatrice/rules/turn_history.cpp libcockatrice/rules/unless_spec.cpp libcockatrice/rules/gap_report.cpp libcockatrice/rules/valid_selector.cpp libcockatrice/rules/zone_move_spec.cpp
 )
 
 target_include_directories(libcockatrice_rules PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
