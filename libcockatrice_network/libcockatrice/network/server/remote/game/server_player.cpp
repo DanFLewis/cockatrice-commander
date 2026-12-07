@@ -702,6 +702,12 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     event.spell = serverrules::spellFactsOf(*library, card, true);
                     event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
                     event.castHistory = game->recordSpellCast(getPlayerId(), event.spell);
+                    // KW-STORM (CR 702.40a): every player's spells cast this turn before this one, counted now,
+                    // before anything is cast in response (TriggerCount$CurrentStormCount). Unknown once the
+                    // history dropped some.
+                    if (const auto history = game->getTurnHistory(); history && !history->castsTruncated) {
+                        event.eventAmount = int(history->casts.size());
+                    }
                     game->noteTriggerEvent(event);
                 }
             }
