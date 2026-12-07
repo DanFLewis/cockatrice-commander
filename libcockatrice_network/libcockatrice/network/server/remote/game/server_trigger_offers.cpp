@@ -124,6 +124,23 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event)
         record.card = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredCard
         record.cardZoneChanges = event.subjectZoneChanges;
     }
+    // LKI-TRIGGERED: the card in its new zone. A leaving card's event is noted before the move, so the new object is
+    // one zone change later; a token that ceased to exist leaves the pointer null.
+    if (scope.hasTriggeredCard) {
+        record.newCard = record.card;
+        record.newCardZoneChanges = record.cardZoneChanges;
+    } else if (scope.hasTriggeredNewCard && event.subjectZoneChanges >= 0) {
+        record.newCard = qobject_cast<Server_Card *>(event.subject.data());
+        record.newCardZoneChanges = event.subjectZoneChanges + 1;
+    }
+    // LKI-TRIGGERED: the attacker (for Blocks the subject is the blocker and blockerCard the attacker). Attackers do
+    // not move between the declaration and the offer, so the live count is the event's.
+    if (scope.hasTriggeredAttacker) {
+        auto *attacker = qobject_cast<Server_Card *>(
+            (event.kind == rules::TriggerSpec::Event::Blocks ? event.blockerCard : event.subject).data());
+        record.attacker = attacker;
+        record.attackerZoneChanges = attacker ? attacker->getZoneChanges() : -1;
+    }
     if (event.kind == rules::TriggerSpec::Event::SpellCast) {
         record.spell = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSpellAbility
     }
@@ -600,6 +617,12 @@ void offerTriggers(Server_Game *game,
                     watcher.controller->getZones().value(ZoneNames::STACK)) {
                     // The intervening-if gate (CheckSVar$, IsPresent$, Condition$) of any mode: when it is false
                     // the trigger is never offered. Unknown still offers it.
+                    if ((spec.werewolf == rules::TriggerSpec::WerewolfCondition::NoSpellsLastTurn &&
+                         !game->noSpellsCastLastTurn()) ||
+                        (spec.werewolf == rules::TriggerSpec::WerewolfCondition::TwoSpellsLastTurn &&
+                         !game->aPlayerCastTwoSpellsLastTurn())) {
+                        continue; // a werewolf transforms only on its own condition
+                    }
                     if (spec.gate.conditional &&
                         serverrules::phaseGateHolds(game, *library, spec, *prep.face, watcher.controller,
                                                     watcher.card.data()) == rules::Match::No) {

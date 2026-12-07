@@ -238,13 +238,20 @@ const char *kScripts[][2] = {
 };
 
 /// TRIG-RECHECK: real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
-const char *kRealCards[] = {"l/lagonna_band_elder.txt", "s/settlement_blacksmith.txt", "s/saruli_gatekeepers.txt",
-                            "p/pacifism.txt", "s/short_sword.txt", "a/azorius_guildgate.txt", "f/faerie_mastermind.txt",
-                            "a/alandra_sky_dreamer.txt", "h/hero_of_iroas.txt", "c/colleen_wing_street_samurai.txt",
-                            "d/divination.txt"};
-const char *kRealNames[] = {"Lagonna-Band Elder", "Settlement Blacksmith", "Saruli Gatekeepers",
-                            "Pacifism", "Short Sword", "Azorius Guildgate", "Faerie Mastermind",
-                            "Alandra, Sky Dreamer", "Hero of Iroas", "Colleen Wing, Street Samurai", "Divination"};
+const char *kRealCards[] = {"l/lagonna_band_elder.txt", "s/settlement_blacksmith.txt",
+                            "s/saruli_gatekeepers.txt", "p/pacifism.txt",
+                            "s/short_sword.txt",        "a/azorius_guildgate.txt",
+                            "f/faerie_mastermind.txt",  "a/alandra_sky_dreamer.txt",
+                            "h/hero_of_iroas.txt",      "c/colleen_wing_street_samurai.txt",
+                            "d/divination.txt",         "i/immortal_phoenix.txt",
+                            "b/bottle_golems.txt"};
+const char *kRealNames[] = {"Lagonna-Band Elder", "Settlement Blacksmith",
+                            "Saruli Gatekeepers", "Pacifism",
+                            "Short Sword",        "Azorius Guildgate",
+                            "Faerie Mastermind",  "Alandra, Sky Dreamer",
+                            "Hero of Iroas",      "Colleen Wing, Street Samurai",
+                            "Divination",         "Immortal Phoenix",
+                            "Bottle Golems"};
 
 QString realScript(const QString &file)
 {
@@ -1219,6 +1226,84 @@ TEST_F(EventTriggersTest, RealTriggeredCardDefinedScriptsNoLongerReportTheirCode
                     EXPECT_NE(reason, QLatin1String("token-owner:TriggeredCardController")) << name;
                 }
             }
+        }
+    }
+}
+
+/// LKI-TRIGGERED: Defined$ TriggeredNewCardLKICopy is the card as the object it became in the graveyard.
+static int namedIn(Server_CardZone *zone, const QString &name)
+{
+    int count = 0;
+    for (const Server_Card *card : zone->getCards()) {
+        count += card->getName() == name ? 1 : 0;
+    }
+    return count;
+}
+
+TEST_F(EventTriggersTest, ImmortalPhoenixDiesReturnsToHandAndUndoes)
+{
+    NEED_FORGE();
+    startGame();
+    Server_Card *phoenix = place(players[0], "Immortal Phoenix", ZoneNames::TABLE);
+    ASSERT_NE(phoenix, nullptr);
+    const int handBefore = namedIn(zone(players[0], ZoneNames::HAND), "Immortal Phoenix");
+    ASSERT_EQ(moveCmd(players[0], {phoenix}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(namedIn(zone(players[0], ZoneNames::HAND), "Immortal Phoenix"), handBefore + 1);
+    EXPECT_EQ(namedIn(zone(players[0], ZoneNames::GRAVE), "Immortal Phoenix"), 0);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(namedIn(zone(players[0], ZoneNames::HAND), "Immortal Phoenix"), handBefore);
+    EXPECT_EQ(namedIn(zone(players[0], ZoneNames::GRAVE), "Immortal Phoenix"), 1)
+        << "undo puts it back in the graveyard";
+}
+
+TEST_F(EventTriggersTest, ImmortalPhoenixThatLeftTheGraveyardIsNotReturned)
+{
+    NEED_FORGE();
+    startGame();
+    Server_Card *phoenix = place(players[0], "Immortal Phoenix", ZoneNames::TABLE);
+    ASSERT_NE(phoenix, nullptr);
+    const int handBefore = namedIn(zone(players[0], ZoneNames::HAND), "Immortal Phoenix");
+    ASSERT_EQ(moveCmd(players[0], {phoenix}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    const QList<Server_Card *> pending = offers(players[0]);
+    ASSERT_EQ(pending.size(), 1);
+    Server_Card *dead = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::GRAVE)->getCards()) {
+        dead = card->getName() == "Immortal Phoenix" ? card : dead;
+    }
+    ASSERT_NE(dead, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {dead}, ZoneNames::GRAVE, ZoneNames::EXILE), Response::RespOk);
+    resolveCmd(players[0], pending.first());
+    EXPECT_EQ(namedIn(zone(players[0], ZoneNames::HAND), "Immortal Phoenix"), handBefore)
+        << "the exiled card is a new object (rule 400.7); the trigger can't find it";
+    EXPECT_EQ(namedIn(zone(players[0], ZoneNames::EXILE), "Immortal Phoenix"), 1);
+}
+
+TEST_F(EventTriggersTest, BottleGolemsGainsItsPumpedPowerAsItDiedAndUndoes)
+{
+    NEED_FORGE();
+    startGame();
+    Server_Card *golems = place(players[0], "Bottle Golems", ZoneNames::TABLE);
+    ASSERT_NE(golems, nullptr);
+    golems->setPT(QStringLiteral("6/6"));
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(moveCmd(players[0], {golems}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life + 6) << "its power as it died, not the printed 3";
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life);
+}
+
+TEST_F(EventTriggersTest, RealTriggeredNewCardScriptsNoLongerReportTheirCode)
+{
+    NEED_FORGE();
+    const auto script = server.library.find(QStringLiteral("Immortal Phoenix")).script;
+    ASSERT_NE(script, nullptr);
+    for (const rules::AbilitySupport &ab : rules::checkSupport(script->faces.first()).abilities) {
+        for (const QString &reason : ab.reasons) {
+            EXPECT_FALSE(reason.contains(QLatin1String("TriggeredNewCard"))) << reason.toStdString();
         }
     }
 }

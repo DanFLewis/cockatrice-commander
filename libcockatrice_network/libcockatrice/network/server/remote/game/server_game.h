@@ -163,6 +163,8 @@ private:
     bool resolveEntered = false;
     /// Per-player spells cast this turn, in cast order, for `ActivatorThisTurnCast$` triggers. Reset in setActivePlayer.
     QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
+    /// Spells each player cast during the previous turn (werewolf transform conditions); replaced at every turn start.
+    QHash<int, int> spellsCastLastTurn;
     std::shared_ptr<rules::TurnHistory> turnHistory = std::make_shared<rules::TurnHistory>();
     std::shared_ptr<const rules::TurnHistory> historyAtCommandStart = turnHistory;
     int turnHistoryEpoch = 0; ///< bumped when a turn begins; a record of an earlier turn can't restore the history
@@ -506,6 +508,25 @@ public:
             history.append(spell);
         }
         return history;
+    }
+    /// Werewolf conditions, read at an upkeep: no spell was cast last turn / some player cast two or more.
+    bool noSpellsCastLastTurn() const
+    {
+        for (int count : spellsCastLastTurn) {
+            if (count > 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+    bool aPlayerCastTwoSpellsLastTurn() const
+    {
+        for (int count : spellsCastLastTurn) {
+            if (count >= 2) {
+                return true;
+            }
+        }
+        return false;
     }
     void clearTriggerEvents()
     {
