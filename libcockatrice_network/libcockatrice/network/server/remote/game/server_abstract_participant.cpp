@@ -640,7 +640,8 @@ bool commandOffersZoneBatches(GameCommand::GameCommandType type)
 {
     return type == GameCommand::RESOLVE_CARD || type == GameCommand::ACTIVATE_ABILITY ||
            type == GameCommand::PROMPT_RESPONSE || type == GameCommand::PAY_COST ||
-           type == GameCommand::TAP_FOR_MANA || type == GameCommand::DEAL_COMBAT_DAMAGE;
+           type == GameCommand::TAP_FOR_MANA || type == GameCommand::DEAL_COMBAT_DAMAGE ||
+           type == GameCommand::CREATE_TOKEN;
 }
 
 /// The ability token (an activated ability or a trigger offer, ServerInfo_Card.ability_token) that @p command plays

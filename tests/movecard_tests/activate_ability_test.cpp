@@ -718,17 +718,50 @@ TEST_F(LoyaltyTest, MinusCostUltimateAndUndo)
     EXPECT_EQ(loyaltyOf(card), 5);
 }
 
-TEST_F(LoyaltyTest, NotEnoughLoyaltyIsNotPaid)
+TEST_F(LoyaltyTest, LoyaltyCostIsPaidAtActivationWithoutPayCost)
 {
     startGame();
     Server_Card *card = walker();
     GameEventStorage ges;
-    ASSERT_EQ(activate(card, 1, ges, true), Response::RespOk); // -5 with 4 loyalty
+    ASSERT_EQ(activate(card, 0, ges, false), Response::RespOk); // the web client sends no pay_cost
+    EXPECT_EQ(loyaltyOf(card), 5);
+    GameEventStorage ges2;
+    EXPECT_NE(activate(card, 2, ges2, false), Response::RespOk); // one loyalty ability per turn
+    EXPECT_EQ(loyaltyOf(card), 5);
+    GameEventStorage ges3;
+    ASSERT_EQ(undoMana(players[0], ges3), Response::RespOk);
     EXPECT_EQ(loyaltyOf(card), 4);
-    EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED).contains(QStringLiteral("loyalty")));
+    GameEventStorage ges4;
+    ASSERT_EQ(activate(card, 2, ges4, false), Response::RespOk); // -2
+    EXPECT_EQ(loyaltyOf(card), 2);
+    GameEventStorage ges5;
+    ASSERT_EQ(undoMana(players[0], ges5), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 4);
 }
 
-TEST_F(LoyaltyTest, ZeroLoyaltyAdvisory)
+TEST_F(LoyaltyTest, InsufficientLoyaltyIsRefusedAndNothingChanges) // CR 606.6
+{
+    startGame();
+    Server_Card *card = walker();
+    Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    const int stackBefore = stack->getCards().size();
+    const int tableBefore = table->getCards().size();
+    for (const bool payCost : {false, true}) {
+        GameEventStorage ges;
+        EXPECT_EQ(activate(card, 1, ges, payCost), Response::RespContextError); // -5 with 4 loyalty
+        EXPECT_EQ(loyaltyOf(card), 4);
+        EXPECT_EQ(stack->getCards().size(), stackBefore);
+        EXPECT_EQ(table->getCards().size(), tableBefore);
+        EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("loyalty")));
+    }
+    // The refused attempt did not use up the turn's loyalty ability.
+    GameEventStorage ges;
+    EXPECT_EQ(activate(card, 0, ges, false), Response::RespOk);
+    EXPECT_EQ(loyaltyOf(card), 5);
+}
+
+TEST_F(LoyaltyTest, ExactLoyaltyIsAllowedAndLeavesZero)
 {
     startGame();
     Server_Card *card = walker();
@@ -737,6 +770,18 @@ TEST_F(LoyaltyTest, ZeroLoyaltyAdvisory)
     ASSERT_EQ(activate(card, 2, ges, true), Response::RespOk);
     EXPECT_EQ(loyaltyOf(card), 0);
     EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED).contains(QStringLiteral("graveyard")));
+}
+
+TEST_F(LoyaltyTest, AutomationOffLeavesLoyaltyToManualPlay)
+{
+    startGame(false);
+    Server_Card *card = walker();
+    const int before = loyaltyOf(card);
+    GameEventStorage ges;
+    EXPECT_EQ(activate(card, 1, ges, true), Response::RespFunctionNotAllowed); // nothing automated, as before
+    EXPECT_EQ(loyaltyOf(card), before);
+    EXPECT_TRUE(card->setCounterByType(QStringLiteral("loyalty"), 1)); // manual counter edits stay free
+    EXPECT_EQ(loyaltyOf(card), 1);
 }
 
 class LimitTest : public ActivateTest
