@@ -59,6 +59,7 @@ struct CopySpec
     bool attacking = false; ///< `TokenAttacking$ True`
     QStringList pumpKeywords; ///< `PumpKeywords$ Haste & Flying`, in order
     QStringList addTypes;     ///< `AddTypes$ Artifact & Legendary`, in order
+    QStringList addKeywords;  ///< Clone `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
     bool setsPower = false;
     bool setsToughness = false;
     int setPower = 0;     ///< `SetPower$`, valid when setsPower
@@ -97,8 +98,9 @@ struct CopySpec
 
 /**
  * A card's own "enters as a copy" replacement (ETB-COPY): `K:ETBReplacement:Copy:<SVar>[:Optional]` where the SVar is a
- * plain `DB$ Clone | Choices$ <selector>`. Only that shape is readable: a mandatory variant with a zone or a condition
- * (`Mandatory:Battlefield:...`), a Clone with Defined$, AddTypes$, SetPower$ and the like, or an SVar that is not a
+ * plain `DB$ Clone | Choices$ <selector>` plus the exceptions AddTypes$, AddKeywords$, SetPower$/SetToughness$ (ETB-CLONE-MODS).
+ * Only that shape is readable: a mandatory variant with a zone or a condition
+ * (`Mandatory:Battlefield:...`), a Clone with Defined$, Duration$, a name or ability change and the like, or an SVar that is not a
  * Clone leaves a reason in `unsupported` and the copy stays manual.
  */
 struct EtbCopySpec
@@ -106,7 +108,8 @@ struct EtbCopySpec
     bool present = false;  ///< the face has a `K:ETBReplacement:Copy` keyword
     bool optional = false; ///< "you may"
     QString svar;          ///< the SVar the keyword names
-    CopySpec clone;        ///< the parsed Clone; valid when `unsupported` is empty
+    CopySpec clone;        ///< the parsed Clone; valid when `unsupported` is empty. Its addTypes, addKeywords and
+                           ///< setPower/setToughness are the copy exceptions (CR 707.9) the server applies
     QStringList unsupported;
 
     [[nodiscard]] bool isReadable() const

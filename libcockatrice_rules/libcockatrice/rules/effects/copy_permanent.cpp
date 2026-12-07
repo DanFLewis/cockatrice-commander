@@ -51,7 +51,7 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (!spec.cloneTarget.isEmpty()) {
             reasons.append(QStringLiteral("param:Clone.CloneTarget"));
         }
-        if (!spec.addTypes.isEmpty() || spec.setsPower || spec.setsToughness) {
+        if (!spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() || spec.setsPower || spec.setsToughness) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }
         if (!targeted && spec.choices.isEmpty()) {

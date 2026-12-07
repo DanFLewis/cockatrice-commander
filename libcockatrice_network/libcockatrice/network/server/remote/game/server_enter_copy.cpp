@@ -480,7 +480,7 @@ Response::ResponseCode answerEnterCopy(Server_Game *game,
         record.noSpell = true;
         record.spellName = QStringLiteral("Enters as a copy");
         record.casterPlayerId = controller->getPlayerId();
-        effecthandlers::applyCloneCopy(card, controller, chosen->getName(), ges, record.steps);
+        effecthandlers::applyCloneCopy(card, controller, chosen->getName(), ges, record.steps, &spec.clone);
         game->pushResolveRecord(record);
     }
     card->setEtbReplacementApplied(true);

@@ -9,6 +9,8 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/effect_handler.h"
+#include "game/server_rules_support.h"
 #include "game/server_sba.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -34,7 +36,9 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -101,13 +105,20 @@ const char *kScripts[][2] = {
                   "K:ETBReplacement:Copy:DBCopy\nSVar:DBCopy:DB$ Clone | Choices$ Creature.Other\n"},
     {"fancy", "Name:Test Fancy\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"
               "K:ETBReplacement:Copy:DBCopy:Optional\n"
-              "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion\n"},
+              "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | NewName$ Test Fancier\n"},
+    {"mods", "Name:Test Mods\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"
+             "K:ETBReplacement:Copy:DBCopy:Optional\n"
+             "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion & Artifact | AddKeywords$ Haste | "
+             "SetPower$ 7 | SetToughness$ 7\n"},
+    {"modstype", "Name:Test Typed\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"
+                 "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                 "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | AddTypes$ Dragon | AddKeywords$ Flying\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Clone", "Test Clone", "Test Mandatory", "Test Fancy"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Clone", "Test Clone", "Test Mandatory", "Test Fancy", "Test Mods", "Test Typed"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -458,5 +469,119 @@ TEST_F(EtbCopyTest, AutomationOffAutomatesNothing)
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Clone"), 1);
 }
 
+TEST_F(EtbCopyTest, CopyExceptionsAreCopiableValuesAndUndoAsOneUnit)
+{
+    put(players[0], "Test Bear");
+    Server_Card *mods = put(players[1], "Test Mods");
+    ASSERT_NE(mods, nullptr);
+    ASSERT_NE(game->getPendingResolve(), nullptr); // readable now: AddTypes, AddKeywords, SetPower/Toughness
+    ASSERT_EQ(answer(players[1], {0}), Response::RespOk);
+    EXPECT_EQ(mods->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(mods->getPT(), QString("7/7")); // set power/toughness beat the copied 2/2
+    const auto &applied = mods->getCopyMods();
+    EXPECT_EQ(applied.addTypes, QStringList({"Illusion", "Artifact"}));
+    EXPECT_EQ(applied.addKeywords, QStringList({"Haste"}));
+    const rules::CardFacts facts = serverrules::factsOf(server.library, mods, true);
+    EXPECT_TRUE(facts.types.contains("Illusion"));
+    EXPECT_TRUE(facts.types.contains("Artifact"));
+    EXPECT_TRUE(facts.types.contains("Bear"));
+    EXPECT_TRUE(facts.keywords.contains("Haste"));
+    EXPECT_TRUE(mods->getAnnotation().contains("Test Bear (also Illusion Artifact; has Haste; 7/7)"));
+    ServerInfo_Card info; // what a reconnecting client is sent
+    mods->getInfo(&info);
+    EXPECT_EQ(QString::fromStdString(info.copy_of()), QString("Test Bear"));
+    ASSERT_EQ(info.granted_keywords_size(), 1);
+    EXPECT_EQ(QString::fromStdString(info.granted_keywords(0)), QString("Haste"));
+    EXPECT_TRUE(QString::fromStdString(info.annotation()).contains("Illusion"));
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[1], undo), Response::RespOk);
+    EXPECT_TRUE(mods->getCopyOf().isEmpty());
+    EXPECT_TRUE(mods->getCopyMods().isEmpty());
+    EXPECT_FALSE(mods->getAnnotation().contains("Illusion"));
+    EXPECT_FALSE(game->hasResolveHistory());
+}
+
+TEST_F(EtbCopyTest, AddedTypeAndKeywordKeepTheCopiedPT)
+{
+    put(players[0], "Test Bear");
+    Server_Card *typed = put(players[1], "Test Typed");
+    ASSERT_EQ(answer(players[1], {0}), Response::RespOk);
+    EXPECT_EQ(typed->getPT(), QString("2/2"));
+    EXPECT_TRUE(serverrules::factsOf(server.library, typed, true).types.contains("Dragon"));
+    EXPECT_FALSE(typed->getCopyMods().setsPower);
+    // A copy of the copy is not made by the server, so the exceptions are never inherited by guesswork.
+    EXPECT_FALSE(effecthandlers::copyBlockReason(server.library, typed).isEmpty());
+}
+
+TEST_F(EtbCopyTest, CopyExceptionsClearOnZoneChange)
+{
+    put(players[0], "Test Bear");
+    Server_Card *mods = put(players[1], "Test Mods");
+    ASSERT_EQ(answer(players[1], {0}), Response::RespOk);
+    ASSERT_FALSE(mods->getCopyMods().isEmpty());
+    Server_Card *back = move(players[1], mods, ZoneNames::HAND);
+    ASSERT_NE(back, nullptr);
+    EXPECT_TRUE(back->getCopyOf().isEmpty());
+    EXPECT_TRUE(back->getCopyMods().isEmpty());
+}
+
+TEST_F(EtbCopyTest, DecliningAppliesNoExceptions)
+{
+    put(players[0], "Test Bear");
+    Server_Card *mods = put(players[1], "Test Mods");
+    ASSERT_EQ(answer(players[1], {}), Response::RespOk);
+    EXPECT_TRUE(mods->getCopyOf().isEmpty());
+    EXPECT_TRUE(mods->getCopyMods().isEmpty());
+}
+
+TEST_F(EtbCopyTest, CopyExceptionsAutomationOffAutomatesNothing)
+{
+    delete game;
+    game = nullptr;
+    startGame(false);
+    put(players[0], "Test Bear");
+    Server_Card *mods = put(players[1], "Test Mods");
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(mods->getCopyMods().isEmpty());
+}
+
+TEST_F(EtbCopyTest, RealCardsWithExceptionsAreReadable)
+{
+    const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+    if (folder.isEmpty()) {
+        GTEST_SKIP() << "set FORGE_CARDSFOLDER to a Forge cardsfolder to read real cards";
+    }
+    rules::CardScriptLibrary real;
+    ASSERT_GT(real.index(folder), 0);
+    struct Expect
+    {
+        const char *name;
+        QStringList types;
+        QStringList keywords;
+        int power; // -1: not set
+    };
+    // An added type (Copy Artifact), an added type and keyword (Deceptive Frostkite), keywords (Dack's Duplicate), set P/T.
+    for (const Expect &e : {Expect{"Copy Artifact", {"Enchantment"}, {}, -1},
+                            Expect{"Deceptive Frostkite", {"Dragon"}, {"Flying"}, -1},
+                            Expect{"Dack's Duplicate", {}, {"Haste", "Dethrone"}, -1},
+                            Expect{"Quicksilver Gargantuan", {}, {}, 7}}) {
+        const auto lookup = real.find(e.name);
+        ASSERT_TRUE(lookup) << e.name;
+        const rules::EtbCopySpec spec = rules::EtbCopySpec::parse(lookup.script->faces[lookup.face]);
+        EXPECT_TRUE(spec.isReadable()) << e.name << ": " << spec.unsupported.join(",").toStdString();
+        EXPECT_EQ(spec.clone.addTypes, e.types) << e.name;
+        EXPECT_EQ(spec.clone.addKeywords, e.keywords) << e.name;
+        EXPECT_EQ(spec.clone.setsPower ? spec.clone.setPower : -1, e.power) << e.name;
+    }
+    // Still manual: a variant that changes the name, adds an ability or is temporary.
+    for (const char *name : {"Phantasmal Image", "Cursed Mirror", "Sakashima the Impostor"}) {
+        const auto lookup = real.find(name);
+        if (lookup) {
+            EXPECT_FALSE(rules::EtbCopySpec::parse(lookup.script->faces[lookup.face]).isReadable()) << name;
+        }
+    }
+}
 
 } // namespace

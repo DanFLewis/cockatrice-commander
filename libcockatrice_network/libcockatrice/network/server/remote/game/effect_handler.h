@@ -27,6 +27,7 @@ namespace rules
 class CardScriptLibrary;
 struct ScriptAbility;
 struct ZoneMoveSpec;
+struct CopySpec;
 } // namespace rules
 
 /**
@@ -279,12 +280,14 @@ QString entersBattlefieldReason(const EffectPlanContext &ctx, const Server_Card 
 /// string (effects/copy_permanent_handler.cpp).
 QString copyBlockReason(const rules::CardScriptLibrary &library, const Server_Card *card);
 /// Makes @p card, on @p controller's battlefield, a copy of the card named @p copiedName and appends the undo step
-/// (the Clone effect, and a card entering as a copy).
+/// (the Clone effect, and a card entering as a copy). @p exceptions (ETB-CLONE-MODS) makes its AddTypes, AddKeywords and
+/// SetPower/SetToughness part of the copiable values (CR 707.9); the undo step restores the previous ones.
 void applyCloneCopy(Server_Card *card,
                     Server_Player *controller,
                     const QString &copiedName,
                     GameEventStorage &ges,
-                    QList<ResolveUndoStep> &undoSteps);
+                    QList<ResolveUndoStep> &undoSteps,
+                    const rules::CopySpec *exceptions = nullptr);
 
 /// Stores a ChooseType / ChooseColor answer on @p card (a permanent on @p controller's battlefield) and appends the undo
 /// step (the Choose effect, and a card entering with a choice).
