@@ -323,11 +323,13 @@ private:
     const rules::CardScriptLibrary &library;
 };
 
+class Server_AbstractPlayer;
+
 /// FIZZLE-SINGLE-TARGET: whether pointing the arrow @p startCard -> @p target would be a legal target for the spell or
 /// ability on the stack, read from its script, as of now (the arrow is being drawn). Unknown for anything the server
 /// can't read here (triggers, modal spells, split cards, unsupported links).
 Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
-                                                Server_Player *caster,
+                                                Server_AbstractPlayer *startPlayer,
                                                 Server_Card *startCard,
                                                 Server_ArrowTarget *target);
 

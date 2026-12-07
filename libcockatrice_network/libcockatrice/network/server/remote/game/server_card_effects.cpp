@@ -891,11 +891,12 @@ QString CardEffectResolver::resolvePermanentSpell(Server_Card *card,
 }
 
 Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
-                                                Server_Player *caster,
+                                                Server_AbstractPlayer *startPlayer,
                                                 Server_Card *startCard,
                                                 Server_ArrowTarget *target)
 {
     using Drawn = Server_Arrow::DrawnLegality;
+    Server_Player *caster = dynamic_cast<Server_Player *>(startPlayer);
     const rules::CardScriptLibrary *library =
         game && game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
     if (!library || !caster || !startCard || !target || startCard->isOfferedTrigger() || startCard->getFaceDown()) {
@@ -925,9 +926,23 @@ Server_Arrow::DrawnLegality arrowLegalityAtDraw(Server_Game *game,
             }
         }
         if (spell == -1) {
-            return Drawn::Unknown;
+            // An Aura spell targets what its `K:Enchant:<restriction>` keyword says (303.4a).
+            QString restriction;
+            if (face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura"))) {
+                for (const QString &keyword : face.keywords) {
+                    if (keyword.startsWith(QLatin1String("Enchant:"))) {
+                        restriction = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
+                        break;
+                    }
+                }
+            }
+            if (restriction.isEmpty() || restriction.contains(QLatin1Char(' '))) {
+                return Drawn::Unknown;
+            }
+            first = rules::ScriptAbility::parse(QStringLiteral("SP$ Attach | ValidTgts$ %1").arg(restriction));
+        } else {
+            first = face.abilities[spell];
         }
-        first = face.abilities[spell];
     }
     // The links that take targets: the first link and its SubAbility chain. Anything modal reads as unknown.
     bool anyLegal = false;
@@ -1226,11 +1241,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 spell = i;
             }
         }
-        if (spell == -1 && isPermanentFace(face)) {
+        const bool auraLostTarget = spell == -1 && face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura")) &&
+                                    card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();
+        if (auraLostTarget) {
+            // 608.3b: an Aura spell whose target is gone is not put onto the battlefield; it fizzles to the graveyard.
+            // A stand-in targeted link sends it down the fizzle path below (no arrow is left, so it reads as lost).
+            firstLink = rules::ScriptAbility::parse(QStringLiteral("SP$ Destroy | ValidTgts$ Card"));
+        } else if (spell == -1 && isPermanentFace(face)) {
             // A permanent spell has no effect to run: Resolve puts it onto the battlefield, as Play does.
             return resolvePermanentSpell(card, stack, ges, recordOut, warningOut);
         }
-        if (spell == -1) {
+        if (spell == -1 && !auraLostTarget) {
             if (support.vetoed) {
                 gaplog::recordGaps(game, support.vetoReasons, card->getName(), QStringLiteral("veto"), {}, QStringLiteral("resolve"));
                 return QStringLiteral("this card has effects the server does not automate (%1)")
@@ -1238,15 +1259,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             return QStringLiteral("not a spell with an effect to resolve");
         }
-        const QString source = QStringLiteral("A:%1").arg(spell);
-        for (const rules::AbilitySupport &a : support.abilities) {
-            if (a.source == source) {
-                fullReasons = a.reasons;
-                gaplog::recordGaps(game, a.reasons, card->getName(), QStringLiteral("SP"), a.api, QStringLiteral("resolve"));
-                break;
+        if (!auraLostTarget) {
+            const QString source = QStringLiteral("A:%1").arg(spell);
+            for (const rules::AbilitySupport &a : support.abilities) {
+                if (a.source == source) {
+                    fullReasons = a.reasons;
+                    gaplog::recordGaps(game, a.reasons, card->getName(), QStringLiteral("SP"), a.api, QStringLiteral("resolve"));
+                    break;
+                }
             }
+            firstLink = face.abilities[spell];
         }
-        firstLink = face.abilities[spell];
     }
 
     // Plan every step before changing anything. Links that are not automated yet are skipped and

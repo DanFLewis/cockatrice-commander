@@ -537,3 +537,5 @@ TEST_F(FizzleTest, ManualPlayNotesNothing)
     EXPECT_EQ(murder->getVanishedTargets(), 0);
     EXPECT_EQ(arrowsOf(players[0], murder).size(), 0);
 }
+
+} // namespace
