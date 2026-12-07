@@ -1,20 +1,21 @@
 #include "server_rules_support.h"
 
 #include "server_card.h"
-#include "server_combat.h"
 #include "server_cardzone.h"
-#include "server_game.h"
+#include "server_combat.h"
 #include "server_counter.h"
+#include "server_game.h"
 #include "server_player.h"
 
+#include <QHash>
+#include <QSet>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <QHash>
-#include <QSet>
 
 namespace serverrules
 {
@@ -56,6 +57,13 @@ QList<Server_Player *> livePlayers(Server_Game *game)
 
 FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card *card, const QString &faceName)
 {
+    // RING-VENTURE: a dungeon room's trigger is named after the dungeon, a token script, not a card.
+    if (card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
+        !card->getTokenScript().isEmpty()) {
+        if (auto script = library.findToken(card->getTokenScript())) {
+            return {script, 0};
+        }
+    }
     const auto lookup = library.find(card->getName());
     if (!lookup) {
         return {};

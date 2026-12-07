@@ -36,7 +36,7 @@ add_library(
                              libcockatrice/rules/etb_counter.cpp libcockatrice/rules/flow_spec.cpp libcockatrice/rules/hand_size_static.cpp libcockatrice/rules/land_play_static.cpp libcockatrice/rules/play_permission_static.cpp libcockatrice/rules/untap_other_static.cpp libcockatrice/rules/panharmonicon_static.cpp libcockatrice/rules/keyword_grant.cpp libcockatrice/rules/protection_spec.cpp libcockatrice/rules/ability_grant.cpp
                              libcockatrice/rules/mana_ability.cpp libcockatrice/rules/pt_static.cpp
                              libcockatrice/rules/effects/peek_reveal.cpp
-                             libcockatrice/rules/effects/life_end.cpp
+                             libcockatrice/rules/effects/life_end.cpp libcockatrice/rules/effects/venture.cpp
                              libcockatrice/rules/parsed_specs.cpp libcockatrice/rules/branch_spec.cpp libcockatrice/rules/repeat_each.cpp libcockatrice/rules/effects/repeat.cpp libcockatrice/rules/replacement_spec.cpp libcockatrice/rules/saga_spec.cpp
                              libcockatrice/rules/script_support.cpp
                              libcockatrice/rules/cast_restriction.cpp libcockatrice/rules/cant_attach.cpp libcockatrice/rules/cant_target.cpp libcockatrice/rules/statics/cant_attach.cpp libcockatrice/rules/statics/cant_target.cpp libcockatrice/rules/statics/cast_restrict.cpp libcockatrice/rules/statics/alt_cost.cpp libcockatrice/rules/statics/combat.cpp libcockatrice/rules/statics/continuous.cpp libcockatrice/rules/statics/cost_mod.cpp libcockatrice/rules/statics/hand_size.cpp libcockatrice/rules/statics/land_play.cpp libcockatrice/rules/statics/may_play.cpp libcockatrice/rules/statics/panharmonicon.cpp libcockatrice/rules/statics/untap_other.cpp
