@@ -62,7 +62,8 @@ TEST(AnimateSpec, ColorsAndRemovals)
     EXPECT_EQ(s.colors, (QStringList{"Colorless"}));
     EXPECT_TRUE(s.overwriteColors);
     EXPECT_TRUE(s.removeCardTypes);
-    EXPECT_TRUE(s.removeSubTypes);
+    EXPECT_TRUE(s.removeCreatureTypes);
+    EXPECT_FALSE(s.removeSubTypes);
     EXPECT_FALSE(s.hasPower);
 }
 

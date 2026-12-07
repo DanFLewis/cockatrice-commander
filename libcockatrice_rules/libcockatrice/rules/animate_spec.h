@@ -56,7 +56,8 @@ struct AnimateSpec
     QStringList types;    ///< card types and supertypes added, e.g. "Artifact", "Creature"
     QStringList subTypes; ///< subtypes added, e.g. "Elemental"
     bool removeCardTypes = false;
-    bool removeSubTypes = false; ///< `RemoveCreatureTypes$ True` (or `RemoveSubTypes$ True`)
+    bool removeSubTypes = false; ///< `RemoveSubTypes$ True`: every subtype goes
+    bool removeCreatureTypes = false; ///< `RemoveCreatureTypes$ True`: the creature subtypes go
     QStringList colors;          ///< "White", "Blue", "Black", "Red", "Green" or "Colorless"
     bool overwriteColors = false;
     QStringList keywords; ///< plain keywords as written, via KeywordGrant
@@ -69,6 +70,12 @@ struct AnimateSpec
     /// `targets:many`, `count:...` from CountExpr.
     QStringList unsupported;
 
+    /// True when the line changes the permanent's card types or subtypes (layer 4).
+    [[nodiscard]] bool changesTypes() const
+    {
+        return removeCardTypes || removeSubTypes || removeCreatureTypes || !types.isEmpty() || !subTypes.isEmpty();
+    }
+
     [[nodiscard]] bool isSupported() const
     {
         return present && unsupported.isEmpty();
@@ -77,6 +84,18 @@ struct AnimateSpec
     /// @p svars is the face's SVars, for `Power$ X`. A line that is not Animate/AnimateAll gives present=false.
     static AnimateSpec parse(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 };
+
+/// Which card type a subtype belongs to (CR 205.3): "Land", "Artifact", "Enchantment", "Battle" or "Creature" (every
+/// subtype this small table doesn't know is taken to be a creature type, as most are).
+QString subtypeOwner(const QString &subtype);
+/// True for a card type or supertype word (Creature, Land, Legendary, ...).
+bool isCardTypeWord(const QString &word);
+
+/// Applies one type-changing step (layer 4) to a flat list of types, supertypes and subtypes: `removeCardTypes` drops
+/// every card type (supertypes stay), `removeSubTypes` every subtype, `removeCreatureTypes` the creature subtypes; then
+/// @p add is added; then a subtype whose card type is no longer present goes (CR 205.1b) unless @p add named it.
+void applyTypeChange(QStringList &types, bool removeCardTypes, bool removeSubTypes, bool removeCreatureTypes,
+                     const QStringList &add);
 
 } // namespace rules
 
