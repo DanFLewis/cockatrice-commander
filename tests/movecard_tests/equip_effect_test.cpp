@@ -99,10 +99,22 @@ const char *kLocket = "Name:Test Locket\nManaCost:1\nTypes:Artifact\n"
                       "K:Equip:1\n";
 const char *kPriceyBlade = "Name:Test Pricey Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2:Creature.YouCtrl:creature you control:ReduceCost$ Y:Test\n";
 
+// CANTATTACH: real-card scripts, verbatim.
+const char *kNaginata = "Name:O-Naginata\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2\n"
+                        "S:Mode$ CantAttach | ValidCard$ Card.Self | Target$ Creature.powerLT3 | Description$ CARDNAME can "
+                        "be attached only to a creature with power 3 or greater.\n"
+                        "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 3 | AddKeyword$ "
+                        "Trample | Description$ Equipped creature gets +3/+0 and has trample.\n";
+const char *kBrawler = "Name:Goblin Brawler\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
+                       "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't "
+                       "be equipped.\n";
+const char *kHillGiant = "Name:Hill Giant\nManaCost:3 R\nTypes:Creature Giant\nPT:3/3\n";
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Blade", "Test Banner", "Test Locket", "Test Pricey Blade", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Blade", "Test Banner", "Test Locket", "Test Pricey Blade", "Test Bear", "Test Bear",
+                             "O-Naginata", "Goblin Brawler", "Hill Giant"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -130,6 +142,9 @@ protected:
         server.library.addScript("locket", kLocket);
         server.library.addScript("priceyblade", kPriceyBlade);
         server.library.addScript("bear", kBear);
+        server.library.addScript("naginata", kNaginata);
+        server.library.addScript("brawler", kBrawler);
+        server.library.addScript("hillgiant", kHillGiant);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -384,6 +399,47 @@ TEST_F(EquipEffectTest, TheTargetMustBeLegal)
     EXPECT_NE(resolve(players[0], token), Response::RespOk);
     EXPECT_EQ(banner->getParentCard(), nullptr);
     EXPECT_NE(zone(players[0], ZoneNames::STACK)->getCard(token->getId()), nullptr);
+}
+
+TEST_F(EquipEffectTest, ONaginataCantEquipACreatureWithPowerUnderThreeButEquipsHillGiantAndUndoes)
+{
+    // CANTATTACH: `ValidCard$ Card.Self | Target$ Creature.powerLT3` is checked when the Equip resolves.
+    startGame();
+    Server_Card *naginata = put(players[0], "O-Naginata", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *giant = put(players[0], "Hill Giant", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[0], naginata, 0, ges), Response::RespOk);
+    Server_Card *token = stackTop(players[0]);
+    ASSERT_EQ(arrow(players[0], token, bear), Response::RespOk);
+    EXPECT_NE(resolve(players[0], token), Response::RespOk); // a 2/2: refused, nothing moves
+    EXPECT_EQ(naginata->getParentCard(), nullptr);
+    EXPECT_NE(zone(players[0], ZoneNames::STACK)->getCard(token->getId()), nullptr);
+
+    GameEventStorage again;
+    ASSERT_EQ(activate(players[0], naginata, 0, again), Response::RespOk);
+    token = stackTop(players[0]);
+    ASSERT_EQ(arrow(players[0], token, giant), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], token), Response::RespOk); // a 3/3: the static doesn't apply
+    EXPECT_EQ(naginata->getParentCard(), giant);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(naginata->getParentCard(), nullptr);
+    EXPECT_TRUE(giant->getAttachedCards().isEmpty());
+}
+
+TEST_F(EquipEffectTest, GoblinBrawlerCantBeEquipped)
+{
+    // CANTATTACH: `ValidCard$ Card.Equipment | Target$ Card.Self` on the host refuses any Equipment.
+    startGame();
+    Server_Card *blade = put(players[0], "Test Blade", ZoneNames::TABLE);
+    Server_Card *brawler = put(players[0], "Goblin Brawler", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(activate(players[0], blade, 0, ges), Response::RespOk);
+    Server_Card *token = stackTop(players[0]);
+    ASSERT_EQ(arrow(players[0], token, brawler), Response::RespOk);
+    EXPECT_NE(resolve(players[0], token), Response::RespOk);
+    EXPECT_EQ(blade->getParentCard(), nullptr);
+    EXPECT_TRUE(brawler->getAttachedCards().isEmpty());
 }
 
 TEST_F(EquipEffectTest, AnOpponentsCreatureIsNotYours)

@@ -126,6 +126,13 @@ const char *kScripts[][2] = {
                    "an additional {G}.\n"
                    "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | Produced$ G | Defined$ TriggeredActivator\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"consecrate", "Name:Consecrate Land\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Land\n"
+                   "SVar:AttachAILogic:Pump\n"
+                   "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Land | AddKeyword$ Indestructible | "
+                   "Description$ Enchanted land has indestructible.\n"
+                   "S:Mode$ CantAttach | ValidCard$ Aura.Other | Target$ Land.EnchantedBy | Description$ Enchanted land "
+                   "can't be enchanted by other Auras.\n"
+                   "SVar:NonStackingAttachEffect:True\n"},
     {"bears", "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"brawler", "Name:Goblin Brawler\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
                 "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't be "
@@ -137,7 +144,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse", "Holy Strength",
                              "Bonesplitter", "Isamaru, Hound of Konda", "Amphin Cutthroat", "Wild Growth", "Forest",
-                             "Goblin Brawler"}) {
+                             "Goblin Brawler", "Consecrate Land"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -359,18 +366,54 @@ TEST_F(AttachNonSpellTest, MithrilCoatRefusesATargetItsSelectorRules)
     EXPECT_EQ(coat->getParentCard(), nullptr);
 }
 
-TEST_F(AttachNonSpellTest, ACantAttachStaticOnTheBattlefieldLeavesTheAttachToThePlayer)
+TEST_F(AttachNonSpellTest, ACantAttachStaticThatDoesNotCoverTheAttachLetsItGoAhead)
 {
-    // The server doesn't check `Mode$ CantAttach`, so while one is on the battlefield nothing is attached silently.
+    // CANTATTACH: Goblin Brawler only stops Equipment going on itself; Mithril Coat still goes on Isamaru.
     startGame();
-    put(players[1], "Goblin Brawler", ZoneNames::TABLE);
+    Server_Card *brawler = put(players[0], "Goblin Brawler", ZoneNames::TABLE);
     Server_Card *isamaru = put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
     Server_Card *coat = enter(players[0], "Mithril Coat");
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
-    (void)arrow(players[0], offer, isamaru);
-    EXPECT_NE(resolve(players[0], offer), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], offer, isamaru), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(coat->getParentCard(), isamaru);
+    EXPECT_TRUE(brawler->getAttachedCards().isEmpty());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(coat->getParentCard(), nullptr);
+}
+
+TEST_F(AttachNonSpellTest, ConsecrateLandStopsAnotherAuraButNotOnADifferentLand)
+{
+    // CANTATTACH: `ValidCard$ Aura.Other | Target$ Land.EnchantedBy`. Wild Growth can't be cast onto the land
+    // Consecrate Land enchants; onto another Forest it resolves, and undo puts it back on the stack.
+    startGame();
+    Server_Card *consecrated = put(players[0], "Forest", ZoneNames::TABLE);
+    Server_Card *plain = put(players[0], "Forest", ZoneNames::TABLE);
+    Server_Card *consecrate = put(players[0], "Consecrate Land", ZoneNames::TABLE);
+    Command_AttachCard attach;
+    attach.set_start_zone(ZoneNames::TABLE);
+    attach.set_card_id(consecrate->getId());
+    attach.set_target_player_id(players[0]->getPlayerId());
+    attach.set_target_zone(ZoneNames::TABLE);
+    attach.set_target_card_id(consecrated->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdAttachCard(attach, rc, ges), Response::RespOk);
+
+    Server_Card *growth = put(players[0], "Wild Growth", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], growth, consecrated), Response::RespOk);
+    EXPECT_NE(resolve(players[0], growth), Response::RespOk);
+    EXPECT_EQ(growth->getParentCard(), nullptr);
+    EXPECT_EQ(consecrated->getAttachedCards().size(), 1);
+
+    Server_Card *second = put(players[0], "Wild Growth", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], second, plain), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], second), Response::RespOk);
+    EXPECT_EQ(second->getParentCard(), plain);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(second->getParentCard(), nullptr);
+    EXPECT_EQ(second->getZone(), players[0]->getZones().value(ZoneNames::STACK));
 }
 
 TEST_F(AttachNonSpellTest, CloakAndDaggerFollowsTheRogueThatEntered)
