@@ -5,13 +5,12 @@
 #include "server_card_effects.h"
 #include "server_trigger_offers.h"
 
-#include <libcockatrice/rules/player_spec.h>
-#include <libcockatrice/rules/token_effect.h>
-#include <libcockatrice/rules/zone_move_spec.h>
-
 #include <QList>
 #include <QPair>
 #include <QString>
+#include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/zone_move_spec.h>
 
 class GameEventStorage;
 class Server_Card;

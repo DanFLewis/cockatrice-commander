@@ -195,7 +195,8 @@ const char *kArcBlade =
     "Name:Arc Blade\nManaCost:2 R R\nTypes:Sorcery\n"
     "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | SubAbility$ DBExile | SpellDescription$ Arc Blade deals 2 "
     "damage to target creature. Exile Arc Blade with three time counters on it.\n"
-    "SVar:DBExile:DB$ ChangeZone | Origin$ Stack | Destination$ Exile | WithCountersType$ TIME | WithCountersAmount$ 3\n";
+    "SVar:DBExile:DB$ ChangeZone | Origin$ Stack | Destination$ Exile | WithCountersType$ TIME | WithCountersAmount$ "
+    "3\n";
 const char *kDeemInferior =
     "Name:Deem Inferior\nManaCost:3 U\nTypes:Instant\n"
     "A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand | TgtPrompt$ Select target nonland permanent | "
@@ -212,7 +213,8 @@ std::string makeDeck()
           "Test Flicker",      "Test Blink",     "Test Snatch",      "Test Steal",       "Test Millexile",
           "Test Orphan",       "Test Top",       "Test Bottom",      "Test Drop",        "Test Grave Two",
           "Test Grave Forced", "Test Grave X",   "Test Pick Bounce", "Test Pick Forced", "Test Bear",
-          "Test Bear",         "Persist",        "Evil Reawakened",  "Aether Gust",      "Arc Blade",        "Deem Inferior"}) {
+          "Test Bear",         "Persist",        "Evil Reawakened",  "Aether Gust",      "Arc Blade",
+          "Deem Inferior"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -1167,9 +1169,11 @@ TEST_F(ZoneEffectTest, ChangeZoneV2SupportCheck)
                                               "Library | LibraryPositionAlternative$ -1"))
             .isEmpty()); // only the top and second from the top
     const QString exile = "DB$ ChangeZone | Origin$ Stack | Destination$ Exile | ";
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(exile + "WithCountersType$ TIME | WithCountersAmount$ 3")).isEmpty());
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse(exile + "WithCountersType$ TIME | WithCountersAmount$ 3")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(exile + "WithCountersType$ TIME")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(exile + "WithCountersType$ TIME | WithCountersAmount$ X")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse(exile + "WithCountersType$ TIME | WithCountersAmount$ X")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(exile + "WithCountersType$ Flying")).isEmpty());
 }
 

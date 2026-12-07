@@ -80,7 +80,8 @@ QStringList alternativeReasons(const ScriptAbility &ability)
         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") ||
         ability.param(QStringLiteral("DestinationAlternative")).trimmed() != QLatin1String("Library") ||
         ability.param(QStringLiteral("LibraryPositionAlternative")).trimmed() != QLatin1String("-1") ||
-        (position != QLatin1String("0") && position != QLatin1String("1")) || !ability.has(QStringLiteral("ValidTgts"))) {
+        (position != QLatin1String("0") && position != QLatin1String("1")) ||
+        !ability.has(QStringLiteral("ValidTgts"))) {
         return {QStringLiteral("param:ChangeZone.AlternativeDecider")};
     }
     return {};

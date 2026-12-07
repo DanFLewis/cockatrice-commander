@@ -4343,8 +4343,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             record.spellMovedCardId = card->getId();
             if (exileCounters.withCountersAmount > 0) { // undo moves it back, which clears them
                 Server_CardZone *exile = caster->getZones().value(ZoneNames::EXILE);
-                (void)mutators::setCardCounterByType(ges, caster->getPlayerId(), exile, card, exileCounters.withCountersType,
-                                                     exileCounters.withCountersAmount);
+                (void)mutators::setCardCounterByType(ges, caster->getPlayerId(), exile, card,
+                                                     exileCounters.withCountersType, exileCounters.withCountersAmount);
             }
         } else if (spellVerdict.redirector) {
             // A replacement sends the resolved spell to another zone; undo takes it back from there.
