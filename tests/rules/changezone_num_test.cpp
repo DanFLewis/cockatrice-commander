@@ -89,7 +89,8 @@ TEST(ChangeZoneNum, RealCardsLoseTheChangeNumBlocker)
     CardScriptLibrary library;
     ASSERT_GT(library.index(folder), 0);
     int checked = 0;
-    for (const QString &name : {"Last March of the Ents", "Ghalta, Stampede Tyrant", "Oreskos Explorer"}) {
+    for (const char *nameLiteral : {"Last March of the Ents", "Ghalta, Stampede Tyrant", "Oreskos Explorer"}) {
+        const QString name = QString::fromUtf8(nameLiteral);
         const auto lookup = library.find(name);
         ASSERT_TRUE(lookup) << name.toStdString();
         const FaceSupport support = checkSupport(lookup.script->faces[lookup.face]);
