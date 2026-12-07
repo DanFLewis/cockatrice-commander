@@ -72,6 +72,16 @@ struct CardFacts
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.
     std::optional<int> xValue;
     bool countersKnown = false; ///< every counter on the card appears in counters (none unnamed)
+    /// VALID-SELECTOR-EXT: `wasDealtDamageThisTurn`: damage is marked on the card (the server keeps no separate "was dealt
+    /// damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
+    bool dealtDamageKnown = false;
+    bool dealtDamage = false;
+    /// `equipped`: an Equipment is attached to the card. equippedKnown is false when an attached card's types are unknown.
+    bool equippedKnown = false;
+    bool equipped = false;
+    /// `Attached`: the card is attached to another permanent (an Equipment, Aura or Fortification that is on something).
+    bool attachedKnown = false;
+    bool attached = false;
 };
 
 /// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
