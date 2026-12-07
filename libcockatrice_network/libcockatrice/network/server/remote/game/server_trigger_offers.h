@@ -95,4 +95,12 @@ void offerTriggers(Server_Game *game,
                    GameEventStorage &ges,
                    QList<QPair<int, int>> *created = nullptr);
 
+/// OPT-ATTACK-COST: for each Attacks event whose attacker has a supported `Mode$ OptionalAttackCost` static, puts an offer
+/// on its controller's stack. Resolving it exerts the attacker and runs the static's Trigger$ chain; moving it away
+/// declines. The (player id, card id) of every offer is appended to @p created when given.
+void offerAttackCosts(Server_Game *game,
+                      const QList<TriggerEvent> &attackEvents,
+                      GameEventStorage &ges,
+                      QList<QPair<int, int>> *created = nullptr);
+
 #endif
