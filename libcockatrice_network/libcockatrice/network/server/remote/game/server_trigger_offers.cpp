@@ -105,8 +105,18 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event)
         record.attackerController =
             event.kind == rules::TriggerSpec::Event::Blocks ? event.blockerControllerId : event.controllerId;
     }
-    if (event.kind == rules::TriggerSpec::Event::Entered) {
+    if (scope.hasTriggeredCardFacts) {
+        // EVENT-CARD-AMOUNTS: the card as it was when the event happened.
+        const rules::CardFacts &seen =
+            event.kind == rules::TriggerSpec::Event::SpellCast ? event.spell.card : event.facts;
+        if (seen.typesKnown || seen.powerKnown || seen.cmcKnown) {
+            record.cardLki = seen;
+            record.cardLkiController = event.controllerId;
+        }
+    }
+    if (scope.hasTriggeredCard) {
         record.card = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredCard
+        record.cardZoneChanges = event.subjectZoneChanges;
     }
     if (event.kind == rules::TriggerSpec::Event::SpellCast) {
         record.spell = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSpellAbility
@@ -170,7 +180,7 @@ void offerTriggers(Server_Game *game,
         if (lookup && lookup.face >= 0) {
             const rules::CardFace &face = lookup.script->faces[lookup.face];
             const rules::FaceSupport support = rules::checkSupport(face);
-            if (!support.vetoed) {
+            if (!support.abilitiesVetoed) {
                 entry.face = &face;
                 for (int i = 0; i < face.triggers.size(); ++i) {
                     const QString source = QStringLiteral("T:%1").arg(i);

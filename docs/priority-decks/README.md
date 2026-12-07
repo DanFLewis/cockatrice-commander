@@ -62,3 +62,68 @@ FORGE_CARDSFOLDER=<forge>/res/cardsfolder DECK_AUDIT_REPORT=deck-audit.md DECK_A
 Skips itself without `FORGE_CARDSFOLDER`. Takes about 80 seconds (it indexes the whole cardsfolder).
 `DECK_AUDIT_DECKS` overrides the default `docs/priority-decks` directory; `DECK_AUDIT_EXTRA_DECKS_DIR` is the
 environment form of `--extra-decks-dir`.
+
+## Submitting from the game server
+
+Logged-in (non-guest) players can submit a deck from the client (`Command_SubmitPriorityDeck`); the GitHub issue form
+above keeps working as a second path. The server never touches git and needs nothing on its host beyond a rebuild: it
+keeps a queue, and a script on the maintainer's own machine pulls from it.
+
+1. **The server queues the deck.** The queue is on by default, in a `submissions` directory beside `servatrice.ini`
+   (`[submissions] queue_path` overrides the location; an explicit empty value turns it off and the command is refused).
+   Each accepted deck is one JSON file `deck-<UTC timestamp>-<8 hex>.json` (the file name without `.json` is the item's
+   stable id), written as a `.tmp` file and renamed. The JSON holds `deck_name`, `commander`, `url`, `notes`, `decklist`
+   (`N Card Name` lines), the submitter's username, the server version and the time. Validation at submit time: the
+   decklist must parse, a commander must be found (the deck's banner card if it is in the list, else the `commander`
+   field), and a deck identical to one still pending is refused. Limits: name 100 characters, commander 200, URL 300
+   (http/https only), notes 1000, 1 to 250 card lines (count 1-99, name 100), control characters stripped. At most
+   `max_per_day` (default 5) per account per kind (decks and issue reports are counted separately); the count is kept in
+   memory, so a server restart resets it. Issue reports (`Command_SubmitIssueReport`) go into the same directory.
+2. **An admin account pulls and acknowledges.** `Command_ListSubmissions` returns the pending items (id, kind, time,
+   submitter, full JSON) oldest first; `Command_AckSubmissions` with a list of ids moves those items to `handled/`.
+   Both are admin commands, so the account needs the server's admin level. Acknowledging an unknown or already handled
+   id is not an error, so the pull script can be rerun safely. Deck items become files in this directory's format
+   (`# name:`, `# commander:`, `# url:`, `# submitted_by:`, `# notes:`, then `N Card Name` lines; never a `# tier:`
+   header) and are committed to the branch `priority-deck-submissions` with the maintainer's own `gh`/git login.
+3. **`scripts/sync_priority_decks.py --from-branch commander/priority-deck-submissions --repo-dir <clone>`** (add
+   `--apply`; `--no-issues` skips the GitHub issues) folds the files that branch adds relative to `--base-ref` (default
+   `commander/commander-rules`) into `docs/priority-decks/`. A deck that matches an existing one (same commanders and
+   card multiset) bumps its `# votes:` once per submission file instead of adding a copy, exactly like issues; a file
+   already folded is skipped. Review the result in a normal PR to `commander-rules`.
+
+## Pulling submissions: `scripts/pull_submissions.py`
+
+Runs on the maintainer's own PC; the server host needs nothing. It logs in to the server as an admin account, lists
+the queue, files issue reports as GitHub issues, writes priority decks to the `priority-deck-submissions` branch, and
+acknowledges only what it filed or wrote.
+
+One-time setup:
+
+1. `pip install websockets grpcio-tools` (grpcio-tools supplies `protoc`; alternatively put a `protoc` on PATH, e.g.
+   vcpkg's `tools/protobuf/protoc.exe`). The Python bindings are generated into a temp directory on every run from
+   `libcockatrice_protocol/libcockatrice/protocol/pb/*.proto`; nothing generated is committed.
+2. `gh auth login` (the account needs write access to the repo) and a clean clone for `--repo-dir` with push access.
+3. Put the password in your user environment, never in an argument or file:
+   `setx COCKATRICE_PASSWORD "..."` (then open a new terminal). The account must have the server's admin level, or
+   the list command is refused. The script logs in with the plain password, so servers set to strict
+   challenge-response only are not supported.
+
+Run (dry run first; it prints what it would do and acknowledges nothing):
+
+```
+python scripts/pull_submissions.py --url wss://HOST:4748 --user ADMINNAME --repo-dir C:\path\to\clone --dry-run
+python scripts/pull_submissions.py --url wss://HOST:4748 --user ADMINNAME --repo-dir C:\path\to\clone
+```
+
+Issues get labels `player-report` and `needs-triage` (created if missing) and a `submission-id: <id>` line in a fenced
+context block; a rerun finds that line and skips. Decks are written as `<id>.txt` with `# submission:` and
+`# deck_key:` headers; a deck whose id, deck_key or card list is already on the branch is skipped. Exit code 0 = all
+fine, 1 = some item failed (kept in the queue, others still processed), 2 = could not connect, log in or list.
+Then `scripts/sync_priority_decks.py --from-branch origin/priority-deck-submissions --apply` folds the decks in.
+
+Optional Task Scheduler example (not created for you; add it yourself if you want it, with `COCKATRICE_PASSWORD`
+set in your user environment so the task sees it):
+
+```
+schtasks /Create /SC DAILY /ST 09:00 /TN "PullCockatriceSubmissions" /TR "python C:\path\to\clone\scripts\pull_submissions.py --url wss://HOST:4748 --user ADMINNAME --repo-dir C:\path\to\clone"
+```

@@ -19,7 +19,7 @@ TEST(DefinedSpecTest, ReadsTheCommonForms)
 TEST(DefinedSpecTest, UnreadableFormsNameThemselves)
 {
     // ChosenCard and Imprinted are readable since CHOSEN-STATE (#232), so they left this list.
-    for (const char *form : {"You", "Self & You", "ImprintedController"}) {
+    for (const char *form : {"You", "ImprintedController"}) {
         const DefinedSpec spec = DefinedSpec::parse(form);
         EXPECT_FALSE(spec.isSupported()) << form;
         EXPECT_EQ(spec.reasons("Pump", true), QStringList{QStringLiteral("defined:Pump.") + form}) << form;
@@ -52,5 +52,11 @@ TEST(DefinedSpecTest, ReadsTriggeredAndCombinedForms)
     EXPECT_TRUE(DefinedSpec::parse("Self & Valid Creature.YouCtrl").reasons("Pump", true).isEmpty());
     // Imprinted is readable since CHOSEN-STATE (#232), so the combination is too.
     EXPECT_TRUE(DefinedSpec::parse("Self & Imprinted").isSupported());
-    EXPECT_FALSE(DefinedSpec::parse("Self & You").isSupported());
+    // A player part (Dawn's Truce: `You & Valid Permanent.YouCtrl`) is read for Pump only.
+    const DefinedSpec withPlayer = DefinedSpec::parse("You & Valid Permanent.YouCtrl");
+    EXPECT_TRUE(withPlayer.isSupported());
+    EXPECT_TRUE(withPlayer.hasPlayerPart());
+    EXPECT_TRUE(withPlayer.reasons("Pump", true).isEmpty());
+    EXPECT_FALSE(withPlayer.reasons("Destroy", true).isEmpty());
+    EXPECT_FALSE(DefinedSpec::parse("You & Mystery").isSupported());
 }

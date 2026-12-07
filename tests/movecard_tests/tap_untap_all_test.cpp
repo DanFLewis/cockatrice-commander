@@ -233,7 +233,7 @@ TEST_F(TapUntapAllTest, SupportCheck)
               QStringList{QStringLiteral("valid:TapAll.nothing-valid")});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ TapAll | ValidCards$ Creature | ValidTgts$ Player")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ UntapAll | ValidCards$ Creature | Bogus$ 1")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ TapAll | ValidCards$ Creature.Red")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ TapAll | ValidCards$ Creature.ThisTurnEntered")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("TapAll")), nullptr);
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("UntapAll")), nullptr);
 }

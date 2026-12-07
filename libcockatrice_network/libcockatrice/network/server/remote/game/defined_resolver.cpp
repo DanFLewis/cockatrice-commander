@@ -95,6 +95,8 @@ QString resolveCards(const rules::DefinedSpec &spec,
                 }
             }
             return {};
+        case Kind::PlayerPart:
+            return {}; // a player among the parts: no cards (the effect decides what a player gets)
         case Kind::Remembered:
             if (!ctx.remembered || !ctx.remembered->produced) {
                 return QStringLiteral("this effect reads cards remembered by another resolve, which the server does not "
@@ -175,6 +177,11 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
     switch (spec.kind) {
         case Kind::ChosenPlayer:
             one(ctx.chosenPlayer);
+            return {};
+        case Kind::Promised:
+            if (ctx.spell && ctx.spell->getGiftPromisedTo() >= 0) {
+                byId(ctx.spell->getGiftPromisedTo()); // GIFT: the opponent the caster promised the gift to
+            }
             return {};
         case Kind::RememberedPlayer:
             byId(spec.rememberedId);

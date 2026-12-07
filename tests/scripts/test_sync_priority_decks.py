@@ -171,6 +171,80 @@ class WebatriceTests(unittest.TestCase):
             self.assertIn("# commander: Thrasios, Triton Hero + Tymna the Weaver", r["text"])
             self.assertNotIn("Fake Card", r["text"])
 
+SUB = ("# name: %s\n# commander: Brago, King Eternal\n# submitted_by: alice\n# notes: matters\n"
+       "1 Brago, King Eternal\n1 Sol Ring\n1 Panharmonicon\n")
+
+
+class SubmissionTests(unittest.TestCase):
+    def fold(self, d, name, text):
+        existing = s.load_existing(d)
+        r = s.process_submission(name, text, d, existing)
+        if r.get("text"):
+            with open(r["path"], "w", encoding="utf-8", newline="\n") as f:
+                f.write(r["text"])
+        return r
+
+    def test_new_deck_is_copied_unchanged_and_not_refolded(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = self.fold(d, "brago-20261206.txt", SUB % "Brago")
+            self.assertEqual(r["action"], "add")
+            self.assertEqual(r["text"], SUB % "Brago")
+            self.assertNotIn("# tier:", r["text"])
+            self.assertEqual(self.fold(d, "brago-20261206.txt", SUB % "Brago")["action"], "already")
+
+    def test_duplicate_bumps_votes_once_per_file_and_also_dedupes_against_issue_decks(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.fold(d, "a.txt", SUB % "Brago")
+            dup = (SUB % "Same Deck, other name").replace("1 Sol Ring\n1 Panharmonicon", "1 Panharmonicon\n1 sol ring")
+            r = self.fold(d, "b.txt", dup)
+            self.assertEqual(r["action"], "vote")
+            self.assertEqual(r["path"], os.path.join(d, "a.txt"))
+            self.assertIn("# votes: 2", r["text"])
+            self.assertIn("# issue: submission:b.txt", r["text"])
+            # b.txt is not in out_dir, but its ref is recorded, so folding it again must not vote twice
+            self.assertEqual(self.fold(d, "b.txt", dup)["action"], "already")
+            self.assertEqual(os.listdir(d), ["a.txt"])
+            # an issue submitting the same deck later keeps counting on top
+            body = ("### Deck Name\n\nBrago\n\n### Commander(s)\n\nBrago, King Eternal\n\n### Decklist\n\n"
+                    "1 Brago, King Eternal\n1 Sol Ring\n1 Panharmonicon\n")
+            r2 = s.process_issue(issue(5, body), d, s.load_existing(d))
+            self.assertEqual(r2["action"], "vote")
+            self.assertIn("# votes: 3", r2["text"])
+
+    def test_invalid_file_skipped(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(s.process_submission("x.txt", "# name: n\n1 Sol Ring\n", d, {})["action"], "skip")
+
+    def test_branch_submissions_reads_only_files_added_on_branch(self):
+        import subprocess
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e.x", GIT_COMMITTER_NAME="t",
+                   GIT_COMMITTER_EMAIL="t@e.x")
+
+        def git(*a):
+            subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True, env=env)
+        with tempfile.TemporaryDirectory() as repo:
+            git("init", "-q")
+            os.makedirs(os.path.join(repo, "docs", "priority-decks"))
+            with open(os.path.join(repo, "docs", "priority-decks", "old.txt"), "w", newline="\n") as f:
+                f.write(SUB % "Old")
+            git("add", "-A")
+            git("commit", "-q", "-m", "base")
+            git("branch", "-M", "main")
+            git("checkout", "-q", "-b", "priority-deck-submissions")
+            with open(os.path.join(repo, "docs", "priority-decks", "new.txt"), "w", newline="\n") as f:
+                f.write((SUB % "New").replace("Brago, King", "Atraxa, King"))
+            git("add", "-A")
+            git("commit", "-q", "-m", "sub")
+            got = s.branch_submissions(repo, "priority-deck-submissions", "main")
+            self.assertEqual([n for n, _ in got], ["new.txt"])
+            args = ["--apply", "--no-issues", "--repo-dir", repo, "--from-branch", "priority-deck-submissions",
+                    "--base-ref", "main"]
+            with tempfile.TemporaryDirectory() as out:
+                self.assertEqual(s.main(["--out-dir", out] + args), 0)
+                self.assertEqual(os.listdir(out), ["new.txt"])
+                s.main(["--out-dir", out] + args)
+                self.assertEqual(os.listdir(out), ["new.txt"])
+
 
 if __name__ == "__main__":
     unittest.main()
