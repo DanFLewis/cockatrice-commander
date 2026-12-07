@@ -10,6 +10,7 @@ set(MOVECARD_STANDARD_TESTS
   animate_test
   animate_triggers_test
   attach_effect_test
+  attach_nonspell_test
   attached_by_static_test
   attached_by_trigger_test
   attacks_triggers_test
