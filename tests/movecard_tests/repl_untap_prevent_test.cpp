@@ -3,6 +3,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_combat.h"
 #include "game/server_card_effects.h"
@@ -108,7 +109,10 @@ const char *kScripts[][2] = {
     {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\n"},
     {"shield", "Name:Test Shield\nManaCost:1 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You\n"},
     {"nomad", "Name:Test Nomad\nManaCost:1 R\nTypes:Creature Nomad\nPT:1/1\nR:Event$ DamageDone | Prevent$ True | ValidSource$ Creature.Bear | ValidTarget$ Creature.Self\n"},
-    {"cond", "Name:Test Cond\nManaCost:1 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | PlayerTurn$ True\n"},
+    {"cond", "Name:Test Cond\nManaCost:1 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | PlayerTurn$ False\n"},
+    {"sanctuary", "Name:Test Sanctuary\nManaCost:2 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | PlayerTurn$ True\n"},
+    {"giant", "Name:Test Giant\nManaCost:4 R R\nTypes:Creature Giant\nPT:7/7\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Card.Self | DamageAmount$ LE3\n"},
+    {"armor", "Name:Test Armor\nManaCost:1 W\nTypes:Enchantment Aura\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature.EnchantedBy | ValidSource$ Card.ChosenColor\n"},
     {"bind", "Name:Test Bind\nManaCost:1 U\nTypes:Enchantment Aura\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | ValidStepTurnToController$ You | Layer$ CantHappen\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -116,7 +120,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Ogre", "Test Shield", "Test Nomad", "Test Cond", "Test Bind"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Ogre", "Test Shield", "Test Nomad", "Test Cond",
+                             "Test Sanctuary", "Test Giant", "Test Armor", "Test Bind"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -253,7 +258,7 @@ protected:
                                 {"Test Duelist", "3/1"}, {"Test Vampire", "2/3"},    {"Test Plague Rat", "2/2"},
                                 {"Test Toxic", "1/1"},  {"Test Star", "*/2"},        {"Test Wall", "0/4"},
                                 {"Test Spider", "1/3"}, {"Test Trampler", "4/4"},    {"Test Assassin", "1/1"},
-                                {"Test Golem", "3/3"}};
+                                {"Test Golem", "3/3"}, {"Test Giant", "7/7"}};
                             moved->setPT(pts.value(name));
                             return moved;
                         }
@@ -449,5 +454,45 @@ TEST_F(CombatDamageTest, TheUntapHoldIsNotAppliedWithAutomationOff)
     bind->setParentCard(bear);
     game->setActivePlayer(1);
     EXPECT_FALSE(bear->getDoesntUntap());
+}
+
+TEST_F(CombatDamageTest, PlayerTurnShieldPreventsOnlyOnItsControllersTurn)
+{
+    startGame();
+    // On player 0's turn, player 1's PlayerTurn$ True shield does not stop player 0's Bear.
+    put(players[1], "Test Sanctuary");
+    Server_Card *bear = put(players[0], "Test Bear");
+    attackAndAdvance({bear});
+    GameEventStorage c;
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], ges, rc), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 38);
+
+    // On player 0's turn, player 0's own PlayerTurn$ True shield prevents damage to player 0.
+    put(players[0], "Test Sanctuary");
+    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[0], nullptr, 2, false, nullptr));
+    // And once the active player becomes player 1, player 1's shield prevents damage to player 1.
+    game->setActivePlayer(1);
+    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], nullptr, 2, false, nullptr));
+}
+
+TEST_F(CombatDamageTest, DamageAmountAndChosenColorFiltersCheckAmountAndHoldersChoice)
+{
+    startGame();
+    Server_Card *giant = put(players[1], "Test Giant");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], giant, 3, false, nullptr));
+    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, ogre, 0, players[1], giant, 4, false, nullptr));
+
+    Server_Card *warded = put(players[1], "Test Bear");
+    Server_Card *armor = put(players[1], "Test Armor");
+    armor->setParentCard(warded);
+    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], warded, 2, false, nullptr));
+    armor->setChosenColor(QStringLiteral("Green"));
+    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], warded, 2, false, nullptr));
+    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, ogre, 0, players[1], warded, 3, false, nullptr));
 }
 } // namespace

@@ -119,7 +119,7 @@ const char *kScripts[][2] = {
     {"plague", "Name:Test Plague Rat\nManaCost:1 B\nTypes:Creature Rat\nPT:2/2\nK:Infect\n"},
     {"toxic", "Name:Test Toxic\nManaCost:1 B\nTypes:Creature Rat\nPT:1/1\nK:Toxic:1\n"},
     {"star", "Name:Test Star\nManaCost:1 G\nTypes:Creature Wurm\nPT:*/2\n"},
-    {"prevent", "Name:Test Prevention\nManaCost:1 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True | PlayerTurn$ True\n"},
+    {"prevent", "Name:Test Prevention\nManaCost:1 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True | PlayerTurn$ False\n"},
     {"trampler", "Name:Test Trampler\nManaCost:3 G\nTypes:Creature Beast\nPT:4/4\nK:Trample\n"},
     {"assassin", "Name:Test Assassin\nManaCost:1 B\nTypes:Creature Assassin\nPT:1/1\nK:Deathtouch\n"},
     {"banner", "Name:Test Banner\nManaCost:2 W\nTypes:Enchantment\n"
