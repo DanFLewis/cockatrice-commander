@@ -60,11 +60,13 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"ChangeZone", {"ValidTgts", "Origin", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
         // Damage prevention is not modelled, so "can't be prevented" changes nothing.
         // DividedAsYouChoose: the caster divides the damage among the targets through a DIVIDE prompt.
-        {"DealDamage", {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose", "DamageSource", "DamageMap"}},
+        {"DealDamage",
+         {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose",
+          "DamageSource", "DamageMap"}},
         {"DamageAll", {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention", "DamageSource", "DamageMap"}},
-        // DAMAGE-MAP: DamageMap$ True batches the chain's damage until a DamageResolve link. The server deals each link's
-        // damage in order inside one resolve, and state-based actions and triggers wait for the resolve to end, so the
-        // batch is unobservable and DamageResolve is a no-op (like Cleanup).
+        // DAMAGE-MAP: DamageMap$ True batches the chain's damage until a DamageResolve link. The server deals each
+        // link's damage in order inside one resolve, and state-based actions and triggers wait for the resolve to end,
+        // so the batch is unobservable and DamageResolve is a no-op (like Cleanup).
         {"DamageResolve", {}},
         // Fixed-size mill of the library's top cards into the graveyard (Destination$ other than the
         // graveyard is refused as an unknown param).
@@ -81,7 +83,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"RemoveCounter", {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
-        {"Pump", {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration"}},
+        {"Pump", {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice"}},
         {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW", "Duration"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
@@ -92,7 +94,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
-        {"Discard", {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid", "RememberDiscarded"}},
+        {"Discard",
+         {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid", "RememberDiscarded"}},
         // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
         {"Sacrifice", {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed"}},
         // Parameters are judged by TokenEffect::parse; the allowed set here is unused.
@@ -598,8 +601,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if (key == QLatin1String("Duration") && allowed.contains(key) &&
             (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
             // DURATIONS-PUMP: Permanent and UntilYourNextTurn run; every other duration stays manual.
-            const QString duration = value.trimmed();
-            if (duration != QLatin1String("Permanent") && duration != QLatin1String("UntilYourNextTurn")) {
+            // PUMP-PARAMS: EOT, EndOfTurn and UntilEndOfTurn spell out the default (until end of turn).
+            static const QSet<QString> runs = {"Permanent", "UntilYourNextTurn", "EOT", "EndOfTurn", "UntilEndOfTurn"};
+            if (!runs.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:%1.Duration").arg(ability.api));
             }
             continue;
@@ -607,6 +611,17 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         if (key == QLatin1String("KW") && allowed.contains(key)) {
             QStringList unsupported;
             pumpKeywords(value, &unsupported);
+            for (const QString &keyword : unsupported) {
+                reasons.append(QStringLiteral("pump-param:KW.") + keyword);
+            }
+            continue;
+        }
+        if (key == QLatin1String("KWChoice") && allowed.contains(key)) {
+            // PUMP-PARAMS: `KWChoice$ Flying,Deathtouch`: the controller picks one keyword as the pump resolves.
+            QStringList unsupported;
+            if (pumpKeywords(QString(value).replace(QLatin1Char(','), QLatin1Char('&')), &unsupported).isEmpty()) {
+                reasons.append(QStringLiteral("param:%1.KWChoice").arg(ability.api));
+            }
             for (const QString &keyword : unsupported) {
                 reasons.append(QStringLiteral("pump-param:KW.") + keyword);
             }
@@ -1253,9 +1268,10 @@ QString hiddenPumpKeyword(const QString &keyword)
 
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
 {
-    static const QSet<QString> simple = {"Flying",     "Trample",   "Deathtouch",    "Lifelink",
-                                         "First Strike", "Double Strike", "Vigilance", "Menace",
-                                         "Indestructible", "Hexproof", "Reach",       "Haste"};
+    static const QSet<QString> simple = {"Flying",        "Trample",   "Deathtouch", "Lifelink",       "First Strike",
+                                         "Double Strike", "Vigilance", "Menace",     "Indestructible", "Hexproof",
+                                         "Reach",         "Haste",     "Shroud"}; // PUMP-PARAMS: targeting reads a
+                                                                                  // granted Shroud
     QStringList result;
     for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();

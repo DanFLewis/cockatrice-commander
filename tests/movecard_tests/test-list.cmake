@@ -120,6 +120,7 @@ set(MOVECARD_STANDARD_TESTS
   protection_test
   prowess_test
   pump_defined_test
+  pump_params_test
   reconnect_test
   regenerate_test
   remembered_play_test
