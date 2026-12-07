@@ -1500,6 +1500,62 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     self(self, rules::ScriptAbility::parse(face.svars.value(o.key)), depth + 1);
                 }
             }
+        } else if (link.api == QLatin1String("GenericChoice") && linkCheck.isEmpty()) {
+            // GENERIC-CHOICE: each chooser (the controller, or the players Defined$ names) picks one Choices$ SVar; the
+            // picked sub-ability chain is spliced in, once per chooser, exactly as a Charm mode is. Nothing has changed
+            // on the board until every answer is in, so cancel and undo need no cleanup.
+            const QStringList choiceNames = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+            const QString whoChooses = link.param(QStringLiteral("Defined")).trimmed();
+            QList<Server_Player *> choosers;
+            if (whoChooses.isEmpty()) {
+                choosers.append(caster);
+            } else {
+                choosers = definedPlayers(whoChooses);
+                if (!definedRefusal.isEmpty()) {
+                    halted = true;
+                    prompts.refusal = definedRefusal;
+                    return;
+                }
+            }
+            QList<std::pair<QString, QString>> choiceOptions;
+            bool readable = !choiceNames.isEmpty();
+            for (const QString &name : choiceNames) {
+                const QString key = name.trimmed();
+                const rules::ScriptAbility choiceLink = rules::ScriptAbility::parse(face.svars.value(key));
+                readable = readable && choiceLink.isValid();
+                if (!readable) {
+                    break;
+                }
+                choiceOptions.append({key, choiceLink.param(QStringLiteral("SpellDescription"), key)});
+            }
+            if (!readable) {
+                halted = true;
+                prompts.refusal = QStringLiteral("this effect's choices can't be read; resolve it by hand");
+                return;
+            }
+            if (choosers.isEmpty()) {
+                choiceResolvedToNoOp = true;
+            }
+            for (Server_Player *chooser : choosers) {
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickMode;
+                spec.responderId = chooser->getPlayerId();
+                spec.text = link.param(QStringLiteral("ChoicePrompt"), QStringLiteral("Choose one for %1")
+                                                                           .arg(nameOf(card)));
+                for (const auto &[key, label] : choiceOptions) {
+                    spec.options.append({key, label});
+                }
+                spec.min = 1;
+                spec.max = 1;
+                if (!ask(spec, keys)) {
+                    return;
+                }
+                charmModeChosen = true;
+                self(self, rules::ScriptAbility::parse(face.svars.value(keys.first())), depth + 1);
+                if (halted) {
+                    return;
+                }
+            }
         } else if (link.api == QLatin1String("ChoosePlayer") && linkCheck.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickPlayer;
