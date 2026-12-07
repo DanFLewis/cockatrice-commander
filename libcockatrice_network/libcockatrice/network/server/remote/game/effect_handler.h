@@ -374,6 +374,9 @@ std::shared_ptr<const EffectHandler> makeMustBlockHandler();
 /// API-SMALL-2: Learn, EachDamage and RemoveFromCombat (effects/learn_handler.cpp, each_damage_handler.cpp,
 /// remove_from_combat_handler.cpp).
 std::shared_ptr<const EffectHandler> makeLearnHandler();
+std::shared_ptr<const EffectHandler> makeConniveHandler();       // API-SMALL-3
+std::shared_ptr<const EffectHandler> makeEndureHandler();        // API-SMALL-3
+std::shared_ptr<const EffectHandler> makeProtectionAllHandler(); // API-SMALL-3
 std::shared_ptr<const EffectHandler> makeEachDamageHandler();
 std::shared_ptr<const EffectHandler> makeRemoveFromCombatHandler();
 std::shared_ptr<const EffectHandler> makeAnimateHandler();
