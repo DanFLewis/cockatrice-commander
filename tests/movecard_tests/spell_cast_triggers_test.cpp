@@ -16,7 +16,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
@@ -157,6 +159,7 @@ const char *kScripts[][2] = {
     {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
     {"gold", "Name:Test Gold\nManaCost:R G\nTypes:Creature Elemental\nPT:2/2\n"},
     {"devoid", "Name:Test Devoid\nManaCost:3 U\nColors:colorless\nTypes:Creature Eldrazi\nPT:3/3\n"},
+    {"growth", "Name:Test Growth\nManaCost:G\nTypes:Instant\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"second", "Name:Test Second Bell\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ SpellCast | ValidCard$ Card.YouCtrl | ValidActivatingPlayer$ You | ActivatorThisTurnCast$ EQ2 | "
@@ -180,7 +183,7 @@ std::string makeDeck()
          {"Test Prowess Bell", "Test Any Watcher", "Test Red Watcher", "Test Colorless Watcher", "Test Multi Watcher",
           "Test Turn Watcher", "Test Odd Watcher", "Test Bad Chain Watcher", "Test Storm Spell", "Test Swarm Watcher",
           "Test Second Bell", "Test Tax Bell", "Test First Instant Bell", "Test Extra Instant Bell",
-          "Test Mystery Spell", "Test Bolt", "Test Ritual", "Test Bear", "Test Rock", "Test Gold", "Test Devoid"}) {
+          "Test Mystery Spell", "Test Bolt", "Test Ritual", "Test Bear", "Test Rock", "Test Gold", "Test Devoid", "Fungal Plots", "Test Growth", "Defiler of Vigor"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -205,12 +208,23 @@ protected:
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
     ResponseContainer rc{0};
+    bool haveDefiler = false;
 
     void SetUp() override
     {
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
+        QFile defiler(folder + "/d/defiler_of_vigor.txt");
+        if (!folder.isEmpty() && defiler.open(QIODevice::ReadOnly)) {
+            server.library.addScript("defiler", QString::fromUtf8(defiler.readAll()));
+            QFile plots(folder + "/f/fungal_plots.txt");
+            if (plots.open(QIODevice::ReadOnly)) {
+                server.library.addScript("plots", QString::fromUtf8(plots.readAll()));
+            }
+            haveDefiler = true;
         }
         server.library.addScript("swarm", QString::fromStdString(kSwarm));
         for (int i = 0; i < 3; ++i) {
@@ -586,3 +600,75 @@ TEST_F(SpellCastTriggersTest, UnknownEarlierSpellStaysManualForTypedTurnCastFilt
 }
 
 } // namespace
+
+// Defiler of Vigor's real script: "Whenever you cast a green permanent spell, put a +1/+1 counter on each creature you
+// control." The optional-cost static is unsupported and does not matter: abilities are judged one at a time.
+TEST_F(SpellCastTriggersTest, GreenPermanentCastWatcherPutsCountersOnEachCreature)
+{
+    startGame();
+    if (!haveDefiler) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    Server_Card *defiler = place(players[0], "Defiler of Vigor", ZoneNames::TABLE);
+    Server_Card *rock = place(players[0], "Test Devoid", ZoneNames::TABLE);
+    Server_Card *oppBear = place(players[1], "Test Gold", ZoneNames::TABLE);
+    ASSERT_TRUE(defiler && rock && oppBear);
+    const int id = defiler->counterIdForType(QStringLiteral("+1/+1"));
+    auto counters = [&](Server_Card *card) { return card->getCounter(id); };
+
+    auto resolveOffer = [&](Server_Player *player) {
+        const QList<Server_Card *> mine = offers(player);
+        EXPECT_EQ(mine.size(), 1);
+        if (mine.isEmpty()) {
+            return;
+        }
+        Command_ResolveCard cmd;
+        cmd.set_card_id(mine[0]->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    };
+
+    // A green creature spell: Defiler and the other creature get a counter; the spell on the stack does not.
+    ASSERT_EQ(cast(players[0], "Test Bear"), Response::RespOk);
+    Server_Card *bear = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (card->getName() == "Test Bear") {
+            bear = card;
+        }
+    }
+    ASSERT_NE(bear, nullptr);
+    resolveOffer(players[0]);
+    EXPECT_EQ(counters(defiler), 1);
+    EXPECT_EQ(counters(rock), 1);
+    EXPECT_EQ(counters(bear), 0) << "still on the stack";
+    EXPECT_EQ(counters(oppBear), 0) << "only creatures you control";
+
+    // Undo removes the counters.
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undoGes), Response::RespOk);
+    EXPECT_EQ(counters(defiler), 0);
+    EXPECT_EQ(counters(rock), 0);
+    ASSERT_EQ(offers(players[0]).size(), 1) << "the offer is back";
+
+    // Declining (moving the offer off) leaves the board alone; a green enchantment also triggers.
+    ASSERT_EQ(cast(players[0], "Fungal Plots"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 2);
+}
+
+TEST_F(SpellCastTriggersTest, GreenPermanentCastWatcherIgnoresInstantsNonGreenAndOpponents)
+{
+    startGame();
+    if (!haveDefiler) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    place(players[0], "Defiler of Vigor", ZoneNames::TABLE);
+    ASSERT_EQ(cast(players[0], "Test Growth"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "green instant is not a permanent spell";
+    ASSERT_EQ(cast(players[0], "Test Devoid"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "colourless creature";
+    ASSERT_EQ(cast(players[1], "Test Bear"), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "an opponent's green spell";
+    ASSERT_EQ(cast(players[0], "Fungal Plots"), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "green enchantment";
+}
