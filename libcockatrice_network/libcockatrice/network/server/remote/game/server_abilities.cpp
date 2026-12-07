@@ -11,6 +11,7 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -210,6 +211,25 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         !forbidden.isEmpty()) {
         // CAST-RESTRICT: CantBeActivated. Manual play still works; only the automated activation is refused.
         return refused(result, forbidden, false);
+    }
+    {
+        // KW-CLASS: an activation condition (IsPresent$ / CheckSVar$), e.g. the level a Class must be at to gain the
+        // next one, is judged when the ability is activated. Manual play still works; only the automated activation is
+        // refused.
+        const rules::StaticCondition gate = rules::StaticCondition::parseParams(ability);
+        if (gate.conditional && gate.isSupported()) {
+            const QList<Server_Player *> players = serverrules::livePlayers(player->getGame());
+            rules::BoardView board = serverrules::buildBoard(players, library, player, source,
+                                                             serverrules::anyTypeChangingStatic(players, library));
+            const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
+            if (own.countersKnown) {
+                board.sourceCounters = own.counters;
+            }
+            if (gate.evaluate(gate.measure(board, face.svars)) == rules::Match::No) {
+                return refused(result, QStringLiteral("%1 can't be activated now (its condition is not met)").arg(source->getName()),
+                               false);
+            }
+        }
     }
     const bool loyaltyAbility =
         ability.param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
