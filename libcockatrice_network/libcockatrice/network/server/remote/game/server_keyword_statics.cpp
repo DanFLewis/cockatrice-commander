@@ -10,6 +10,7 @@
 #include "server_rules_support.h"
 
 #include <optional>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/keyword_grant.h>
@@ -55,6 +56,31 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
     });
     return result;
+}
+
+void syncHasteStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
+{
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        if (!table) {
+            continue;
+        }
+        for (Server_Card *card : table->getCards()) {
+            bool haste = false;
+            if (!card->getFaceDown() && serverrules::exists(card)) {
+                for (const QString &keyword : combatKeywordsOf(library, card, nullptr)) {
+                    if (keyword.compare(QStringLiteral("Haste"), Qt::CaseInsensitive) == 0) {
+                        haste = true;
+                        break;
+                    }
+                }
+            }
+            if (haste != card->getHasteReported()) {
+                player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrHasHaste,
+                                          haste ? QStringLiteral("1") : QStringLiteral("0"));
+            }
+        }
+    }
 }
 
 TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &library,

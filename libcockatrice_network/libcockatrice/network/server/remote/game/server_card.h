@@ -97,6 +97,9 @@ struct CardRulesState
     /// Not continuously controlled since its controller's turn began (rule 302.6). Z: any reset; R: summoning_sick
     /// on the battlefield; U: no, kept live (restoreCardState re-sends it as an attribute event).
     bool summoningSick = false;
+    /// HASTE-SICKNESS: the effective Haste last reported to clients (AttrHasHaste / has_haste), so a change is sent once.
+    /// Z: any reset; R: has_haste (recomputed from the board); U: no, kept live (recomputed after the undo).
+    bool hasteReported = false;
     /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute event).
     int damage = 0;
     /// Name of the card this permanent is a copy of (COPY-S1b), empty when it is not a copy. Z: any reset;
@@ -757,6 +760,14 @@ public:
     void setActiveFace(const QString &_activeFace)
     {
         rules.activeFace = _activeFace;
+    }
+    bool getHasteReported() const
+    {
+        return rules.hasteReported;
+    }
+    void setHasteReported(bool haste)
+    {
+        rules.hasteReported = haste;
     }
     void setSummoningSick(bool sick)
     {
