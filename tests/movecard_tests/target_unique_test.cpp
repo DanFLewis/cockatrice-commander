@@ -134,6 +134,9 @@ protected:
 
     void SetUp() override
     {
+        if (QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER").isEmpty()) {
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set: every test here plays a real Forge card";
+        }
         rng = &testRng;
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
