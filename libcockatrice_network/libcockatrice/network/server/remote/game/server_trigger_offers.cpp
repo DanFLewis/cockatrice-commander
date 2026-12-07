@@ -694,7 +694,7 @@ void offerTriggers(Server_Game *game,
         const TriggerEvent &event = events[e];
         auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(event.kind);
-        if (event.kind != rules::TriggerSpec::Event::SpellCast || !rule || !caster || caster->getConceded() ||
+        if (event.kind != rules::TriggerSpec::Event::SpellCast || event.spellTargetEvent || !rule || !caster || caster->getConceded() ||
             !caster->getZones().value(ZoneNames::STACK) || event.faceDown) {
             continue;
         }

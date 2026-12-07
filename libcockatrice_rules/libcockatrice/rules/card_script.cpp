@@ -301,6 +301,39 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put this
+    // card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written as the
+    // ChangeZone it stands for; the Return cost part is paid with the usual cost pick (and only an unblocked attacker
+    // qualifies), and `Attacking$ True` joins the defender of the attacker returned. Commander ninjutsu (from the
+    // command zone) is not expanded: it stays manual.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Ninjutsu:"))) {
+                continue;
+            }
+            face.abilities.append(ScriptAbility::parse(
+                QStringLiteral("AB$ ChangeZone | Cost$ %1 Return<1/Creature.attacking+unblocked/an unblocked attacker you "
+                               "control> | Defined$ Self | Origin$ Hand | Destination$ Battlefield | Tapped$ True | "
+                               "Attacking$ True | ActivationZone$ Hand | SpellDescription$ Ninjutsu")
+                    .arg(keyword.mid(9).trimmed())));
+            break;
+        }
+    }
+    // KW-STORM: `K:Storm` is "when you cast this spell, copy it for each other spell you cast before it this turn", a
+    // SpellCast trigger the spell has while on the stack (the same shape SPELLCAST-SELF offers). The spell is already
+    // in this turn's cast history when the trigger resolves, so the count is one less than the spells cast.
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QLatin1String("Storm")) || face.svars.contains(QStringLiteral("StormCopy"))) {
+            continue;
+        }
+        face.svars.insert(QStringLiteral("StormCopy"),
+                          QStringLiteral("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ StormCount | "
+                                         "MayChooseTarget$ True"));
+        face.svars.insert(QStringLiteral("StormCount"), QStringLiteral("Count$ThisTurnCast_Card.YouCtrl/Minus.1"));
+        face.triggers.append(ScriptAbility::parse(
+            QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ StormCopy | "
+                           "TriggerDescription$ Storm")));
+    }
     // KW-CUMULATIVE-UPKEEP (CR 702.24): `K:Cumulative upkeep:<cost>[:<description>]` is "at the beginning of your upkeep,
     // put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it".
     // Expanded into an Upkeep trigger: PutCounter AGE, then a Sacrifice of the card gated by UnlessCost$ with the
