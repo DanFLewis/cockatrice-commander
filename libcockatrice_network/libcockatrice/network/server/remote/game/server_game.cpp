@@ -1030,10 +1030,17 @@ void Server_Game::noteEntered(QObject *card)
     noteCardEvent(rules::TriggerSpec::Event::Entered, card);
 }
 
-void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId, QObject *sourceCard)
+void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind,
+                                QObject *card,
+                                int sourceControllerId,
+                                QObject *sourceCard,
+                                const QString &originZone,
+                                const QString &counterType)
 {
     TriggerEvent event;
     event.kind = kind;
+    event.originZone = originZone;
+    event.counterType = counterType;
     event.sourceCard = sourceCard;
     event.sourceControllerId = sourceControllerId;
     event.subject = card;
@@ -1628,6 +1635,8 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::Taps ||
             event.kind == rules::TriggerSpec::Event::Untaps ||
             event.kind == rules::TriggerSpec::Event::BecomeMonstrous ||
+            event.kind == rules::TriggerSpec::Event::CounterAddedOnce || // counters an effect or an ability put on
+            event.kind == rules::TriggerSpec::Event::Scry || event.kind == rules::TriggerSpec::Event::Surveil ||
             // TOKEN-ETB: a token an effect created entered the battlefield; a card an effect moved there does not
             // offer enters triggers yet.
             (event.kind == rules::TriggerSpec::Event::Entered && event.token)) {
