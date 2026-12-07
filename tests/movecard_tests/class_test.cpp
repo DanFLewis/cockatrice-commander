@@ -331,6 +331,22 @@ TEST_F(ClassTest, ParsesIntoLevelUpAbilitiesAndGatedLines)
     EXPECT_TRUE(rules::ClassSpec::problems(face).isEmpty());
 }
 
+TEST_F(ClassTest, FaceIsSupported)
+{
+    const rules::CardScript *script = server.library.find(QStringLiteral("Test Class")).script.get();
+    const rules::StaticCondition g = rules::StaticCondition::parseParams(script->faces[0].abilities[0]);
+    EXPECT_TRUE(g.isSupported()) << g.reasons.join(QStringLiteral(",")).toStdString();
+    EXPECT_TRUE(g.unmeasurable(script->faces[0].svars).isEmpty()) << g.unmeasurable(script->faces[0].svars).join(QStringLiteral(",")).toStdString();
+    const rules::FaceSupport support = rules::checkSupport(script->faces[0]);
+    EXPECT_FALSE(support.abilitiesVetoed) << support.vetoReasons.join(QStringLiteral(",")).toStdString();
+    for (const rules::AbilitySupport &a : support.abilities) {
+        EXPECT_TRUE(a.supported) << a.source.toStdString() << " " << a.reasons.join(QStringLiteral(",")).toStdString();
+    }
+    for (const rules::KeywordSupport &k : support.keywordLines) {
+        EXPECT_TRUE(k.parsed) << k.reasons.join(QStringLiteral(",")).toStdString();
+    }
+}
+
 TEST_F(ClassTest, UnsupportedShapesStayManual)
 {
     const rules::CardScript *trig = server.library.find(QStringLiteral("Test Level Trigger Class")).script.get();
