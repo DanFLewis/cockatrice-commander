@@ -130,6 +130,7 @@ set(MOVECARD_STANDARD_TESTS
   repeat_each_test
   repl_untap_prevent_test
   replace_qw_test
+  reveal_look_test
   reverse_card_move_test
   rules_integration_test
   sac_discard_mode_test

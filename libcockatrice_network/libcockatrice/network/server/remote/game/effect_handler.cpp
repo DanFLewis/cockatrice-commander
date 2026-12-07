@@ -72,6 +72,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeAttackExertHandler());
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
+    add(effecthandlers::makeRevealLookHandler());
     add(effecthandlers::makeLifeEndHandler());
     add(effecthandlers::makeDebuffHandler());
     add(effecthandlers::makeFogHandler());
