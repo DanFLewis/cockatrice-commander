@@ -8,6 +8,7 @@
 // The subject otherwise comes from an arrow or from Defined$ (Self when absent), as for the built-in effect.
 // Anything else says why it stays manual.
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
@@ -57,6 +58,10 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
                 break;
             }
         }
+    }
+    const bool onPlayers = !playerCounterName(ability.param(QStringLiteral("CounterType"))).isEmpty();
+    if (onPlayers && (adapt || monstrosity || ability.has(QStringLiteral("Choices")))) {
+        reasons.append(QStringLiteral("param:PutCounter.player-counter-with-permanent-form"));
     }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
     if (targeted && TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
