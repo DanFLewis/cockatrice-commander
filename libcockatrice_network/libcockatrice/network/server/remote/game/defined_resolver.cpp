@@ -242,6 +242,11 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 byId(offer->getOfferedEvent().attackerController);
             }
             return {};
+        case Kind::TriggeredTarget:
+            if (offer) {
+                byId(offer->getOfferedEvent().damagedPlayer);
+            }
+            return {};
         case Kind::You:
         case Kind::Each:
         case Kind::Opponents:

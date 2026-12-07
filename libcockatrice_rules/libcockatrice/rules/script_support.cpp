@@ -186,6 +186,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
             return scope.hasTriggeredDefendingPlayer;
         case PlayerSpec::Kind::TriggeredAttackerController:
             return scope.hasTriggeredAttackerController;
+        case PlayerSpec::Kind::TriggeredTarget:
+            return scope.hasTriggeredTarget;
         default:
             return false;
     }
@@ -266,6 +268,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::DamageDone:
             scope.hasDamageAmount = true;
             scope.hasTriggeredCardController = true;
+            scope.hasTriggeredTarget = true;
             break;
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
@@ -295,6 +298,14 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
     // DamageDealtOnce adds up what its one source dealt, so DamageAmount is known.
     if (spec.event == TriggerSpec::Event::DamageDone && spec.damageDone.once) {
         scope.hasDamageAmount = false;
+    }
+    // TriggeredTarget names a player only (the record is -1 for a permanent), so it is supported only when ValidTarget$
+    // accepts nothing but players; DamageDealtOnce folds every thing one source hit into one offer.
+    if (spec.event == TriggerSpec::Event::DamageDone) {
+        const DamageParty &target = spec.damageDone.target;
+        if (target.any || target.cards || spec.damageDone.dealtOnce) {
+            scope.hasTriggeredTarget = false;
+        }
     }
     return scope;
 }

@@ -67,6 +67,8 @@ struct TriggerEventRecord
     int defendingPlayer = -1;
     /// The controller of the attacking creature (Defined$ TriggeredAttackerController).
     int attackerController = -1;
+    /// The player a DamageDone trigger's damage went to; -1 when it damaged a permanent (Defined$ TriggeredTarget).
+    int damagedPlayer = -1;
     /// EVENT-CARD-AMOUNTS: the event card's last-known facts (power, toughness, mana value, colours, types) as they were
     /// when the event happened, for `TriggeredCard$CardPower` and kin; unset when the mode supplies none or the card
     /// was hidden. Survives the card leaving its zone. Z: n/a (lives on the offer token, which is destroyed on resolve
