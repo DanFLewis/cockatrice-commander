@@ -16,7 +16,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
@@ -137,14 +139,28 @@ const char *kScripts[][2] = {
                "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ X | UnlessPayer$ You\nSVar:X:Count$xPaid\n"},
     {"pick", "Name:Test Pick\nManaCost:1\nTypes:Sorcery\n"
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ Y | UnlessPayer$ You\nSVar:Y:Count$ChosenNumber\n"},
+    {"energy", "Name:Test Energy\nManaCost:1\nTypes:Sorcery\n"
+               "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ PayEnergy<2> | UnlessPayer$ You\n"},
+    {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"insight", "Name:Test Insight\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
+/// The Forge cardsfolder: FORGE_CARDSFOLDER is the folder itself, or the Forge checkout root.
+QString cardsFolder()
+{
+    QString root = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    if (!root.isEmpty() && QFile::exists(root + QStringLiteral("/forge-gui/res/cardsfolder"))) {
+        root += QStringLiteral("/forge-gui/res/cardsfolder");
+    }
+    return root;
+}
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tithe", "Test Toll", "Test Tax", "Test Hard", "Test Leak", "Test Sink", "Test Tariff", "Test Pick", "Test Insight"}) {
+    for (const char *name : {"Test Tithe", "Test Toll", "Test Tax", "Test Hard", "Test Leak", "Test Sink", "Test Tariff", "Test Pick", "Test Insight", "Test Energy", "Test Bear",
+                             "Abandon Attachments", "Crypt Lurker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -170,6 +186,12 @@ protected:
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        for (const char *rel : {"a/abandon_attachments.txt", "c/crypt_lurker.txt"}) { // UNLESS-COSTS real cards
+            QFile file(cardsFolder() + QStringLiteral("/") + QString::fromLatin1(rel));
+            if (!cardsFolder().isEmpty() && file.open(QIODevice::ReadOnly)) {
+                server.library.addScript(rel, QString::fromUtf8(file.readAll()));
+            }
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -351,6 +373,50 @@ protected:
         return send(from, command);
     }
 
+    /// Answers the pending prompt as its responder: @p option for an UNLESS_PAY, else the first min options.
+    void answer(int option = 0)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        ASSERT_NE(pending, nullptr);
+        Server_Player *responder = nullptr;
+        for (Server_Player *player : players) {
+            responder = player->getPlayerId() == pending->responderId ? player : responder;
+        }
+        ASSERT_NE(responder, nullptr);
+        Command_PromptResponse response;
+        response.set_prompt_id(pending->promptId);
+        if (pending->spec.kind == PromptSpec::UnlessPay) {
+            response.add_option(option);
+        } else {
+            for (int i = 0; i < qMax(1, pending->spec.min); ++i) {
+                response.add_option(i);
+            }
+        }
+        GameEventStorage ges;
+        ResponseContainer rc2(0);
+        ASSERT_EQ(responder->cmdPromptResponse(response, rc2, ges), Response::RespOk);
+        ges.sendToGame(game);
+    }
+
+    /// Answers @p option to the UNLESS_PAY, then the first choices of any picks its payment asks.
+    void payOrDecline(int option)
+    {
+        answer(option);
+        for (int guard = 0; guard < 4 && game->getPendingResolve(); ++guard) {
+            answer();
+        }
+    }
+
+    Response::ResponseCode undo(Server_Player *player)
+    {
+        Command_UndoResolve cmd;
+        GameEventStorage ges;
+        ResponseContainer rc2(0);
+        const Response::ResponseCode code = player->cmdUndoResolve(cmd, rc2, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
     static QList<Server_Card *> offers(Server_Player *player)
     {
         QList<Server_Card *> result;
@@ -386,7 +452,25 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_EQ(spec.payer, UnlessSpec::Payer::Targeted) << "a counterspell's payer is the countered spell's controller";
     EXPECT_EQ(parse("DB$ Counter | UnlessCost$ 2 | UnlessPayer$ You").payer, UnlessSpec::Payer::You);
     EXPECT_EQ(parse("DB$ Tap | UnlessCost$ 1 | UnlessPayer$ TargetedController").payer, UnlessSpec::Payer::Targeted);
-    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ PayLife<2>").unsupported, QStringList{QStringLiteral("unless:cost:PayLife<2>")});
+    // UNLESS-COSTS: one literal life, damage, discard or sacrifice part is paid through its own effect link.
+    spec = parse("DB$ GainLife | UnlessCost$ PayLife<2>");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_FALSE(spec.manaOnly());
+    EXPECT_EQ(spec.paymentLink().param(QStringLiteral("LifeAmount")), QStringLiteral("2"));
+    EXPECT_EQ(spec.partText(), QStringLiteral("2 life"));
+    spec = parse("DB$ Counter | Defined$ TriggeredSpellAbility | UnlessCost$ Sac<1/Creature> | UnlessPayer$ You");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_EQ(spec.paymentLink().param(QStringLiteral("SacValid")), QStringLiteral("Creature"));
+    spec = parse("DB$ Draw | UnlessCost$ Discard<1/Card> | UnlessPayer$ You | UnlessSwitched$ True");
+    EXPECT_TRUE(spec.isSupported());
+    EXPECT_EQ(spec.paymentLink().param(QStringLiteral("Mode")), QStringLiteral("TgtChoose"));
+    EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ 2").manaOnly());
+    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ PayEnergy<2>").unsupported, QStringList{QStringLiteral("unless:cost:PayEnergy<2>")});
+    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ You").isSupported());
+    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<X> | UnlessPayer$ You").isSupported());
+    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You").isSupported()) << "mixed mana and life";
+    EXPECT_FALSE(parse("DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ Discard<1/Card>").isSupported())
+        << "the countered spell's controller is asked after planning, which pays mana only";
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ X").unsupported, QStringList{QStringLiteral("unless:cost:X")});
     // UNLESS-VARIABLE-MANA: with the face's SVars an X the evaluator reads is a variable amount.
     const QMap<QString, QString> svars{{"X", "Count$xPaid"}, {"Y", "Count$ChosenNumber"}};
@@ -419,8 +503,8 @@ TEST(UnlessSpecTest, SupportCheckJudgesTheEffectWithoutIt)
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 3 | UnlessCost$ 2 | UnlessPayer$ You")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Discard<1/Card>")),
-              QStringList{QStringLiteral("unless:cost:Discard<1/Card>")});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 3 | UnlessCost$ PayEnergy<1>")),
+              QStringList{QStringLiteral("unless:cost:PayEnergy<1>")});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ X | UnlessCost$ 2"))
                     .contains(QStringLiteral("expr:GainLife.LifeAmount")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Counter | UnlessCost$ 2 | TargetType$ Spell | ValidTgts$ Card")),
@@ -727,7 +811,7 @@ TEST_F(UnlessPaysTest, PayerIsTheCasterForYou)
 TEST_F(UnlessPaysTest, UnsupportedCostStaysManual)
 {
     startGame();
-    Server_Card *spell = place(players[0], "Test Hard", ZoneNames::STACK);
+    Server_Card *spell = place(players[0], "Test Energy", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     const int life = lifeOf(players[0]);
     ASSERT_NE(resolveCmd(players[0], spell), Response::RespOk);
@@ -803,3 +887,145 @@ TEST_F(UnlessPaysTest, CounterUnlessWithoutAutomationAsksNothing)
 }
 
 } // namespace
+
+// UNLESS-COSTS: non-mana unless costs.
+
+TEST_F(UnlessPaysTest, PayingLifeLosesItInsteadOfTheEffectAndUndoReturnsIt)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Hard", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    payOrDecline(0);
+    EXPECT_EQ(lifeOf(players[0]), life - 2) << "paid 2 life (rule 119.4), no life gained";
+    EXPECT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessPaysTest, DecliningALifeCostLetsTheEffectHappen)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Hard", ZoneNames::STACK);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    payOrDecline(1);
+    EXPECT_EQ(lifeOf(players[0]), life + 2);
+}
+
+TEST_F(UnlessPaysTest, ALifeCostTheyCantPayAsksNothing)
+{
+    startGame();
+    ASSERT_TRUE(players[0]->getCounters().value(0)->setCount(1));
+    Server_Card *spell = place(players[0], "Test Hard", ZoneNames::STACK);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "rule 118.3: 1 life can't pay 2";
+    EXPECT_EQ(lifeOf(players[0]), 3) << "declined: the effect happens";
+}
+
+TEST_F(UnlessPaysTest, AbandonAttachmentsDiscardsThenDrawsTwo)
+{
+    if (cardsFolder().isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    ASSERT_EQ(drawCmd(players[0], 3), Response::RespOk);
+    Server_Card *spell = place(players[0], "Abandon Attachments", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int grave = zone(players[0], ZoneNames::GRAVE)->getCards().size();
+    ASSERT_GT(hand, 0);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    payOrDecline(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand - 1 + 2) << "discarded one, drew two";
+    EXPECT_GE(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave + 1);
+    EXPECT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+}
+
+TEST_F(UnlessPaysTest, AbandonAttachmentsDeclinedDrawsNothing)
+{
+    if (cardsFolder().isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    ASSERT_EQ(drawCmd(players[0], 3), Response::RespOk);
+    Server_Card *spell = place(players[0], "Abandon Attachments", ZoneNames::STACK);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    payOrDecline(1);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+}
+
+TEST_F(UnlessPaysTest, AbandonAttachmentsWithAnEmptyHandAsksNothing)
+{
+    if (cardsFolder().isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *spell = place(players[0], "Abandon Attachments", ZoneNames::STACK);
+    ASSERT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().isEmpty());
+    resolveCmd(players[0], spell);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().isEmpty()) << "can't discard: declined, no draw";
+}
+
+class CryptLurkerTest : public UnlessPaysTest
+{
+protected:
+    /// Crypt Lurker enters (cast from hand onto the table) and its trigger resolves to "sacrifice a creature".
+    void enterAndChooseSacrifice(bool withBear)
+    {
+        startGame();
+        if (withBear) {
+            ASSERT_NE(place(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+        }
+        Server_Card *lurker = place(players[0], "Crypt Lurker", ZoneNames::HAND);
+        ASSERT_NE(lurker, nullptr);
+        ASSERT_EQ(moveCmd(players[0], {lurker}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+        const QList<Server_Card *> trigger = offers(players[0]);
+        ASSERT_EQ(trigger.size(), 1);
+        ASSERT_EQ(resolveCmd(players[0], trigger[0]), Response::RespOk);
+        for (int guard = 0; guard < 3 && game->getPendingResolve() &&
+                            game->getPendingResolve()->spec.kind != PromptSpec::UnlessPay;
+             ++guard) {
+            answer(); // the optional trigger and the generic choice: the first option, "sacrifice a creature"
+        }
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    }
+
+    int creaturesInPlay() { return countIn(players[0], ZoneNames::TABLE, "Test Bear") + countIn(players[0], ZoneNames::TABLE, "Crypt Lurker"); }
+};
+
+TEST_F(CryptLurkerTest, PayingSacrificesACreatureThenDraws)
+{
+    if (cardsFolder().isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    enterAndChooseSacrifice(true);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    payOrDecline(0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(creaturesInPlay(), 1) << "one creature was sacrificed";
+    EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Bear") + countIn(players[0], ZoneNames::GRAVE, "Crypt Lurker"), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1) << "then drew a card";
+    EXPECT_EQ(undo(players[0]), Response::RespOk);
+    EXPECT_EQ(creaturesInPlay(), 2) << "undo returns the sacrificed creature";
+}
+
+TEST_F(CryptLurkerTest, DecliningSacrificesNothingAndDrawsNothing)
+{
+    if (cardsFolder().isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    enterAndChooseSacrifice(true);
+    const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
+    payOrDecline(1);
+    EXPECT_EQ(creaturesInPlay(), 2);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+}
