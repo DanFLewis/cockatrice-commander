@@ -53,8 +53,6 @@ Reported as XFAIL (in the list):
 - `refused-undo-combat-pt`: a refused undo after combat damage changes a creature's pt (3/1 becomes 1/1). Seed 5 normal, seed 8 adversarial.
 
 Not suppressed, still failing hard (new findings, no XFAIL entry yet):
-- `sim-hang-60-actions`: "1 hang: more than 60 actions in one phase". Seed 3 normal hangs WITHOUT `--probe-undo`, so it is not an undo
-  bug. With the probe, seeds 3 normal, 2 and 3 adversarial hang; seed 2 normal hangs only after a probe xfail.
 - `undo-resolve-trigger-lost`: undo of a resolved Eternal Witness drops its stack trigger. Seeds 10 normal, 6 and 10 adversarial.
 - `undo-resolve-izzet-charm`: undo of Izzet Charm leaves life counters changed (A 28 vs 30, B 32 vs 34) and a Guttersnipe trigger on
   the stack. Seed 4 normal.

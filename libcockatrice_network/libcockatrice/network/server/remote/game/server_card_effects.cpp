@@ -1098,6 +1098,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
     bool playerWasChosen = false;
     bool expandedHasTarget = false;
     bool choiceResolvedToNoOp = false;
+    bool charmModeChosen = false; // a Charm answer spliced its mode chain in (its targets can't have had arrows yet)
     QList<std::pair<Server_Player *, rules::ManaPool>> unlessPayments; // UnlessCost$ payments, in plan order
     QMap<int, rules::ManaPool> unlessPoolLeft; // payer id -> pool after the payments planned so far
     auto ask = [&](const PromptSpec &spec, QStringList &keys) {
@@ -1430,6 +1431,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
             if (keys.isEmpty()) {
                 choiceResolvedToNoOp = true;
             }
+            charmModeChosen = charmModeChosen || !keys.isEmpty();
             for (const PromptOption &o : spec.options) {
                 if (keys.contains(o.key)) {
                     self(self, rules::ScriptAbility::parse(face.svars.value(o.key)), depth + 1);
@@ -1783,9 +1785,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
             for (const int index : targetedIdx) {
                 hasStackTargetLink = hasStackTargetLink || supportedLinks.at(index).api == QLatin1String("Counter");
             }
-            if (card->isOfferedTrigger() && arrows.isEmpty() && !hasStackTargetLink) {
-                // An offered trigger or chapter with no arrow: the controller picks each link's targets from what is
-                // legal, so nobody has to know to draw one. An arrow, when there is one, wins (the branch below).
+            if ((card->isOfferedTrigger() || charmModeChosen) && arrows.isEmpty() && !hasStackTargetLink) {
+                // An offered trigger or chapter with no arrow, or a spell whose chosen Charm mode needs targets (the mode
+                // is only known now, so no arrow could have been drawn): the controller picks each link's targets from
+                // what is legal, so nobody has to know to draw one. An arrow, when there is one, wins (the branch below).
                 int legalTotal = 0;
                 for (const LinkRange &range : ranges) {
                     const rules::ScriptAbility &link = supportedLinks.at(range.index);
@@ -1806,7 +1809,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                         spec.kind = PromptSpec::PickCards;
                         spec.min = lo;
                         spec.max = hi;
-                        spec.declinesOffer = true;
+                        spec.declinesOffer = card->isOfferedTrigger();
                         const QString tgtPrompt = link.param(QStringLiteral("TgtPrompt")).trimmed();
                         spec.text = tgtPrompt.isEmpty() ? QStringLiteral("Choose a target for %1").arg(nameOf(card))
                                                         : tgtPrompt;
