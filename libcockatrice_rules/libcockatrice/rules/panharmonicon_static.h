@@ -12,14 +12,25 @@ namespace rules
 /**
  * `S:Mode$ Panharmonicon | ValidMode$ ChangesZone[,ChangesZoneAll] | ValidCard$ <watcher> | ValidCause$ <entering card> |
  * Destination$ Battlefield`: if a card entering the battlefield causes a triggered ability of a permanent matching
- * ValidCard$ to trigger, that ability triggers an additional time. Only the "entering" form is read; every other
- * ValidMode$ (attacks, draws, dies, ...), Origin$, conditions and the no-ValidMode form stay unsupported and veto the card.
+ * ValidCard$ to trigger, that ability triggers an additional time. Read: entering, dying, attacking, drawing, and the
+ * no-ValidMode form (any trigger). Other ValidMode$ values, conditions, Secondary$ and other params veto the card.
  *
  * validCard is judged against the permanent whose ability triggers, validCause against the entering card; both from the
  * point of view of the static's controller.
  */
 struct PanharmoniconStatic
 {
+    /// Which triggers the static doubles (the trigger's event, and what ValidCause$ is judged against).
+    enum class Mode
+    {
+        None,
+        Entered, ///< ValidMode$ ChangesZone[All], Destination$ Battlefield: cause is the entering card
+        Dying,   ///< ValidMode$ ChangesZone[All], Origin$ Battlefield, Destination$ Graveyard: cause is the dying card
+        Attacks, ///< ValidMode$ Attacks[,AttackersDeclared...]: cause is the attacking creature (per-attacker triggers)
+        Drawn,   ///< ValidMode$ Drawn: no cause
+        Any      ///< no ValidMode$: every triggered ability of a ValidCard$ permanent
+    };
+    Mode mode = Mode::None;
     bool isPanharmonicon = false; ///< the line is a Mode$ Panharmonicon static (supported or not)
     ValidSelector validCard;
     ValidSelector validCause;
