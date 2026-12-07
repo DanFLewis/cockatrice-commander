@@ -1,4 +1,4 @@
-Generated 2026-12-07 from commander-rules 46e870326 (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
+Generated 2026-12-07 from commander-rules 2b558b2bb (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
 
 ## Totals
 
@@ -233,7 +233,7 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 
 ## Keyword lines (`K:`)
 
-18627 `K:` lines on 14633 faces; 4854 have a spec parser, 4573 of those parse completely. Informational: these never veto a face or count toward the automated totals.
+18627 `K:` lines on 14633 faces; 4909 have a spec parser, 4628 of those parse completely. Informational: these never veto a face or count toward the automated totals.
 
 | Lines | Parsed | Keyword | Parser reasons |
 |---:|---:|---|---|
@@ -255,6 +255,7 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 | 76 | 30 | `Class` | `keyword:Class.level-trigger` 26, `keyword:Class.gated` 10, `keyword:Class.replacement` 6, `keyword:Class.svar-missing` 4 |
 | 69 | 0 | `Station` | `keyword:Station-threshold` 69 |
 | 58 | 58 | `Unearth` |  |
+| 55 | 55 | `Foretell` |  |
 | 42 | 42 | `Cascade` |  |
 | 40 | 40 | `Buyback` |  |
 | 37 | 37 | `Storm` |  |
@@ -263,35 +264,35 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 | 24 | 23 | `Devour` | `keyword:Devour.count` 1 |
 | 19 | 19 | `Multikicker` |  |
 
-13569 further `K:` lines (221 keyword names) have no spec parser yet.
+13514 further `K:` lines (220 keyword names) have no spec parser yet.
 
 ### Top 25 keyword names without a spec parser
 
 | Lines | Keyword |
 |---:|---|
-| 999 | `Moved` |
-| 220 | `DamageDone` |
-| 158 | `Untap` |
-| 119 | `Counter` |
-| 39 | `Draw` |
-| 36 | `AddCounter` |
-| 34 | `CreateToken` |
-| 21 | `BeginPhase` |
-| 21 | `GainLife` |
-| 20 | `GameLoss` |
-| 18 | `ProduceMana` |
-| 8 | `LifeReduced` |
-| 8 | `TurnFaceUp` |
-| 6 | `Destroy` |
-| 5 | `BeginTurn` |
-| 5 | `GameWin` |
-| 5 | `LoseMana` |
-| 4 | `RollDice` |
-| 4 | `Transform` |
-| 3 | `Attached` |
-| 2 | `DrawCards` |
-| 2 | `Explore` |
-| 2 | `Mill` |
-| 2 | `Planeswalk` |
-| 2 | `RemoveCounter` |
+| 3351 | `Flying` |
+| 1056 | `Trample` |
+| 770 | `Vigilance` |
+| 696 | `Haste` |
+| 645 | `Flash` |
+| 451 | `Reach` |
+| 431 | `Menace` |
+| 396 | `First Strike` |
+| 393 | `Lifelink` |
+| 359 | `Deathtouch` |
+| 313 | `Defender` |
+| 248 | `Chapter` |
+| 225 | `Ward` |
+| 153 | `Morph` |
+| 133 | `Double Strike` |
+| 133 | `Landwalk` |
+| 114 | `Indestructible` |
+| 110 | `Hexproof` |
+| 79 | `Partner` |
+| 72 | `Suspend` |
+| 63 | `Changeling` |
+| 62 | `Madness` |
+| 52 | `Echo` |
+| 52 | `Partner with` |
+| 48 | `StickerSheet` |
 

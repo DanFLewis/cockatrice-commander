@@ -1121,14 +1121,18 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(record.altLifePlayer, nullptr))) {
             gainer->changeLife(-record.altLifeAmount, ges);
         }
+        QMap<QPair<int, int>, int> restoredIds;
         for (auto it = record.altLeft.crbegin(); it != record.altLeft.crend(); ++it) {
-            creaturedamage::undoLeaveStep(game, *it, ges);
+            const auto ids = creaturedamage::undoLeaveStep(game, *it, ges);
+            for (auto idIt = ids.cbegin(); idIt != ids.cend(); ++idIt) {
+                restoredIds.insert(idIt.key(), idIt.value());
+            }
         }
         if (record.ninjaRecorded) {
             // KW-NINJUTSU: the returned attacker is back on the battlefield; it attacks the same defender again.
             CombatAttack attack;
             attack.attackerPlayerId = player->getPlayerId();
-            attack.attackerCardId = record.ninjaCardId;
+            attack.attackerCardId = restoredIds.value({player->getPlayerId(), record.ninjaCardId}, record.ninjaCardId);
             attack.defenderPlayerId = record.ninjaDefenderPlayer;
             attack.defenderCardId = record.ninjaDefenderCard;
             attack.enteredAttacking = record.ninjaEnteredAttacking;
@@ -1200,7 +1204,7 @@ const QStringList kCostKeywords = {
     QStringLiteral("Improvise"), QStringLiteral("Emerge"),   QStringLiteral("Kicker"),
     QStringLiteral("Multikicker"), QStringLiteral("Buyback"), QStringLiteral("Flashback"),
     QStringLiteral("Overload"),  QStringLiteral("Escape"),
-    QStringLiteral("Foretell"),  QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"),
+    QStringLiteral("AlternativeCost"), QStringLiteral("OptionalCost"),
 };
 
 /// What the board does to a spell's cost (plan-mana-costs.md decision 7, CM-S2).
@@ -1758,6 +1762,30 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         result.issues << (alt.kind == rules::AltCastSpec::Escape
                                               ? QStringLiteral("priced with its Escape cost; exile the other cards by hand")
                                               : QStringLiteral("priced with its Flashback cost"));
+                    }
+                }
+                // KW-MADNESS: a card cast from exile after being discarded is cast for its madness cost (CR 702.35).
+                if (spell->getMadness() == Server_Card::MadnessCast &&
+                    spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE)) {
+                    const rules::AltCastSpec madness =
+                        rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Madness);
+                    if (madness.kind != rules::AltCastSpec::None) {
+                        cost = madness.cost;
+                        result.issues << QStringLiteral("priced with its madness cost");
+                    }
+                }
+                // KW-FORETELL: a foretold card cast from exile is priced with its foretell cost, but not in the turn it
+                // was foretold (CR 702.143a). A payment sent explicitly is only checked against it.
+                if (spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE) && spell->getForetoldEpoch() >= 0) {
+                    const rules::AltCastSpec foretell =
+                        rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Foretell);
+                    if (foretell.kind != rules::AltCastSpec::None) {
+                        if (spell->getForetoldEpoch() >= game->getTurnEpoch()) {
+                            return refusedPayment(
+                                result, QStringLiteral("foretold this turn: it can be cast on a later turn"));
+                        }
+                        cost = foretell.cost;
+                        result.issues << QStringLiteral("priced with its Foretell cost");
                     }
                 }
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback);

@@ -71,6 +71,7 @@ set(MOVECARD_STANDARD_TESTS
   fixed_tokens_test
   fizzle_single_target_test
   flashback_test
+  foretell_test
   freeform_position_test
   gain_control_test
   gap_guard_test
@@ -88,6 +89,7 @@ set(MOVECARD_STANDARD_TESTS
   life_end_test
   lki_paid_test
   lock_token_script_test
+  madness_test
   mana_eachcolor_test
   mana_effect_test
   mana_sub_test
@@ -124,6 +126,7 @@ set(MOVECARD_STANDARD_TESTS
   stack_order_test
   station_test
   storm_test
+  suspend_prereq_test
   tap_untap_all_test
   tap_untap_defined_test
   target_damage_source_test

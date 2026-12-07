@@ -191,6 +191,10 @@ struct PendingResolve
     /// KW-CREW-COST (CR 702.122, 602.2b): non-negative when the question is the crew a Vehicle's Crew ability taps as its
     /// cost: the power N the chosen creatures must total. casterId is the activator, cardId the ability token on the
     /// stack and crewVehicleId the Vehicle. Cancelling, timing out or going stale takes the token off the stack again.
+    /// KW-MADNESS (CR 702.35): the question is whether to cast a discarded card with madness from exile for its madness
+    /// cost (UNLESS_PAY, options `pay` and `decline`). casterId is the owner and cardId the card in their exile. Declining,
+    /// cancelling, timing out or going stale puts the card into the graveyard; paying puts it on the stack to be paid.
+    bool madness = false;
     int crewNeeded = -1;
     int crewVehicleId = -1;
     /// MODES-AT-CAST: the question is a choice made as part of casting the spell (CR 601.2b), asked after it went onto

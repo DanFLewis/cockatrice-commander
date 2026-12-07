@@ -177,7 +177,9 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (!ctx.remembered || !ctx.remembered->produced) {
+        // PLAY-SELF: `Defined$ Self` casts the source card itself (an exile ability or trigger), wherever it sits.
+        const bool playSelf = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self");
+        if (!playSelf && (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
         }
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
@@ -203,7 +205,16 @@ public:
             bool isLand = false;
         };
         QList<Candidate> candidates;
-        for (Server_Card *card : ctx.remembered->cards) {
+        QList<Server_Card *> sources;
+        if (playSelf) {
+            if (!ctx.sourcePermanent) {
+                return QStringLiteral("the card to cast is no longer there; resolve it by hand");
+            }
+            sources.append(ctx.sourcePermanent);
+        } else {
+            sources = ctx.remembered->cards;
+        }
+        for (Server_Card *card : sources) {
             if (!card) {
                 continue;
             }

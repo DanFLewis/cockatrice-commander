@@ -422,7 +422,7 @@ TEST(ForgeCoverage, Report)
           << otherLines << " further `K:` lines (" << others << " keyword names) have no spec parser yet.\n\n";
         k << "### Top 25 keyword names without a spec parser\n\n| Lines | Keyword |\n|---:|---|\n";
         int shown = 0;
-        for (const auto &[family, lines] : ranked(byLines)) {
+        for (const auto &[family, lines] : ranked(keywordLines)) { // K: names only, never R: Event$ names
             const KeywordTally &t = keywordTally[family];
             if ((t.parsed == 0 && t.reasons.isEmpty()) && shown < 25) {
                 k << "| " << lines << " | `" << cell(family) << "` |\n";

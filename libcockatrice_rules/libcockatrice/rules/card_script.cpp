@@ -319,6 +319,7 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-CUMULATIVE-UPKEEP (CR 702.24): `K:Cumulative upkeep:<cost>[:<description>]` is "at the beginning of your upkeep,
     // put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it".
     // Expanded into an Upkeep trigger: PutCounter AGE, then a Sacrifice of the card gated by UnlessCost$ with the
     // synthetic UnlessPerCounter$ AGE (the server multiplies the cost by the age counters, the new one included).

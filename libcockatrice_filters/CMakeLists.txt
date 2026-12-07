@@ -13,4 +13,4 @@ target_include_directories(libcockatrice_filters PUBLIC ${CMAKE_CURRENT_SOURCE_D
 
 target_link_libraries(libcockatrice_filters PUBLIC libcockatrice_card ${QT_CORE_MODULE})
 
-target_precompile_headers(libcockatrice_filters PRIVATE "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h")
+target_precompile_headers(libcockatrice_filters REUSE_FROM cockatrice_pch_qtcore)

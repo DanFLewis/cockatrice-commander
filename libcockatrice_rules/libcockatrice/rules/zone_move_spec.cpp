@@ -52,7 +52,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("Cost"),       QStringLiteral("SubAbility"),      QStringLiteral("ValidTgts"),
         QStringLiteral("TgtPrompt"),  QStringLiteral("TargetMin"),       QStringLiteral("TargetMax"),
         QStringLiteral("Mandatory"),  QStringLiteral("ChangeTypeDesc"),
-        QStringLiteral("IsCurse"),    QStringLiteral("SelectPrompt"),
+        QStringLiteral("IsCurse"),    QStringLiteral("ActivationZone"), // checked where the ability is activated
+            QStringLiteral("SelectPrompt"),
         QStringLiteral("TgtZone"), // checked against Origin by the support check
         QStringLiteral("ActivationZone"), // where an activated ability may be activated; read by the activation command
     };
@@ -101,6 +102,16 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.imprint); // CHOSEN-STATE: the moved cards are imprinted on the source
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay") && !spec.all) {
             spec.untilHostLeaves = true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
+        } else if (key == QLatin1String("WithCountersType") && !spec.all) {
+            spec.withCountersType = value.toUpper();
+        } else if (key == QLatin1String("WithCountersAmount") && !spec.all) {
+            bool ok = false;
+            const int n = value.toInt(&ok);
+            if (ok && n >= 1) {
+                spec.withCountersAmount = n;
+            } else {
+                refuse(QStringLiteral("expr:ChangeZone.WithCountersAmount"));
+            }
         } else if (key == QLatin1String("Hidden")) {
             isTrue(key, value, spec.hidden);
         } else if (key == QLatin1String("ChangeType")) {

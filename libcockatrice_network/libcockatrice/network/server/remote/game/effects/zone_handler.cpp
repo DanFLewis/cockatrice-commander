@@ -292,8 +292,16 @@ private:
 class LeaveHandEffect : public PlannedEffect
 {
 public:
-    LeaveHandEffect(Server_Game *_game, Server_Card *_card, Server_Player *_owner, QString _destination, int _x, bool _tapped)
-        : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), tapped(_tapped)
+    LeaveHandEffect(Server_Game *_game,
+                    Server_Card *_card,
+                    Server_Player *_owner,
+                    QString _destination,
+                    int _x,
+                    bool _tapped,
+                    QString _counterType = QString(),
+                    int _counterAmount = 0)
+        : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), tapped(_tapped),
+          counterType(std::move(_counterType)), counterAmount(_counterAmount)
     {
     }
 
@@ -307,6 +315,11 @@ public:
         const int slot = int(hand->getCards().indexOf(card));
         const QString name = card->getName();
         moveCards(ges, owner, hand, {card}, to, x);
+        if (counterAmount > 0 && !counterType.isEmpty()) {
+            // ZONE-COUNTERS: the card lands with counters (a suspend-like move). They are state of this zone visit, so
+            // undo needs no step of its own: moving the card back to the hand clears them with the rest of its state.
+            (void)mutators::setCardCounterByType(ges, owner->getPlayerId(), to, card, counterType, counterAmount);
+        }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             game->applyEnterReplacements(ges);
             if (tapped && !card->getTapped()) {
@@ -333,6 +346,8 @@ private:
     QString destination;
     int x;
     bool tapped;
+    QString counterType;
+    int counterAmount;
 };
 
 /// KW-NINJUTSU (`Attacking$ True`): the card that just entered the battlefield joins the combat attacking the defender
@@ -689,6 +704,12 @@ public:
         }
         const QString origin = zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
+        // ZONE-COUNTERS: counters on the moved card are read only for the caster's own card named by Defined$ Self
+        // leaving the hand; any other shape stays manual rather than moving the card without them.
+        const bool handSelf = !ctx.targeted && spec.defined == QLatin1String("Self") && origin == QLatin1String(ZoneNames::HAND);
+        if (spec.withCountersAmount > 0 && (!handSelf || spec.withCountersType.isEmpty())) {
+            return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand; do it by hand");
+        }
         // BLINK: `Origin$ All` is only read for the remembered cards (a flicker's return link); there is no zone name for it.
         const bool anyOrigin = spec.origins.first() == rules::ZoneMoveSpec::Zone::Any;
         if (anyOrigin && (ctx.targeted || spec.defined != QLatin1String("Remembered") || spec.transformed)) {
@@ -746,7 +767,7 @@ public:
             return planSelfExile(spec, ctx, out);
         }
         // KW-NINJUTSU: the source card itself, in its owner's hand, goes to the battlefield (tapped, attacking).
-        if (!ctx.targeted && spec.defined == QLatin1String("Self") && origin == QLatin1String(ZoneNames::HAND)) {
+        if (handSelf && destination == QLatin1String(ZoneNames::TABLE)) {
             return planSelfFromHand(spec, ctx, destination, out);
         }
         if (spec.attacking) {
@@ -757,7 +778,7 @@ public:
         QList<EffectTarget> named;
         const bool useDefined = !ctx.targeted && !spec.defined.isEmpty();
         if (useDefined) {
-            if (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE)) {
+            if (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE) && !handSelf) {
                 return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
                     .arg(link.param(QStringLiteral("Origin")));
             }
@@ -829,6 +850,13 @@ public:
                     !reason.isEmpty()) {
                     return reason;
                 }
+            } else if (handSelf) {
+                if (each.controller != ctx.caster) {
+                    return QStringLiteral("only the card's owner can move it out of their hand here; resolve it by hand");
+                }
+                out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, each.card, each.controller, destination, x,
+                                                                     spec.tapped, spec.withCountersType,
+                                                                     spec.withCountersAmount));
             } else if (origin == QLatin1String(ZoneNames::GRAVE)) {
                 if (const QString reason =
                         planFromGraveyard(ctx, each.card, each.controller, destination, x, out,

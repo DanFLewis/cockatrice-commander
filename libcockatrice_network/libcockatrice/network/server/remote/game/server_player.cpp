@@ -651,6 +651,24 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
 
     Server_Card *card = cardStruct.card;
 
+    // KW-FORETELL (CR 702.143): a card with `K:Foretell` that its owner puts from their hand into exile face down
+    // during their own turn (CR 702.143a) is foretold; cast from exile on a later turn it is priced with its foretell
+    // cost (CostPayer). The {2} that foretelling costs is not charged here: pay it by hand. Any other move of the card
+    // ends it (CardRulesState::resetOnZoneChange).
+    if (game->getAutomateCardEffects() && game->getActivePlayer() == playerId &&
+        startzone->getName() == ZoneNames::HAND && targetzone->getName() == ZoneNames::EXILE &&
+        startzone->getPlayer() == this && targetzone->getPlayer() == this && card->getFaceDown() &&
+        !card->getDestroyOnZoneChange() && !card->isOfferedTrigger()) {
+        if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
+            const serverrules::FaceChoice choice = serverrules::chooseFace(*library, card);
+            if (choice && rules::AltCastSpec::firstSupported(choice.script->faces[choice.face],
+                                                             rules::AltCastSpec::Foretell)
+                                  .kind != rules::AltCastSpec::None) {
+                card->setForetoldEpoch(game->getTurnEpoch());
+            }
+        }
+    }
+
     // Automated card effects: remember cards that enter this player's own battlefield by their own move, so
     // the command handler can offer their enters-the-battlefield triggers once the whole move is done.
     if (game->getAutomateCardEffects() && targetzone->getName() == ZoneNames::TABLE &&
@@ -1433,6 +1451,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     PromptCursor cursor(answers);
     QString partialWarning;
     const int gapsBefore = game->gapRecorder().total();
+    const int promptBefore = game->getPendingResolve() ? game->getPendingResolve()->promptId : -1;
     const QString reason =
         CardEffectResolver(game, this, *library).resolve(card, stack, ges, &record, &partialWarning, &cursor, faceName);
     Event_GameLogNotice event;
@@ -1451,7 +1470,11 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         ges.enqueueGameEvent(event, playerId);
         return Response::RespContextError;
     }
-    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    // KW-MADNESS: a madness question the resolve itself opened (a discard) stays open; the answered prompt is closed.
+    const PendingResolve *opened = game->getPendingResolve();
+    if (!(opened && opened->madness && opened->promptId != promptBefore)) {
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    }
     if (cursor.needed.valid) {
         PendingResolve pending;
         pending.promptId = game->newPromptId();
@@ -1588,6 +1611,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
 
     if (pending.altCostRequest) {
         return answerAltCostPay(pending, keys, ges);
+    }
+    if (pending.madness) {
+        return answerMadness(pending, keys, ges);
     }
     if (pending.crewNeeded >= 0) {
         return answerCrewCost(pending, keys, ges);
@@ -2301,6 +2327,89 @@ bool Server_Player::openCostPrompt(Server_Card *spell, const CostPayResult &resu
     pending.altCostRequest = std::make_shared<CostPayRequest>(request);
     game->openPrompt(pending, ges);
     return true;
+}
+
+void Server_Player::madnessToGraveyard(int cardId, GameEventStorage &ges)
+{
+    Server_CardZone *exile = zones.value(ZoneNames::EXILE);
+    Server_CardZone *grave = zones.value(ZoneNames::GRAVE);
+    Server_Card *card = exile ? exile->getCard(cardId) : nullptr;
+    if (card && grave && card->getMadness() == Server_Card::MadnessPending) {
+        CardToMove move;
+        move.set_card_id(cardId);
+        mutators::moveCard(this, ges, exile, {&move}, grave, 0, 0);
+    }
+}
+
+void Server_Player::openMadnessPrompt(Server_Card *card, GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    const rules::CardFace *face = library ? serverrules::faceOf(*library, card) : nullptr;
+    const rules::AltCastSpec madness =
+        face ? rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Madness) : rules::AltCastSpec();
+    if (madness.kind == rules::AltCastSpec::None || conceded || game->getPendingResolve()) {
+        madnessToGraveyard(card->getId(), ges);
+        return;
+    }
+    QStringList shards;
+    for (const rules::ManaShard &shard : madness.cost.mana.shards) {
+        shards << shard.text;
+    }
+    for (const rules::CostPart &part : madness.cost.parts) {
+        shards << part.raw;
+    }
+    const QString cost = shards.isEmpty() ? QStringLiteral("0") : shards.join(QLatin1Char(' '));
+    PendingResolve pending;
+    pending.promptId = game->newPromptId();
+    pending.casterId = playerId;
+    pending.responderId = playerId;
+    pending.cardId = card->getId();
+    pending.cardName = card->getName();
+    pending.madness = true;
+    pending.spec.kind = PromptSpec::UnlessPay;
+    pending.spec.responderId = playerId;
+    pending.spec.min = 1;
+    pending.spec.max = 1;
+    pending.spec.text = QStringLiteral("Cast %1 for its madness cost (%2)?").arg(card->getName(), cost);
+    pending.spec.options = {{QStringLiteral("pay"), QStringLiteral("Cast it for %1").arg(cost)},
+                            {QStringLiteral("decline"), QStringLiteral("Put it into the graveyard")}};
+    pending.deadline = game->promptDeadline();
+    game->openPrompt(pending, ges);
+}
+
+Response::ResponseCode
+Server_Player::answerMadness(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
+{
+    Server_CardZone *exile = zones.value(ZoneNames::EXILE);
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_Card *card = exile ? exile->getCard(pending.cardId) : nullptr;
+    if (!card || card->getMadness() != Server_Card::MadnessPending || conceded || !stack) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the card is no longer waiting in exile"), ges);
+        return Response::RespContextError;
+    }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    if (keys.isEmpty() || keys.first() != QLatin1String("pay")) {
+        madnessToGraveyard(pending.cardId, ges);
+        return Response::RespOk;
+    }
+    // Cast it: the move onto the stack is the cast (castFromZone is exile); the caster then pays with Command_PayCost,
+    // which prices the spell at its madness cost.
+    CardToMove move;
+    move.set_card_id(pending.cardId);
+    const QString name = card->getName();
+    if (mutators::moveCard(this, ges, exile, {&move}, stack, 0, 0) != Response::RespOk) {
+        return Response::RespContextError;
+    }
+    Server_Card *spell = stack->getCard(pending.cardId);
+    for (Server_Card *candidate : stack->getCards()) {
+        if (!spell && candidate->getName() == name && candidate->getMadness() == Server_Card::MadnessNone) {
+            spell = candidate;
+        }
+    }
+    if (spell) {
+        spell->setMadness(Server_Card::MadnessCast);
+    }
+    return Response::RespOk;
 }
 
 bool Server_Player::openCrewPrompt(Server_Card *vehicle,
