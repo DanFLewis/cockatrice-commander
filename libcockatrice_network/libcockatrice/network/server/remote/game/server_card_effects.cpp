@@ -1401,7 +1401,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // BRANCH-SUB: both sides join the chain tagged with the condition; the plan loop below keeps the side that holds.
             for (const rules::ScriptAbility &earlier : chain) {
                 if (earlier.api != QLatin1String("TargetOnly") && earlier.api != QLatin1String("ChoosePlayer") &&
-                    earlier.api != QLatin1String("Cleanup")) {
+                    earlier.api != QLatin1String("Cleanup") && earlier.api != QLatin1String("DamageResolve")) {
                     halted = true;
                     prompts.refusal = QStringLiteral("this condition depends on what %1 did first (branch:after-%2); resolve it by hand")
                                           .arg(earlier.api, earlier.api.toLower());
@@ -1852,7 +1852,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             rules::checkAbilityLink(link, playerWasChosen, &face.svars, triggerScope, !targetedIdx.isEmpty());
         if (stoppedAtUnsupported) {
             skippedHasTarget = skippedHasTarget || link.has(QStringLiteral("ValidTgts"));
-            if (link.api != QLatin1String("Cleanup")) {
+            if (link.api != QLatin1String("Cleanup") && link.api != QLatin1String("DamageResolve")) {
                 skippedWarnings.append(describeSkippedLink(link, linkReasons, spellDisplayName));
                 if (!linkReasons.isEmpty()) {
                     gaplog::recordGaps(game, linkReasons, card->getName(), QStringLiteral("SP"), link.api,
@@ -2527,6 +2527,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
         const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
         const bool targeted = link.has(QStringLiteral("ValidTgts"));
+        if (api == QLatin1String("DamageResolve")) {
+            continue; // DAMAGE-MAP: damage was already dealt link by link inside this resolve
+        }
         if (api == QLatin1String("Cleanup")) {
             if (link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
                 remembered.cards.clear();
