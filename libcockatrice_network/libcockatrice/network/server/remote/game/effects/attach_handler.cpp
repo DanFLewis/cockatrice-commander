@@ -5,13 +5,13 @@
 // its target or to the one card `Defined$` names. A host an earlier link of the same resolve puts onto the
 // battlefield (`Defined$ Remembered` after a ChangeZone) is read when the step runs; elsewhere it does nothing.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_keyword_statics.h"
 #include "../server_player.h"
-#include "../defined_resolver.h"
 #include "../server_rules_support.h"
 
 #include "server_response_containers.h"
@@ -216,6 +216,44 @@ QString protectionRefusal(const rules::CardScriptLibrary &library, const Server_
     return {};
 }
 
+/// ATTACH-NONSPELL: the server doesn't check `Mode$ CantAttach` statics ("can't be enchanted", "can't be equipped",
+/// "can be attached only to ..."), so while a face-up permanent or the attacher has one, the attach is done by hand.
+QString cantAttachRefusal(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *attacher)
+{
+    auto hasCantAttach = [&](const Server_Card *card) {
+        const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(library, card);
+        if (!face) {
+            return false;
+        }
+        for (const rules::ScriptAbility &line : face->statics) {
+            if (line.api == QLatin1String("CantAttach") ||
+                line.param(QStringLiteral("Mode")).contains(QLatin1String("CantAttach"))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const Server_Card *rule = hasCantAttach(attacher) ? attacher : nullptr;
+    if (!rule && game) {
+        for (Server_Player *player : serverrules::livePlayers(game)) {
+            for (const Server_Card *card : serverrules::permanentsOf(player)) {
+                if (serverrules::exists(card) && hasCantAttach(card)) {
+                    rule = card;
+                    break;
+                }
+            }
+            if (rule) {
+                break;
+            }
+        }
+    }
+    if (!rule) {
+        return {};
+    }
+    return QStringLiteral("%1 limits what can be attached, which the server doesn't check; attach %2 by hand")
+        .arg(nameOf(rule), nameOf(attacher));
+}
+
 class AttachHandler : public EffectHandler
 {
 public:
@@ -307,6 +345,9 @@ public:
             if (const QString protection = protectionRefusal(*ctx.library, host, card); !protection.isEmpty()) {
                 return protection;
             }
+            if (const QString rule = cantAttachRefusal(ctx.game, *ctx.library, card); !rule.isEmpty()) {
+                return rule;
+            }
             out.effects.append(std::make_shared<EquipEffect>(object.controller, card, host, hostController));
         }
         return {};
@@ -338,6 +379,9 @@ public:
             if (const QString protection = protectionRefusal(*ctx.library, ctx.targetCard, source); !protection.isEmpty()) {
                 return protection;
             }
+            if (const QString rule = cantAttachRefusal(ctx.game, *ctx.library, source); !rule.isEmpty()) {
+                return rule;
+            }
             out.effects.append(std::make_shared<EquipEffect>(ctx.caster, source, ctx.targetCard, ctx.targetController));
             Q_UNUSED(link);
             return {};
@@ -366,6 +410,9 @@ public:
         }
         if (const QString protection = protectionRefusal(*ctx.library, ctx.targetCard, aura); !protection.isEmpty()) {
             return protection;
+        }
+        if (const QString rule = cantAttachRefusal(ctx.game, *ctx.library, aura); !rule.isEmpty()) {
+            return rule;
         }
         out.effects.append(std::make_shared<AttachEffect>(ctx.game, ctx.caster, aura, ctx.targetCard, ctx.targetController));
         out.placesSpell = true;

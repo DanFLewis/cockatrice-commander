@@ -127,13 +127,17 @@ const char *kScripts[][2] = {
                    "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | Produced$ G | Defined$ TriggeredActivator\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bears", "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"brawler", "Name:Goblin Brawler\nManaCost:2 R\nTypes:Creature Goblin Warrior\nPT:2/2\nK:First Strike\n"
+                "S:Mode$ CantAttach | ValidCard$ Card.Equipment | Target$ Card.Self | Description$ CARDNAME can't be "
+                "equipped.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Mithril Coat", "Cloak and Dagger", "Vulshok Battlemaster", "Aura Finesse", "Holy Strength",
-                             "Bonesplitter", "Isamaru, Hound of Konda", "Amphin Cutthroat", "Wild Growth", "Forest"}) {
+                             "Bonesplitter", "Isamaru, Hound of Konda", "Amphin Cutthroat", "Wild Growth", "Forest",
+                             "Goblin Brawler"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -351,6 +355,20 @@ TEST_F(AttachNonSpellTest, MithrilCoatRefusesATargetItsSelectorRules)
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     (void)arrow(players[0], offer, bears); // not legendary
+    EXPECT_NE(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(coat->getParentCard(), nullptr);
+}
+
+TEST_F(AttachNonSpellTest, ACantAttachStaticOnTheBattlefieldLeavesTheAttachToThePlayer)
+{
+    // The server doesn't check `Mode$ CantAttach`, so while one is on the battlefield nothing is attached silently.
+    startGame();
+    put(players[1], "Goblin Brawler", ZoneNames::TABLE);
+    Server_Card *isamaru = put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
+    Server_Card *coat = enter(players[0], "Mithril Coat");
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    (void)arrow(players[0], offer, isamaru);
     EXPECT_NE(resolve(players[0], offer), Response::RespOk);
     EXPECT_EQ(coat->getParentCard(), nullptr);
 }

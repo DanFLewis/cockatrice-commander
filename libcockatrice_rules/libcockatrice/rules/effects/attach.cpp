@@ -6,8 +6,8 @@
 // player hosts stay manual. SorcerySpeed$ and ActivationLimit$ are advisory and never enforced.
 
 #include "../attach_spec.h"
-#include "../effect_registry.h"
 #include "../defined_spec.h"
+#include "../effect_registry.h"
 #include "../target_spec.h"
 
 namespace rules
@@ -43,7 +43,8 @@ QStringList checkAttachStep(const ScriptAbility &ability, bool playerChosen)
         reasons.append(QStringLiteral("targets:none"));
     }
     if (ability.has(QStringLiteral("Object"))) {
-        reasons.append(DefinedSpec::parse(ability.param(QStringLiteral("Object"))).reasons(QStringLiteral("Attach"), true));
+        const DefinedSpec object = DefinedSpec::parse(ability.param(QStringLiteral("Object")));
+        reasons.append(object.reasons(QStringLiteral("Attach"), true));
     }
     reasons.removeDuplicates();
     return reasons;
