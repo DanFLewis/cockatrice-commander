@@ -449,3 +449,5 @@ TEST_F(StationTest, RealSpacecraftStationsWithOneCreature)
     EXPECT_FALSE(giant->getTapped());
     EXPECT_EQ(charge(ship), 0);
 }
+
+} // namespace
