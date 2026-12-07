@@ -99,6 +99,24 @@ std::optional<int> TurnHistory::countCasts(const SpellFilter &filter, int viewer
     return total;
 }
 
+bool TurnHistory::noWarpCast() const
+{
+    if (castsTruncated) {
+        return false;
+    }
+    for (const TurnCast &cast : casts) {
+        if (!cast.spell.card.keywordsKnown) {
+            return false;
+        }
+        for (const QString &keyword : cast.spell.card.keywords) {
+            if (keyword.startsWith(QLatin1String("Warp"))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 std::optional<int> TurnHistory::countSacrifices(const ValidSelector &selector,
                                                 int viewerId,
                                                 SacrificeScope scope) const

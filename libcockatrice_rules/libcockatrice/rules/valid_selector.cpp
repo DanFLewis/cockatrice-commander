@@ -282,6 +282,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "Self",    "tapped",  "untapped", "EquippedBy",
                                         "EnchantedBy", "AttachedBy", "!EquippedBy", "!EnchantedBy", "!AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking",
                                         "nonToken", "!token", "token", "kicked",
+                                        "wasCastFromHand", "wasCastFromYourHand",
+                                        "wasCastFromYourHandByYou",
                                         "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther",
                                         "inZoneStack", "TargetedPlayerCtrl"};
     ValidSelector selector;
@@ -389,6 +391,12 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("kicked")) {
             m = !card.kickedKnown ? Match::Unknown : card.kicked ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("wasCastFromHand")) {
+            m = !card.castFromKnown ? Match::Unknown : card.castFromZone == QLatin1String("hand") ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("wasCastFromYourHand") || prop == QLatin1String("wasCastFromYourHandByYou")) {
+            // A spell comes out of the caster's own hand, so "your hand" and "by you" are the one test: you cast it from hand.
+            m = !card.castFromKnown ? Match::Unknown
+                : card.castFromZone == QLatin1String("hand") && card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("token")) {
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::Yes : Match::No;
         } else if (QString stat, keyword; true) {
