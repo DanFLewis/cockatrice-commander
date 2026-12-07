@@ -145,6 +145,13 @@ struct CardRulesState
     /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
     /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
     QString enteredCastFrom;
+    /// MODES-AT-CAST: the modes (Charm `Choices$` SVar names) the caster chose when casting this spell (CR 601.2b) and
+    /// whether a choice was made (an empty list can be a real "no mode" choice). Fixed while the spell is on the stack;
+    /// the resolver reads them instead of asking. Z: on a move onto a stack from elsewhere and on any move to a zone
+    /// other than the stack; R: no (the chosen-mode text is in the annotation, which is sent, and an unanswered
+    /// prompt is re-sent with the pending prompt); U: yes (the whole rules state is snapshotted).
+    QStringList castModes;
+    bool castModesChosen = false;
     /// ALT-S2, server-only: the permanent came back with Unearth. Z: on any move off the battlefield; R: no; U: yes.
     bool unearthed = false;
     /// X-PAID, server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
@@ -412,6 +419,20 @@ public:
     const QString &getEnteredCastFrom() const
     {
         return rules.enteredCastFrom;
+    }
+    /// MODES-AT-CAST: the modes chosen at cast (valid when getCastModesChosen()).
+    bool getCastModesChosen() const
+    {
+        return rules.castModesChosen;
+    }
+    const QStringList &getCastModes() const
+    {
+        return rules.castModes;
+    }
+    void setCastModes(const QStringList &modes)
+    {
+        rules.castModes = modes;
+        rules.castModesChosen = true;
     }
     int getXPaid() const
     {

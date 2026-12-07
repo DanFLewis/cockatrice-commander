@@ -159,6 +159,7 @@ private:
     /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
     /// offers once the command is finished.
     QList<TriggerEvent> pendingTriggerEvents;
+    QList<QPair<int, int>> pendingCastChoices; ///< (player id, card id) of spells cast by the command being processed
     bool resolveEntered = false;
     /// Per-player spells cast this turn, in cast order, for `ActivatorThisTurnCast$` triggers. Reset in setActivePlayer.
     QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
@@ -445,6 +446,13 @@ public:
     /// ZoneChanged moves of hidden cards and cards without a script stay blank.
     void captureEventCardFacts(TriggerEvent &event) const;
     /// Automated card effects: remembers an event of the command being processed.
+    /// MODES-AT-CAST: a spell was cast (put on a stack from hand or command zone) in the command being processed.
+    void noteCastForChoice(int playerId, int cardId)
+    {
+        pendingCastChoices.append({playerId, cardId});
+    }
+    /// MODES-AT-CAST: asks each spell cast by this command for its cast-time choices; call once the command is done.
+    void openCastChoices(GameEventStorage &ges);
     void noteTriggerEvent(const TriggerEvent &event)
     {
         pendingTriggerEvents.append(event);
