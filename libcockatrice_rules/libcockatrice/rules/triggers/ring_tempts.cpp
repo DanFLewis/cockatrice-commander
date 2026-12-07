@@ -1,7 +1,8 @@
-// Mode$ RingTemptsYou: the Ring tempted a player (CR 701.54) and they chose a creature as their Ring-bearer. The
-// event's subject is the chosen bearer. ValidCard$ is judged against the bearer; ValidPlayer$ (the tempted player) is
-// judged through the bearer's controller, which is the tempted player. When the player controls no creature the Ring
-// still tempts them, but no bearer is chosen and the server offers no trigger for it (that stays manual).
+// Mode$ RingTemptsYou: the Ring tempted a player (CR 701.54). A T: line with ValidCard$ ("whenever you choose a
+// creature as your Ring-bearer") listens for RingTempts, whose subject is the chosen bearer: ValidCard$ is judged
+// against it and ValidPlayer$ through its controller, the tempted player. A line without ValidCard$ ("whenever the Ring
+// tempts you") listens for RingTemptsPlayer, which names only the tempted player, so it triggers even when that player
+// controls no creature and chooses no bearer.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -14,12 +15,15 @@ namespace
 
 void parseRingTempts(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    spec.event = TriggerSpec::Event::RingTempts;
     eventparams::checkParams(trigger, spec, QStringLiteral("RingTemptsYou"),
                              {"ValidCard", "ValidPlayer", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
-    spec.validCard =
-        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    if (valid.isEmpty()) {
+        spec.event = TriggerSpec::Event::RingTemptsPlayer;
+    } else {
+        spec.event = TriggerSpec::Event::RingTempts;
+        spec.validCard = eventparams::cardSelector(valid, spec, QStringLiteral("ValidCard"));
+    }
     if (trigger.has(QStringLiteral("ValidPlayer")) &&
         !eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:RingTemptsYou.ValidPlayer"));
@@ -37,6 +41,12 @@ bool ringTemptsMatches(const TriggerSpec &spec, const TriggerContext &context)
     return spec.validCard.matches(context.facts) == Match::Yes;
 }
 
+bool ringTemptsPlayerMatches(const TriggerSpec &spec, const TriggerContext &context)
+{
+    return spec.player == TriggerSpec::PlayerFilter::Any ||
+           (spec.player == TriggerSpec::PlayerFilter::You) == context.subjectIsController;
+}
+
 } // namespace
 
 void registerRingTemptsTrigger(TriggerModeRegistry &registry)
@@ -50,8 +60,14 @@ void registerRingTemptsTrigger(TriggerModeRegistry &registry)
     rule.event = TriggerSpec::Event::RingTempts;
     rule.matches = ringTemptsMatches;
     rule.subjectIsLive = true;
-    rule.defaultText = QStringLiteral("Whenever the Ring tempts you.");
+    rule.defaultText = QStringLiteral("Whenever you choose a creature as your Ring-bearer.");
     mode.events.append(rule);
+    TriggerEventRule tempted;
+    tempted.event = TriggerSpec::Event::RingTemptsPlayer;
+    tempted.matches = ringTemptsPlayerMatches;
+    tempted.subjectIsPlayer = true;
+    tempted.defaultText = QStringLiteral("Whenever the Ring tempts you.");
+    mode.events.append(tempted);
     registry.add(mode);
 }
 

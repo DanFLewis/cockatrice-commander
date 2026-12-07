@@ -293,6 +293,15 @@ protected:
         return n;
     }
 
+    static int offers(Server_Player *player)
+    {
+        int n = 0;
+        for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
+            n += card->isOfferedTrigger() ? 1 : 0;
+        }
+        return n;
+    }
+
     static Server_Card *topOfStack(Server_Player *player)
     {
         const QList<Server_Card *> cards = player->getZones().value(ZoneNames::STACK)->getCards();
@@ -338,12 +347,17 @@ TEST_F(RingTemptsTest, TriggerLinesParseAsSupported)
     using rules::TriggerSpec;
     for (const char *line :
          {"Mode$ RingTemptsYou | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ T",
-          "Mode$ RingTemptsYou | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ T",
           "Mode$ RingTemptsYou | ValidCard$ Creature.YouCtrl+Other | Execute$ T"}) {
         const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(line));
         EXPECT_TRUE(spec.matches(TriggerSpec::Event::RingTempts))
             << line << " " << spec.unsupported.join(",").toStdString();
+        EXPECT_FALSE(spec.matches(TriggerSpec::Event::RingTemptsPlayer)) << line;
     }
+    // "Whenever the Ring tempts you" names no card: it listens for the player event, which fires with no bearer.
+    const TriggerSpec player = TriggerSpec::parse(
+        ScriptAbility::parse("Mode$ RingTemptsYou | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ T"));
+    EXPECT_TRUE(player.matches(TriggerSpec::Event::RingTemptsPlayer)) << player.unsupported.join(",").toStdString();
+    EXPECT_FALSE(player.matches(TriggerSpec::Event::RingTempts));
 }
 
 TEST_F(RingTemptsTest, ChoosingABearerMakesTheRingAndMarksIt)
@@ -391,6 +405,7 @@ TEST_F(RingTemptsTest, PlayerTriggerFiresForTheTemptedPlayerOnly)
     EXPECT_EQ(levelOf(b), 0);
     ASSERT_NE(topOfStack(a), nullptr);
     EXPECT_TRUE(topOfStack(a)->isOfferedTrigger());
+    EXPECT_EQ(offers(a), 1); // once, though a bearer was chosen too
     EXPECT_EQ(topOfStack(b), nullptr);
 }
 
@@ -464,16 +479,40 @@ TEST_F(RingTemptsTest, BearerLeavingEndsItsBearing)
     EXPECT_EQ(levelOf(a), 1); // the Ring and its level stay
 }
 
-TEST_F(RingTemptsTest, NoCreatureStillRaisesTheLevelButOffersNothing)
+TEST_F(RingTemptsTest, NoCreatureStillTemptsButChoosesNoBearer)
 {
     startGame();
     Server_Player *a = players[0];
     put(a, "Test Watcher", ZoneNames::TABLE);
+    put(a, "Test Player Watcher", ZoneNames::TABLE);
     GameEventStorage ges;
     ASSERT_EQ(castRing(a, ges), Response::RespOk);
     EXPECT_EQ(levelOf(a), 1);
     EXPECT_EQ(bearers(a), 0);
-    EXPECT_EQ(topOfStack(a), nullptr);
+    // CR 701.54: "whenever the Ring tempts you" still triggers; "whenever you choose a Ring-bearer" does not.
+    ASSERT_NE(topOfStack(a), nullptr);
+    EXPECT_EQ(topOfStack(a)->getName(), QStringLiteral("Test Player Watcher"));
+    EXPECT_EQ(offers(a), 1);
+}
+
+TEST_F(RingTemptsTest, GainingControlOfTheBearerEndsItsBearing)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Player *b = players[1];
+    Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(castRing(a, ges), Response::RespOk);
+    ASSERT_TRUE(bear->isRingBearer());
+    CardToMove move;
+    move.set_card_id(bear->getId());
+    GameEventStorage moved;
+    ASSERT_EQ(
+        a->moveCard(moved, a->getZones().value(ZoneNames::TABLE), {&move}, b->getZones().value(ZoneNames::TABLE), 0, 0),
+        Response::RespOk);
+    EXPECT_EQ(bearers(a), 0);
+    ASSERT_EQ(b->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_FALSE(b->getZones().value(ZoneNames::TABLE)->getCards().first()->isRingBearer()); // CR 701.54c
 }
 
 TEST_F(RingTemptsTest, NoCommandZoneIsRefused)
