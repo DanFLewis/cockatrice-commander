@@ -23,6 +23,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -77,9 +78,9 @@ class CopyTokensEffect : public PlannedEffect
 {
 public:
     CopyTokensEffect(Server_Player *_caster, QString _name, QString _providerId, QString _color, QString _pt,
-                     int _amount, bool _tapped)
+                     int _amount, bool _tapped, int _row)
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)), color(std::move(_color)),
-          pt(std::move(_pt)), amount(_amount), tapped(_tapped)
+          pt(std::move(_pt)), amount(_amount), tapped(_tapped), row(_row)
     {
     }
 
@@ -90,8 +91,8 @@ public:
         undoStep.kind = ResolveUndoStep::CreateTokens;
         undoStep.playerId = caster->getPlayerId();
         for (int i = 0; i < amount; ++i) {
-            const int x = qMax(0, table->getFreeGridColumn(-1, 0, name, false));
-            Server_Card *token = caster->createTokenCard(table, {name, providerId}, x, 0, QString(), true, ges, false,
+            const int x = qMax(0, table->getFreeGridColumn(-1, row, name, false));
+            Server_Card *token = caster->createTokenCard(table, {name, providerId}, x, row, QString(), true, ges, false,
                                                          color, pt);
             token->setCopyOf(name);
             if (tapped) {
@@ -110,6 +111,7 @@ private:
     QString pt;
     int amount;
     bool tapped;
+    int row; ///< battlefield grid row of the copied card's types
 };
 
 class CloneEffect : public PlannedEffect
@@ -238,7 +240,8 @@ public:
             int t = 0;
             const QString pt = face && rules::parsePT(face->pt, p, t) ? face->pt : QString();
             out.effects.append(std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), copied->getProviderId(),
-                                                                  copied->getColor(), pt, numCopies, spec.tapped));
+                                                                  copied->getColor(), pt, numCopies, spec.tapped,
+                                                                  rules::tableGridRow(serverrules::factsOf(*ctx.library, copied, true).types)));
             return {};
         }
 

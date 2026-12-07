@@ -24,6 +24,7 @@
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
 #include "server_rules_support.h"
+#include <libcockatrice/rules/token_effect.h>
 #include "server_response_containers.h"
 
 #include <QList>
@@ -311,6 +312,27 @@ static bool shouldBeFromTheBottom(const Server_CardZone *startZone, const std::s
  * A card attached to a host on the table must move together with that host, and a card that
  * itself has attachments must not be stacked onto another card.
  */
+/// The grid row an automated move (y == kAutoTableRow) puts @p card in on the battlefield: by its types, the way the
+/// client does for a card it plays. A y the caller chose is kept.
+static int resolveTableRow(Server_Game *game, const Server_Card *card, const Server_CardZone *targetZone, int yCoord)
+{
+    if (yCoord != kAutoTableRow) {
+        return yCoord;
+    }
+    if (!targetZone->hasCoords()) {
+        return 0;
+    }
+    const rules::CardScriptLibrary *library =
+        game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+    if (library) {
+        const rules::CardFacts facts = serverrules::factsOf(*library, card, true);
+        if (facts.typesKnown || !facts.types.isEmpty()) {
+            return rules::tableGridRow(facts.types);
+        }
+    }
+    return card->getPT().isEmpty() ? 1 : 0;
+}
+
 static bool violatesAttachmentRules(const Server_Card *card, const Server_CardZone *targetZone, int xCoord, int yCoord)
 {
     // do not allow attached cards to move around on the table
@@ -415,7 +437,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
             return Response::RespNameNotFound;
         }
 
-        if (violatesAttachmentRules(card, targetzone, xCoord, yCoord)) {
+        if (violatesAttachmentRules(card, targetzone, xCoord, resolveTableRow(game, card, targetzone, yCoord))) {
             continue;
         }
         // An ability on the stack is never a permanent: it stays put (resolve it, or move it away to decline). A
@@ -499,6 +521,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
 {
     Server_Card *card = cardStruct.card;
     int originalPosition = cardStruct.position;
+    yCoord = resolveTableRow(game, card, targetzone, yCoord);
 
     // Automated card effects: a permanent going from a battlefield to any other zone leaves it (to a graveyard it
     // dies); the trigger's own Destination$ picks which. Noted before the card is removed, while it is still what it
