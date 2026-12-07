@@ -64,4 +64,4 @@ set(ORACLE_LIBS)
 
 include_directories(${${COCKATRICE_QT_VERSION_NAME}Core_INCLUDE_DIRS})
 
-target_precompile_headers(libcockatrice_utility PRIVATE "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h")
+target_precompile_headers(libcockatrice_utility REUSE_FROM cockatrice_pch_qtcore)

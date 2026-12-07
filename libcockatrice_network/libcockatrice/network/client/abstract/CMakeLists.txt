@@ -14,4 +14,4 @@ target_link_libraries(
          libcockatrice_network_server_remote libcockatrice_utility
 )
 
-target_precompile_headers(libcockatrice_network_client_abstract PRIVATE "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h")
+target_precompile_headers(libcockatrice_network_client_abstract REUSE_FROM cockatrice_pch_qtcore)
