@@ -30,6 +30,9 @@
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -673,4 +676,39 @@ ManaCost:G
 Types:Instant
 A:SP$ Pump | ValidTgts$ Creature | KW$ HIDDEN CARDNAME can't block.
 ").isEmpty());
+}
+
+TEST_F(EotBuffsTest, RealCantBlockRefusesTheBlockerAndUndoAllowsItAgain)
+{
+    if (!realCards) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage cast1;
+    ASSERT_EQ(cast(players[0], "Demonic Dread", bear, cast1), Response::RespOk);
+    ASSERT_TRUE(resolved(cast1));
+    game->setActivePhase(5);
+    Command_DeclareAttacker attackCmd;
+    attackCmd.set_card_id(ogre->getId());
+    attackCmd.set_defender_player_id(1);
+    attackCmd.set_defender_card_id(-1);
+    GameEventStorage attackGes;
+    ASSERT_EQ(players[0]->cmdDeclareAttacker(attackCmd, rc, attackGes), Response::RespOk);
+    Command_ConfirmCombat confirm;
+    confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+    GameEventStorage confirmGes;
+    ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, confirmGes), Response::RespOk);
+    game->setActivePhase(6);
+    Command_DeclareBlocker block;
+    block.set_card_id(bear->getId());
+    block.set_attacker_player_id(0);
+    block.set_attacker_card_id(ogre->getId());
+    GameEventStorage refused;
+    EXPECT_NE(players[1]->cmdDeclareBlocker(block, rc, refused), Response::RespOk) << "can't block this turn";
+    GameEventStorage undoGes;
+    ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
+    GameEventStorage allowed;
+    EXPECT_EQ(players[1]->cmdDeclareBlocker(block, rc, allowed), Response::RespOk);
 }
