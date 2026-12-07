@@ -517,3 +517,5 @@ TEST_F(CrewTest, RealSmugglersCopterCrewsWithOnePower)
     EXPECT_FALSE(bear->getTapped());
     EXPECT_FALSE(animated(copter));
 }
+
+} // namespace
