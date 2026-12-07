@@ -80,6 +80,10 @@ ScriptAbility effectTriggerLine(const QString &svarValue)
             if (pair.first == QLatin1String("Phase") && value.trimmed() == QLatin1String("End Of Turn")) {
                 value = QStringLiteral("End of Turn");
             }
+            // DELAYED-TRIGGER: the cards the delayed trigger carries are what `IsRemembered` means for its watcher.
+            if (pair.first == QLatin1String("ValidCard")) {
+                value.replace(QLatin1String("IsTriggerRemembered"), QLatin1String("IsRemembered"));
+            }
             trigger.params.append({pair.first, value});
         }
         return trigger;
@@ -110,8 +114,20 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QM
             r << QStringLiteral("delayed:ability-line");
         }
     }
-    static const QSet<QString> known = {"Mode", "Phase", "ValidPlayer", "Execute", "ThisTurn", "NextTurn", "RememberObjects",
-                                        "ConditionDefined", "ConditionPresent", "SubAbility", "TriggerDescription"};
+    static const QSet<QString> known = {"Mode",
+                                        "Phase",
+                                        "ValidPlayer",
+                                        "Execute",
+                                        "ThisTurn",
+                                        "NextTurn",
+                                        "RememberObjects",
+                                        "ConditionDefined",
+                                        "ConditionPresent",
+                                        "SubAbility",
+                                        "TriggerDescription",
+                                        "Origin",
+                                        "Destination",
+                                        "ValidCard"};
     for (const auto &pair : link.params) {
         if (!isIgnoredParam(pair.first) && !known.contains(pair.first)) {
             r << QStringLiteral("param:DelayedTrigger.") + pair.first;
@@ -120,9 +136,20 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QM
     const QString mode = link.param(QStringLiteral("Mode")).trimmed();
     if (mode.isEmpty()) {
         r << QStringLiteral("param:DelayedTrigger.Mode:missing");
+    } else if (mode == QLatin1String("ChangesZone")) {
+        // DELAYED-TRIGGER: "when that creature dies / leaves the battlefield this turn". Only the cards the link
+        // remembers can set it off, and only as they leave the battlefield they were remembered on.
+        if (!link.has(QStringLiteral("RememberObjects")) ||
+            !link.param(QStringLiteral("ValidCard")).trimmed().startsWith(QLatin1String("Card.IsTriggerRemembered"))) {
+            r << QStringLiteral("delayed:ChangesZone.ValidCard");
+        }
+        if (link.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield")) {
+            r << QStringLiteral("delayed:ChangesZone.Origin");
+        }
     } else if (mode != QLatin1String("Phase")) {
         r << QStringLiteral("delayed:mode.") + mode;
     }
+    const bool runsTrigger = mode == QLatin1String("Phase") || mode == QLatin1String("ChangesZone");
     auto isTrueParam = [&](const char *key) { return link.param(QString::fromLatin1(key)).trimmed() == QLatin1String("True"); };
     spec.thisTurn = isTrueParam("ThisTurn");
     spec.nextTurn = isTrueParam("NextTurn");
@@ -142,9 +169,9 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QM
         }
         spec.onlyIfRemembered = true;
     }
-    if (mode == QLatin1String("Phase") && link.param(QStringLiteral("Execute")).trimmed().isEmpty()) {
+    if (runsTrigger && link.param(QStringLiteral("Execute")).trimmed().isEmpty()) {
         r << QStringLiteral("param:DelayedTrigger.Execute:missing");
-    } else if (mode == QLatin1String("Phase")) {
+    } else if (runsTrigger) {
         CardFace scratch; // checkChain reads only the SVars of the face the trigger came from
         scratch.svars = svars;
         const ScriptAbility trigger = effectTriggerLine(QStringLiteral("DB$ DelayedTrigger | ") +
