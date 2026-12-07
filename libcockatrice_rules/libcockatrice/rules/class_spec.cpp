@@ -1,0 +1,162 @@
+#include "class_spec.h"
+
+#include <QList>
+
+namespace rules
+{
+
+namespace
+{
+
+struct ClassLevel
+{
+    int level = 0;
+    QString cost;
+    QStringList triggers; ///< SVar names
+    QStringList statics;  ///< SVar names
+};
+
+/// Splits `K:Class:2:BG:AddTrigger$ X | AddStaticAbility$ Y` (the part after `K:`). False when it isn't that shape.
+bool parseLine(const QString &line, ClassLevel &out, QStringList &reasons)
+{
+    const QStringList head = line.split(QLatin1Char(':'));
+    if (head.size() < 4 || head[0].trimmed() != QLatin1String("Class")) {
+        reasons.append(QStringLiteral("keyword:Class.shape"));
+        return false;
+    }
+    bool ok = false;
+    out.level = head[1].trimmed().toInt(&ok);
+    out.cost = head[2].trimmed();
+    if (!ok || out.level < 2 || out.cost.isEmpty()) {
+        reasons.append(QStringLiteral("keyword:Class.shape"));
+        return false;
+    }
+    const QString rest = head.mid(3).join(QLatin1Char(':'));
+    for (const QString &part : rest.split(QLatin1Char('|'))) {
+        const QString piece = part.trimmed();
+        const qsizetype dollar = piece.indexOf(QLatin1Char('$'));
+        if (dollar <= 0) {
+            reasons.append(QStringLiteral("keyword:Class.shape"));
+            return false;
+        }
+        const QString key = piece.left(dollar).trimmed();
+        const QString value = piece.mid(dollar + 1).trimmed();
+        if (key == QLatin1String("AddTrigger")) {
+            out.triggers.append(value);
+        } else if (key == QLatin1String("AddStaticAbility")) {
+            out.statics.append(value);
+        } else {
+            reasons.append(QStringLiteral("keyword:Class.") + (key == QLatin1String("AddReplacementEffect")
+                                                                     ? QStringLiteral("replacement")
+                                                                     : QStringLiteral("param")));
+            return false;
+        }
+    }
+    return true;
+}
+
+bool hasGate(const ScriptAbility &line)
+{
+    for (const char *key : {"IsPresent", "CheckSVar", "Condition", "PresentCompare"}) {
+        if (line.has(QString::fromLatin1(key))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QList<ClassLevel> analyse(const CardFace &face, QStringList &reasons)
+{
+    QList<ClassLevel> levels;
+    for (const QString &keyword : face.keywords) {
+        if (!keyword.trimmed().startsWith(QLatin1String("Class:"))) {
+            continue;
+        }
+        ClassLevel level;
+        if (!parseLine(keyword.trimmed(), level, reasons)) {
+            continue;
+        }
+        levels.append(level);
+    }
+    int expected = 2;
+    for (const ClassLevel &level : std::as_const(levels)) {
+        if (level.level != expected) {
+            reasons.append(QStringLiteral("keyword:Class.levels"));
+            break;
+        }
+        ++expected;
+        for (const QString &name : level.triggers) {
+            const ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
+            if (!line.isValid() || line.kind != QLatin1String("Mode")) {
+                reasons.append(QStringLiteral("keyword:Class.svar-missing"));
+            } else if (line.api == QLatin1String("ClassLevelGained")) {
+                reasons.append(QStringLiteral("keyword:Class.level-trigger"));
+            } else if (hasGate(line)) {
+                reasons.append(QStringLiteral("keyword:Class.gated"));
+            }
+        }
+        for (const QString &name : level.statics) {
+            const ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
+            if (!line.isValid() || line.kind != QLatin1String("Mode")) {
+                reasons.append(QStringLiteral("keyword:Class.svar-missing"));
+            } else if (hasGate(line)) {
+                reasons.append(QStringLiteral("keyword:Class.gated"));
+            }
+        }
+    }
+    reasons.removeDuplicates();
+    return levels;
+}
+
+} // namespace
+
+QString ClassSpec::levelCounter()
+{
+    return QStringLiteral("LEVEL");
+}
+
+bool ClassSpec::present(const CardFace &face)
+{
+    for (const QString &keyword : face.keywords) {
+        if (keyword.trimmed().startsWith(QLatin1String("Class:"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QStringList ClassSpec::problems(const CardFace &face)
+{
+    QStringList reasons;
+    analyse(face, reasons);
+    return reasons;
+}
+
+void ClassSpec::synthesize(CardFace &face)
+{
+    if (!present(face)) {
+        return;
+    }
+    QStringList reasons;
+    const QList<ClassLevel> levels = analyse(face, reasons);
+    if (!reasons.isEmpty() || levels.isEmpty()) {
+        return;
+    }
+    for (const ClassLevel &level : levels) {
+        face.abilities.append(ScriptAbility::parse(
+            QStringLiteral("AB$ PutCounter | Cost$ %1 | Defined$ Self | CounterType$ %2 | CounterNum$ 1 | "
+                           "SorcerySpeed$ True | IsPresent$ Card.Self+counters_EQ%3_%2 | SpellDescription$ Level %4")
+                .arg(level.cost, levelCounter())
+                .arg(level.level - 2)
+                .arg(level.level)));
+        const QString gate = QStringLiteral(" | IsPresent$ Card.Self+counters_GE%1_%2").arg(level.level - 1).arg(levelCounter());
+        for (const QString &name : level.triggers) {
+            face.triggers.append(ScriptAbility::parse(face.svars.value(name) + gate));
+        }
+        for (const QString &name : level.statics) {
+            face.statics.append(ScriptAbility::parse(face.svars.value(name) + gate));
+        }
+    }
+}
+
+} // namespace rules
