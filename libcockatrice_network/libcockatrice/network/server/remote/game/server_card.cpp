@@ -93,6 +93,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     imprintedCards.clear();
     summoningSick = false;
     hasteReported = false;
+    doesntUntapOnce = false;
     damage = 0;
     activeFace.clear();
     copyOf.clear();
@@ -320,6 +321,7 @@ QString Server_Card::setAttribute(CardAttribute attribute, const QString &avalue
             break;
         case AttrDoesntUntap:
             setDoesntUntap(avalue == "1");
+            setDoesntUntapOnce(false); // a hand-made toggle, either way, is not the one-shot Pump mark
             break;
         case AttrDamage: {
             bool ok = false;

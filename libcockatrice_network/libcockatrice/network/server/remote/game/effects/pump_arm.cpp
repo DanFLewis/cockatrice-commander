@@ -15,6 +15,7 @@
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 
 using effecthandlers::findLivePlayer;
@@ -79,6 +80,9 @@ QString planPumpArm(PlanArmContext &arm,
             QStringLiteral("this spell has no power or toughness amount the server can work out; resolve it by hand"));
     }
     proto.addKeywords = rules::pumpKeywords(link.param(QStringLiteral("KW")));
+    // PUMP-HIDDEN-KW: "doesn't untap during its controller's next untap step" is a mark on the card, not a buff.
+    const bool noUntap = proto.addKeywords.removeAll(QString::fromLatin1(rules::kPumpNoUntap)) > 0;
+    const bool hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty();
     proto.sourceName = nameOf(card);
     {
         // DURATIONS-PUMP: `Duration$ Permanent` is never undone; `UntilYourNextTurn` lapses when the
@@ -94,6 +98,14 @@ QString planPumpArm(PlanArmContext &arm,
         }
     }
     Step step{Step::Pump, {}, 0};
+    auto addSubject = [&]() {
+        if (hasBuff) {
+            step.buffs.append(proto);
+        }
+        if (noUntap) {
+            step.noUntap.append({proto.targetPlayerId, proto.targetCardId});
+        }
+    };
     if (api == QLatin1String("Pump") && !targeted) {
         // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped, Remembered, Valid ...).
         QList<EffectTarget> subjects;
@@ -112,7 +124,7 @@ QString planPumpArm(PlanArmContext &arm,
         for (const EffectTarget &each : subjects) {
             proto.targetPlayerId = each.controller->getPlayerId();
             proto.targetCardId = each.card->getId();
-            step.buffs.append(proto);
+            addSubject();
         }
     } else if (api == QLatin1String("Pump")) {
         if (!target.card || !target.controller) {
@@ -124,7 +136,7 @@ QString planPumpArm(PlanArmContext &arm,
             }
             proto.targetPlayerId = each.controller->getPlayerId();
             proto.targetCardId = each.card->getId();
-            step.buffs.append(proto);
+            addSubject();
         }
     } else {
         const QString valid = link.param(QStringLiteral("ValidCards"));
@@ -142,12 +154,12 @@ QString planPumpArm(PlanArmContext &arm,
                 if (m == rules::Match::Yes) {
                     proto.targetPlayerId = p->getPlayerId();
                     proto.targetCardId = permanent->getId();
-                    step.buffs.append(proto);
+                    addSubject();
                 }
             }
         }
     }
-    if (proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty()) {
+    if (!step.buffs.isEmpty() || !step.noUntap.isEmpty()) {
         steps.append(step);
         ++supportedEffects;
     }
@@ -155,7 +167,7 @@ QString planPumpArm(PlanArmContext &arm,
     return {};
 }
 
-void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps)
+void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps, GameEventStorage &ges)
 {
         if (!step.buffs.isEmpty()) {
             game->addEotBuffs(step.buffs);
@@ -164,11 +176,44 @@ void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep>
             undoStep.addedBuffs = step.buffs;
             recordSteps.append(undoStep);
         }
+        // PUMP-HIDDEN-KW: mark the permanents that skip their controller's next untap step; undo puts back what each had.
+        for (const auto &[playerId, cardId] : step.noUntap) {
+            Server_Player *owner = findLivePlayer(game, playerId);
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *card = table ? table->getCard(cardId) : nullptr;
+            if (!card) {
+                continue;
+            }
+            ResolveUndoStep undoStep;
+            undoStep.kind = ResolveUndoStep::EotBuff;
+            undoStep.playerId = playerId;
+            undoStep.cardId = cardId;
+            undoStep.data.insert(QStringLiteral("hadDoesntUntap"), card->getDoesntUntap());
+            undoStep.data.insert(QStringLiteral("hadDoesntUntapOnce"), card->getDoesntUntapOnce());
+            recordSteps.append(undoStep);
+            if (!card->getDoesntUntap()) {
+                owner->setCardAttrHelper(ges, playerId, ZoneNames::TABLE, cardId, AttrDoesntUntap, QStringLiteral("1"));
+                card->setDoesntUntapOnce(true); // after the attribute: a hand-made toggle clears it
+            }
+        }
 }
 
-void undoPumpStep(Server_Game *game, const ResolveUndoStep &step)
+void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
 {
     game->removeEotBuffs(step.addedBuffs);
+    if (step.data.contains(QStringLiteral("hadDoesntUntap"))) {
+        Server_Player *owner = findLivePlayer(game, step.playerId);
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *card = table ? table->getCard(step.cardId) : nullptr;
+        if (card) {
+            const bool had = step.data.value(QStringLiteral("hadDoesntUntap")).toBool();
+            if (card->getDoesntUntap() != had) {
+                owner->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrDoesntUntap,
+                                         had ? QStringLiteral("1") : QStringLiteral("0"));
+            }
+            card->setDoesntUntapOnce(step.data.value(QStringLiteral("hadDoesntUntapOnce")).toBool());
+        }
+    }
 }
 
 } // namespace resolvearms

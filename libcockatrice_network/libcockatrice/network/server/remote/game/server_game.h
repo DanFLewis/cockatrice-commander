@@ -684,6 +684,8 @@ public:
     /// is what combat math should merge into the card's own keywords.
     void eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const;
     QStringList eotKeywordsOf(int playerId, int cardId) const;
+    /// PUMP-HIDDEN-KW: how many "power and toughness switched" buffs sit on the permanent (odd: switched, layer 7d).
+    int eotPtSwitchesOf(int playerId, int cardId) const;
     /// ANIM-S1b: the base power and toughness the latest Animate buff on the card sets; false when none does.
     bool eotSetPtOf(int playerId, int cardId, int &power, int &toughness) const;
     /// ANIM-S1b: the types Animate buffs add to the card.
