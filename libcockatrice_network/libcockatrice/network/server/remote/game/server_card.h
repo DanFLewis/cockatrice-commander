@@ -199,6 +199,10 @@ struct CardRulesState
     /// attribute (the mark is on the card, this only says it is one-shot); U: yes (restore() with the snapshot; the
     /// Pump step's own undo puts the attribute back).
     bool doesntUntapOnce = false;
+    /// OPT-ATTACK-COST: the permanent was exerted (an OptionalAttackCost offer was resolved) and has not yet skipped its
+    /// controller's next untap step; that step clears it. Z: any reset and any move off the battlefield; R: exerted;
+    /// U: yes.
+    bool exerted = false;
     /// TRIGGERED-CARD-DEFINED: how many times this object changed zone (rule 400.7: each move makes a new object). An
     /// event record remembers the count to tell whether the card it names is still the same object. Z: counts the
     /// move, never cleared; R: no (server-only); U: yes (restore() brings the count back with the zone).
@@ -370,6 +374,14 @@ public:
     bool getPhasedOut() const
     {
         return rules.phasedOut;
+    }
+    bool getExerted() const
+    {
+        return rules.exerted;
+    }
+    void setExerted(bool value)
+    {
+        rules.exerted = value;
     }
     /// PHASING: phased out because the permanent it is attached to did; it phases in with that permanent only.
     bool getPhasedOutIndirectly() const

@@ -60,6 +60,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeCopySpellHandler());
     add(effecthandlers::makeChangeTargetsHandler());
     add(effecthandlers::makeImmediateTriggerHandler());
+    add(effecthandlers::makeAttackExertHandler());
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
     add(effecthandlers::makeLifeEndHandler());

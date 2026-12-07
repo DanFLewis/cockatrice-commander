@@ -824,6 +824,7 @@ static void offerAttackTriggers(Server_Game *game,
     }
     QList<QPair<int, int>> created;
     offerTriggers(game, events, ges, &created);
+    offerAttackCosts(game, events, ges, &created); // OPT-ATTACK-COST: the optional exert, offered with the attack triggers
     state.setAttackOffers(created);
 }
 

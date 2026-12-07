@@ -40,6 +40,7 @@ EffectRegistry::EffectRegistry()
     registerCopySpellChecks(*this);
     registerChangeTargetsChecks(*this);
     registerImmediateTriggerChecks(*this);
+    registerAttackExertChecks(*this);
     registerPlayChecks(*this);
     registerRepeatEachChecks(*this);
     registerBranchChecks(*this);
