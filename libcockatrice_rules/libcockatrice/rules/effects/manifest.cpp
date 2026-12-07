@@ -33,7 +33,8 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen)
 
 void registerManifestChecks(EffectRegistry &registry)
 {
-    for (const QString &api : {QStringLiteral("Manifest"), QStringLiteral("ManifestDread"), QStringLiteral("Incubate")}) {
+    for (const QString &api :
+         {QStringLiteral("Manifest"), QStringLiteral("ManifestDread"), QStringLiteral("Incubate")}) {
         EffectCheck check;
         check.check = checkAmountOnly;
         check.changesBoard = true;

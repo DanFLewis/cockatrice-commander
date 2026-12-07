@@ -11,15 +11,15 @@
 // Incubate N (CR 701.53a): an Incubator token (`incubator_c_0_0_a_phyrexian`) with N +1/+1 counters. Undo removes the
 // token through the ordinary CreateTokens step; its counters go with it.
 
+#include "../../server_response_containers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
-#include "token_replace.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
-#include "../../server_response_containers.h"
+#include "token_replace.h"
 
 #include <QVariant>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -101,7 +101,8 @@ class ManifestEffect : public PlannedEffect
 {
 public:
     ManifestEffect(Server_Player *_player, QList<int> _looked, QList<int> _manifested, QList<int> _graveyard)
-        : player(_player), looked(std::move(_looked)), manifested(std::move(_manifested)), graveyard(std::move(_graveyard))
+        : player(_player), looked(std::move(_looked)), manifested(std::move(_manifested)),
+          graveyard(std::move(_graveyard))
     {
     }
 
@@ -162,8 +163,8 @@ public:
             return;
         }
         const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
-        Server_Card *token = caster->createTokenCard(table, {look.name, QString()}, x, look.row, look.annotation, true, ges,
-                                                     false, look.color, look.pt);
+        Server_Card *token = caster->createTokenCard(table, {look.name, QString()}, x, look.row, look.annotation, true,
+                                                     ges, false, look.color, look.pt);
         token->setTokenScript(kIncubatorScript);
         ResolveUndoStep tokenStep;
         tokenStep.kind = ResolveUndoStep::CreateTokens;
@@ -229,7 +230,8 @@ public:
             prompt.responderId = ctx.caster->getPlayerId();
             prompt.min = 1;
             prompt.max = 1;
-            prompt.text = QStringLiteral("Manifest dread: choose the card to manifest; the other goes to your graveyard");
+            prompt.text =
+                QStringLiteral("Manifest dread: choose the card to manifest; the other goes to your graveyard");
             for (int i = 0; i < top.size(); ++i) {
                 PromptOption o;
                 o.key = QString::number(top[i]->getId());
@@ -327,14 +329,14 @@ public:
         }
         int replaced = 1;
         QString why;
-        if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, ctx.caster,
-                                               effectsupport::plannedTokenFacts(*ctx.library, kIncubatorScript, true,
-                                                                                false),
-                                               1, &replaced, &why)) {
+        if (!effectsupport::replacedTokenCount(
+                *ctx.library, ctx.players, ctx.caster,
+                effectsupport::plannedTokenFacts(*ctx.library, kIncubatorScript, true, false), 1, &replaced, &why)) {
             return why;
         }
         if (replaced != 1) {
-            return QStringLiteral("a replacement effect changes how many Incubator tokens are created; incubate by hand");
+            return QStringLiteral(
+                "a replacement effect changes how many Incubator tokens are created; incubate by hand");
         }
         if (ctx.tokensPlanned) {
             *ctx.tokensPlanned = tokenPlan.total;

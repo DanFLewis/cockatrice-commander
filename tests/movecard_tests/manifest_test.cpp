@@ -16,17 +16,17 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <iostream>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -93,9 +93,10 @@ const char *kScripts[][2] = {
     {"dread", "Name:Test Dread\nManaCost:2 U\nTypes:Sorcery\nA:SP$ ManifestDread\n"},
     {"incubate", "Name:Test Incubate\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Incubate | Amount$ 3\n"},
     // Its front face would draw a card on entering: a face-down entry must not trigger it.
-    {"herald", "Name:Test Herald\nManaCost:1 G\nTypes:Creature Elf\nPT:3/3\n"
-               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
-               "TriggerDescription$ When CARDNAME enters, draw a card.\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
+    {"herald",
+     "Name:Test Herald\nManaCost:1 G\nTypes:Creature Elf\nPT:3/3\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
+     "TriggerDescription$ When CARDNAME enters, draw a card.\nSVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
@@ -231,8 +232,8 @@ Oracle:
         return player->getCounters().last();
     }
 
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -271,8 +272,6 @@ Oracle:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 };
-
-
 
 int plus(Server_Card *c)
 {
@@ -315,7 +314,8 @@ TEST_F(ManifestTest, SupportChecks)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Amount$ X")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Manifest | Defined$ Remembered")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | RememberManifested$ True")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | DefinedPlayer$ TargetedController")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ ManifestDread | DefinedPlayer$ TargetedController")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Incubate | Amount$ 2 | Times$ 2")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Manifest")), nullptr);
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("ManifestDread")), nullptr);
@@ -354,7 +354,8 @@ TEST_F(ManifestTest, DreadManifestsThePickAndBinsTheOtherAndUndoes)
         CardToMove move;
         move.set_card_id(incubate->getId());
         GameEventStorage g;
-        ASSERT_EQ(players[0]->moveCard(g, players[0]->getZones().value(ZoneNames::HAND), {&move}, deck, 0, 0), Response::RespOk);
+        ASSERT_EQ(players[0]->moveCard(g, players[0]->getZones().value(ZoneNames::HAND), {&move}, deck, 0, 0),
+                  Response::RespOk);
     }
     ASSERT_EQ(topNames(players[0], 2), (QStringList{"Test Incubate", "Test Herald"}));
     const int library = sizeOf(players[0], ZoneNames::DECK);
