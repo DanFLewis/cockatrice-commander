@@ -33,6 +33,7 @@
 #include "server_response_containers.h"
 #include "server_rules_support.h"
 #include "server_mutators.h"
+#include "server_unless_cost.h"
 
 #include <QHash>
 #include <QMap>
@@ -174,7 +175,7 @@ bool unlessOwed(const rules::UnlessSpec &unless, const QString &literalText, con
     }
     if (!unless.variable) {
         cost = unless.cost;
-        text = literalText;
+        text = unless.hasPart ? unless.partText() : literalText;
         return true;
     }
     int amount = 0;
@@ -1114,7 +1115,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
             rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(wardCost)));
-        if (!wardSpec.isSupported()) {
+        if (!wardSpec.isSupported() || !wardSpec.manaOnly()) {
             return QStringLiteral("Ward %1 is not a mana cost the server pays; the controller of %2 pays it or %2 is "
                                   "countered by hand")
                 .arg(wardCost, nameOf(warded));
@@ -1955,6 +1956,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                     {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
                     if (owedFree) {
                         keys = QStringList{QStringLiteral("pay")}; // nothing is owed: no question, the payer has paid
+                    } else if (!unlessPartPayable(unless, library, payer, caster, sourcePermanent)) {
+                        keys = QStringList{QStringLiteral("decline")}; // UNLESS-COSTS: they can't pay; nothing asked
                     } else if (!ask(spec, keys)) {
                         return;
                     }
@@ -1972,6 +1975,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             unlessPayments.append({payer, spend});
                         }
                     }
+                }
+                if (paid && unless.hasPart) {
+                    chain.append(unless.paymentLink()); // UNLESS-COSTS: paid through its own effect link, first
                 }
                 run = unless.switched ? paid : !paid;
                 if (!run) {

@@ -1,0 +1,57 @@
+#ifndef COCKATRICE_SERVER_UNLESS_COST_H
+#define COCKATRICE_SERVER_UNLESS_COST_H
+
+#include "server_card.h"
+#include "server_cardzone.h"
+#include "server_player.h"
+#include "server_rules_support.h"
+
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/unless_spec.h>
+#include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/zone_names.h>
+
+/**
+ * UNLESS-COSTS: whether @p payer can pay the non-mana part of @p unless now (rule 118.3: a player can't pay a cost
+ * without the resources). PayLife needs a life total at least the amount (rule 119.4); Discard and Sac need that many
+ * matching cards in hand or on the battlefield (a card the server can't judge counts, and the Discard or Sacrifice
+ * link then refuses with its own reason); DamageYou can always be paid. A mana-only cost is always payable here: its
+ * mana is planned as before. When this is false the resolver asks nothing and the payer has declined.
+ */
+inline bool unlessPartPayable(const rules::UnlessSpec &unless,
+                              const rules::CardScriptLibrary &library,
+                              const Server_Player *payer,
+                              const Server_Player *caster,
+                              const Server_Card *sourcePermanent)
+{
+    if (!unless.hasPart) {
+        return true;
+    }
+    const rules::CostPart &part = unless.part;
+    if (part.kind == QLatin1String("PayLife")) {
+        return payer->hasLifeCounter() && payer->getLifeTotal() >= part.amount;
+    }
+    if (part.kind == QLatin1String("DamageYou")) {
+        return true;
+    }
+    const bool discard = part.kind == QLatin1String("Discard");
+    const Server_CardZone *zone = payer->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE, nullptr);
+    if (!zone) {
+        return false;
+    }
+    const bool anyCard =
+        discard && (part.selector == QLatin1String("Hand") || part.selector == QLatin1String("Random"));
+    if (anyCard) {
+        return !zone->getCards().isEmpty();
+    }
+    const rules::ValidSelector selector = rules::ValidSelector::parse(part.selector);
+    int matching = 0;
+    for (const Server_Card *card : zone->getCards()) {
+        const rules::Match m = selector.matches(serverrules::factsOf(library, card, payer == caster,
+                                                                     sourcePermanent && card == sourcePermanent));
+        matching += m != rules::Match::No ? 1 : 0;
+    }
+    return matching >= part.amount;
+}
+
+#endif
