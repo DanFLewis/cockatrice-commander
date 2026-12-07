@@ -1105,6 +1105,16 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         creaturedamage::undoLeaveStep(game, record.leftStep, ges);
         game->restoreTurnHistory(record.turnHistoryBefore, record.turnHistoryEpoch);
     }
+    if (record.kind == ManaRecord::PayCost && record.crewRecorded) {
+        // KW-CREW-COST: the activation is undone as a whole: the crew was untapped above, the ability leaves the stack.
+        Server_CardZone *crewStack = player->getZones().value(ZoneNames::STACK, nullptr);
+        Server_CardZone *crewGrave = player->getZones().value(ZoneNames::GRAVE, nullptr);
+        if (crewStack && crewGrave && crewStack->getCard(record.cardId)) {
+            CardToMove gone;
+            gone.set_card_id(record.cardId);
+            mutators::moveCard(player, ges, crewStack, {&gone}, crewGrave, 0, 0);
+        }
+    }
     if (record.kind == ManaRecord::PayCost) {
         // ALT-COST-PICK: what the alternative cost moved goes back, newest first.
         if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(record.altLifePlayer, nullptr))) {

@@ -1291,6 +1291,15 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     }
 
     if (const PendingResolve *pending = game->getPendingResolve()) {
+        if (pending->crewNeeded >= 0) {
+            // KW-CREW-COST: a Crew ability whose cost is not paid yet is not on the stack to resolve; answer or cancel it.
+            Event_GameLogNotice event;
+            event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
+            event.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+            event.set_reason("choose the crew for the Crew cost first (or cancel the activation)");
+            ges.enqueueGameEvent(event, playerId);
+            return Response::RespContextError;
+        }
         if (pending->casterId != playerId) {
             Event_GameLogNotice event;
             event.set_card_name(card->getFaceDown() ? std::string() : card->getName().toStdString());
@@ -1504,6 +1513,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
 
     if (pending.altCostRequest) {
         return answerAltCostPay(pending, keys, ges);
+    }
+    if (pending.crewNeeded >= 0) {
+        return answerCrewCost(pending, keys, ges);
     }
     if (pending.enterCopy) {
         return answerEnterCopy(game, pending, keys, ges); // a card entering as a copy, not a spell on the stack
@@ -1864,6 +1876,14 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     event.set_value(static_cast<int>(cmd.ability_index()));
     event.set_reason(issues.join(QStringLiteral("; ")).toStdString());
     ges.enqueueGameEvent(event, playerId);
+    if (result.crewNeeded >= 0 && !openCrewPrompt(card, result.token, result.crewNeeded, result.crewOptions, ges)) {
+        // The cost cannot be asked for, so it cannot be paid: the activation does not happen.
+        CardToMove move;
+        move.set_card_id(result.token->getId());
+        Server_CardZone *grave = zones.value(ZoneNames::GRAVE);
+        mutators::moveCard(this, ges, zones.value(ZoneNames::STACK), {&move}, grave, 0, 0);
+        return Response::RespContextError;
+    }
     return Response::RespOk;
 }
 
@@ -2203,6 +2223,119 @@ bool Server_Player::openCostPrompt(Server_Card *spell, const CostPayResult &resu
     pending.altCostRequest = std::make_shared<CostPayRequest>(request);
     game->openPrompt(pending, ges);
     return true;
+}
+
+bool Server_Player::openCrewPrompt(Server_Card *vehicle,
+                                   Server_Card *token,
+                                   int needed,
+                                   const QList<CrewCandidate> &options,
+                                   GameEventStorage &ges)
+{
+    if (game->getPendingResolve()) {
+        return false;
+    }
+    PendingResolve pending;
+    pending.promptId = game->newPromptId();
+    pending.casterId = playerId;
+    pending.responderId = playerId;
+    pending.cardId = token->getId();
+    pending.cardName = vehicle->getName();
+    pending.crewNeeded = needed;
+    pending.crewVehicleId = vehicle->getId();
+    pending.spec.kind = PromptSpec::PickCards;
+    pending.spec.min = needed > 0 ? 1 : 0;
+    pending.spec.max = int(options.size());
+    pending.spec.text = QStringLiteral("Crew %1: tap untapped creatures with total power %1 or greater").arg(needed);
+    for (const CrewCandidate &candidate : options) {
+        PromptOption o;
+        o.key = QStringLiteral("c%1").arg(candidate.card->getId());
+        o.label = QStringLiteral("%1 (power %2)").arg(candidate.card->getName()).arg(candidate.power);
+        o.playerId = playerId;
+        o.zoneName = ZoneNames::TABLE;
+        o.cardId = candidate.card->getId();
+        pending.spec.options.append(o);
+    }
+    pending.deadline = game->promptDeadline();
+    game->openPrompt(pending, ges);
+    return true;
+}
+
+Response::ResponseCode
+Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
+{
+    Server_CardZone *stack = zones.value(ZoneNames::STACK);
+    Server_CardZone *table = zones.value(ZoneNames::TABLE);
+    const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
+    Server_Card *token = stack ? stack->getCard(pending.cardId) : nullptr;
+    Server_Card *vehicle = table ? table->getCard(pending.crewVehicleId) : nullptr;
+    if (!token || !vehicle || conceded || !library || vehicle->getName() != pending.cardName) {
+        game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the Vehicle is no longer on the battlefield"), ges);
+        return Response::RespContextError;
+    }
+    // Judge the answer against the board as it is now; nothing changes until it is a complete payment.
+    QList<CrewCandidate> candidates;
+    const QString problem = crewCandidates(this, *library, vehicle, pending.crewNeeded, candidates);
+    QList<Server_Card *> crew;
+    qint64 total = 0;
+    QString refusal = problem;
+    if (refusal.isEmpty()) {
+        for (const QString &key : keys) {
+            bool found = false;
+            for (const CrewCandidate &candidate : candidates) {
+                if (candidate.card->getId() == key.mid(1).toInt() && !crew.contains(candidate.card)) {
+                    crew.append(candidate.card);
+                    total += candidate.power;
+                    found = true;
+                }
+            }
+            if (!found) {
+                refusal = QStringLiteral("a chosen creature can no longer crew");
+            }
+        }
+        if (refusal.isEmpty() && total < pending.crewNeeded) {
+            refusal = QStringLiteral("the chosen creatures have total power %1; crewing needs %2")
+                          .arg(total)
+                          .arg(pending.crewNeeded);
+        }
+    }
+    if (!refusal.isEmpty()) {
+        // The question stays open: choose again, or cancel to drop the activation. Nothing was tapped.
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
+        notice.set_card_id(vehicle->getId());
+        notice.set_card_name(vehicle->getName().toStdString());
+        notice.set_reason(refusal.toStdString());
+        ges.enqueueGameEvent(notice, playerId);
+        return Response::RespContextError;
+    }
+    game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+    // CR 702.122a / 602.2b: tapping the crew is the cost, paid now, before the ability can be responded to.
+    ManaRecord record;
+    record.kind = ManaRecord::PayCost;
+    record.cardId = token->getId();
+    record.cardName = token->getName();
+    record.crewRecorded = true;
+    QStringList names;
+    for (Server_Card *member : crew) {
+        mutators::setCardTapped(this, ges, member, true, true);
+        record.tappedIds.append(member->getId());
+        record.tappedNames.append(member->getName());
+        names << member->getName();
+    }
+    manaHistory.append(record);
+    ++manaActionsRecorded;
+    while (manaHistory.size() > MAX_MANA_HISTORY) {
+        manaHistory.removeFirst();
+    }
+    Event_GameLogNotice event;
+    event.set_notice_type(Event_GameLogNotice::COST_PAID);
+    event.set_card_id(token->getId());
+    event.set_card_name(vehicle->getName().toStdString());
+    event.set_zone_name(ZoneNames::STACK);
+    event.set_value(int(total));
+    event.set_reason(QStringLiteral("crewed with %1").arg(names.join(QStringLiteral(", "))).toStdString());
+    ges.enqueueGameEvent(event, playerId);
+    return Response::RespOk;
 }
 
 void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges)

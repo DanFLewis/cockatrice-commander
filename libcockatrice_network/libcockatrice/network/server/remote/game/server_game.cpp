@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/hand_size_static.h>
 #include <libcockatrice/rules/untap_other_static.h>
+#include <libcockatrice/utility/zone_names.h>
 
 #include "../server.h"
 #include "../server_database_interface.h"
@@ -365,6 +366,18 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
         notice.set_card_name(pending.cardName.toStdString());
         notice.set_reason(why.toStdString());
         ges.enqueueGameEvent(notice, pending.casterId);
+    }
+    // KW-CREW-COST: the Crew cost was never paid, so the activation did not happen: the ability leaves the stack.
+    if (pending.crewNeeded >= 0 && (reason == Event_PromptClosed::CANCELLED || reason == Event_PromptClosed::TIMEOUT ||
+                                    reason == Event_PromptClosed::STALE)) {
+        auto *activator = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
+        Server_CardZone *stackZone = activator ? activator->getZones().value(ZoneNames::STACK) : nullptr;
+        Server_CardZone *graveZone = activator ? activator->getZones().value(ZoneNames::GRAVE) : nullptr;
+        if (stackZone && graveZone && stackZone->getCard(pending.cardId)) {
+            CardToMove move;
+            move.set_card_id(pending.cardId);
+            mutators::moveCard(activator, ges, stackZone, {&move}, graveZone, 0, 0);
+        }
     }
     // PROMPT-AFTER: a question that showed the cards about to be drawn is not simply forgotten.
     if (pending.revealsDraw && (reason == Event_PromptClosed::CANCELLED || reason == Event_PromptClosed::TIMEOUT ||
