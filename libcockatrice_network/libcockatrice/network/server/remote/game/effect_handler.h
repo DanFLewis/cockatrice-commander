@@ -356,6 +356,16 @@ std::shared_ptr<const EffectHandler> makePreventDamageHandler();
 std::shared_ptr<const EffectHandler> makeDebuffHandler();
 std::shared_ptr<const EffectHandler> makeFogHandler();
 std::shared_ptr<const EffectHandler> makeGoadHandler();
+/// CHARM-CHOICE-TAIL (effects/charm_memory_handler.cpp): a Charm's `ChoiceRestriction$` ("choose one that hasn't been
+/// chosen"). charmModeBarred: whether @p mode of @p charm may not be picked now; charmMemoryLink: the zero-effect link
+/// that records the picks (with their undo) once the Charm's answer is in.
+bool charmModeBarred(const Server_Card *source,
+                     const Server_Game *game,
+                     int casterId,
+                     const rules::ScriptAbility &charm,
+                     const QString &mode);
+rules::ScriptAbility charmMemoryLink(const rules::ScriptAbility &charm, const QStringList &picked);
+std::shared_ptr<const EffectHandler> makeCharmMemoryHandler();
 std::shared_ptr<const EffectHandler> makeAlterAttributeHandler();
 /// COMBAT-REQS: MustBlock (effects/must_block_handler.cpp).
 std::shared_ptr<const EffectHandler> makeMustBlockHandler();

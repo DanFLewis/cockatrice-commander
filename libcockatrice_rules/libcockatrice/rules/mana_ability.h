@@ -28,6 +28,9 @@ struct ManaAbility
     bool choose = false;            ///< each of `amount` mana is chosen from `options`
     QString options;                ///< letters in `WUBRGC` to choose from (empty with commanderIdentity)
     bool commanderIdentity = false; ///< `Combo ColorIdentity`: options are the commanders' identity
+    /// `Produced$ Chosen` / `Combo W Chosen`: the colour the permanent chose (ChooseColor) joins `options`, read at tap
+    /// time.
+    bool chosenColor = false;
     bool restricted = false;        ///< `RestrictValid$`: the mana is added unrestricted (counters carry none)
     int lifeCost = 0;               ///< `PayLife<N>` in the cost: life lost when it is tapped for mana
     int selfDamage = 0;             ///< `SubAbility$` `DB$ DealDamage | NumDmg$ N | Defined$ You` (painlands, talismans)
