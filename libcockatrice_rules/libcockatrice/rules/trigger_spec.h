@@ -4,6 +4,7 @@
 #include "card_script.h"
 #include "static_condition.h"
 #include "trigger_attacks.h"
+#include "trigger_self_state.h"
 #include "trigger_spellcast.h"
 #include "triggers/damage_done.h"
 #include "valid_selector.h"
@@ -90,6 +91,7 @@ struct TriggerSpec
     }
     bool selfOnly = false; ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
     ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died
+    TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     ValidSelector validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
     ValidSelector validBlocked; ///< Blocks: `ValidBlocked$`, judged against the attacker the creature blocks
     bool staticMana = false; ///< TapsForMana: `Static$ True`, a triggered mana ability the mana path resolves at once (never offered)

@@ -241,6 +241,11 @@ struct CardRulesState
     /// controller's next untap step; that step clears it. Z: any reset and any move off the battlefield; R: exerted;
     /// U: yes.
     bool exerted = false;
+    /// TRIGGER-VALID-SADDLE (CR 702.171): the game's turn epoch in which this Mount was saddled, -1 when it never was.
+    /// It is saddled while that epoch is the current one, so it ends with the turn without a cleanup step. Z: any move
+    /// off the battlefield (a new object is not saddled); R: no (server-only, factsOf exposes it to `IsSaddled`
+    /// triggers); U: yes (whole-struct snapshot; the Saddle step's own undo puts it back).
+    int saddledEpoch = -1;
     /// TRIGGERED-CARD-DEFINED: how many times this object changed zone (rule 400.7: each move makes a new object). An
     /// event record remembers the count to tell whether the card it names is still the same object. Z: counts the
     /// move, never cleared; R: no (server-only); U: yes (restore() brings the count back with the zone).
@@ -420,6 +425,19 @@ public:
     void setExerted(bool value)
     {
         rules.exerted = value;
+    }
+    /// TRIGGER-VALID-SADDLE: saddled in the turn with epoch @p epoch (Server_Game::getTurnEpoch).
+    bool isSaddled(int epoch) const
+    {
+        return rules.saddledEpoch >= 0 && rules.saddledEpoch == epoch;
+    }
+    int getSaddledEpoch() const
+    {
+        return rules.saddledEpoch;
+    }
+    void setSaddledEpoch(int epoch)
+    {
+        rules.saddledEpoch = epoch;
     }
     /// PHASING: phased out because the permanent it is attached to did; it phases in with that permanent only.
     bool getPhasedOutIndirectly() const

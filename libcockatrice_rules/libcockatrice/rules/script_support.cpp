@@ -1488,6 +1488,13 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             if (!AttachSpec::parseCrew(line, crewPower, crewLimit)) {
                 entry.reasons.append(QStringLiteral("keyword:Crew.power"));
             }
+        } else if (entry.family == QLatin1String("Saddle")) {
+            // KW-SADDLE: `K:Saddle:N` is the activated ability `AB$ Saddle`; a non-numeric N stays manual.
+            entry.recognised = true;
+            int saddlePower = 0;
+            if (!AttachSpec::parseSaddle(line, saddlePower)) {
+                entry.reasons.append(QStringLiteral("keyword:Saddle.power"));
+            }
         } else if (entry.family == QLatin1String("Station")) {
             // KW-STATION: the activated ability `AB$ Station`. The `Station$ N` threshold statics stay manual.
             entry.recognised = true;

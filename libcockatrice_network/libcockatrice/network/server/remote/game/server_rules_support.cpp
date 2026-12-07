@@ -15,6 +15,7 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_self_state.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -370,6 +371,20 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             if (!card->getFaceDown() && game->eotApplyColors(playerId, card->getId(), facts.colors, &overwrote)) {
                 facts.colorsKnown = facts.colorsKnown || overwrote; // a set colour is known; an added one adds to a known list
             }
+        }
+    }
+    // TRIGGER-VALID-SADDLE: card history the `IsSaddled` / `wasCastByYou` trigger terms read (rules::TriggerSelfState).
+    // The enters event captures its facts while the spell is still on the stack, so a stack spell reads its cast origin.
+    if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer()) {
+        if (zone->getName() == ZoneNames::TABLE) {
+            if (const Server_Game *game = zone->getPlayer()->getGame(); game && card->isSaddled(game->getTurnEpoch())) {
+                facts.keywords.append(rules::TriggerSelfState::saddledMarker());
+            }
+            if (!card->getEnteredCastFrom().isEmpty()) {
+                facts.keywords.append(rules::TriggerSelfState::castMarker());
+            }
+        } else if (zone->getName() == ZoneNames::STACK && !card->getCastFromZone().isEmpty()) {
+            facts.keywords.append(rules::TriggerSelfState::castMarker());
         }
     }
     return facts;

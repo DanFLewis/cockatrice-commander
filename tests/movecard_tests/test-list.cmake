@@ -133,6 +133,7 @@ set(MOVECARD_STANDARD_TESTS
   reverse_card_move_test
   rules_integration_test
   sac_discard_mode_test
+  saddle_test
   saga_chapters_test
   sba_test
   seek_make_card_test
