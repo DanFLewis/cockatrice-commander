@@ -988,7 +988,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return node;
         }
         // CHANGEZONE-NUM: any other selector looks inside the caster's hand, which the server lists for the caster only.
-        if (!arg.isEmpty() && parseCountSelector(arg, true, *node, reasons)) {
+        if (!arg.isEmpty() && !arg.contains(QLatin1String("OppCtrl")) && !arg.contains(QLatin1String("OppOwn")) &&
+            parseCountSelector(arg, true, *node, reasons)) {
             node->kind = Node::HandCards;
             return node;
         }

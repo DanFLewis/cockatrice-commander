@@ -74,9 +74,11 @@ TEST(TriggerSpec, SelfTriggerStillSaysSelfOnly)
 
 TEST(TriggerSpec, WatcherShapesTheServerCannotJudgeNameTheirReason)
 {
-    EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Green | Execute$ X")
+    EXPECT_TRUE(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Green | Execute$ X")
+                    .unsupported.isEmpty());
+    EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.nonPurple | Execute$ X")
                   .unsupported,
-              QStringList{"trigger-valid:Creature.Green"});
+              QStringList{"trigger-valid:Creature.nonPurple"});
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.EnchantedBy | Execute$ X")
                   .unsupported,
               QStringList{"trigger-valid:Creature.EnchantedBy"});

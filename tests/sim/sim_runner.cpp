@@ -261,7 +261,7 @@ CardFacts parseFacts(const QString &name, const QString &script)
                 }
             }
         } else if (line.startsWith("A:AB$ Mana") && line.contains("Cost$ T |")) {
-            static const QRegularExpression produced("Produced\$ (\w+)");
+            static const QRegularExpression produced(QStringLiteral("Produced\\$ (\\w+)"));
             const auto m = produced.match(line);
             if (m.hasMatch() && f.produces.isEmpty()) {
                 f.produces = m.captured(1);
