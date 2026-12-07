@@ -184,11 +184,8 @@ struct LookResult
     QString api;        ///< Scry, Surveil or Dig
     QString what;       ///< "scry 2" for the notice
     QStringList announced; ///< names of the cards the script shows to everyone (a Dig that doesn't say NoReveal)
-    Server_Player *looker =
-        nullptr;                ///< who chose (the caster of a targeted Dig); WithMayLook shows them the exiled cards
     bool tapped = false;        ///< DIG-PARAMS: Tapped$, the cards put onto the battlefield enter tapped
     bool exileFaceDown = false; ///< DIG-PARAMS: ExileFaceDown$, the exiled cards go face down
-    bool mayLook = false;       ///< DIG-PARAMS: WithMayLook$, the looker sees the face-down exiled cards
 };
 
 /// Does one player's look. Execute rechecks that the top of the library is what was planned; if it moved on the look
@@ -238,26 +235,13 @@ public:
         }
         // A face-down move gives the card a new id; the undo finds it by that id and gives the old one back.
         QList<int> exileOldIds;
-        QList<Server_Card *> faceDownCards;
         for (int id : result.exile) {
             const int pos = positionOf(deck, id); // a library is addressed by position
             Server_Card *card = pos >= 0 ? deck->getCards().at(pos) : nullptr;
             if (exileZone && card && moveFromLibrary(player, ges, id, exileZone, 0, result.exileFaceDown)) {
                 movedExile.append(card->getId());
                 exileOldIds.append(id);
-                if (result.exileFaceDown) {
-                    faceDownCards.append(card);
-                }
             }
-        }
-        if (result.mayLook && !faceDownCards.isEmpty() && exileZone) {
-            // WithMayLook: only the looker is shown the face-down cards; the others see how many.
-            const Server_Player *looker = result.looker ? result.looker : caster;
-            QList<int> ids;
-            for (const Server_Card *card : faceDownCards) {
-                ids.append(card->getId());
-            }
-            player->revealCards(exileZone, faceDownCards, ids, true, looker->getPlayerId(), false, ges);
         }
         for (int id : result.table) {
             if (tableZone && moveFromLibrary(player, ges, id, tableZone, 0)) {
@@ -414,8 +398,6 @@ public:
         }
         const bool tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
         const bool exileFaceDown = link.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True");
-        const bool mayLook =
-            exileFaceDown && link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True");
 
         for (Server_Player *p : lookers) {
             Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
@@ -628,10 +610,8 @@ public:
                 }
             }
             result.api = api;
-            result.looker = chooser;
             result.tapped = tapped;
             result.exileFaceDown = exileFaceDown;
-            result.mayLook = mayLook;
             result.what = api == QLatin1String("Dig") ? QStringLiteral("looked at the top %1").arg(n)
                                                       : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
             out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game));

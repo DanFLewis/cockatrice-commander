@@ -28,7 +28,6 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -108,11 +107,11 @@ const char *kScripts[][2] = {
      "Battlefield | DestinationZone2$ Graveyard | Reveal$ True\nSVar:X:Count$ValidHand Card.YouCtrl\n"},
     {"digx", "Name:Test Dig X\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ X | ChangeNum$ 1 | NoReveal$ "
              "True\nSVar:X:Number$3/Plus.1\n"},
-    // DIG-PARAMS: Gonti-shaped (target opponent, exile one face down, you may look at it) and Tapped onto the
+    // DIG-PARAMS: Gonti-shaped (target opponent, exile one face down) and Tapped onto the
     // battlefield.
     {"gonti", "Name:Test Gonti Dig\nManaCost:2 B\nTypes:Sorcery\nA:SP$ Dig | ValidTgts$ Opponent | DigNum$ 4 | "
               "ChangeNum$ 1 | DestinationZone$ Exile | "
-              "ExileFaceDown$ True | WithMayLook$ True | NoReveal$ True | RestRandomOrder$ True\n"},
+              "ExileFaceDown$ True | NoReveal$ True | RestRandomOrder$ True\n"},
     {"digtapped", "Name:Test Dig Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | "
                   "DestinationZone$ Battlefield | "
                   "Tapped$ True | DestinationZone2$ Graveyard\n"},
@@ -329,17 +328,19 @@ TEST_F(LibraryLookTest, SupportCheck)
                     .contains(QStringLiteral("dig:destination2")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | LibraryPosition$ 3"))
                     .contains(QStringLiteral("dig:library-position")));
-    // DIG-PARAMS: face down only into exile, WithMayLook only with it, Tapped only onto the battlefield, player targets
+    // DIG-PARAMS: face down only into exile, Tapped only onto the battlefield, player targets
     // only.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ExileFaceDown$ True"))
                     .contains(QStringLiteral("param:Dig.ExileFaceDown")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Exile | ExileFaceDown$ True | "
-                  "WithMayLook$ True | NoReveal$ True | ValidTgts$ Opponent")),
+                  "NoReveal$ True | ValidTgts$ Opponent")),
               QStringList{});
-    EXPECT_TRUE(
-        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | WithMayLook$ True"))
-            .contains(QStringLiteral("param:Dig.WithMayLook")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | "
+                                                      "WithMayLook$ True"))
+                    .contains(QStringLiteral("param:Dig.WithMayLook")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ValidTgts$ Opponent"))
+                    .contains(QStringLiteral("dig:targeted-destination")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Battlefield | Tapped$ True")),
               QStringList{});
@@ -559,7 +560,7 @@ TEST_F(LibraryLookTest, DigPutsThePickOntoTheBattlefieldTheRestInTheGraveyardAnd
     EXPECT_EQ(library(players[0]), before);
 }
 
-TEST_F(LibraryLookTest, TargetedDigExilesTheCastersPickFaceDownShowsItOnlyToTheCasterAndUndoes)
+TEST_F(LibraryLookTest, TargetedDigExilesTheCastersPickFaceDownAndUndoes)
 {
     startGame();
     Server_Card *spell = cast(players[0], "Test Gonti Dig");
@@ -590,18 +591,6 @@ TEST_F(LibraryLookTest, TargetedDigExilesTheCastersPickFaceDownShowsItOnlyToTheC
     EXPECT_TRUE(exiled->getFaceDown());
     EXPECT_EQ(library(players[1]).size(), before.size() - 1);
     EXPECT_EQ(library(players[0]), casterBefore);
-    // WithMayLook: the face-down card is revealed to the caster alone.
-    bool privateReveal = false;
-    for (const auto *item : done.getGameEventList()) {
-        const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_RevealCards::ext) &&
-            event.GetExtension(Event_RevealCards::ext).cards_size() == 1) {
-            privateReveal = true;
-            EXPECT_EQ(item->getRecipients(), GameEventStorageItem::SendToPrivate);
-            EXPECT_EQ(event.GetExtension(Event_RevealCards::ext).other_player_id(), players[0]->getPlayerId());
-        }
-    }
-    EXPECT_TRUE(privateReveal);
     // The rest went to the bottom; undo puts every card back where it was, the exiled one with its library id.
     {
         Command_UndoResolve cmd;

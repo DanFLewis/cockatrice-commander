@@ -52,7 +52,7 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     static const QSet<QString> allowed = {
         "DigNum",          "ChangeNum",        "NoReveal", "ChangeValid",     "DestinationZone", "DestinationZone2",
         "LibraryPosition", "LibraryPosition2", "Reveal",   "RememberChanged", "RestRandomOrder", "SkipReorder",
-        "Defined",         "ValidTgts",        "Tapped",   "ExileFaceDown",   "WithMayLook"};
+        "Defined",         "ValidTgts",        "Tapped",   "ExileFaceDown"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // DIG-PARAMS: a targeted Dig looks at one target player's library (`ValidTgts$ Player` or `Opponent`); the caster
     // still chooses, as in Forge without Choser$. Card targets stay manual.
@@ -124,7 +124,7 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         }
     }
     // DIG-PARAMS: Tapped$ puts the picked cards onto the battlefield tapped; ExileFaceDown$ exiles face down (picked or
-    // rest, whichever goes to exile) and WithMayLook$ lets the looker see those face-down cards.
+    // rest, whichever goes to exile). WithMayLook$ (looking at them while exiled) needs a MayLookAt static: manual.
     const QString destination2 = ability.param(QStringLiteral("DestinationZone2"), QStringLiteral("Library")).trimmed();
     auto flag = [&](const QString &key, bool valid) {
         if (ability.has(key) && (ability.param(key).trimmed() != QLatin1String("True") || !valid)) {
@@ -134,8 +134,11 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
-    flag(QStringLiteral("WithMayLook"),
-         toExile && ability.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True"));
+    // A targeted Dig puts the target's cards only into their own exile, graveyard or library (see the server plan).
+    if (targeted && (destination == QLatin1String("Hand") || destination == QLatin1String("Battlefield") ||
+                     destination2 == QLatin1String("Hand"))) {
+        reasons.append(QStringLiteral("dig:targeted-destination"));
+    }
     return reasons;
 }
 
