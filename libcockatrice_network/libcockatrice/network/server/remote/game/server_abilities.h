@@ -54,7 +54,8 @@ AbilityActivation activateAbility(Server_Player *player,
                                   const rules::CardScriptLibrary &library,
                                   Server_Card *source,
                                   int abilityIndex,
-                                  GameEventStorage &ges);
+                                  GameEventStorage &ges,
+                                  bool payCost = false);
 
 /// What Command_ActivateAbility with `cycle` found on a card in hand.
 struct CyclingCheck
