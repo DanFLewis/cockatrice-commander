@@ -1448,6 +1448,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  evoke_test
+  SOURCES
+  evoke_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   convoke_test
   SOURCES
   convoke_test.cpp

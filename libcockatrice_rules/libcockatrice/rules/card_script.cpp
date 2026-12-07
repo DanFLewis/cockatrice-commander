@@ -280,6 +280,27 @@ CardScript CardScript::parse(const QString &text)
             face.unknownKeys.append(key);
         }
     }
+    // KW-EVOKE: `K:Evoke:<cost>` (CR 702.74) is a way to cast the spell for <cost> instead of its mana cost, plus a
+    // triggered ability that sacrifices the permanent when it enters, but only if it was cast that way. The trigger is
+    // offered only for an evoked card (`Card.Self+evoked`) and rechecks on resolution (`Condition$ Evoked`), both read
+    // from the card. The alternative cost is the generic AlternativeCost static the payer picks with alt_cost.
+    for (CardFace &face : script.faces) {
+        for (const QString &keyword : std::as_const(face.keywords)) {
+            if (!keyword.startsWith(QLatin1String("Evoke:"))) {
+                continue;
+            }
+            face.statics.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
+                               "Cost$ %1 | EffectZone$ All | Evoke$ True")
+                    .arg(keyword.mid(6).trimmed())));
+            face.triggers.append(ScriptAbility::parse(
+                QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
+                               "ValidCard$ Card.Self+evoked | Execute$ EvokeSac | TriggerDescription$ Evoke (When this "
+                               "enters, sacrifice it if its evoke cost was paid.)")));
+            face.svars.insert(QStringLiteral("EvokeSac"), QStringLiteral("DB$ Sacrifice | Condition$ Evoked"));
+            break;
+        }
+    }
     // KW-CUMULATIVE-UPKEEP (CR 702.24): `K:Cumulative upkeep:<cost>[:<description>]` is "at the beginning of your upkeep,
     // put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it".
     // Expanded into an Upkeep trigger: PutCounter AGE, then a Sacrifice of the card gated by UnlessCost$ with the

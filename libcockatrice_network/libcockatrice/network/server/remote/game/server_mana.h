@@ -51,6 +51,7 @@ struct ManaRecord
     int altLifePlayer = -1;
     int altLifeAmount = 0;
     bool giftRecorded = false; ///< PayCost (GIFT): the payment recorded who the gift was promised to; undoing it forgets that
+    bool evokeRecorded = false; ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool paidRecorded = false; ///< PayCost (COST-PAID-LKI): the payment set the ability token's paid-card facts; undoing clears them
     bool crewRecorded = false; ///< PayCost (KW-CREW-COST): the payment tapped a Crew ability's crew; undoing it untaps them and drops the ability token
@@ -253,6 +254,7 @@ struct CostPayResult
     bool kickCharged = false;   ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;
     bool buybackCharged = false;
+    bool evokeCharged = false;  ///< altCharged, and the alternative cost is an Evoke cost
     bool altCharged = false;    ///< the plan's cost is the spell's alternative cost
     QString altCostText;        ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)
     /// ALT-COST-PICK: the payment is ready but the alternative cost needs the payer's pick first (nothing was paid).

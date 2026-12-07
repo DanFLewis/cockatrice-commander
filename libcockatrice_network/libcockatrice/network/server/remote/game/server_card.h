@@ -164,6 +164,10 @@ struct CardRulesState
     /// their zone (the arrow is deleted with them). Server-side only; reset on any zone change.
     int vanishedTargets = 0;
     bool buybackPaid = false;
+    /// KW-EVOKE, server-only: CostPayer charged the card's evoke cost (CR 702.74), so its enters trigger sacrifices it.
+    /// Z, R, U as buybackPaid (set by the payment, cleared by its undo); read while the card is on the stack or
+    /// battlefield.
+    bool evoked = false;
     /// COST-PAID-LKI, server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
     /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
     /// did not pay that part. Z: same as xPaid (a new stack entry, or a move to any zone but the stack and the
@@ -463,6 +467,14 @@ public:
     bool isBuybackPaid() const
     {
         return rules.buybackPaid;
+    }
+    bool isEvoked() const
+    {
+        return rules.evoked;
+    }
+    void setEvoked(bool value)
+    {
+        rules.evoked = value;
     }
     const std::optional<QList<rules::CardFacts>> &getPaidSacrificed() const
     {

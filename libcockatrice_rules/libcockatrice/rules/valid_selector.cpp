@@ -281,7 +281,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
                                         "Self",    "tapped",  "untapped", "EquippedBy",
                                         "EnchantedBy", "AttachedBy", "!EquippedBy", "!EnchantedBy", "!AttachedBy", "YouOwn", "OppOwn", "attacking", "blocking",
-                                        "nonToken", "!token", "token", "kicked",
+                                        "nonToken", "!token", "token", "kicked", "evoked",
                                         "wasCastFromHand", "wasCastFromYourHand",
                                         "wasCastFromYourHandByYou",
                                         "IsCommander", "IsNotCommander", "ChosenType", "ChosenColor", "IsRemembered", "!IsRemembered", "StrictlyOther",
@@ -400,6 +400,8 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("kicked")) {
             m = !card.kickedKnown ? Match::Unknown : card.kicked ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("evoked")) {
+            m = !card.evokedKnown ? Match::Unknown : card.evoked ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("wasCastFromHand")) {
             m = !card.castFromKnown ? Match::Unknown : card.castFromZone == QLatin1String("hand") ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("wasCastFromYourHand") || prop == QLatin1String("wasCastFromYourHandByYou")) {

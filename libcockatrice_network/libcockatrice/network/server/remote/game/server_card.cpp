@@ -127,6 +127,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         timesKicked = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
+        evoked = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
     } else if (!toStack) {
@@ -138,6 +139,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         timesKicked = -1;
         giftPromisedTo = -2;
         buybackPaid = false;
+        evoked = false;
         paidSacrificed.reset();
         paidDiscarded.reset();
     }
