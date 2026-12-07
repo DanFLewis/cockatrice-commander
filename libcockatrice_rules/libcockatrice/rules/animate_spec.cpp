@@ -132,6 +132,80 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
 
 } // namespace
 
+QString subtypeOwner(const QString &subtype)
+{
+    static const QSet<QString> land = {"Plains", "Island", "Swamp", "Mountain", "Forest", "Desert", "Gate", "Lair",
+                                       "Locus", "Cave", "Town", "Sphere", "Urza's", "Mine", "Power-Plant", "Tower"};
+    static const QSet<QString> artifact = {"Equipment", "Vehicle", "Treasure", "Clue", "Food", "Fortification", "Blood",
+                                           "Map", "Powerstone", "Gold", "Junk", "Incubator", "Contraption",
+                                           "Attraction", "Spacecraft", "Lander"};
+    static const QSet<QString> enchantment = {"Aura", "Saga", "Class", "Curse", "Shrine", "Room", "Case", "Background",
+                                              "Role", "Cartouche"};
+    if (land.contains(subtype)) {
+        return QStringLiteral("Land");
+    }
+    if (artifact.contains(subtype)) {
+        return QStringLiteral("Artifact");
+    }
+    if (enchantment.contains(subtype)) {
+        return QStringLiteral("Enchantment");
+    }
+    if (subtype == QLatin1String("Siege")) {
+        return QStringLiteral("Battle");
+    }
+    return QStringLiteral("Creature");
+}
+
+bool isCardTypeWord(const QString &word)
+{
+    return isCardTypeOrSupertype(word);
+}
+
+void applyTypeChange(QStringList &types, bool removeCardTypes, bool removeSubTypes, bool removeCreatureTypes,
+                     const QStringList &add)
+{
+    static const QSet<QString> supertypes = {"Legendary", "Snow", "Basic", "World"};
+    QStringList kept;
+    for (const QString &type : types) {
+        const bool isWord = isCardTypeWord(type);
+        const bool isSuper = supertypes.contains(type);
+        if (isWord && !isSuper) { // a card type
+            if (!removeCardTypes) {
+                kept.append(type);
+            }
+        } else if (isSuper) {
+            kept.append(type);
+        } else if (!removeSubTypes && !(removeCreatureTypes && subtypeOwner(type) == QLatin1String("Creature"))) {
+            kept.append(type);
+        }
+    }
+    for (const QString &type : add) {
+        if (!kept.contains(type)) {
+            kept.append(type);
+        }
+    }
+    if (removeCardTypes) {
+        // A creature type needs Creature or Kindred; a land type needs Land; and so on.
+        QStringList sane;
+        for (const QString &type : kept) {
+            if (isCardTypeWord(type) || add.contains(type)) {
+                sane.append(type);
+                continue;
+            }
+            const QString owner = subtypeOwner(type);
+            const bool ok = owner == QLatin1String("Creature")
+                                ? kept.contains(QStringLiteral("Creature")) || kept.contains(QStringLiteral("Kindred")) ||
+                                      kept.contains(QStringLiteral("Tribal"))
+                                : kept.contains(owner);
+            if (ok) {
+                sane.append(type);
+            }
+        }
+        kept = sane;
+    }
+    types = kept;
+}
+
 AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     AnimateSpec spec;
@@ -223,7 +297,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             }
         } else if (key == QLatin1String("RemoveCreatureTypes") || key == QLatin1String("RemoveSubTypes")) {
             if (isTrue(value)) {
-                spec.removeSubTypes = true;
+                (key == QLatin1String("RemoveSubTypes") ? spec.removeSubTypes : spec.removeCreatureTypes) = true;
             } else {
                 refuse(spec, QStringLiteral("param:") + key);
             }

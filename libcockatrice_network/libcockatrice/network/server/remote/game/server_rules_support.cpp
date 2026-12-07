@@ -301,14 +301,16 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             }
         }
     }
-    // ANIM-S1b: types an Animate gave the permanent until end of turn.
+    // ANIM-S1b / ANIM-POLISH: types an Animate changed on the permanent (layer 4), then its colours (layer 5).
     if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
         if (const Server_Game *game = zone->getPlayer()->getGame()) {
-            for (const QString &type : game->eotTypesOf(zone->getPlayer()->getPlayerId(), card->getId())) {
-                if (!facts.types.contains(type)) {
-                    facts.types.append(type);
-                }
+            const int playerId = zone->getPlayer()->getPlayerId();
+            if (game->eotApplyTypes(playerId, card->getId(), facts.types)) {
                 facts.typesKnown = facts.typesKnown || !card->getFaceDown();
+            }
+            bool overwrote = false;
+            if (!card->getFaceDown() && game->eotApplyColors(playerId, card->getId(), facts.colors, &overwrote)) {
+                facts.colorsKnown = facts.colorsKnown || overwrote; // a set colour is known; an added one adds to a known list
             }
         }
     }
