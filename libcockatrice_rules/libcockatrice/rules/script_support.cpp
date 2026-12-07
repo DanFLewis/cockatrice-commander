@@ -46,7 +46,7 @@ namespace
 const QHash<QString, QSet<QString>> &supportedApis()
 {
     static const QHash<QString, QSet<QString>> apis = {
-        {"Draw", {"NumCards", "Defined"}},
+        {"Draw", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"GainLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"LoseLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
@@ -627,7 +627,7 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             reasons.append(QStringLiteral("expr:DealDamage.NumDmg"));
         }
         if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife") || api == QLatin1String("Mill") ||
-            api == QLatin1String("Discard") || api == QLatin1String("Sacrifice")) {
+            api == QLatin1String("Draw") || api == QLatin1String("Discard") || api == QLatin1String("Sacrifice")) {
             for (const QString &term : spec.cardTerms) {
                 reasons.append(QStringLiteral("valid:") + term);
             }

@@ -163,6 +163,9 @@ const char *kScripts[][2] = {
     {"mantle", "Name:Test Mantle\nManaCost:2 W\nTypes:Enchantment\n"
                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True | PlayerTurn$ True\n"},
     {"churn", "Name:Test Churn\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Mill | ValidTgts$ Player | NumCards$ 2\n"},
+    {"inspiration",
+     "Name:Test Inspiration\nManaCost:3 U\nTypes:Instant\n"
+     "A:SP$ Draw | NumCards$ 2 | ValidTgts$ Player | SpellDescription$ Target player draws two cards.\n"},
     {"grind", "Name:Test Grind\nManaCost:U\nTypes:Sorcery\nA:SP$ Mill | NumCards$ 3 | Defined$ You\n"},
     {"crown", "Name:Test Crown\nManaCost:2 W\nTypes:Sorcery\nA:SP$ BecomeMonarch | Defined$ You\n"},
     {"dare", "Name:Test Dare\nManaCost:2 B\nTypes:Sorcery\nA:SP$ TakeInitiative | Defined$ You\n"},
@@ -488,7 +491,7 @@ std::string makeDeck()
                              "Test Mind Rot", "Test Rummage", "Test Loot", "Test Sneer", "Test Cull", "Test Churner",
                              "Test Edict", "Test Mandate", "Test Counterspell", "Test Negate", "Test Denial",
                              "Test Lapse", "Test Decay", "Test Sequester", "Test Volley", "Test Lash", "Test Siphon",
-                             "Test Plowshares", "Test Offer", "Test GiftRock", "Test Kinbearer", "Test Hulk", "Test Elfling"}) {
+                             "Test Plowshares", "Test Offer", "Test GiftRock", "Test Kinbearer", "Test Hulk", "Test Elfling", "Test Inspiration"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -2382,6 +2385,26 @@ TEST_F(CardEffectsTest, MillTargetedPlayerMovesTheTopCardsToTheGraveyard)
     EXPECT_EQ(deckAfter[1]->getName(), top1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Churn"), 1);
+}
+
+TEST_F(CardEffectsTest, DrawTargetedPlayerDrawsAndUndoPutsTheCardsBack)
+{
+    startGame();
+    const int handBefore = count(players[1], ZoneNames::HAND);
+    const int deckBefore = count(players[1], ZoneNames::DECK);
+    const int myHand = count(players[0], ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Inspiration", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), handBefore + 2);
+    EXPECT_EQ(count(players[1], ZoneNames::DECK), deckBefore - 2);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), myHand); // the caster draws nothing
+
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(count(players[1], ZoneNames::DECK), deckBefore);
 }
 
 TEST_F(CardEffectsTest, MillTakesTheTopCardsEvenWhenTheirIdsAreNotZero)
