@@ -62,8 +62,10 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // DividedAsYouChoose: the caster divides the damage among the targets through a DIVIDE prompt.
         {"DealDamage",
          {"ValidTgts", "Defined", "NumDmg", "NoPrevention", "TargetMin", "TargetMax", "DividedAsYouChoose",
-          "DamageSource", "DamageMap"}},
-        {"DamageAll", {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention", "DamageSource", "DamageMap"}},
+          "DamageSource", "DamageMap", "ReplaceDyingDefined", "RememberDamaged"}},
+        {"DamageAll",
+         {"ValidCards", "ValidPlayers", "NumDmg", "NoPrevention", "DamageSource", "DamageMap", "ReplaceDyingDefined",
+          "RememberDamaged"}},
         // DAMAGE-MAP: DamageMap$ True batches the chain's damage until a DamageResolve link. The server deals each
         // link's damage in order inside one resolve, and state-based actions and triggers wait for the resolve to end,
         // so the batch is unobservable and DamageResolve is a no-op (like Cleanup).
@@ -678,6 +680,28 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
             continue;
         }
+        if (key == QLatin1String("RememberDamaged") && allowed.contains(key)) {
+            // DAMAGE-PARAMS: the server reads the damaged creatures only for ReplaceDyingDefined$ Remembered; it
+            // fills no Remembered list, so any other use (a later link's Defined$ Remembered) stays manual.
+            const QString who = ability.param(QStringLiteral("ReplaceDyingDefined")).trimmed();
+            if (who != QLatin1String("Remembered") && who != QLatin1String("Remembered.Creature")) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if (key == QLatin1String("ReplaceDyingDefined") && allowed.contains(key)) {
+            // DAMAGE-PARAMS: "if that creature would die this turn, exile it instead". The cards are the link's targets
+            // (Targeted, ThisTargetedCard) or the creatures this link damaged (Remembered with RememberDamaged$ True).
+            const QString who = value.trimmed();
+            const bool targets = (who == QLatin1String("Targeted") || who == QLatin1String("ThisTargetedCard")) &&
+                                 ability.has(QStringLiteral("ValidTgts"));
+            const bool damaged = (who == QLatin1String("Remembered") || who == QLatin1String("Remembered.Creature")) &&
+                                 ability.param(QStringLiteral("RememberDamaged")).trimmed() == QLatin1String("True");
+            if (!targets && !damaged) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
         if (key == QLatin1String("DamageSource") && allowed.contains(key)) {
             // DAMAGE-SOURCE: which object deals the damage. The effect's own source needs no reading; the permanent
             // that set an Entered trigger off is read from the event. Any other form (Remembered, ...) stays manual.
@@ -1028,7 +1052,9 @@ void checkChain(const CardFace &face,
         }
     }
     for (const auto &[key, value] : ability.params) {
-        if (key.startsWith(QLatin1String("Remember")) && value.trimmed() != QLatin1String("False")) {
+        // RememberDamaged fills no Remembered list (DAMAGE-PARAMS reads the damage directly), so it is no producer.
+        if (key.startsWith(QLatin1String("Remember")) && key != QLatin1String("RememberDamaged") &&
+            value.trimmed() != QLatin1String("False")) {
             flow.remembers = true;
         }
     }

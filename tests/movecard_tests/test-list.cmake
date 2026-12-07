@@ -53,6 +53,7 @@ set(MOVECARD_STANDARD_TESTS
   damage_amount_test
   damage_dealt_once_test
   damage_done_offers_test
+  damage_exile_test
   damage_source_test
   defined_resolver_test
   delayed_trigger_test

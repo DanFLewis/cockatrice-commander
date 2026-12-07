@@ -8,14 +8,14 @@
 #include "../effect_handler.h"
 #include "../server_card_effects.h"
 
-#include <libcockatrice/utility/zone_names.h>
-
 #include <QHash>
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <functional>
+#include <libcockatrice/utility/zone_names.h>
 #include <memory>
 
 namespace resolvearms
@@ -127,7 +127,16 @@ struct PlanArmContext
     QList<Step> &steps;
     int &supportedEffects;
     QStringList &skippedWarnings;
+    QSet<const Server_Card *>
+        dyingExile{}; ///< DAMAGE-PARAMS: creatures planDyingExile marked (not in the aggregate init)
 };
+
+/// DAMAGE-PARAMS (effects/deal_damage_arm.cpp): reads `ReplaceDyingDefined$` of a DealDamage / DamageAll link after its
+/// damage is planned and plans the "exile instead of dying this turn" marks. Returns the refusal, or empty.
+QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link);
+/// The lethal-damage pass's leave(): a creature marked by planDyingExile goes to exile (its own step) instead of @p
+/// step's zone.
+QString leaveOrExile(PlanArmContext &arm, Server_Card *creature, Server_Player *battlefield, Step &step);
 
 /// Discard and Sacrifice links (effects/discard_sacrifice_arm.cpp). The returned string is the refusal when @p outcome is Return.
 QString planDiscardSacrificeArm(PlanArmContext &arm,
