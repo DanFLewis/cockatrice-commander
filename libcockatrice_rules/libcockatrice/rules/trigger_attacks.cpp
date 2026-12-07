@@ -54,10 +54,21 @@ bool parseTargets(const QString &text, AttackTargets &out)
 
 } // namespace
 
+bool AttacksSpec::amountHolds(int count) const
+{
+    return !hasAmount || (amountOp == QLatin1String("EQ")   ? count == amountN
+                          : amountOp == QLatin1String("NE") ? count != amountN
+                          : amountOp == QLatin1String("GE") ? count >= amountN
+                          : amountOp == QLatin1String("GT") ? count > amountN
+                          : amountOp == QLatin1String("LE") ? count <= amountN
+                                                            : count < amountN);
+}
+
 AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
 {
     AttacksSpec spec;
-    spec.declaredBatch = trigger.api == QLatin1String("AttackersDeclared");
+    spec.declaredBatch =
+        trigger.api == QLatin1String("AttackersDeclared") || trigger.api == QLatin1String("AttackersDeclaredOneTarget");
     const QString mode = trigger.api;
     const QString prefix = QStringLiteral("trigger-param:") + mode + QLatin1Char('.');
     const QString validKey = spec.declaredBatch ? QStringLiteral("ValidAttackers") : QStringLiteral("ValidCard");
@@ -68,7 +79,8 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
             common.contains(key) || key == validKey || key == targetKey ||
-            (spec.declaredBatch && key == QLatin1String("AttackingPlayer"))) {
+            (spec.declaredBatch &&
+             (key == QLatin1String("AttackingPlayer") || key == QLatin1String("ValidAttackersAmount")))) {
             continue;
         }
         spec.unsupported.append(prefix + key);
@@ -100,6 +112,17 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
             spec.attackingPlayer = Who::Opponent;
         } else {
             spec.unsupported.append(prefix + QStringLiteral("AttackingPlayer"));
+        }
+    }
+    if (spec.declaredBatch && trigger.has(QStringLiteral("ValidAttackersAmount"))) {
+        static const QRegularExpression amount(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)([0-9]+)$"));
+        const QRegularExpressionMatch m = amount.match(trigger.param(QStringLiteral("ValidAttackersAmount")).trimmed());
+        if (m.hasMatch()) {
+            spec.hasAmount = true;
+            spec.amountOp = m.captured(1);
+            spec.amountN = m.captured(2).toInt();
+        } else {
+            spec.unsupported.append(prefix + QStringLiteral("ValidAttackersAmount")); // an SVar amount stays manual
         }
     }
     if (trigger.has(QStringLiteral("Alone"))) {

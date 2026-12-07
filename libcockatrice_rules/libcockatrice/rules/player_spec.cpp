@@ -18,7 +18,8 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::You;
     } else if (f == QLatin1String("Player")) {
         spec.kind = K::Each;
-    } else if (f == QLatin1String("Opponent") || f == QLatin1String("Player.Opponent")) {
+    } else if (f == QLatin1String("Opponent") || f == QLatin1String("Player.Opponent") ||
+               f == QLatin1String("Player.Other")) {
         spec.kind = K::Opponents;
     } else if (f == QLatin1String("ChosenPlayer")) {
         spec.kind = K::ChosenPlayer;
@@ -34,9 +35,10 @@ PlayerSpec PlayerSpec::parse(const QString &value)
         spec.kind = K::TriggeredCardController;
     } else if (f == QLatin1String("TriggeredCardOwner")) {
         spec.kind = K::TriggeredCardOwner;
-    } else if (f == QLatin1String("TriggeredDefendingPlayer")) {
+    } else if (f == QLatin1String("TriggeredDefendingPlayer") || f == QLatin1String("TriggeredAttackedTarget")) {
+        // TriggeredAttackedTarget names the attacked player, or the controller of the attacked planeswalker.
         spec.kind = K::TriggeredDefendingPlayer;
-    } else if (f == QLatin1String("TriggeredAttackerController")) {
+    } else if (f == QLatin1String("TriggeredAttackerController") || f == QLatin1String("TriggeredAttackingPlayer")) {
         spec.kind = K::TriggeredAttackerController;
     } else if (f == QLatin1String("TriggeredTarget")) {
         spec.kind = K::TriggeredTarget;

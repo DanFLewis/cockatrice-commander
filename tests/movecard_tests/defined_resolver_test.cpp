@@ -787,7 +787,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersRefusesAnUnknownFormInsteadOfNamingEve
     ctx.game = game;
     ctx.caster = players[0];
     ctx.players = {players[0], players[1], players[2]};
-    for (const char *form : {"Player.Other", "TargetedOwner", "Targeted & You", "Teammate"}) {
+    for (const char *form : {"Player.Active", "TargetedOwner", "Targeted & You", "Teammate"}) {
         QList<Server_Player *> out;
         const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out);
         EXPECT_TRUE(reason.contains(QString(form))) << form;
