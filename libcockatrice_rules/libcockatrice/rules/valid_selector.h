@@ -75,6 +75,10 @@ struct CardFacts
 /// mana cost can't be read.
 bool faceColors(const QString &colorsLine, const QString &manaCost, QStringList &out);
 
+/// KW-DEVOID (CR 702.114): true when one of the keyword lines is `Devoid`, a characteristic-defining ability that
+/// makes the card colourless in every zone. Callers drop the colours faceColors derived.
+bool keywordsHaveDevoid(const QStringList &keywords);
+
 enum class Match
 {
     No,
