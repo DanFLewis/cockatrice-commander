@@ -206,6 +206,11 @@ const char *kScripts[][2] = {
     {"panha", "Name:Test Panha\nManaCost:4\nTypes:Artifact\n"
               "S:Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
               "ValidCause$ Artifact,Creature | Destination$ Battlefield | Description$ doubles ETB\n"},
+    {"panha_any", "Name:Test Panha Any\nManaCost:4\nTypes:Artifact\n"
+                  "S:Mode$ Panharmonicon | ValidCard$ Permanent.YouCtrl | Description$ doubles every trigger\n"},
+    {"panha_dies", "Name:Test Panha Dies\nManaCost:4\nTypes:Artifact\n"
+                   "S:Mode$ Panharmonicon | ValidMode$ ChangesZone,ChangesZoneAll | ValidCard$ Permanent.YouCtrl | "
+                   "ValidCause$ Creature | Origin$ Battlefield | Destination$ Graveyard | Description$ doubles dies\n"},
     {"etb_creature", "Name:Test Etb Creature\nManaCost:2\nTypes:Artifact\n"
                      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
                      "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -256,7 +261,7 @@ std::string makeDeck()
                              "Test Zall Draw Any", "Test Zall Draw Land", "Test Zall Exile", "Test Bear",
                              "Test Untap Mill", "Test Life Lost Mill", "Test Life Lost Your Turn", "Test Magecraft",
                              "Test Mill Watcher", "Test Leave Gy", "Test Leave Table", "Test Grave Effect",
-                             "Test Hurt", "Test Mill Spell", "Test Sting", "Test Panha", "Test Etb Creature", "Test Etb Land", "Test Bear", "Test Dies Power Gain", "Test Etb Power Gain", "Test Etb Counter", "Test Dies Token"}) {
+                             "Test Hurt", "Test Mill Spell", "Test Sting", "Test Panha", "Test Panha", "Test Panha Any", "Test Panha Dies", "Test Etb Creature", "Test Etb Land", "Test Bear", "Test Dies Power Gain", "Test Etb Power Gain", "Test Etb Counter", "Test Dies Token"}) {
         deck.addCard(name, "main");
     }
     if (!realScript(kRealCards[0]).isEmpty()) {
@@ -935,6 +940,60 @@ TEST_F(EventTriggersTest, PanharmoniconOffersAnEntersTriggerOneExtraTime)
     const int beforeLand = offers(players[0]).size();
     ASSERT_EQ(moveCmd(players[0], {forest}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), beforeLand + 1);
+}
+
+TEST_F(EventTriggersTest, TwoPanharmoniconsStackToThreeOffersAndUndoWithdrawsThem)
+{
+    startGame();
+    place(players[0], "Test Panha", ZoneNames::TABLE);
+    place(players[0], "Test Panha", ZoneNames::TABLE);
+    place(players[0], "Test Etb Creature", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 3) << "1 + 2 doublers";
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life + 1);
+    EXPECT_EQ(offers(players[0]).size(), 2) << "the other two offers stay";
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life) << "undo takes the life back";
+    EXPECT_EQ(offers(players[0]).size(), 3) << "undo restores the resolved offer";
+}
+
+TEST_F(EventTriggersTest, PanharmoniconWithoutValidModeDoublesEveryModeOfItsPermanentsButNotOthers)
+{
+    startGame();
+    place(players[0], "Test Panha Any", ZoneNames::TABLE);
+    place(players[0], "Test Dies Power Gain", ZoneNames::TABLE); // a dies trigger, not an enters trigger
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 2) << "a dies trigger of a permanent they control triggers twice";
+    const int life = players[0]->getCounters().value(0)->getCount();
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life);
+    EXPECT_EQ(offers(players[0]).size(), 2) << "undo restores the resolved offer";
+
+    place(players[1], "Test Dies Power Gain", ZoneNames::TABLE); // opponent's permanent: not covered
+    Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[1], {theirs}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(offers(players[1]).size(), 1);
+}
+
+TEST_F(EventTriggersTest, PanharmoniconDyingFormDoublesDiesTriggersOnlyForADyingCreature)
+{
+    startGame();
+    place(players[0], "Test Panha Dies", ZoneNames::TABLE);
+    place(players[0], "Test Dies Power Gain", ZoneNames::TABLE);
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 2);
+    // An entering creature is not a death: an enters trigger stays single.
+    place(players[0], "Test Etb Creature", ZoneNames::TABLE);
+    const int before = offers(players[0]).size();
+    Server_Card *bear2 = place(players[0], "Test Bear", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bear2}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), before + 1);
 }
 
 TEST_F(EventTriggersTest, PanharmoniconOnlyCoversItsControllersPermanents)
