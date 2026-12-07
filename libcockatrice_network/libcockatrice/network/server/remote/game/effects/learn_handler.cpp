@@ -157,10 +157,12 @@ public:
         mode.max = 1;
         mode.text = QStringLiteral("Learn");
         if (!lessons.isEmpty()) {
-            mode.options.append(modeOption(QStringLiteral("fetch"), QStringLiteral("Put a Lesson from your sideboard into your hand")));
+            mode.options.append(
+                modeOption(QStringLiteral("fetch"), QStringLiteral("Put a Lesson from your sideboard into your hand")));
         }
         if (!inHand.isEmpty()) {
-            mode.options.append(modeOption(QStringLiteral("rummage"), QStringLiteral("Discard a card, then draw a card")));
+            mode.options.append(
+                modeOption(QStringLiteral("rummage"), QStringLiteral("Discard a card, then draw a card")));
         }
         mode.options.append(modeOption(QStringLiteral("none"), QStringLiteral("Do neither")));
         QStringList keys;
@@ -218,8 +220,8 @@ public:
         Server_Player *p = findLivePlayer(game, step.playerId);
         CardToMove move;
         move.set_card_id(step.data.value(kCard).toInt());
-        mutators::moveCard(p, ges, p->getZones().value(ZoneNames::HAND), {&move}, p->getZones().value(ZoneNames::SIDEBOARD),
-                           0, 0, false);
+        mutators::moveCard(p, ges, p->getZones().value(ZoneNames::HAND), {&move},
+                           p->getZones().value(ZoneNames::SIDEBOARD), 0, 0, false);
     }
 };
 

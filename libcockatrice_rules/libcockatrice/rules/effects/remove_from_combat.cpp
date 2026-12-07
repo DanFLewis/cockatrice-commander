@@ -39,7 +39,8 @@ QStringList checkRemoveFromCombat(const ScriptAbility &ability, bool playerChose
     if (ability.has(QStringLiteral("UnblockCreaturesBlockedOnlyBy"))) {
         const QString who = ability.param(QStringLiteral("UnblockCreaturesBlockedOnlyBy")).trimmed();
         const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-        // Only the removed creatures themselves: Self when the ability's own permanent is removed, Targeted for a target.
+        // Only the removed creatures themselves: Self when the ability's own permanent is removed, Targeted for a
+        // target.
         const bool own = who == QLatin1String("Self") && (defined.isEmpty() || defined == QLatin1String("Self"));
         const bool targeted = who == QLatin1String("Targeted") && ability.has(QStringLiteral("ValidTgts"));
         if (!own && !targeted) {

@@ -1,9 +1,10 @@
 // RemoveFromCombat: the resolve side. The support side is libcockatrice/rules/effects/remove_from_combat.cpp.
 //
-// "Remove target creature from combat" (rule 506.4). The creature stops attacking and blocking: combat::removeFromCombat
-// drops its attack and its blocker slots. What it blocked stays blocked (rule 509.1h) unless the link says
-// UnblockCreaturesBlockedOnlyBy$ and it was the only blocker. A creature that isn't in combat is left alone. Undo
-// puts the whole combat state back from the snapshot taken at resolve time and sets the attacking flag again.
+// "Remove target creature from combat" (rule 506.4). The creature stops attacking and blocking:
+// combat::removeFromCombat drops its attack and its blocker slots. What it blocked stays blocked (rule 509.1h) unless
+// the link says UnblockCreaturesBlockedOnlyBy$ and it was the only blocker. A creature that isn't in combat is left
+// alone. Undo puts the whole combat state back from the snapshot taken at resolve time and sets the attacking flag
+// again.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"

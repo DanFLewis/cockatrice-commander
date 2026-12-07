@@ -19,9 +19,9 @@
 
 #include <QFile>
 #include <QList>
+#include <QMap>
 #include <QProcessEnvironment>
 #include <QSet>
-#include <QMap>
 #include <QString>
 #include <gtest/gtest.h>
 #include <iostream>
@@ -135,8 +135,10 @@ QString realScript(const QString &file)
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
-    {"dodger", "Name:Test Dodger\nManaCost:1 W\nTypes:Creature Elf\nPT:2/2\nA:AB$ RemoveFromCombat | Cost$ 0 | Defined$ Self\n"},
-    {"dodger2", "Name:Test Dodger Unblock\nManaCost:1 W\nTypes:Creature Elf\nPT:2/2\nA:AB$ RemoveFromCombat | Cost$ 0 | Defined$ Self | UnblockCreaturesBlockedOnlyBy$ Self\n"},
+    {"dodger",
+     "Name:Test Dodger\nManaCost:1 W\nTypes:Creature Elf\nPT:2/2\nA:AB$ RemoveFromCombat | Cost$ 0 | Defined$ Self\n"},
+    {"dodger2", "Name:Test Dodger Unblock\nManaCost:1 W\nTypes:Creature Elf\nPT:2/2\nA:AB$ RemoveFromCombat | Cost$ 0 "
+                "| Defined$ Self | UnblockCreaturesBlockedOnlyBy$ Self\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -266,8 +268,11 @@ protected:
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         // The server only knows P/T from the client's card database; tests set it.
-                        static const QMap<QString, QString> pts = {
-                            {"Test Bear", "2/2"}, {"Test Ogre", "4/4"}, {"Test Dodger", "2/2"}, {"Test Dodger Unblock", "2/2"}, {"Gustcloak Harrier", "2/2"}};
+                        static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},
+                                                                   {"Test Ogre", "4/4"},
+                                                                   {"Test Dodger", "2/2"},
+                                                                   {"Test Dodger Unblock", "2/2"},
+                                                                   {"Gustcloak Harrier", "2/2"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
@@ -437,11 +442,15 @@ static int countIn(Server_Player *player, const char *zone)
 
 TEST_F(ApiSmall2Test, SupportCheck)
 {
-    EXPECT_TRUE(supported("DB$ EachDamage | DefinedDamagers$ ParentTarget | ValidTgts$ Creature | TgtPrompt$ Select another target creature | TargetUnique$ True | NumDmg$ Count$CardPower | StackDescription$ REP another target creature_{c:ThisTargetedCard}"));
-    EXPECT_TRUE(supported("SP$ TargetOnly | TargetMin$ 0 | TargetMax$ 2 | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select up to two target creatures you control | AILogic$ PowerDmg"));
+    EXPECT_TRUE(supported("DB$ EachDamage | DefinedDamagers$ ParentTarget | ValidTgts$ Creature | TgtPrompt$ Select "
+                          "another target creature | TargetUnique$ True | NumDmg$ Count$CardPower | StackDescription$ "
+                          "REP another target creature_{c:ThisTargetedCard}"));
+    EXPECT_TRUE(supported("SP$ TargetOnly | TargetMin$ 0 | TargetMax$ 2 | ValidTgts$ Creature.YouCtrl | TgtPrompt$ "
+                          "Select up to two target creatures you control | AILogic$ PowerDmg"));
     EXPECT_TRUE(supported("DB$ Learn"));
     EXPECT_FALSE(supported("DB$ Learn | Bogus$ True"));
-    EXPECT_TRUE(supported("DB$ EachDamage | DefinedDamagers$ ParentTarget | ValidTgts$ Creature | NumDmg$ Count$CardPower"));
+    EXPECT_TRUE(
+        supported("DB$ EachDamage | DefinedDamagers$ ParentTarget | ValidTgts$ Creature | NumDmg$ Count$CardPower"));
     EXPECT_TRUE(supported("DB$ EachDamage | ValidCards$ Creature.YouCtrl | EachToItself$ True | NumDmg$ 2"));
     EXPECT_FALSE(supported("DB$ EachDamage | DefinedDamagers$ ParentTarget | ValidTgts$ Creature,Player | NumDmg$ 2"));
     EXPECT_FALSE(supported("DB$ EachDamage | DefinedDamagers$ ParentTarget | Defined$ Opponent | NumDmg$ 2"));

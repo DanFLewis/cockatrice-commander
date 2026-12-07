@@ -137,8 +137,7 @@ public:
             if (!onBattlefield(damager.card) || !damager.controller || ctx.isLeaving(damager.card)) {
                 return QStringLiteral("a damaging creature is not on the battlefield; do it by hand");
             }
-            rules::CardFacts facts =
-                serverrules::factsOf(*ctx.library, damager.card, damager.controller == ctx.caster);
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, damager.card, damager.controller == ctx.caster);
             int basePower = 0;
             int baseToughness = 0;
             if (!facts.powerKnown && damager.card->getPT().isEmpty() &&
@@ -162,7 +161,8 @@ public:
             bool isInteger = false;
             amount = amountText.toInt(&isInteger);
             if (!isInteger) {
-                if (amountText == QLatin1String("Count$CardPower") || amountText == QLatin1String("Count$CardToughness")) {
+                if (amountText == QLatin1String("Count$CardPower") ||
+                    amountText == QLatin1String("Count$CardToughness")) {
                     if (!facts.powerKnown) {
                         return QStringLiteral("the power of %1 is not known; do it by hand").arg(nameOf(damager.card));
                     }

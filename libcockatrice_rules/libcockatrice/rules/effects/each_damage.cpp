@@ -20,8 +20,8 @@ namespace
 
 QStringList checkEachDamage(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "TargetUnique", "ValidCards",
-                                          "EachToItself"};
+    static const QSet<QString> allowed = {"ValidTgts",    "TargetMin",  "TargetMax",
+                                          "TargetUnique", "ValidCards", "EachToItself"};
     static const QSet<QString> mine = {"Defined", "DefinedDamagers", "NumDmg"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return mine.contains(pair.first); });
