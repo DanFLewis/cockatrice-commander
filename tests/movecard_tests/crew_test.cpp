@@ -20,6 +20,7 @@
 #include "server_test_helpers.h"
 
 #include <QFile>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
