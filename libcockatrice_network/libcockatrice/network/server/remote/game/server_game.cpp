@@ -1588,6 +1588,7 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::Sacrificed ||
             event.kind == rules::TriggerSpec::Event::TapsForMana ||
             event.kind == rules::TriggerSpec::Event::LifeLost ||
+            event.kind == rules::TriggerSpec::Event::Drawn || // a Draw effect's cards
             event.kind == rules::TriggerSpec::Event::Taps ||
             event.kind == rules::TriggerSpec::Event::Untaps ||
             event.kind == rules::TriggerSpec::Event::BecomeMonstrous ||

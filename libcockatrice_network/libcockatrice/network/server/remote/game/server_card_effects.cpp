@@ -3702,6 +3702,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     if (!undoStep.drawnCardIds.isEmpty()) {
                         record.steps.append(undoStep);
+                        // The same Drawn events a hand-made draw raises (offered after the resolve, withdrawn by its undo).
+                        p->noteDrawEvents(undoStep.drawnCardIds.size());
                     }
                 }
                 break;

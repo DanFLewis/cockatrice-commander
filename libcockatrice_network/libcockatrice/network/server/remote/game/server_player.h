@@ -114,6 +114,9 @@ public:
     QString getPlayerName() const;
 
     Response::ResponseCode drawCards(GameEventStorage &ges, int number);
+    /// Notes the trigger events of @p drawn cards this player just drew (one Drawn per card, numbered by the turn's
+    /// draw count, and the library-to-hand batch). A hand-made draw and a resolved Draw effect both call it.
+    void noteDrawEvents(int drawn);
     /// Command_ActivateAbility with `cycle`: pay a plain Cycling cost, discard the card from hand, draw.
     Response::ResponseCode cycleFromHand(const Command_ActivateAbility &cmd, GameEventStorage &ges);
     /// Command_ActivateAbility with `unearth` (ALT-S2): pay the Unearth cost, return the card from the graveyard to the
