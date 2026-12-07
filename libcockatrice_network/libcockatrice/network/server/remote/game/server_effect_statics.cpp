@@ -166,6 +166,15 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
     for (const EffectStaticSource &source : effectStaticSources(game, library)) {
         lines.append(source.description);
     }
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.exileLink && !entry.remembered.isEmpty() && rememberedObjectPresent(game, entry.remembered.first())) {
+            lines.append(QStringLiteral("%1: %2 stays exiled until it leaves the battlefield")
+                             .arg(findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId)
+                                      ? findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId)->getName()
+                                      : QStringLiteral("(source)"),
+                                  entry.remembered.first().card->getName()));
+        }
+    }
     for (const EffectReplacementSource &source : effectReplacementSources(game, library)) {
         for (const rules::ScriptAbility &line : source.lines) {
             QString what = line.param(QStringLiteral("Description")).trimmed();

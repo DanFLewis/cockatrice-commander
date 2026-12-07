@@ -1071,6 +1071,19 @@ cockatrice_add_test(
 
 cockatrice_add_test(
   NAME
+  changezone_duration_test
+  SOURCES
+  changezone_duration_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+
+cockatrice_add_test(
+  NAME
   effect_static_test
   SOURCES
   effect_static_test.cpp

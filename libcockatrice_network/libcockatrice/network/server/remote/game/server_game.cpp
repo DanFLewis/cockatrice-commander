@@ -1577,6 +1577,15 @@ bool Server_Game::delayedOfferPending(int effectId) const
 void Server_Game::pruneEffectStatics()
 {
     for (int i = effectStatics.size() - 1; i >= 0; --i) {
+        if (effectStatics[i].exileLink) {
+            // CHANGEZONE-DURATION: kept while the exiled card sits in exile, even once its host (or a token's object) is gone;
+            // exilelinks::returnOrphaned acts on it.
+            if (effectStatics[i].remembered.isEmpty() ||
+                !serverrules::rememberedObjectPresent(this, effectStatics[i].remembered.first())) {
+                effectStatics.removeAt(i);
+            }
+            continue;
+        }
         auto *controller = qobject_cast<Server_Player *>(getPlayers().value(effectStatics[i].controllerId, nullptr));
         const bool delayed = effectStatics[i].delayed;
         if (!controller || controller->getConceded() ||
