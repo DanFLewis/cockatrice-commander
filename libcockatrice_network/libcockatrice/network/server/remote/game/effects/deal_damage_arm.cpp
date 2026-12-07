@@ -1,0 +1,99 @@
+// DAMAGE-PARAMS: `ReplaceDyingDefined$` on DealDamage and DamageAll ("If that creature would die this turn, exile it
+// instead"). The server-side state is an EndOfTurnBuff::exileIfDies on the card, added by an ordinary Pump step (so
+// undo removes it), kept in the game with the other until-end-of-turn buffs (server-only, so a reconnect needs nothing
+// and the turn's end, or the card leaving the battlefield, drops it). effectsupport::moveVerdict reads it for every
+// later death. Deaths inside this same resolve are planned before the buff exists, so planDyingExile also remembers the
+// creatures in PlanArmContext::dyingExile and the lethal-damage pass sends those to exile through leaveOrExile.
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_player.h"
+#include "../server_rules_support.h"
+#include "resolve_arms.h"
+
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/valid_selector.h>
+
+namespace resolvearms
+{
+
+QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
+{
+    const QString who = link.param(QStringLiteral("ReplaceDyingDefined")).trimmed();
+    if (who.isEmpty()) {
+        return {};
+    }
+    const bool remembered = who == QLatin1String("Remembered") || who == QLatin1String("Remembered.Creature");
+    const bool targeted = who == QLatin1String("Targeted") || who == QLatin1String("ThisTargetedCard");
+    if (!remembered && !targeted) {
+        return QStringLiteral("ReplaceDyingDefined$ %1 is not read by the server; resolve it by hand").arg(who);
+    }
+    static const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature"));
+    QList<std::pair<Server_Card *, Server_Player *>> marked;
+    auto onBattlefield = [](Server_Card *c) {
+        return c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+    };
+    auto isCreature = [&](Server_Card *c) {
+        return creature.matches(serverrules::factsOf(arm.library, c, false)) == rules::Match::Yes;
+    };
+    if (link.api == QLatin1String("DamageAll")) {
+        if (!remembered) {
+            return QStringLiteral("DamageAll names no targets for ReplaceDyingDefined$ %1; resolve it by hand")
+                .arg(who);
+        }
+        for (Server_Player *p : arm.players) {
+            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+            for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+                if (arm.handlerContext.isDamaged && arm.handlerContext.isDamaged(c) && isCreature(c)) {
+                    marked.append({c, p});
+                }
+            }
+        }
+    } else {
+        for (const Target &each : arm.allTargets) {
+            if (!each.card || !onBattlefield(each.card) || !each.controller) {
+                continue;
+            }
+            // Remembered holds the creatures the damage reached; Targeted holds the target whether or not it was hurt.
+            if (remembered &&
+                !(arm.handlerContext.isDamaged && arm.handlerContext.isDamaged(each.card) && isCreature(each.card))) {
+                continue;
+            }
+            marked.append({each.card, each.controller});
+        }
+    }
+    Step step{Step::Pump, {}, 0};
+    for (const auto &[c, controller] : marked) {
+        if (arm.dyingExile.contains(c)) {
+            continue;
+        }
+        arm.dyingExile.insert(c);
+        EndOfTurnBuff buff;
+        buff.targetPlayerId = controller->getPlayerId();
+        buff.targetCardId = c->getId();
+        buff.exileIfDies = true;
+        buff.sourceName = arm.card && !arm.card->getFaceDown() ? arm.card->getName() : QString();
+        step.buffs.append(buff);
+    }
+    if (!step.buffs.isEmpty()) {
+        arm.steps.append(step);
+    }
+    return {};
+}
+
+QString leaveOrExile(PlanArmContext &arm, Server_Card *creature, Server_Player *battlefield, Step &step)
+{
+    if (!arm.dyingExile.contains(creature)) {
+        return arm.leave(creature, battlefield, step);
+    }
+    Step exiled{Step::LeaveBattlefield, {}, 0};
+    exiled.destination = ZoneNames::EXILE;
+    const QString reason = arm.leave(creature, battlefield, exiled);
+    if (reason.isEmpty()) {
+        arm.steps.append(exiled);
+    }
+    return reason;
+}
+
+} // namespace resolvearms

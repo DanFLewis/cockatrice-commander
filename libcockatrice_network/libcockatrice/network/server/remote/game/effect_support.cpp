@@ -967,6 +967,24 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
         verdict.libraryPosition = 0;
     }
+    // DAMAGE-PARAMS: a permanent marked by `ReplaceDyingDefined$` (EndOfTurnBuff::exileIfDies, until end of turn) that
+    // would die is exiled instead. Another redirect to somewhere else also applying is the owner's choice: by hand.
+    if (!verdict.blocker && affected && affectedController && affectedController->getGame() &&
+        origin == QLatin1String("Battlefield")) {
+        bool dying = false;
+        for (const EndOfTurnBuff &buff : affectedController->getGame()->getEotBuffs()) {
+            dying = dying || (buff.exileIfDies && buff.targetPlayerId == affectedController->getPlayerId() &&
+                              buff.targetCardId == affected->getId());
+        }
+        if (dying && verdict.redirector && verdict.zone != QLatin1String(ZoneNames::EXILE)) {
+            verdict.blocker = verdict.redirector;
+            verdict.redirector = nullptr;
+        } else if (dying && !verdict.redirector) {
+            verdict.redirector = affected;
+            verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
+            verdict.libraryPosition = 0;
+        }
+    }
     return verdict;
 }
 
