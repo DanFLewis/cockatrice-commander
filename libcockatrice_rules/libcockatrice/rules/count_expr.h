@@ -89,6 +89,9 @@ struct BoardView
     QList<int> allOpponentIds;
     QList<int> battlefieldControllers;
     int yourHandSize = 0;
+    /// The caster's own hand cards (never an opponent's), for `Count$ValidHand <selector>`; unset when the server did not
+    /// list them, so such an amount stays manual.
+    std::optional<QList<CardFacts>> yourHand;
     QList<int> oppHandSizes; ///< one entry per opponent; hand contents are hidden, only sizes are known
 };
 

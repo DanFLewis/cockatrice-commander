@@ -179,6 +179,14 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         const int handSize = hand ? hand->getCards().size() : 0;
         if (mine) {
             board.yourHandSize = handSize;
+            QList<rules::CardFacts> handFacts; // CHANGEZONE-NUM: the caster sees their own hand, so amounts may look inside it
+            for (const Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, true);
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+                handFacts.append(facts);
+            }
+            board.yourHand = handFacts;
         } else {
             board.oppHandSizes.append(handSize);
         }
