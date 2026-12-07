@@ -3,6 +3,7 @@
 // exile or a hand, chosen from the live zones when the spell resolves. Nothing is asked of the caster.
 
 #include "../effect_handler.h"
+#include <libcockatrice/rules/gap_report.h>
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_card_effects.h"
@@ -77,6 +78,7 @@ public:
             leaveGraveyard(ges, undoSteps);
         }
         if (omitted > 0) {
+            rules::reportGap(QStringLiteral("manual:capped"), QString::number(omitted)); // GAP-LOG-2
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::ZONE_ALL_CAPPED);
             notice.set_card_name(spellName.toStdString());
@@ -88,6 +90,7 @@ public:
             ges.enqueueGameEvent(notice, caster->getPlayerId());
         }
         if (auras > 0) {
+            rules::reportGap(QStringLiteral("manual:aura-target"), QString::number(auras)); // GAP-LOG-2
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
             notice.set_card_name(spellName.toStdString());
