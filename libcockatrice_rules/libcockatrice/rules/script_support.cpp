@@ -1050,7 +1050,8 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
         return reasons;
     }
     const ScriptAbility ungifted = giftGate != GiftGate::None ? withoutGiftGate(gated) : gated;
-    const ScriptAbility ability = hasKickedCondition(ungifted) ? withoutKickedCondition(ungifted) : ungifted;
+    const ScriptAbility ability =
+        hasKickedCondition(ungifted) || hasEvokedCondition(ungifted) ? withoutKickedCondition(ungifted) : ungifted;
     // DEFINED-MORE: the triggering card exists only where the trigger's event hands one over.
     QStringList triggeredReasons;
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
@@ -1269,6 +1270,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (const EtbChooseSpec choose = EtbChooseSpec::parseLine(line, face); choose.present) {
             entry.recognised = true;
             prefixed(choose.unsupported);
+        } else if (entry.family == QLatin1String("Evoke")) {
+            // KW-EVOKE: CardScript::parse expands the keyword into an AlternativeCost static and a sacrifice trigger,
+            // which the `S:` and `T:` checks judge; a cost the static can't read is reported there.
+            entry.recognised = true;
         } else if (entry.family == QLatin1String("Cumulative upkeep")) {
             // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks
             // judge like any other (a non-mana cost shows there as `unless:cost:<cost>`).
