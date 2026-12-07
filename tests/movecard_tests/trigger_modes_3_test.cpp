@@ -20,6 +20,8 @@
 #include <QList>
 #include <iostream>
 #include <QString>
+#include <QFile>
+#include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -151,12 +153,30 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
+/// The real script of @p file ("f/flamespeaker_adept.txt") from FORGE_CARDSFOLDER, or an empty string.
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+const char *kRealScripts[][2] = {
+    {"f/flamespeaker_adept.txt", "adept"},
+    {"d/dimir_spybug.txt", "spybug"},
+    {"d/dirtcowl_wurm.txt", "wurm"},
+    {"b/basking_broodscale.txt", "broodscale"},
+};
+
+#define NEED_SCRIPTS()                                                                                                     if (realScript("f/flamespeaker_adept.txt").isEmpty()) {                                                                   GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                       }
+
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Scry Watcher", "Test Surveil Watcher", "Test Opp Scry Watcher", "Test Scry", "Test Surveil",
                              "Test Land Watcher", "Test Exile Land Watcher", "Test SA Land Watcher", "Test Grower",
-                             "Test Any Counter", "Test Bear"}) {
+                             "Test Any Counter", "Test Bear", "Flamespeaker Adept", "Dimir Spybug",
+                             "Dirtcowl Wurm", "Basking Broodscale"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -182,6 +202,11 @@ protected:
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        for (const auto &[file, key] : kRealScripts) {
+            if (const QString text = realScript(file); !text.isEmpty()) {
+                server.library.addScript(key, text);
+            }
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -502,6 +527,60 @@ TEST_F(TriggerModes3Test, CounterAddedOnceAutomationOffOffersNothing)
     ASSERT_EQ(setCounterCmd(players[0], bear, Server_Card::canonicalCounterId("+1/+1"), 2), Response::RespOk);
     EXPECT_EQ(bear->getCounter(Server_Card::canonicalCounterId("+1/+1")), 2) << "manual play still works";
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(TriggerModes3Test, RealFlamespeakerAdeptSeesItsControllersScry)
+{
+    NEED_SCRIPTS();
+    startGame();
+    place(players[0], "Flamespeaker Adept", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Scry", ZoneNames::STACK);
+    resolveAndAnswerLook(players[0], spell);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(TriggerModes3Test, RealFlamespeakerAdeptIgnoresAnOpponentsScry)
+{
+    NEED_SCRIPTS();
+    startGame();
+    place(players[0], "Flamespeaker Adept", ZoneNames::TABLE);
+    Server_Card *spell = place(players[1], "Test Scry", ZoneNames::STACK);
+    resolveAndAnswerLook(players[1], spell);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(TriggerModes3Test, RealDimirSpybugSeesItsControllersSurveil)
+{
+    NEED_SCRIPTS();
+    startGame();
+    place(players[0], "Dimir Spybug", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Surveil", ZoneNames::STACK);
+    resolveAndAnswerLook(players[0], spell);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(TriggerModes3Test, RealDirtcowlWurmSeesOnlyAnOpponentsLand)
+{
+    NEED_SCRIPTS();
+    startGame();
+    place(players[0], "Dirtcowl Wurm", ZoneNames::TABLE);
+    Server_Card *own = place(players[0], "Forest", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], own, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "its own controller's land";
+    // The turn is player 0's, but the move command does not check whose turn it is: the opponent plays a land.
+    Server_Card *theirs = place(players[1], "Forest", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[1], theirs, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
+TEST_F(TriggerModes3Test, RealBaskingBroodscaleSeesItsAdaptCounters)
+{
+    NEED_SCRIPTS();
+    startGame();
+    Server_Card *scale = place(players[0], "Basking Broodscale", ZoneNames::TABLE);
+    activateAndResolve(players[0], scale, 0);
+    EXPECT_EQ(scale->getCounter(Server_Card::canonicalCounterId("+1/+1")), 1);
+    EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
 } // namespace

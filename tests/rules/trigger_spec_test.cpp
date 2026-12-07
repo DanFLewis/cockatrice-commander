@@ -465,3 +465,26 @@ TEST(TriggerSpecGate, UnsupportedConditionsKeepTheTriggerManualWithAReason)
     EXPECT_FALSE(named.supported());
     EXPECT_TRUE(named.unsupported.contains("trigger-param:Drawn.Condition"));
 }
+
+TEST(TriggerModeTable, ScryLandPlayedAndCounterAddedOnceReadTheirParameters)
+{
+    const TriggerSpec scry = specOf("Mode$ Scry | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ X");
+    EXPECT_EQ(scry.event, TriggerSpec::Event::Scry);
+    EXPECT_EQ(scry.player, TriggerSpec::PlayerFilter::You);
+    EXPECT_TRUE(scry.unsupported.isEmpty());
+    EXPECT_EQ(specOf("Mode$ Surveil | ValidPlayer$ Opponent | Execute$ X").event, TriggerSpec::Event::Surveil);
+    EXPECT_FALSE(specOf("Mode$ Scry | ValidPlayer$ You | ToBottom$ True | Execute$ X").unsupported.isEmpty());
+
+    const TriggerSpec land = specOf("Mode$ LandPlayed | ValidCard$ Land.YouCtrl | Origin$ Exile | Execute$ X");
+    EXPECT_EQ(land.event, TriggerSpec::Event::LandPlayed);
+    EXPECT_EQ(land.originZones, QStringList{"rfg"});
+    EXPECT_TRUE(land.unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ LandPlayed | ValidCard$ Land | ValidSA$ Spell | Execute$ X").unsupported.isEmpty());
+
+    const TriggerSpec counters = specOf("Mode$ CounterAddedOnce | ValidCard$ Card.Self | CounterType$ P1P1 | Execute$ X");
+    EXPECT_EQ(counters.event, TriggerSpec::Event::CounterAddedOnce);
+    EXPECT_EQ(counters.counterType, QStringLiteral("+1/+1"));
+    EXPECT_TRUE(counters.unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ CounterAddedOnce | ValidCard$ Card | CounterType$ P1P1,M1M1 | Execute$ X").unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ CounterAddedOnce | ValidCard$ Card | ValidSource$ Card | Execute$ X").unsupported.isEmpty());
+}
