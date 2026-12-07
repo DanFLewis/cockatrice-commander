@@ -98,7 +98,8 @@ public:
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"tundra", "Name:Test Tundra\nTypes:Land Plains Island\n"},
-    {"tower", "Name:Test Tower\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo W U | SpellDescription$ Add W or U.\n"},
+    {"tower",
+     "Name:Test Tower\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo W U | SpellDescription$ Add W or U.\n"},
     {"twins", "Name:Test Twins\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo W U | Amount$ 2\n"},
     {"ring", "Name:Test Ring\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ 2\n"},
     {"prism", "Name:Test Prism\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ Combo Any\n"},
@@ -125,36 +126,44 @@ const char *kScripts[][2] = {
     {"fount", "Name:Test Fount\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 T | Produced$ C | Amount$ 2\n"},
     {"bauble", "Name:Test Bauble\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/CARDNAME> | Produced$ C\n"},
     {"mill", "Name:Test Mill\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<1/Creature> | Produced$ C\n"},
-    {"altar", "Name:Test Altar\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C | Amount$ 3\n"},
+    {"altar",
+     "Name:Test Altar\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C | Amount$ 3\n"},
     {"gate", "Name:Test Gate\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo ColorIdentity\n"},
     {"leader", "Name:Test Leader\nManaCost:1 W U\nTypes:Legendary Creature Human\nPT:2/2\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain\n"},
     {"fog", "Name:Test Fog\nManaCost:2 B\nTypes:Enchantment\n"
             "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp | Description$ Each land is a Swamp too.\n"},
-    {"reflector", "Name:Test Reflector\nManaCost:2\nTypes:Artifact\n"
-                  "A:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | Valid$ Land.OppCtrl | ReflectProperty$ Produce\n"},
+    {"reflector",
+     "Name:Test Reflector\nManaCost:2\nTypes:Artifact\n"
+     "A:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | Valid$ Land.OppCtrl | ReflectProperty$ Produce\n"},
     {"cradle", "Name:Test Cradle\nTypes:Legendary Land\n"
                "A:AB$ Mana | Cost$ T | Produced$ G | Amount$ X\nSVar:X:Count$Valid Creature.YouCtrl\n"},
     {"crypt", "Name:Test Crypt\nManaCost:2 B\nTypes:Creature Zombie\nPT:2/2\n"
-              "T:Mode$ TapsForMana | ValidCard$ Swamp | Activator$ You | Execute$ TrigMana | TriggerZones$ Battlefield | Static$ True\n"
+              "T:Mode$ TapsForMana | ValidCard$ Swamp | Activator$ You | Execute$ TrigMana | TriggerZones$ Battlefield "
+              "| Static$ True\n"
               "SVar:TrigMana:DB$ Mana | Produced$ B | Amount$ 1\n"},
     {"marsh", "Name:Test Marsh\nTypes:Land Swamp\n"},
     {"scorch", "Name:Test Scorch\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ TapsForMana | ValidCard$ Land | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 2\n"},
     {"brand", "Name:Test Brand\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<2> | Produced$ Any\n"},
-    {"urn", "Name:Test Urn\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\nSVar:X:Count$Devotion.Red\n"},
+    {"heart", "Name:Test Heart\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ Chosen | "
+              "SpellDescription$ Add one mana of the chosen color.\n"},
+    {"banner", "Name:Test Banner\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ Combo W Chosen\n"},
+    {"urn", "Name:Test Urn\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ "
+            "X\nSVar:X:Count$Devotion.Red\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tundra", "Test Tower", "Test Twins", "Test Ring", "Test Prism", "Test Dual",
-                             "Test Elf", "Test Cabal", "Test Vault", "Test Pain", "Test Drawland", "Test Verge",
-                             "Test Brass", "Test Furnace", "Test Altar", "Test Gate",
-                             "Test Leader", "Test Moon", "Test Urn", "Test Fog", "Test Reflector", "Test Cradle",
-                             "Test Crypt", "Test Marsh", "Test Scorch", "Test Brand", "Test Fount", "Test Bauble", "Test Mill"}) {
+    for (const char *name :
+         {"Test Tundra", "Test Tower", "Test Twins",  "Test Ring",     "Test Prism", "Test Dual",  "Test Elf",
+          "Test Cabal",  "Test Vault", "Test Pain",   "Test Drawland", "Test Verge", "Test Brass", "Test Furnace",
+          "Test Altar",  "Test Gate",  "Test Leader", "Test Moon",     "Test Urn",   "Test Fog",   "Test Reflector",
+          "Test Cradle", "Test Crypt", "Test Marsh",  "Test Scorch",   "Test Brand", "Test Fount", "Test Bauble",
+          "Test Mill",   "Test Heart", "Test Banner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -368,7 +377,7 @@ TEST(ManaAbilityTest, ParsesTheForgeProducedForms)
     EXPECT_EQ(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo Any\n")[0].options, "WUBRG");
     EXPECT_TRUE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo ColorIdentity\n")[0]
                     .commanderIdentity);
-    EXPECT_FALSE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Chosen\n")[0].isSupported());
+    EXPECT_TRUE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Chosen\n")[0].isSupported());
     EXPECT_FALSE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | Amount$ X\n")[0].isSupported());
     EXPECT_TRUE(abilities("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C | RestrictValid$ Spell\n")[0]
                     .restricted);
@@ -811,8 +820,7 @@ TEST(ManaAbilityTest, ReasonsNameTheCostOrTheForm)
     EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<1> | Produced$ Any\n").isEmpty());
     EXPECT_TRUE(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n").isEmpty());
     EXPECT_EQ(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ tapXType<1/Creature> | Produced$ C\n").size(), 1);
-    EXPECT_EQ(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Chosen\n"),
-              QStringList{QStringLiteral("produced:Chosen")});
+    EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Chosen\n").isEmpty());
     EXPECT_TRUE(reasons("Name:R\nTypes:Creature Elf\nA:AB$ Pump | Cost$ T\n").isEmpty());
 }
 
@@ -1157,6 +1165,40 @@ TEST_F(ManaTest, TapsForManaTriggeredActivatorIsThePlayerWhoTapped)
     ASSERT_EQ(players[1]->processGameCommand(resolveCmd, rc2, resolveGes), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), tapperLife - 2) << "Defined$ TriggeredActivator is who tapped the land";
     EXPECT_EQ(players[1]->getLifeTotal(), watcherLife);
+}
+
+TEST_F(ManaTest, ProducedChosenAddsThePermanentsChosenColour)
+{
+    startGame();
+    Server_Card *heart = put(players[0], "Test Heart");
+    GameEventStorage none;
+    EXPECT_NE(tap(players[0], heart, none).code, Response::RespOk); // no colour chosen yet: left to the player
+    EXPECT_FALSE(heart->getTapped());
+    heart->setChosenColor(QStringLiteral("Red"));
+    GameEventStorage ges;
+    EXPECT_EQ(tap(players[0], heart, ges).code, Response::RespOk); // one option: no question
+    EXPECT_TRUE(heart->getTapped());
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(heart->getTapped());
+    EXPECT_EQ(pool(players[0], "r"), 0);
+}
+
+TEST_F(ManaTest, ComboWithChosenOffersTheFixedColourAndTheChosenOne)
+{
+    startGame();
+    Server_Card *banner = put(players[0], "Test Banner");
+    banner->setChosenColor(QStringLiteral("Green"));
+    GameEventStorage ask;
+    const Tapped asked = tap(players[0], banner, ask);
+    ASSERT_TRUE(asked.hasResponse);
+    ASSERT_EQ(asked.response.options_size(), 2);
+    EXPECT_EQ(asked.response.options(0), "W");
+    EXPECT_EQ(asked.response.options(1), "G");
+    GameEventStorage ges;
+    EXPECT_EQ(tap(players[0], banner, ges, 0, {"G"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
 }
 
 } // namespace

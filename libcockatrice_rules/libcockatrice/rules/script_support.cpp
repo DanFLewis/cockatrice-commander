@@ -92,7 +92,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
-        {"Charm", {"Choices", "CharmNum", "MinCharmNum"}},
+        {"Charm", {"Choices", "CharmNum", "MinCharmNum", "ChoiceRestriction"}},
         // GENERIC-CHOICE: the chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
         {"GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt"}},
         {"ChoosePlayer", {"Defined", "Choices", "ChoiceTitle"}},
@@ -614,6 +614,16 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("Charm")) {
             continue; // the mode SVars are checked as chains
+        }
+        if (key == QLatin1String("ChoiceRestriction") && ability.api == QLatin1String("Charm")) {
+            // CHARM-CHOICE-TAIL: "choose one that hasn't been chosen" remembered on the source
+            // (effects/charm_memory_handler.cpp).
+            const QString v = value.trimmed();
+            if (v != QLatin1String("ThisGame") && v != QLatin1String("ThisTurn") &&
+                v != QLatin1String("YourLastCombat")) {
+                reasons.append(QStringLiteral("param:Charm.ChoiceRestriction"));
+            }
+            continue;
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) && isCounterApi(ability.api)) {
             // Counters go on cards, so only the effect's own permanent can be named without a target.

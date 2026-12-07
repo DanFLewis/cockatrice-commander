@@ -113,8 +113,29 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
 }
 
 /// The letters a choose ability picks from: its own, or the commanders' colour identity in WUBRG order.
-QString optionsOf(const rules::ManaAbility &ability, Server_Player *player, const rules::CardScriptLibrary &library)
+QString optionsOf(const rules::ManaAbility &ability,
+                  const Server_Card *card,
+                  Server_Player *player,
+                  const rules::CardScriptLibrary &library)
 {
+    if (ability.chosenColor) {
+        // CHARM-CHOICE-TAIL: `Produced$ Chosen` adds the colour this permanent chose; none chosen leaves nothing to
+        // add.
+        static const QHash<QString, QChar> letters = {
+            {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
+        QString options = ability.options;
+        const QChar chosen = letters.value(card ? card->getChosenColor() : QString(), QChar());
+        if (!chosen.isNull() && !options.contains(chosen)) {
+            options.append(chosen);
+        }
+        QString ordered;
+        for (const QChar c : QStringLiteral("WUBRG")) {
+            if (options.contains(c)) {
+                ordered.append(c);
+            }
+        }
+        return chosen.isNull() ? QString() : ordered;
+    }
     if (!ability.commanderIdentity) {
         return ability.options;
     }
@@ -134,9 +155,12 @@ QString optionsOf(const rules::ManaAbility &ability, Server_Player *player, cons
 }
 
 /// Letters a supported, non-reflected ability can add, in WUBRGC order; unknown when the server cannot tell.
-QString lettersOf(const rules::ManaAbility &ability, Server_Player *owner, const rules::CardScriptLibrary &library)
+QString lettersOf(const rules::ManaAbility &ability,
+                  const Server_Card *card,
+                  Server_Player *owner,
+                  const rules::CardScriptLibrary &library)
 {
-    const QString raw = ability.choose ? optionsOf(ability, owner, library) : ability.fixed;
+    const QString raw = ability.choose ? optionsOf(ability, card, owner, library) : ability.fixed;
     QString ordered;
     for (const QChar c : QStringLiteral("WUBRGC")) {
         if (raw.contains(c)) {
@@ -263,7 +287,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
                     known = false;
                     continue;
                 }
-                letters += lettersOf(theirs, other, library);
+                letters += lettersOf(theirs, card, other, library);
             }
         }
     }
@@ -681,7 +705,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
             return refused(QStringLiteral("no permanent could produce mana of the kind it needs"));
         }
     } else {
-        options = optionsOf(ability, player, library);
+        options = optionsOf(ability, card, player, library);
     }
     QString eachColor;
     if (ability.eachColor) {
@@ -693,6 +717,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
     }
     if (ability.commanderIdentity && options.isEmpty()) {
         return refused(QStringLiteral("no commander colour identity to produce mana of"), true);
+    }
+    if (ability.chosenColor && options.isEmpty()) {
+        return refused(QStringLiteral("no colour has been chosen for this permanent; tap it by hand"), true);
     }
     const std::optional<int> counted = amountOf(ability, card, player, game, library);
     if (!counted) {
@@ -1025,7 +1052,7 @@ QList<ManaSource> ManaTapper::sources() const
                 }
                 source.amount = options.size();
             } else {
-                options = ability.choose ? optionsOf(ability, player, library) : ability.fixed;
+                options = ability.choose ? optionsOf(ability, card, player, library) : ability.fixed;
                 if (ability.counted && !ability.choose && !options.isEmpty()) {
                     options = QString(*counted, options.at(0));
                 }
