@@ -1313,6 +1313,24 @@ CostChanges costChanges(Server_Game *game,
 {
     CostChanges out;
     for (const QString &keyword : forAbility ? QStringList() : spellFace.keywords) {
+        // KW-AFFINITY: `Affinity:<Valid>` is a counted generic reduction of the spell's own cost, from the caster's side.
+        bool isAffinity = false;
+        rules::CostModifier affinity = rules::CostModifier::fromAffinityKeyword(keyword, &isAffinity);
+        if (isAffinity && affinity.isSupported()) {
+            const QList<Server_Player *> players = serverrules::livePlayers(game);
+            const rules::BoardView board = serverrules::buildBoard(players, library, caster, spell,
+                                                                   serverrules::anyTypeChangingStatic(players, library));
+            const std::optional<int> value = affinity.count.evaluate(board);
+            if (value) {
+                affinity.amount = qMax(0, *value);
+                affinity.counted = false;
+                if (affinity.amount > 0) {
+                    out.modifiers.append(affinity);
+                    out.adjustments.append({spell->getId(), spell->getName(), false});
+                }
+                continue;
+            }
+        }
         for (const QString &costKeyword : kCostKeywords) {
             // ALT-S3: when the payer said how many times they kick (and whether to buy back), those optional costs are
             // in the plan and no longer make the cost uncertain.

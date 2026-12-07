@@ -254,6 +254,39 @@ CostModifier CostModifier::fromAbilityParam(const ScriptAbility &ability, const 
     return mod;
 }
 
+CostModifier CostModifier::fromAffinityKeyword(const QString &line, bool *isAffinity)
+{
+    CostModifier mod;
+    mod.kind = Kind::Reduce;
+    mod.applies = Applies::Spell;
+    mod.validCardText = QStringLiteral("Card.Self");
+    mod.validCard = ValidSelector::parse(mod.validCardText);
+    const QStringList parts = line.split(QLatin1Char(':'));
+    const bool is = parts.size() >= 2 && parts.first().trimmed() == QLatin1String("Affinity");
+    if (isAffinity) {
+        *isAffinity = is;
+    }
+    if (!is) {
+        mod.reasons.append(QStringLiteral("not-affinity"));
+        return mod;
+    }
+    const QString type = parts.at(1).trimmed();
+    const ValidSelector selector = ValidSelector::parse(type);
+    if (type.isEmpty() || !selector.unsupported.isEmpty()) {
+        mod.reasons.append(QStringLiteral("affinity:") + type);
+        return mod;
+    }
+    // Affinity counts permanents the caster controls; a `.YouCtrl` the script already wrote isn't doubled.
+    const QString valid = type.contains(QLatin1String("YouCtrl")) ? type : type + (type.contains(QLatin1Char('.')) ? QStringLiteral("+YouCtrl") : QStringLiteral(".YouCtrl"));
+    mod.count = CountExpr::parseAmount(QStringLiteral("Count$Valid ") + valid, {});
+    if (!mod.count.isSupported() || mod.count.usesTarget()) {
+        mod.reasons.append(QStringLiteral("affinity:") + type);
+        return mod;
+    }
+    mod.counted = true;
+    return mod;
+}
+
 QList<CostModifier> CostModifier::fromFace(const CardFace &face)
 {
     QList<CostModifier> result;

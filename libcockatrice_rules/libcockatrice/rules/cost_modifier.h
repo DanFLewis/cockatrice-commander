@@ -93,6 +93,11 @@ struct CostModifier
     /// target, a word such as `Monarch`). The text after a `:` is Forge's description and is ignored.
     static CostModifier fromAbilityParam(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
+    /// KW-AFFINITY: `Affinity:<Valid>[:description]` (CR 702.41): this spell costs {1} less for each matching permanent
+    /// its caster controls. A counted generic reduction (the usual floor at zero applies). @p isAffinity tells whether the
+    /// line is an Affinity keyword at all. Reasons when the type selector is not understood.
+    static CostModifier fromAffinityKeyword(const QString &line, bool *isAffinity = nullptr);
+
     /// Every ReduceCost/RaiseCost static of a face, in order.
     static QList<CostModifier> fromFace(const CardFace &face);
 };
