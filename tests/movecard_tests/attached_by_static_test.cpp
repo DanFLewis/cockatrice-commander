@@ -117,11 +117,7 @@ public:
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"vamp", "Name:Test Vampire
-ManaCost:1 B
-Types:Creature Vampire
-PT:2/2
-"},
+    {"vamp", "Name:Test Vampire\nManaCost:1 B\nTypes:Creature Vampire\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -336,6 +332,13 @@ protected:
         return card;
     }
 
+    void recompute()
+    {
+        GameEventStorage ges;
+        game->recomputeStatics(ges);
+        ges.sendToGame(game);
+    }
+
     Response::ResponseCode attach(Server_Player *player, Server_Card *card, Server_Card *host)
     {
         Command_AttachCard cmd;
@@ -371,9 +374,11 @@ TEST_F(AttachedByStaticTest, BravadoPumpsOnlyTheEnchantedCreatureByTheOthers)
     Server_Card *other = place(players[0], "Test Bear", ZoneNames::TABLE);
     place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(attach(players[0], aura, enchanted), Response::RespOk);
+    recompute();
     EXPECT_EQ(enchanted->getPT(), QString("4/4")) << "+1/+1 for each of the other two creatures";
     EXPECT_NE(other->getPT(), QString("4/4")) << "an unenchanted creature is not affected";
     ASSERT_EQ(moveCmd(players[0], aura, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    recompute();
     EXPECT_NE(enchanted->getPT(), QString("4/4")) << "the pump ends with the aura";
 }
 
