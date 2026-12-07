@@ -262,6 +262,12 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCardController = true;
             break;
+        case TriggerSpec::Event::Scry:
+        case TriggerSpec::Event::Surveil:
+            scope.hasTriggeredPlayer = true;
+            break;
+        case TriggerSpec::Event::LandPlayed:
+        case TriggerSpec::Event::CounterAddedOnce:
         case TriggerSpec::Event::BecomeMonstrous:
         case TriggerSpec::Event::RingTempts:
             scope.hasTriggeredCardFacts = true;

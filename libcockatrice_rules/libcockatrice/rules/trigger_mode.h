@@ -45,6 +45,7 @@ struct TriggerContext
     bool damageTargetYours = false;         ///< damaged player is the watcher's controller
     CardFacts damageTarget;                 ///< damaged card, youControl / isSource set for the watcher
     bool damageCombat = false;              ///< combat damage
+    QString counterType; ///< CounterAddedOnce events: the kind of counter put on, as the server names it
 };
 
 /// How one server event kind is matched against a parsed TriggerSpec of that kind, and how the server gathers the
@@ -134,6 +135,9 @@ void registerSacrificedTrigger(TriggerModeRegistry &registry);
 void registerTapsForManaTrigger(TriggerModeRegistry &registry);
 void registerTurnFaceUpTrigger(TriggerModeRegistry &registry);
 void registerBecomeMonstrousTrigger(TriggerModeRegistry &registry);
+void registerLibraryLookTriggers(TriggerModeRegistry &registry);
+void registerLandPlayedTrigger(TriggerModeRegistry &registry);
+void registerCounterAddedOnceTrigger(TriggerModeRegistry &registry);
 void registerRingTemptsTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
