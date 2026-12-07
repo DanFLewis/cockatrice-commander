@@ -1040,6 +1040,31 @@ void Server_Game::captureEventCardFacts(TriggerEvent &event) const
 void Server_Game::noteEntered(QObject *card)
 {
     noteCardEvent(rules::TriggerSpec::Event::Entered, card);
+    noteDoorUnlocked(card); // a Room cast as one half enters with that door unlocked
+}
+
+void Server_Game::noteDoorUnlocked(QObject *cardObject)
+{
+    auto *card = qobject_cast<Server_Card *>(cardObject);
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!automateCardEffects || !library || !zone || zone->getName() != ZoneNames::TABLE || card->getFaceDown() ||
+        card->isOfferedTrigger() || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() ||
+        card->getActiveFace().isEmpty() || card->getUnlockedDoors().contains(card->getActiveFace())) {
+        return;
+    }
+    const auto lookup = library->find(card->getName());
+    if (!lookup || !lookup.script->isSplit()) {
+        return;
+    }
+    const int face = lookup.script->faceIndex(card->getActiveFace());
+    if (face < 0 || !lookup.script->faces[face].types.split(QLatin1Char(' ')).contains(QStringLiteral("Room"))) {
+        return;
+    }
+    QStringList doors = card->getUnlockedDoors();
+    doors.append(card->getActiveFace());
+    card->setUnlockedDoors(doors);
+    noteCardEvent(rules::TriggerSpec::Event::DoorUnlocked, card);
 }
 
 void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind,
