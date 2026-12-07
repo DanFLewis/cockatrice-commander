@@ -562,6 +562,12 @@ void offerTriggers(Server_Game *game,
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;
+                if (watcher.effectId >=
+                    0) { // DELAYED-TRIGGER: "when that creature dies": the cards the trigger carries
+                    serverrules::markTriggerRemembered(
+                        context.facts, game, watcher.effectId, subject,
+                        event.kind == rules::TriggerSpec::Event::Dies ? QString(ZoneNames::TABLE) : event.originZone);
+                }
                 context.facts.sourceAttachedTo = attachedToWatcher(subjectFacts);
                 if (event.ownerId >= 0) {
                     context.facts.ownerKnown = true;
