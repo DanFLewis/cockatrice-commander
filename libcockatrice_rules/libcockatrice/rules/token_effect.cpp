@@ -35,7 +35,14 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
         if (isIgnoredParam(key) || key == QLatin1String("Cost") || key == QLatin1String("SubAbility")) {
             continue;
         }
-        if (key == QLatin1String("TokenScript")) {
+        if (key == QLatin1String("LockTokenScript")) {
+            // Forge's flag that stops a replacement effect swapping the created token for a different one. This
+            // server applies no token-substitution replacement (the amount replacements change the count, never
+            // the script), so there is nothing to skip: accepted as a no-op. Revisit if a substitution is added.
+            if (value != QLatin1String("True") && value != QLatin1String("False")) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("TokenScript")) {
             sawScript = true;
             for (const QString &part : value.split(QLatin1Char(','))) {
                 const QString name = part.trimmed();
