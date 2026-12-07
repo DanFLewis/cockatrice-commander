@@ -1166,6 +1166,11 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (alt.kind != AltCastSpec::None) {
             entry.recognised = true;
             prefixed(alt.reasons);
+        } else if (line.startsWith(QLatin1String("ETBReplacement:Copy:"))) {
+            // "Enters as a copy": judged by the same whole-face parse the server runs (server_enter_copy.cpp), so a
+            // face with two copy lines reports etbcopy:several on each, as the server would refuse it.
+            entry.recognised = true;
+            prefixed(EtbCopySpec::parse(face).unsupported);
         } else if (const EtbChooseSpec choose = EtbChooseSpec::parseLine(line, face); choose.present) {
             entry.recognised = true;
             prefixed(choose.unsupported);
