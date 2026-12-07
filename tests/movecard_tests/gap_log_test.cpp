@@ -121,8 +121,8 @@ public:
     }
 };
 
-const char *kRealCards[] = {"c/chaos_warp.txt", "s/sign_in_blood.txt", "c/chandras_ignition.txt"};
-const char *kRealNames[] = {"Chaos Warp", "Sign in Blood", "Chandra's Ignition"};
+const char *kRealCards[] = {"c/chaos_warp.txt", "t/teferis_protection.txt", "c/chandras_ignition.txt"};
+const char *kRealNames[] = {"Chaos Warp", "Teferi's Protection", "Chandra's Ignition"}; // each still has an unsupported shape
 
 std::string makeDeck()
 {

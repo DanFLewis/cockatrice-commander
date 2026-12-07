@@ -437,7 +437,15 @@ TEST_F(RepeatEachTest, RealCharmEachCreatureHurtsItsController)
     ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
     EXPECT_EQ(players[0]->getLifeTotal(), 40) << "nothing changes until the mode is picked";
     GameEventStorage done;
-    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {2}, done), Response::RespOk); // "Each creature deals 1 damage"
+    // Modes without a legal target (no artifact here) are not offered, so find the damage mode by its label.
+    int damageMode = -1;
+    for (int i = 0; i < ask.prompt().options_size(); ++i) {
+        if (QString::fromStdString(ask.prompt().options(i).label()).startsWith(QLatin1String("Each creature deals"))) {
+            damageMode = i;
+        }
+    }
+    ASSERT_GE(damageMode, 0);
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {unsigned(damageMode)}, done), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 38);
     EXPECT_EQ(players[1]->getLifeTotal(), 39);
     GameEventStorage undoEvents;

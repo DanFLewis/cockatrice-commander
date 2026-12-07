@@ -328,7 +328,8 @@ TEST_F(TargetsManyTest, UnkickedTearAsunderTakesOneArtifactOrEnchantment)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Relic"), 1);
 }
 
-TEST_F(TargetsManyTest, UnkickedTearAsunderRefusesACreature)
+// Unkicked, a creature is not a legal target, so the spell fizzles (rule 608.2b) and the creature stays.
+TEST_F(TargetsManyTest, UnkickedTearAsunderFizzlesOnACreature)
 {
     NEED_SCRIPTS();
     startGame();
@@ -337,8 +338,9 @@ TEST_F(TargetsManyTest, UnkickedTearAsunderRefusesACreature)
     spell->setKickerPaid(0, false);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
-    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
+    EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Tear Asunder"), 1);
 }
 
 TEST_F(TargetsManyTest, KickedTearAsunderTakesAnyNonlandPermanentAndUndoes)

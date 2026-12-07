@@ -487,18 +487,18 @@ TEST_F(PhasingTest, RealSlipOutTheBackPutsACounterThenPhasesItOut)
     EXPECT_EQ(bear->getCounter(100), 0);
 }
 
-TEST_F(PhasingTest, RealTeferisProtectionPhasesOutEverythingYouControl)
+// Teferi's Protection's "your life total can't change" (Mode$ CantChangeLife) is not enforced, so the whole spell stays
+// manual and nothing phases out. Slip Out the Back above covers api:Phases on a real card.
+TEST_F(PhasingTest, RealTeferisProtectionStaysManualWhileLifeLockIsNotEnforced)
 {
     NEED_FORGE();
     startGame();
     Server_Card *mine = put(players[0], "Test Bear", ZoneNames::TABLE);
-    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *protection = put(players[0], "Teferi's Protection", ZoneNames::STACK);
     GameEventStorage ges;
-    const Response::ResponseCode code = resolve(players[0], protection, ges);
-    EXPECT_EQ(code, Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_TRUE(mine->getPhasedOut());
-    EXPECT_FALSE(theirs->getPhasedOut());
+    EXPECT_EQ(resolve(players[0], protection, ges), Response::RespContextError);
+    EXPECT_TRUE(refusalOf(ges).contains(QLatin1String("static:mode.CantChangeLife"))) << refusalOf(ges).toStdString();
+    EXPECT_FALSE(mine->getPhasedOut());
 }
 
 } // namespace
