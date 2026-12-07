@@ -95,6 +95,7 @@ set(MOVECARD_STANDARD_TESTS
   life_end_test
   lki_paid_test
   lock_token_script_test
+  loselife_targeted_test
   madness_test
   mana_eachcolor_test
   mana_effect_test
