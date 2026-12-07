@@ -107,6 +107,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     exerted = false;
     saddledEpoch = -1;
     suspected = false;
+    unlockedDoors.clear();
 }
 
 void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
@@ -172,6 +173,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         exerted = false; // OPT-ATTACK-COST: a new object is not exerted
         saddledEpoch = -1; // TRIGGER-VALID-SADDLE
         suspected = false; // ALTER-ATTRIBUTE: a new object is not suspected
+        unlockedDoors.clear(); // TRIGGER-MODES-4: a new Room object has no unlocked door
     }
     // ACTIVATION-LIMIT: the caller has already handed the count back to the source (if it was owed).
     if (activationCounted && !resolving && fromZone == ZoneNames::STACK && !toStack) {
@@ -225,6 +227,11 @@ void CardRulesState::fillInfo(ServerInfo_Card *info, bool faceDown, bool onBattl
     }
     if (suspected && onBattlefield) {
         info->set_suspected(true);
+    }
+    if (onBattlefield && !faceDown) {
+        for (const QString &door : unlockedDoors) {
+            info->add_unlocked_doors(door.toStdString());
+        }
     }
     if (!faceDown && !activeFace.isEmpty()) {
         info->set_active_face(activeFace.toStdString());

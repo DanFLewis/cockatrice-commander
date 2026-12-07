@@ -255,6 +255,11 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredAttackerController = true;
             scope.hasTriggeredCardController = true;
             break;
+        case TriggerSpec::Event::AttackersDeclaredOneTarget:
+            // One offer per attacked target: it names the target and the attacking player, but no single attacker.
+            scope.hasTriggeredDefendingPlayer = true;
+            scope.hasTriggeredAttackerController = true;
+            break;
         case TriggerSpec::Event::Blocks:
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredAttackerController = true;
@@ -268,6 +273,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Taps:
         case TriggerSpec::Event::Untaps:
         case TriggerSpec::Event::TurnFaceUp:
+        case TriggerSpec::Event::DoorUnlocked:
             scope.hasTriggeredCard = true; // the subject is the permanent itself (noteCardEvent), still checked as the same object
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCardController = true;

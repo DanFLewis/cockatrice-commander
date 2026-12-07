@@ -261,6 +261,11 @@ struct CardRulesState
     /// longer suspected or leaves the battlefield. Z: any reset and any move off the battlefield; R: suspected;
     /// U: yes (restore() with the snapshot; the AlterAttribute step's own undo clears what it set).
     bool suspected = false;
+    /// TRIGGER-MODES-4: the face names of a Room's unlocked doors (a Room has two; the others are locked). A cast Room
+    /// enters with the half it was cast as unlocked; switching it to a locked half on the battlefield unlocks that one.
+    /// Z: any move off the battlefield; R: unlocked_doors; U: yes (restore() with the snapshot; a resolve's undo moves
+    /// the card off the battlefield, which clears it).
+    QStringList unlockedDoors;
     /// TRIGGERED-CARD-DEFINED: how many times this object changed zone (rule 400.7: each move makes a new object). An
     /// event record remembers the count to tell whether the card it names is still the same object. Z: counts the
     /// move, never cleared; R: no (server-only); U: yes (restore() brings the count back with the zone).
@@ -440,6 +445,14 @@ public:
     bool isSuspected() const
     {
         return rules.suspected;
+    }
+    const QStringList &getUnlockedDoors() const
+    {
+        return rules.unlockedDoors;
+    }
+    void setUnlockedDoors(const QStringList &doors)
+    {
+        rules.unlockedDoors = doors;
     }
     void setSuspected(bool value)
     {
