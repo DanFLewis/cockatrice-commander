@@ -2,6 +2,7 @@
 #define COCKATRICE_RULES_LINK_CONDITION_H
 
 #include "card_script.h"
+#include "defined_spec.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -75,6 +76,119 @@ struct LinkCondition
                 out.compare.value = match.captured(2).toInt();
             }
         }
+        return out;
+    }
+};
+
+/**
+ * CONDITION-GATE: the generic `ConditionPresent$` / `ConditionDefined$` / `ConditionCompare$` (and `ConditionZone$
+ * Battlefield`) gate on any chain link: the link runs only when the number of objects matching the selector satisfies
+ * the compare (Forge's default GE1). The objects are the cards `ConditionDefined$` names (Self, Targeted,
+ * ParentTarget, Enchanted, Equipped, Remembered, TriggeredCard, ChosenCard, Imprinted), or, without it, the permanents
+ * on the battlefield (`YouCtrl` and the like relative to the effect's controller). The compare's operand may be an
+ * SVar (`GEX`); the caller checks that it can be counted.
+ *
+ * The resolver measures the gate when it plans the link and drops the keys from the link the effect sees (without()).
+ * A few effects read the same keys themselves with their own meaning (readsItself()); the gate leaves them alone.
+ */
+struct LinkGate
+{
+    bool present = false;     ///< the link carries a gate the generic reader owns
+    bool onBattlefield = true; ///< no ConditionDefined$: count the battlefield
+    DefinedSpec defined;      ///< ConditionDefined$, when onBattlefield is false
+    bool parentTarget = false; ///< ConditionDefined$ ParentTarget: the parent link's one card target
+    ValidSelector selector;
+    ConditionCompare compare;
+    /// The selector reads something an earlier link of the same resolve may change (counters, P/T, tapped, combat,
+    /// attachment, zone). The gate is measured when the link is planned, before earlier links run, so such a gate
+    /// behind another effect stays manual.
+    bool stateDependent = false;
+    /// The selector reads control (`YouCtrl` ...): only a board change (GainControl counts as one) can alter it.
+    bool controlDependent = false;
+    QStringList reasons; ///< why it can't be measured (`param:<api>.ConditionPresent` ...)
+
+    [[nodiscard]] bool isSupported() const
+    {
+        return reasons.isEmpty();
+    }
+
+    static bool hasKeys(const ScriptAbility &link)
+    {
+        return link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
+               link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone"));
+    }
+
+    /// Effects that read these keys themselves (RAMP-SEARCH Untap/ChangeZone from the library, the Effect's
+    /// remembered objects, ImmediateTrigger, Tap/Untap), so the generic gate stays out of their way.
+    static bool readsItself(const ScriptAbility &link)
+    {
+        const QString &api = link.api;
+        if (api == QLatin1String("ImmediateTrigger") || api == QLatin1String("Effect") || api == QLatin1String("Tap") ||
+            api == QLatin1String("Untap") || api == QLatin1String("DelayedTrigger")) {
+            return true;
+        }
+        return api == QLatin1String("ChangeZone") &&
+               link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library");
+    }
+
+    static LinkGate parse(const ScriptAbility &link)
+    {
+        LinkGate out;
+        if (!hasKeys(link) || readsItself(link)) {
+            return out;
+        }
+        out.present = true;
+        const QString prefix = QStringLiteral("param:%1.").arg(link.api);
+        if (!link.has(QStringLiteral("ConditionPresent"))) {
+            out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
+            return out;
+        }
+        const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
+        out.selector = ValidSelector::parse(present);
+        if (!out.selector.isSupported()) {
+            out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
+        }
+        static const QRegularExpression changing(
+            QStringLiteral("counters_|[Pp]ower|[Tt]oughness|[Tt]apped|[Aa]ttacking|[Bb]locking|[Dd]amaged|"
+                           "[Aa]ttached|[Ee]nchanted|[Ee]quipped|inZone|[Ss]ick"));
+        static const QRegularExpression control(QStringLiteral("Ctrl|[Cc]ontroll"));
+        out.stateDependent = changing.match(present).hasMatch();
+        out.controlDependent = control.match(present).hasMatch();
+        if (link.has(QStringLiteral("ConditionDefined"))) {
+            out.onBattlefield = false;
+            const QString form = link.param(QStringLiteral("ConditionDefined")).trimmed();
+            out.parentTarget = form == QLatin1String("ParentTarget");
+            out.defined = DefinedSpec::parse(form);
+            using Kind = DefinedSpec::Kind;
+            static const QList<Kind> readable = {Kind::Self,      Kind::Targeted,   Kind::Enchanted, Kind::Equipped,
+                                                 Kind::Remembered, Kind::Triggered, Kind::ChosenCard, Kind::Imprinted};
+            if (!out.parentTarget && (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
+                out.reasons.append(prefix + QStringLiteral("ConditionDefined"));
+            }
+        }
+        if (link.has(QStringLiteral("ConditionZone")) &&
+            link.param(QStringLiteral("ConditionZone")).trimmed() != QLatin1String("Battlefield")) {
+            out.reasons.append(prefix + QStringLiteral("ConditionZone"));
+        }
+        if (link.has(QStringLiteral("ConditionCompare")) &&
+            !ConditionCompare::parse(link.param(QStringLiteral("ConditionCompare")).trimmed(), out.compare)) {
+            out.reasons.append(prefix + QStringLiteral("ConditionCompare"));
+        }
+        return out;
+    }
+
+    /// @p link without the keys parse() reads, so the effect is judged and planned on its own. Unchanged when the
+    /// link has no gate the generic reader owns.
+    static ScriptAbility without(const ScriptAbility &link)
+    {
+        if (!hasKeys(link) || readsItself(link)) {
+            return link;
+        }
+        ScriptAbility out = link;
+        out.params.removeIf([](const QPair<QString, QString> &p) {
+            return p.first == QLatin1String("ConditionPresent") || p.first == QLatin1String("ConditionDefined") ||
+                   p.first == QLatin1String("ConditionCompare") || p.first == QLatin1String("ConditionZone");
+        });
         return out;
     }
 };

@@ -77,6 +77,7 @@ add_library(
   game/effects/cascade_handler.cpp
   game/effects/library_look_handler.cpp
   game/effects/library_search_handler.cpp
+  game/effects/link_condition_gate.cpp
   game/effects/amass_handler.cpp
   game/effects/protection_handler.cpp
   game/effects/fixed_tokens_handler.cpp
