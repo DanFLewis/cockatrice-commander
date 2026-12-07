@@ -1,5 +1,7 @@
 #include "protection_spec.h"
 
+#include "gap_report.h"
+
 namespace rules
 {
 
@@ -49,6 +51,7 @@ Match ProtectionSpec::matches(const CardFacts &source) const
         return Match::No;
     }
     if (unreadable) {
+        reportGap(QStringLiteral("protection:unknown"), quality);
         return Match::Unknown;
     }
     if (everything) {
@@ -56,11 +59,13 @@ Match ProtectionSpec::matches(const CardFacts &source) const
     }
     if (eachColor) {
         if (!source.colorsKnown) {
+            reportGap(QStringLiteral("protection:unknown"), quality);
             return Match::Unknown;
         }
         return source.colors.isEmpty() ? Match::No : Match::Yes;
     }
     if (!selector.isSupported()) {
+        reportGap(QStringLiteral("protection:unknown"), quality);
         return Match::Unknown;
     }
     return selector.matches(source);

@@ -159,7 +159,8 @@ QString planPumpArm(PlanArmContext &arm,
             }
         }
     }
-    if (!step.buffs.isEmpty() || !step.noUntap.isEmpty()) {
+    // A pump with something to give counts as done even when nothing matches (PumpAll over no creatures).
+    if (hasBuff || noUntap) {
         steps.append(step);
         ++supportedEffects;
     }
