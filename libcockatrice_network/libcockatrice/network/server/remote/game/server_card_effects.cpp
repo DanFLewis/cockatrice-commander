@@ -2446,7 +2446,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             continue;
         }
-        if (api == QLatin1String("Draw") && !targeted) {
+        if (api == QLatin1String("Draw")) {
+            if (targeted && !target.player) {
+                return QStringLiteral("this spell targets a card, not a player");
+            }
             if (const QString reason = blocked(rules::ReplacementSpec::DrawEvent); !reason.isEmpty()) {
                 return reason;
             }
@@ -2455,7 +2458,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                          QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
             }
-            const QList<Server_Player *> drawers = definedPlayers(defined);
+            const QList<Server_Player *> drawers =
+                targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined);
             for (Server_Player *p : drawers) {
                 // PROMPT-AFTER: the cards this draw will take, as the plan sees the library.
                 Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
