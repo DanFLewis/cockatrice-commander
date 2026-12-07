@@ -21,18 +21,28 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     }
 
     static const QSet<QString> allowed = {"Affected", "AffectedZone", "EffectZone", "MayPlay"};
-    static const QSet<QString> condition = {"Condition", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare",
-                                            "PresentZone"};
+    static const QSet<QString> condition = {"Condition",      "CheckSVar",      "SVarCompare",    "CheckSecondSVar",
+                                            "SecondSVarCompare", "IsPresent", "PresentCompare", "PresentZone"};
+    bool conditioned = false;
     for (const auto &[key, value] : ability.params) {
         Q_UNUSED(value);
         if (isIgnoredParam(key) || allowed.contains(key)) {
             continue;
         }
         if (key == QLatin1String("MayPlayWithoutManaCost")) {
-            result.reasons.append(QStringLiteral("mayplay:without-mana-cost"));
-        } else if (key == QLatin1String("MayPlayAltManaCost") || key == QLatin1String("MayPlayAlternativeCost") ||
-                   key == QLatin1String("RaiseCost")) {
-            result.reasons.append(QStringLiteral("mayplay:alt-cost"));
+            // The price is paid by hand, as for every manual play; the permission itself is what is tracked.
+            result.withoutManaCost = ability.param(key).trimmed() == QLatin1String("True");
+            if (!result.withoutManaCost) {
+                result.reasons.append(QStringLiteral("mayplay:without-mana-cost"));
+            }
+        } else if (key == QLatin1String("MayPlayAltManaCost") || key == QLatin1String("MayPlayAlternativeCost")) {
+            result.altCost = ability.param(key).trimmed();
+        } else if (key == QLatin1String("RaiseCost")) {
+            result.raiseCost = ability.param(key).trimmed();
+        } else if (key == QLatin1String("MayPlayIgnoreType")) {
+            result.ignoreType = true; // spend mana as though of any type: a payment matter, paid by hand
+        } else if (key == QLatin1String("MayPlayIgnoreColor")) {
+            result.ignoreColor = true; // spend mana as though of any color
         } else if (key == QLatin1String("MayLookAt")) {
             const LookTopStatic look = LookTopStatic::parse(ability);
             if (!look.isSupported()) {
@@ -46,9 +56,17 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("MayPlayLimit")) {
             result.reasons.append(QStringLiteral("mayplay:limit"));
         } else if (condition.contains(key)) {
-            result.reasons.append(QStringLiteral("mayplay:condition"));
+            conditioned = true;
         } else {
             result.reasons.append(QStringLiteral("mayplay:param.") + key);
+        }
+    }
+    if (conditioned) {
+        // A gate on the host (CheckSVar$ / IsPresent$ / a named Condition$) is read from the board by the server each
+        // time the permissions are listed; a gate StaticCondition can't express keeps the old reason.
+        result.condition = StaticCondition::parseParams(ability);
+        if (!result.condition.isSupported()) {
+            result.reasons.append(QStringLiteral("mayplay:condition"));
         }
     }
 
