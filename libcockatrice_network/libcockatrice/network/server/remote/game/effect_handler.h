@@ -352,6 +352,8 @@ std::shared_ptr<const EffectHandler> makeCopySpellHandler();
 std::shared_ptr<const EffectHandler> makeChangeTargetsHandler();
 std::shared_ptr<const EffectHandler> makeManaHandler();
 std::shared_ptr<const EffectHandler> makeImmediateTriggerHandler();
+/// OPT-ATTACK-COST (effects/attack_exert_handler.cpp): the synthetic AttackExert link of an OptionalAttackCost offer.
+std::shared_ptr<const EffectHandler> makeAttackExertHandler();
 std::shared_ptr<const EffectHandler> makePlayHandler();
 /// LIFE-END (effects/life_end_handler.cpp): LosesGame, WinsGame, SetLife and Poison.
 std::shared_ptr<const EffectHandler> makeLifeEndHandler();

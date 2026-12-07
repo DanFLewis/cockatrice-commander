@@ -2318,6 +2318,21 @@ void Server_Game::holdUntapRestricted()
         return;
     }
     GameEventStorage ges;
+    // OPT-ATTACK-COST: an exerted permanent skips its controller's next untap step; the mark is spent here.
+    if (auto *active = qobject_cast<Server_Player *>(getPlayers().value(activePlayer, nullptr))) {
+        Server_CardZone *activeTable = active->getZones().value(ZoneNames::TABLE);
+        for (Server_Card *card : activeTable ? activeTable->getCards() : QList<Server_Card *>()) {
+            if (!card->getExerted()) {
+                continue;
+            }
+            card->setExerted(false);
+            if (!card->getDoesntUntap()) {
+                active->setCardAttrHelper(ges, activePlayer, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
+                                          QStringLiteral("1"));
+                untapHolds.append({activePlayer, card->getId()});
+            }
+        }
+    }
     for (const auto &[ownerId, cardId] : effectsupport::untapRestrictedCards(this, *library, activePlayer)) {
         Server_AbstractPlayer *owner = getPlayers().value(ownerId, nullptr);
         Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;

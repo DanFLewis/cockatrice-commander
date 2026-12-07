@@ -21,6 +21,7 @@
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/panharmonicon_static.h>
 #include <libcockatrice/rules/trigger_mode.h>
@@ -847,5 +848,58 @@ void offerTriggers(Server_Game *game,
         notice.set_value(omitted);
         notice.set_reason(QStringLiteral("%1 additional triggers omitted; resolve manually").arg(omitted).toStdString());
         ges.enqueueGameEvent(notice, firstCapped->getPlayerId());
+    }
+}
+
+void offerAttackCosts(Server_Game *game,
+                      const QList<TriggerEvent> &attackEvents,
+                      GameEventStorage &ges,
+                      QList<QPair<int, int>> *createdOut)
+{
+    if (attackEvents.isEmpty() || !game->getAutomateCardEffects()) {
+        return;
+    }
+    Server_Room *room = game->getRoom();
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!library) {
+        return;
+    }
+    for (const TriggerEvent &event : attackEvents) {
+        if (event.kind != rules::TriggerSpec::Event::Attacks) {
+            continue;
+        }
+        auto *card = qobject_cast<Server_Card *>(event.subject.data());
+        Server_CardZone *table = card ? card->getZone() : nullptr;
+        auto *controller = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
+        Server_CardZone *stack = controller ? controller->getZones().value(ZoneNames::STACK) : nullptr;
+        const rules::CardFace *face = card && !card->getFaceDown() ? serverrules::faceOf(*library, card) : nullptr;
+        if (!stack || !face || controller->getConceded() || table->getName() != QLatin1String(ZoneNames::TABLE)) {
+            continue;
+        }
+        for (const rules::ScriptAbility &line : face->statics) {
+            const rules::OptionalAttackCost cost = rules::OptionalAttackCost::parse(line);
+            if (!cost.isSupported() || (!cost.triggerSvar.isEmpty() && !face->svars.contains(cost.triggerSvar))) {
+                continue;
+            }
+            QString text = line.param(QStringLiteral("Description")).trimmed();
+            text.replace(QLatin1String("CARDNAME"), card->getName());
+            text = QStringLiteral("Exert: %1 Resolve to exert it and run the effect, or move it away to decline.")
+                       .arg(text)
+                       .left(MAX_TEXT_LENGTH);
+            Server_Card *offer = controller->createTokenCard(stack, {card->getName(), card->getProviderId()},
+                                                             stack->getCards().size(), 0, text, true, ges, false,
+                                                             QString(), QString(),
+                                                             AbilityTokenMark{card, -1, rules::kAttackCostOffer});
+            offer->setOfferedTriggerSvar(cost.triggerSvar);
+            offer->setOfferedEvent(eventRecordFor(event));
+            if (createdOut) {
+                createdOut->append({controller->getPlayerId(), offer->getId()});
+            }
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
+            notice.set_card_id(offer->getId());
+            notice.set_card_name(card->getName().toStdString());
+            ges.enqueueGameEvent(notice, controller->getPlayerId());
+        }
     }
 }

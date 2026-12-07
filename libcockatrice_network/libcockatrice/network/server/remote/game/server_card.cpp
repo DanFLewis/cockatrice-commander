@@ -103,6 +103,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     monstrous = false;
     phasedOut = false;
     phasedOutIndirectly = false;
+    exerted = false;
 }
 
 void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &toZone)
@@ -147,6 +148,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         unearthed = false;
         phasedOut = false; // PHASING: leaving the battlefield ends it
         phasedOutIndirectly = false;
+        exerted = false; // OPT-ATTACK-COST: a new object is not exerted
     }
     // ACTIVATION-LIMIT: the caller has already handed the count back to the source (if it was owed).
     if (activationCounted && !resolving && fromZone == ZoneNames::STACK && !toStack) {
@@ -194,6 +196,9 @@ void CardRulesState::fillInfo(ServerInfo_Card *info, bool faceDown, bool onBattl
     }
     if (phasedOut && onBattlefield) {
         info->set_phased_out(true);
+    }
+    if (exerted && onBattlefield) {
+        info->set_exerted(true);
     }
     if (!faceDown && !activeFace.isEmpty()) {
         info->set_active_face(activeFace.toStdString());
