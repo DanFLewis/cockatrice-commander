@@ -209,3 +209,15 @@ TEST(ValidSelectorNumeric, EqualsX)
     EXPECT_EQ(s.matches(c), Match::No);
     EXPECT_EQ(test("Creature.cmcEQ3", c), Match::Yes);
 }
+
+TEST(ValidSelector, VariableYOnlyWhenAllowed)
+{
+    // Most X readers compute SVar X, so `powerLTY` stays unsupported unless the caller reads Y too (CANT-BLOCK-BY).
+    EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Creature.powerLTY"), true).unsupported.isEmpty());
+    const ValidSelector y = ValidSelector::parse(QStringLiteral("Creature.powerLTY"), true, true);
+    EXPECT_TRUE(y.unsupported.isEmpty());
+    EXPECT_EQ(y.xVar, QStringLiteral("Y"));
+    // X and Y in one selector: only one value is read.
+    EXPECT_FALSE(ValidSelector::parse(QStringLiteral("Creature.powerLTX+toughnessGTY"), true, true).unsupported.isEmpty());
+    EXPECT_TRUE(ValidSelector::parse(QStringLiteral("Creature.cmcLT3"), false).unsupported.isEmpty());
+}

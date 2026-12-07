@@ -91,7 +91,8 @@ enum class Match
 class ValidSelector
 {
 public:
-    static ValidSelector parse(const QString &text, bool allowX = false);
+    /// @p allowY also accepts `powerLTY`-style tests (CANT-BLOCK-BY); other X readers compute SVar X only.
+    static ValidSelector parse(const QString &text, bool allowX = false, bool allowY = false);
 
     /// A selector that names players rather than cards: a bare `You`, `Player` or `Opponent` (Forge's Affected$ of a
     /// static that changes what a player may do). Anything with properties, or any other word, is None.

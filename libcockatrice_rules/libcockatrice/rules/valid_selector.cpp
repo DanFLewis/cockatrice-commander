@@ -112,8 +112,7 @@ const QSet<QString> &subtypeProps()
         "Elemental", "Bird",  "Wizard",  "Snake",   "Dragon", "Angel",    "Demon",   "Beast",    "Cat",      "Rogue",
         "Cleric",  "Dwarf",   "Skeleton", "Rat",    "Insect", "Hydra",    "Horror",  "Giant",    "Eldrazi",  "Faerie",
         "Pirate",  "Dog",     "Fish",    "Illusion", "Ogre",  "Orc",      "Phyrexian", "Plant",  "Treefolk", "Vedalken",
-        "Coward",  "Glimmer", "Ox",   "Scion",
-        "Coward", "Glimmer", "Ox", "Scion", "Wall",    "Equipment", "Aura",  "Vehicle", "Treasure", "Food",   "Clue",    "Saga",     "Shapeshifter",
+        "Coward",  "Glimmer", "Ox",      "Scion",   "Wall",    "Equipment", "Aura",  "Vehicle", "Treasure", "Food",   "Clue",    "Saga",     "Shapeshifter",
         "Druid",   "Shaman",  "Warlock", "Monk",    "Peasant", "Noble",   "Scout",   "Advisor",  "Assassin", "Archer",
         "Bear",    "Boar",    "Elephant", "Frog",   "Lizard", "Rhino",    "Turtle",  "Hound",    "Devil",    "Gnome"};
     return words;
@@ -133,8 +132,8 @@ bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kin
     return true;
 }
 
-/// `powerGE3`, `toughnessLE2`, `cmcGE4`, or (when @p allowX) `cmcLEX`, `powerGEX`.
-bool parseNumeric(const QString &prop, QString &stat, QString &op, int &value, bool &isX, bool allowX)
+/// `powerGE3`, `toughnessLE2`, `cmcGE4`, or (when @p allowX) `cmcLEX`, `powerGEX`; `powerLTY` also needs @p allowY.
+bool parseNumeric(const QString &prop, QString &stat, QString &op, int &value, bool &isX, bool allowX, bool allowY = true)
 {
     static const QRegularExpression shape(QStringLiteral("^(power|toughness|cmc)(GE|LE|EQ|LT|GT)([0-9]+|X|Y)$"));
     const QRegularExpressionMatch m = shape.match(prop);
@@ -142,7 +141,7 @@ bool parseNumeric(const QString &prop, QString &stat, QString &op, int &value, b
         return false;
     }
     isX = m.captured(3) == QLatin1String("X") || m.captured(3) == QLatin1String("Y");
-    if (isX && !allowX) {
+    if (isX && (!allowX || (!allowY && m.captured(3) == QLatin1String("Y")))) {
         return false;
     }
     stat = m.captured(1);
@@ -267,7 +266,7 @@ ValidSelector::PlayerWord ValidSelector::parsePlayerWord(const QString &text)
     return PlayerWord::None;
 }
 
-ValidSelector ValidSelector::parse(const QString &text, bool allowX)
+ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY)
 {
     static const QSet<QString> props = {"YouCtrl", "OppCtrl", "YouDontCtrl", "Other",
                                         "Self",    "tapped",  "untapped", "EquippedBy",
@@ -296,11 +295,13 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX)
             bool isX = false;
             int number = 0;
             QString numOp;
-            const bool numeric = parseNumeric(prop, stat, numOp, number, isX, allowX);
+            const bool numeric = parseNumeric(prop, stat, numOp, number, isX, allowX, allowY);
             if (numeric && isX) {
                 selector.hasX = true;
                 if (selector.xVar.isEmpty()) {
                     selector.xVar = prop.right(1); // `powerLTX` reads SVar X, `powerLTY` SVar Y
+                } else if (selector.xVar != prop.right(1)) {
+                    selector.unsupported.append(prop); // X and Y in one selector: only one value is read
                 }
             }
             if (!props.contains(prop) && !negatedType && !isColorProp(prop) && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
