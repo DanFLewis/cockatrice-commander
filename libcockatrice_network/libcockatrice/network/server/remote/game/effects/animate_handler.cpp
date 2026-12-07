@@ -147,6 +147,7 @@ public:
         EndOfTurnBuff buff;
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = spec.keywords;
+        buff.removeKeywords = spec.removeKeywords;
         buff.addTypes = spec.types + spec.subTypes;
         buff.permanent = spec.duration == rules::AnimateSpec::Permanent;
         buff.removeCardTypes = spec.removeCardTypes;
