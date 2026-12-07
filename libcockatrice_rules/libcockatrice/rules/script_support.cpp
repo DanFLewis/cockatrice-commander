@@ -413,11 +413,18 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             }
             continue;
         }
-        if ((key == QLatin1String("TargetsWithSameController") || key == QLatin1String("TargetsWithDifferentControllers") ||
-             key == QLatin1String("TargetUnique")) &&
+        if (key == QLatin1String("TargetUnique") && ability.has(QStringLiteral("ValidTgts"))) {
+            // TARGET-UNIQUE: "another target"; the server leaves out and refuses what an earlier link of the same spell
+            // or ability already targets, when it reads each link's targets.
+            if (value.trimmed() != QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
+            }
+            continue;
+        }
+        if ((key == QLatin1String("TargetsWithSameController") || key == QLatin1String("TargetsWithDifferentControllers")) &&
             takesSeveralTargets(ability.api)) {
-            // Checked when the targets are read (findTargets); TargetUnique holds for one link by itself.
-            if (key != QLatin1String("TargetUnique") && value.trimmed() != QLatin1String("True")) {
+            // Checked when the targets are read (findTargets).
+            if (value.trimmed() != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;
