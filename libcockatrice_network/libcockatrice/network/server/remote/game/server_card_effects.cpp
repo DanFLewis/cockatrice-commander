@@ -7,6 +7,7 @@
 #include "effect_handler.h"
 #include "effect_support.h"
 #include "effects/token_replace.h"
+#include "effects/link_condition_gate.h"
 #include "effects/resolve_arms.h"
 #include "../server.h"
 #include "../server_room.h"
@@ -2062,6 +2063,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // Once an unsupported link is encountered, stop running links so hidden-zone ordering,
     // Remembered/ParentTarget dependencies, and target legality cannot desync.
     QList<rules::ScriptAbility> supportedLinks;
+    QList<rules::ScriptAbility> linkGates; // CONDITION-GATE: each supported link as written, with its gate
     QList<int> targetedIdx; // indexes into supportedLinks of the links with ValidTgts$
     // Kept for TargetDamageSource planning; always false under prefix-stop.
     QList<bool> skippedTargetedBefore;
@@ -2093,7 +2095,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             targetedIdx.append(supportedLinks.size());
         }
         skippedTargetedBefore.append(false);
-        supportedLinks.append(link);
+        linkGates.append(link);
+        supportedLinks.append(rules::LinkGate::without(link));
     }
     if (stoppedAtUnsupported && skippedHasTarget && !supportedLinks.isEmpty()) {
         return QStringLiteral("an unautomated part of this spell takes targets (%1); resolve it by hand")
@@ -2823,6 +2826,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 ++supportedEffects;
                 continue;
             }
+        }
+        if (const QString gate = linkgate::check(linkGates, linkIndex, handlerContext); gate == linkgate::skip()) {
+            ++supportedEffects; // CONDITION-GATE: the condition fails, so the link does nothing
+            continue;
+        } else if (!gate.isEmpty()) {
+            return gate;
         }
         if (link.isSpellSelfExile()) {
             if (card->isOfferedTrigger()) {

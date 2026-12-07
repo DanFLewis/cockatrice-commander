@@ -32,6 +32,7 @@ set(MOVECARD_STANDARD_TESTS
   combat_triggers_test
   commander_pairing_notice_test
   commander_rules_test
+  condition_gate_test
   cont_addability_test
   cont_addtrigger_test
   convoke_test

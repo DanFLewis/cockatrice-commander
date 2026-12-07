@@ -20,6 +20,7 @@
 #include "untap_other_static.h"
 #include "panharmonicon_static.h"
 #include "keyword_grant.h"
+#include "link_condition.h"
 #include "protection_spec.h"
 #include "optional_attack_cost.h"
 #include "player_spec.h"
@@ -764,6 +765,25 @@ void checkChain(const CardFace &face,
         return;
     }
     reasons.append(checkAbilityLink(ability, playerChosen, &face.svars, triggerScope, targeted > 0));
+    {
+        // CONDITION-GATE: the gate is measured when the link is planned, before the earlier links have run.
+        const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;
+        const LinkGate gate = LinkGate::parse(ungifted);
+        if (gate.present) {
+            const bool afterBoard = (gate.onBattlefield || gate.controlDependent) && !flow.board.isEmpty();
+            if (afterBoard || (gate.stateDependent && !flow.earlier.isEmpty())) {
+                reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
+            }
+            if (!gate.onBattlefield && gate.defined.needsRemembered() && !flow.remembers) {
+                reasons.append(QStringLiteral("condition:Remembered-without-producer"));
+            }
+            const bool ownTarget = ability.has(QStringLiteral("ValidTgts")) && !gate.parentTarget;
+            if (!gate.onBattlefield && (gate.defined.needsTarget() || gate.parentTarget) && targeted == 0 &&
+                !ownTarget) {
+                reasons.append(QStringLiteral("condition:Targeted-without-target"));
+            }
+        }
+    }
     if (ability.api == QLatin1String("ChoosePlayer")) {
         playerChosen = true;
     }
@@ -1082,8 +1102,23 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
         return reasons;
     }
     const ScriptAbility ungifted = giftGate != GiftGate::None ? withoutGiftGate(gated) : gated;
-    const ScriptAbility ability =
+    const ScriptAbility unkicked =
         hasKickedCondition(ungifted) || hasEvokedCondition(ungifted) ? withoutKickedCondition(ungifted) : ungifted;
+    // CONDITION-GATE: `ConditionPresent$` / `ConditionDefined$` / `ConditionCompare$` is a gate the resolver measures
+    // when it plans the link; the effect is judged without it.
+    const LinkGate linkGate = LinkGate::parse(unkicked);
+    const ScriptAbility ability = LinkGate::without(unkicked);
+    reasons.append(linkGate.reasons);
+    if (linkGate.present && !linkGate.compare.operandSVar.isEmpty()) {
+        const CountExpr rhs = svars ? CountExpr::parseAmount(linkGate.compare.operandSVar, *svars) : CountExpr();
+        if (!rhs.isSupported() || !triggerValuesAvailable(rhs, triggerScope) || (rhs.usesTarget() && !hasTarget)) {
+            reasons.append(QStringLiteral("param:%1.ConditionCompare").arg(ability.api));
+        }
+    }
+    if (linkGate.present && !linkGate.onBattlefield && linkGate.defined.usesTriggered() &&
+        !triggerScope.hasTriggeredCard) {
+        reasons.append(QStringLiteral("param:%1.ConditionDefined").arg(ability.api));
+    }
     // DEFINED-MORE: the triggering card exists only where the trigger's event hands one over.
     QStringList triggeredReasons;
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
