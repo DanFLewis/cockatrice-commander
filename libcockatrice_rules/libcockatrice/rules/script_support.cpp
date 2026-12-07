@@ -269,6 +269,14 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         default:
             break;
     }
+    // LKI-TRIGGERED: the card in its new zone. For an entering permanent that is the permanent itself; for a card
+    // leaving the battlefield (or another zone) it is the object it became where it went, one zone change later.
+    scope.hasTriggeredNewCard =
+        scope.hasTriggeredCard || event == TriggerSpec::Event::Dies || event == TriggerSpec::Event::ZoneChanged;
+    // LKI-TRIGGERED: the attacking creature (for Blocks, the one the blocker blocks).
+    scope.hasTriggeredAttacker = event == TriggerSpec::Event::Attacks || event == TriggerSpec::Event::AttackerBlocked ||
+                                 event == TriggerSpec::Event::AttackerBlockedByCreature ||
+                                 event == TriggerSpec::Event::AttackerUnblocked || event == TriggerSpec::Event::Blocks;
     return scope;
 }
 
@@ -1124,7 +1132,9 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
     QStringList triggeredReasons;
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         const DefinedSpec named = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-        if (named.usesTriggered() && !triggerScope.hasTriggeredCard) {
+        if ((named.usesTriggered() && !triggerScope.hasTriggeredCard) ||
+            (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
+            (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker)) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
         }
     }

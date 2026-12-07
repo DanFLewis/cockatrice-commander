@@ -79,6 +79,21 @@ QString resolveCards(const rules::DefinedSpec &spec,
                                       "resolve it by hand");
             }
             return add(ctx.triggeredCard);
+        case Kind::TriggeredNew:
+        case Kind::TriggeredAttacker: {
+            // LKI-TRIGGERED: read from the offer token's record. Rule 400.7: a card that moved again since is a new
+            // object, and a token that left the battlefield is gone, so both are refused.
+            Server_Card *named = nullptr;
+            if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+                const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+                named = spec.kind == Kind::TriggeredNew ? event.newCardPtr() : event.attackerPtr();
+            }
+            if (!named) {
+                return QStringLiteral("the card that set the trigger off has moved since (or no longer exists); "
+                                      "resolve it by hand");
+            }
+            return add(named);
+        }
         case Kind::Combined:
             // The union of the parts, in order, each card once. A part that can't be read refuses the whole value.
             for (const rules::DefinedSpec &part : spec.parts) {
