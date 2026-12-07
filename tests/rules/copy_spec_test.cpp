@@ -159,7 +159,7 @@ TEST(CloneSpec, TargetedAndOtherCloneTargets)
     EXPECT_EQ(longer.unsupported, (QStringList{"duration:UntilHostLeavesPlay"}));
     const CopySpec zone = parseLine("DB$ Clone | Choices$ Creature | ChoiceZone$ Graveyard | AddKeywords$ Flying | "
                                     "GainThisAbility$ True | NonLegendary$ True");
-    EXPECT_EQ(zone.unsupported, (QStringList{"param:Clone.ChoiceZone", "param:Clone.AddKeywords",
+    EXPECT_EQ(zone.unsupported, (QStringList{"param:Clone.ChoiceZone",
                                              "param:Clone.GainThisAbility", "param:Clone.NonLegendary"}));
     // Token-only flags are not Clone parameters.
     const CopySpec tokenFlag = parseLine("DB$ Clone | Choices$ Creature | TokenTapped$ True");
