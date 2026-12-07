@@ -174,7 +174,7 @@ TEST(TriggerSpellCast, UnsupportedShapesNameTheirReason)
               (QStringList{"trigger-zone:TriggerZones.Graveyard"}));
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | ActivatorThisTurnCast$ EQX | Execute$ X").unsupported,
               (QStringList{"trigger-param:SpellCast.ActivatorThisTurnCast"}));
-    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TargetsValid$ Creature | Execute$ X").unsupported,
+    EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TargetsValid$ Creature | ActivatorThisTurnCast$ EQ2 | Execute$ X").unsupported,
               (QStringList{"trigger-param:SpellCast.TargetsValid"}));
 }
 

@@ -130,6 +130,7 @@ protected:
     QuietUserInterface *uis[3] = {};
     Server_Game *game = nullptr;
     Server_Player *players[3] = {};
+    int realCardsLoaded = 0; ///< real Forge scripts read from FORGE_CARDSFOLDER (Linux CI has none)
 
     void SetUp() override
     {
@@ -142,6 +143,7 @@ protected:
             QFile f(folder + "/" + file); // the real Forge script, when the cardsfolder is set
             if (!folder.isEmpty() && f.open(QIODevice::ReadOnly)) {
                 server.library.addScript(key, QString::fromUtf8(f.readAll()));
+                ++realCardsLoaded;
             }
         }
         for (int i = 0; i < 3; ++i) {
@@ -294,6 +296,9 @@ protected:
 
 TEST_F(DamageAmountTest, FurnaceOfRathDoublesABoltOnAPlayerAndUndoRestores)
 {
+    if (realCardsLoaded < int(std::size(kRealCards))) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
     startGame();
     put(players[2], "Furnace of Rath", ZoneNames::TABLE);
     Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
@@ -307,6 +312,9 @@ TEST_F(DamageAmountTest, FurnaceOfRathDoublesABoltOnAPlayerAndUndoRestores)
 
 TEST_F(DamageAmountTest, FurnaceOfRathDoublesABoltOnACreature)
 {
+    if (realCardsLoaded < int(std::size(kRealCards))) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
     startGame();
     put(players[1], "Furnace of Rath", ZoneNames::TABLE);
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
@@ -322,6 +330,9 @@ TEST_F(DamageAmountTest, FurnaceOfRathDoublesABoltOnACreature)
 
 TEST_F(DamageAmountTest, GuardianSeraphPreventsOneOfAnOpponentsDamageOnlyToItsController)
 {
+    if (realCardsLoaded < int(std::size(kRealCards))) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
     startGame();
     put(players[1], "Guardian Seraph", ZoneNames::TABLE);
     Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
@@ -341,6 +352,9 @@ TEST_F(DamageAmountTest, GuardianSeraphPreventsOneOfAnOpponentsDamageOnlyToItsCo
 
 TEST_F(DamageAmountTest, PreventionComesOffBeforeTheDoubling)
 {
+    if (realCardsLoaded < int(std::size(kRealCards))) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
     startGame();
     put(players[1], "Guardian Seraph", ZoneNames::TABLE);
     put(players[2], "Furnace of Rath", ZoneNames::TABLE);
@@ -353,6 +367,9 @@ TEST_F(DamageAmountTest, PreventionComesOffBeforeTheDoubling)
 
 TEST_F(DamageAmountTest, ChargingTuskodonDoublesItsCombatDamageToAPlayer)
 {
+    if (realCardsLoaded < int(std::size(kRealCards))) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
     startGame();
     Server_Card *tusk = put(players[0], "Charging Tuskodon", ZoneNames::TABLE);
     tusk->setPT("4/4");
@@ -390,6 +407,9 @@ TEST_F(DamageAmountTest, ChargingTuskodonDoublesItsCombatDamageToAPlayer)
 
 TEST_F(DamageAmountTest, TheLineStillBlocksCallersThatDontApplyIt)
 {
+    if (realCardsLoaded < int(std::size(kRealCards))) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
     startGame();
     Server_Card *furnace = put(players[1], "Furnace of Rath", ZoneNames::TABLE);
     const QList<Server_Player *> all{players[0], players[1], players[2]};

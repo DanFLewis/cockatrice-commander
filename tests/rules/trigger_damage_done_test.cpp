@@ -98,8 +98,8 @@ TEST(TriggerDamageDone, NonCombatAndOptionalAndZones)
     EXPECT_TRUE(spec.damageDone.optional);
     EXPECT_TRUE(spec.optional);
 
-    EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Graveyard | Execute$ X").unsupported,
-              (QStringList{"trigger-zone:TriggerZones.Graveyard"}));
+    EXPECT_EQ(specOf("Mode$ DamageDone | ValidTarget$ Player | TriggerZones$ Hand | Execute$ X").unsupported,
+              (QStringList{"trigger-zone:TriggerZones.Hand"}));
 }
 
 TEST(TriggerDamageDone, OnceVariantIsMarkedAndKeepsItsOwnGate)
