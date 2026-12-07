@@ -83,7 +83,11 @@ int positionOf(const Server_CardZone *deck, int cardId)
 }
 
 /// Moves the library card with @p cardId to @p target at @p x (the library's own bottom is size - 1).
-bool moveFromLibrary(Server_Player *player, GameEventStorage &ges, int cardId, Server_CardZone *target, int x,
+bool moveFromLibrary(Server_Player *player,
+                     GameEventStorage &ges,
+                     int cardId,
+                     Server_CardZone *target,
+                     int x,
                      bool faceDown = false)
 {
     Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
@@ -180,10 +184,11 @@ struct LookResult
     QString api;        ///< Scry, Surveil or Dig
     QString what;       ///< "scry 2" for the notice
     QStringList announced; ///< names of the cards the script shows to everyone (a Dig that doesn't say NoReveal)
-    Server_Player *looker = nullptr; ///< who chose (the caster of a targeted Dig); WithMayLook shows them the exiled cards
-    bool tapped = false;             ///< DIG-PARAMS: Tapped$, the cards put onto the battlefield enter tapped
-    bool exileFaceDown = false;      ///< DIG-PARAMS: ExileFaceDown$, the exiled cards go face down
-    bool mayLook = false;            ///< DIG-PARAMS: WithMayLook$, the looker sees the face-down exiled cards
+    Server_Player *looker =
+        nullptr;                ///< who chose (the caster of a targeted Dig); WithMayLook shows them the exiled cards
+    bool tapped = false;        ///< DIG-PARAMS: Tapped$, the cards put onto the battlefield enter tapped
+    bool exileFaceDown = false; ///< DIG-PARAMS: ExileFaceDown$, the exiled cards go face down
+    bool mayLook = false;       ///< DIG-PARAMS: WithMayLook$, the looker sees the face-down exiled cards
 };
 
 /// Does one player's look. Execute rechecks that the top of the library is what was planned; if it moved on the look
@@ -409,7 +414,8 @@ public:
         }
         const bool tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
         const bool exileFaceDown = link.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True");
-        const bool mayLook = exileFaceDown && link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True");
+        const bool mayLook =
+            exileFaceDown && link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True");
 
         for (Server_Player *p : lookers) {
             Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
@@ -417,8 +423,9 @@ public:
                 return QStringLiteral("%1's library is unavailable").arg(p->getPlayerName());
             }
             Server_Player *chooser = ctx.targeted ? ctx.caster : p;
-            if (chooser != p && (pickedZone == QLatin1String(ZoneNames::HAND) || pickedZone == QLatin1String(ZoneNames::TABLE) ||
-                                 restZone == QLatin1String(ZoneNames::HAND))) {
+            if (chooser != p &&
+                (pickedZone == QLatin1String(ZoneNames::HAND) || pickedZone == QLatin1String(ZoneNames::TABLE) ||
+                 restZone == QLatin1String(ZoneNames::HAND))) {
                 return QStringLiteral("Dig puts another player's cards where the server doesn't; resolve it by hand");
             }
             const QString yours = chooser == p ? QStringLiteral("your") : p->getPlayerName() + QStringLiteral("'s");
@@ -514,7 +521,8 @@ public:
                     chosen = eligible; // nothing to choose
                 } else if (!pick(QStringLiteral("Look at the top %1 cards: choose %2 to put into %4 %3")
                                          .arg(n)
-                                         .arg(take == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(take),
+                                         .arg(take == 1 ? QStringLiteral("a card")
+                                                        : QStringLiteral("up to %1 cards").arg(take),
                                               pickedName, yours) +
                                      effectsupport::uncheckedNote(int(unchecked.size())),
                                  least, take, eligible, chosen)) {
@@ -571,9 +579,14 @@ public:
                 spec.responderId = chooser->getPlayerId();
                 spec.min = rest.size();
                 spec.max = rest.size();
-                spec.text = isDig ? (restOnTop ? QStringLiteral("Put the rest on top of %1 library in any order (first is on top)").arg(yours)
-                                              : QStringLiteral("Put the rest on the bottom of %1 library in any order (first is highest)").arg(yours))
-                                  : QStringLiteral("Put the rest on top of your library in any order (first is on top)");
+                spec.text =
+                    isDig ? (restOnTop
+                                 ? QStringLiteral("Put the rest on top of %1 library in any order (first is on top)")
+                                       .arg(yours)
+                                 : QStringLiteral(
+                                       "Put the rest on the bottom of %1 library in any order (first is highest)")
+                                       .arg(yours))
+                          : QStringLiteral("Put the rest on top of your library in any order (first is on top)");
                 spec.options = options(rest);
                 QStringList keys;
                 if (!ctx.ask(spec, keys)) {

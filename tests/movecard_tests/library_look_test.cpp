@@ -19,17 +19,17 @@
 #include <QFile>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -94,17 +94,27 @@ public:
 const char *kScripts[][2] = {
     {"scry2", "Name:Test Scry\nManaCost:U\nTypes:Sorcery\nA:SP$ Scry | ScryNum$ 2\n"},
     {"scry3", "Name:Test Scry Three\nManaCost:U\nTypes:Sorcery\nA:SP$ Scry | ScryNum$ 3\n"},
-    {"opt", "Name:Test Opt\nManaCost:U\nTypes:Instant\nA:SP$ Scry | ScryNum$ 1 | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
+    {"opt", "Name:Test Opt\nManaCost:U\nTypes:Instant\nA:SP$ Scry | ScryNum$ 1 | SubAbility$ DBDraw\nSVar:DBDraw:DB$ "
+            "Draw | Defined$ You | NumCards$ 1\n"},
     {"surveil", "Name:Test Surveil\nManaCost:B\nTypes:Sorcery\nA:SP$ Surveil | Amount$ 2\n"},
-    {"sleight", "Name:Test Sleight\nManaCost:U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | NoReveal$ True\n"},
-    {"digexile", "Name:Test Dig Exile\nManaCost:R\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBBack\n"
-                 "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    {"digfield", "Name:Test Dig Field\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Battlefield | DestinationZone2$ Graveyard | Reveal$ True\nSVar:X:Count$ValidHand Card.YouCtrl\n"},
-    {"digx", "Name:Test Dig X\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ X | ChangeNum$ 1 | NoReveal$ True\nSVar:X:Number$3/Plus.1\n"},
-    // DIG-PARAMS: Gonti-shaped (target opponent, exile one face down, you may look at it) and Tapped onto the battlefield.
-    {"gonti", "Name:Test Gonti Dig\nManaCost:2 B\nTypes:Sorcery\nA:SP$ Dig | ValidTgts$ Opponent | DigNum$ 4 | ChangeNum$ 1 | DestinationZone$ Exile | "
+    {"sleight",
+     "Name:Test Sleight\nManaCost:U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | NoReveal$ True\n"},
+    {"digexile", "Name:Test Dig Exile\nManaCost:R\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ All | "
+                 "DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBBack\n"
+                 "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | SubAbility$ "
+                 "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"digfield",
+     "Name:Test Dig Field\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ "
+     "Battlefield | DestinationZone2$ Graveyard | Reveal$ True\nSVar:X:Count$ValidHand Card.YouCtrl\n"},
+    {"digx", "Name:Test Dig X\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ X | ChangeNum$ 1 | NoReveal$ "
+             "True\nSVar:X:Number$3/Plus.1\n"},
+    // DIG-PARAMS: Gonti-shaped (target opponent, exile one face down, you may look at it) and Tapped onto the
+    // battlefield.
+    {"gonti", "Name:Test Gonti Dig\nManaCost:2 B\nTypes:Sorcery\nA:SP$ Dig | ValidTgts$ Opponent | DigNum$ 4 | "
+              "ChangeNum$ 1 | DestinationZone$ Exile | "
               "ExileFaceDown$ True | WithMayLook$ True | NoReveal$ True | RestRandomOrder$ True\n"},
-    {"digtapped", "Name:Test Dig Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Battlefield | "
+    {"digtapped", "Name:Test Dig Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | "
+                  "DestinationZone$ Battlefield | "
                   "Tapped$ True | DestinationZone2$ Graveyard\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -112,8 +122,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight", "Test Dig Exile", "Test Dig Field", "Test Dig X", "Test Gonti Dig",
-                             "Test Dig Tapped"}) {
+    for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight",
+                             "Test Dig Exile", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -319,19 +329,25 @@ TEST_F(LibraryLookTest, SupportCheck)
                     .contains(QStringLiteral("dig:destination2")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | LibraryPosition$ 3"))
                     .contains(QStringLiteral("dig:library-position")));
-    // DIG-PARAMS: face down only into exile, WithMayLook only with it, Tapped only onto the battlefield, player targets only.
+    // DIG-PARAMS: face down only into exile, WithMayLook only with it, Tapped only onto the battlefield, player targets
+    // only.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ExileFaceDown$ True"))
                     .contains(QStringLiteral("param:Dig.ExileFaceDown")));
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Exile | ExileFaceDown$ True | "
-                                                    "WithMayLook$ True | NoReveal$ True | ValidTgts$ Opponent")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Exile | ExileFaceDown$ True | "
+                  "WithMayLook$ True | NoReveal$ True | ValidTgts$ Opponent")),
               QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | WithMayLook$ True"))
-                    .contains(QStringLiteral("param:Dig.WithMayLook")));
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Battlefield | Tapped$ True")),
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | WithMayLook$ True"))
+            .contains(QStringLiteral("param:Dig.WithMayLook")));
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Battlefield | Tapped$ True")),
               QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | Tapped$ True"))
                     .contains(QStringLiteral("param:Dig.Tapped")));
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ValidTgts$ Creature | DestinationZone$ Exile")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ValidTgts$ Creature | DestinationZone$ Exile"))
+            .isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ All | NoReveal$ True")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ Any | NoReveal$ True")), QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ Some | NoReveal$ True"))
@@ -564,7 +580,8 @@ TEST_F(LibraryLookTest, TargetedDigExilesTheCastersPickFaceDownShowsItOnlyToTheC
     // The caster chooses from the opponent's top four.
     const Event_PromptRequest pick = requestOf(ges);
     EXPECT_EQ(pick.prompt().max(), 1u);
-    EXPECT_TRUE(QString::fromStdString(pick.prompt().text()).contains(QStringLiteral("B's exile zone"))) << pick.prompt().text();
+    EXPECT_TRUE(QString::fromStdString(pick.prompt().text()).contains(QStringLiteral("B's exile zone")))
+        << pick.prompt().text();
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], pick.prompt().prompt_id(), {2}, done), Response::RespOk);
     Server_CardZone *exile = players[1]->getZones().value(ZoneNames::EXILE);
@@ -577,7 +594,8 @@ TEST_F(LibraryLookTest, TargetedDigExilesTheCastersPickFaceDownShowsItOnlyToTheC
     bool privateReveal = false;
     for (const auto *item : done.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_RevealCards::ext) && event.GetExtension(Event_RevealCards::ext).cards_size() == 1) {
+        if (event.HasExtension(Event_RevealCards::ext) &&
+            event.GetExtension(Event_RevealCards::ext).cards_size() == 1) {
             privateReveal = true;
             EXPECT_EQ(item->getRecipients(), GameEventStorageItem::SendToPrivate);
             EXPECT_EQ(event.GetExtension(Event_RevealCards::ext).other_player_id(), players[0]->getPlayerId());

@@ -5,8 +5,8 @@
 // `NoReveal$ True` shows the cards it takes (the notice names them); with it they stay private. `RevealedDestination`,
 // `Reveal$` variants, random order and the other destinations stay manual and report `param:Dig.<key>` or `dig:<why>`.
 
-#include "../effect_registry.h"
 #include "../count_expr.h"
+#include "../effect_registry.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -49,11 +49,10 @@ QStringList checkSurveil(const ScriptAbility &ability, bool playerChosen)
 
 QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"DigNum",          "ChangeNum",      "NoReveal",       "ChangeValid",
-                                          "DestinationZone", "DestinationZone2", "LibraryPosition", "LibraryPosition2",
-                                          "Reveal",          "RememberChanged", "RestRandomOrder", "SkipReorder",
-                                          "Defined",         "ValidTgts",      "Tapped",         "ExileFaceDown",
-                                          "WithMayLook"};
+    static const QSet<QString> allowed = {
+        "DigNum",          "ChangeNum",        "NoReveal", "ChangeValid",     "DestinationZone", "DestinationZone2",
+        "LibraryPosition", "LibraryPosition2", "Reveal",   "RememberChanged", "RestRandomOrder", "SkipReorder",
+        "Defined",         "ValidTgts",        "Tapped",   "ExileFaceDown",   "WithMayLook"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // DIG-PARAMS: a targeted Dig looks at one target player's library (`ValidTgts$ Player` or `Opponent`); the caster
     // still chooses, as in Forge without Choser$. Card targets stay manual.
@@ -68,8 +67,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     bool digNumIsInteger = false;
     ability.param(QStringLiteral("DigNum")).trimmed().toInt(&digNumIsInteger);
     const CountExpr digNum = (!digNumIsInteger && svars) ? CountExpr::parseAmount(ability.param(QStringLiteral("DigNum")), *svars) : CountExpr();
-    if (digNumIsInteger || !digNum.isSupported() || (digNum.usesTarget() && !targeted) || digNum.usesTriggerLifeAmount() ||
-        digNum.usesTriggerDamageAmount() || digNum.usesTriggeredCard()) {
+    if (digNumIsInteger || !digNum.isSupported() || (digNum.usesTarget() && !targeted) ||
+        digNum.usesTriggerLifeAmount() || digNum.usesTriggerDamageAmount() || digNum.usesTriggeredCard()) {
         checkCount(ability, QStringLiteral("DigNum"), reasons);
     }
     // `All` takes every card looked at and `Any` lets the player take any number of them (both bounded by DigNum); a
