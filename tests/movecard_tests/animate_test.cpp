@@ -544,6 +544,36 @@ TEST_F(AnimateTest, AddAllCreatureTypesMakesACreatureEveryCreatureTypeUntilTheTu
     EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).changeling);
 }
 
+// Timestamp order (CR 613.7): a later "loses all creature types" undoes an earlier "is every creature type", and a
+// permanent that is not a creature is no creature type at all.
+TEST_F(AnimateTest, ALaterCreatureTypeRemovalWinsOverAddAllCreatureTypes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *forest = put(players[0], "Test Forest", ZoneNames::TABLE);
+    ASSERT_TRUE(bear && forest);
+    EndOfTurnBuff all;
+    all.targetPlayerId = 0;
+    all.targetCardId = bear->getId();
+    all.allCreatureTypes = true;
+    game->addEotBuffs({all});
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).changeling);
+    EndOfTurnBuff lose;
+    lose.targetPlayerId = 0;
+    lose.targetCardId = bear->getId();
+    lose.removeCreatureTypes = true;
+    game->addEotBuffs({lose});
+    EXPECT_FALSE(game->eotAllCreatureTypesOf(0, bear->getId()));
+    EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).changeling);
+    game->addEotBuffs({all}); // and a still later one gives them back
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).changeling);
+
+    EndOfTurnBuff land = all;
+    land.targetCardId = forest->getId();
+    game->addEotBuffs({land});
+    EXPECT_FALSE(serverrules::factsOf(server.library, forest, true).changeling);
+}
+
 TEST_F(AnimateTest, ChosenTypeBecomesTheTypeTheSourceChoseAndUndoRestoresBoth)
 {
     startGame();

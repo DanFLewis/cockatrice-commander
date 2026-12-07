@@ -1904,12 +1904,21 @@ bool Server_Game::eotApplyTypes(int playerId, int cardId, QStringList &types) co
 
 bool Server_Game::eotAllCreatureTypesOf(int playerId, int cardId) const
 {
+    // Timestamp order (CR 613.7): a later Animate that removes the creature types (or every subtype or card type)
+    // undoes an earlier "is every creature type"; within one buff the removals come first.
+    bool all = false;
     for (const EndOfTurnBuff &buff : eotBuffs) {
-        if (buff.allCreatureTypes && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            return true;
+        if (buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
+            continue;
+        }
+        if (buff.removeCreatureTypes || buff.removeSubTypes || buff.removeCardTypes) {
+            all = false;
+        }
+        if (buff.allCreatureTypes) {
+            all = true;
         }
     }
-    return false;
+    return all;
 }
 
 bool Server_Game::eotApplyColors(int playerId, int cardId, QStringList &colors, bool *overwrote) const

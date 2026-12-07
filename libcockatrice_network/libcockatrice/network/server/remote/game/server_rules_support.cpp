@@ -382,7 +382,10 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             if (game->eotApplyTypes(playerId, card->getId(), facts.types)) {
                 facts.typesKnown = facts.typesKnown || !card->getFaceDown();
             }
-            if (!card->getFaceDown() && game->eotAllCreatureTypesOf(playerId, card->getId())) {
+            const bool creatureNow = facts.types.contains(QStringLiteral("Creature")) ||
+                                     facts.types.contains(QStringLiteral("Kindred")) ||
+                                     facts.types.contains(QStringLiteral("Tribal"));
+            if (!card->getFaceDown() && creatureNow && game->eotAllCreatureTypesOf(playerId, card->getId())) {
                 facts.changeling = true; // CONT-GRANTS-4: AddAllCreatureTypes$ (is every creature type)
             }
             bool overwrote = false;
