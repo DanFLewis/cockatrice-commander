@@ -187,6 +187,7 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
 {
     return (!expr.usesTriggerLifeAmount() || scope.hasLifeAmount) &&
            (!expr.usesTriggerDamageAmount() || scope.hasDamageAmount) &&
+           (!expr.usesTriggerStormCount() || scope.hasStormCount) &&
            (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
            (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell);
 }
@@ -207,6 +208,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredSpell = true;
             scope.hasTriggeredActivator = true;
+            scope.hasStormCount = true;
             break;
         case TriggerSpec::Event::LifeGained:
         case TriggerSpec::Event::LifeLost:
@@ -1312,8 +1314,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // `A:` checks judge. Commander ninjutsu is another family and stays manual.
             entry.recognised = true;
         } else if (line.trimmed() == QLatin1String("Storm")) {
-            // KW-STORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell; the trigger and its
-            // SVars are checked as ordinary lines, so the keyword itself is recognised.
+            // KW-STORM: CardScript::parse writes it as a SpellCast self trigger that copies the spell; the trigger and
+            // its SVars are checked as ordinary lines, so the keyword itself is recognised.
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Devoid")) {
             entry.recognised = true; // KW-DEVOID: colourless in all zones, applied where colours are read (factsOf)

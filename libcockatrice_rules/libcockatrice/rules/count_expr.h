@@ -53,6 +53,9 @@ struct BoardView
     std::optional<int> triggerLifeAmount;
     /// The damage a DamageDone trigger's event dealt (`TriggerCount$DamageAmount`); unset outside those triggers.
     std::optional<int> triggerDamageAmount;
+    /// KW-STORM: the spells cast this turn, by every player, before the spell a SpellCast trigger is about, counted
+    /// when that spell was cast (`TriggerCount$CurrentStormCount`); unset outside those triggers.
+    std::optional<int> triggerStormCount;
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
     /// `CardToughness`, `CardManaCost`); unset when the trigger has none or it has since left.
     std::optional<CardFacts> triggeredCard;
@@ -137,6 +140,8 @@ public:
     [[nodiscard]] bool usesTriggerLifeAmount() const;
     /// The expression reads the damage dealt in a DamageDone trigger event (`TriggerCount$DamageAmount`).
     [[nodiscard]] bool usesTriggerDamageAmount() const;
+    /// The expression reads the spells cast before a SpellCast trigger's spell (`TriggerCount$CurrentStormCount`).
+    [[nodiscard]] bool usesTriggerStormCount() const;
     /// The expression reads the permanent that set the trigger off (`TriggeredCard$CardPower`).
     [[nodiscard]] bool usesTriggeredCard() const;
     /// The expression reads the spell that set a SpellCast trigger off (`TriggeredSpellAbility$CardManaCostLKI`).

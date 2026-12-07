@@ -1,16 +1,16 @@
-Generated 2026-12-07 from commander-rules 11c1ce0c7 (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
+Generated 2026-12-07 from commander-rules 46e870326 (FORGE_COVERAGE_SHA) against the Forge cardsfolder. Regenerate with FORGE_CARDSFOLDER, FORGE_COVERAGE_SHA and FORGE_COVERAGE_OUT=docs/forge-coverage.md set, running forge_coverage_test.
 
 ## Totals
 
-- Fully automated (no blocking reason; includes faces with nothing to do): 19403 (54.7%)
-- Partly automated (something automated, something blocked): 3016 (8.5%)
-- Manual (nothing automated, something blocked): 13052 (36.8%)
+- Fully automated (no blocking reason; includes faces with nothing to do): 19421 (54.8%)
+- Partly automated (something automated, something blocked): 3039 (8.6%)
+- Manual (nothing automated, something blocked): 13011 (36.7%)
 - Files: 34482, faces: 35471
-- Faces with anything automated: 19801 (55.8%)
-- Faces with no abilities, statics or replacements: 2424 (6.8%)
-- Faces with abilities, all automated: 16979 (47.9%)
-- Faces vetoed by a static or replacement: 2991 (8.4%)
-- Abilities supported: 20418 / 36593 (55.8%)
+- Faces with anything automated: 19854 (56.0%)
+- Faces with no abilities, statics or replacements: 2412 (6.8%)
+- Faces with abilities, all automated: 17009 (48.0%)
+- Faces vetoed by a static or replacement: 2968 (8.4%)
+- Abilities supported: 20495 / 36671 (55.9%)
 - Spell abilities (SP$) supported: 4085 / 7774 (52.5%)
 
 ## Top 25 refusal reasons by card face
@@ -47,7 +47,7 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 
 ## Sole blockers
 
-7443 faces have exactly one blocking reason (fixing it automates the face); 8625 have two or more. A reason is counted once per face. Counts only, no card names.
+7429 faces have exactly one blocking reason (fixing it automates the face); 8621 have two or more. A reason is counted once per face. Counts only, no card names.
 
 ### Top 40: Spells (SP$ abilities)
 
@@ -146,7 +146,6 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 31 | `static-param:Continuous.AddTrigger` |
 | 27 | `static-param:Continuous.GainControl` |
 | 26 | `static:ReduceCost:amount:X` |
-| 23 | `static:OptionalAttackCost` |
 | 22 | `replacement:Moved.ETBTapped` |
 | 21 | `replacement:DamageDone.Prevent` |
 | 21 | `static:CantBlockBy` |
@@ -183,6 +182,7 @@ Every blocking reason counted once per face, whether or not it is the only one. 
 | 7 | `replacement:DamageDone.DmgPlus1` |
 | 7 | `replacement:Moved.PayBeforeETB` |
 | 7 | `static-param:Continuous.AddAbility.Mana` |
+| 7 | `static-param:Continuous.RemoveKeyword` |
 
 ### Sole blockers grouped by effect API
 
@@ -190,18 +190,18 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 
 | Faces | API | Reasons |
 |---:|---|---|
-| 686 | `(trigger)` | `trigger:SetInMotion` 82, `trigger:CrankContraption` 45, `trigger:Always` 40 |
+| 691 | `(trigger)` | `trigger:SetInMotion` 82, `trigger:CrankContraption` 45, `trigger:Always` 40 |
 | 592 | `(valid)` | `valid:ControlledBy TriggeredDefendingPlayer` 22, `valid:ControlledBy TriggeredTarget` 22, `valid:cmcLEX` 20 |
 | 522 | `(defined)` | `defined:ChangeZone.TriggeredNewCardLKICopy` 43, `defined:Pump.TriggeredAttackerLKICopy` 40, `defined:Discard.TriggeredTarget` 33 |
 | 494 | `(expr)` | `expr:DealDamage.NumDmg` 77, `expr:Token.TokenAmount` 69, `expr:Draw.NumCards` 47 |
-| 480 | `(static)` | `static:ReduceCost:amount:X` 26, `static:OptionalAttackCost` 23, `static:CantBlockBy` 21 |
+| 460 | `(static)` | `static:ReduceCost:amount:X` 26, `static:CantBlockBy` 21, `static:mode.Continuous` 19 |
 | 422 | `(trigger-param)` | `trigger-param:Phase.CheckSVar` 34, `trigger-param:Phase.WerewolfTransformCondition` 29, `trigger-param:Phase.WerewolfUntransformCondition` 29 |
 | 309 | `(replacement)` | `replacement:Moved.ETBTapped` 22, `replacement:DamageDone.Prevent` 21, `replacement:DamageDone.DBReplace` 12 |
 | 304 | `ChangeZone` | `param:ChangeZone.DefinedPlayer` 27, `param:ChangeZone.WithCountersType` 25, `param:ChangeZone.Shuffle` 19 |
 | 281 | `(static-param)` | `static-param:Continuous.AddTrigger` 31, `static-param:Continuous.GainControl` 27, `static-param:Continuous.CanBlockAmount` 20 |
 | 223 | `(trigger-valid)` | `trigger-valid:Card.Self+IsSaddled` 20, `trigger-valid:Creature.DamagedBy` 14, `trigger-valid:Card.Self+wasCastByYou` 13 |
 | 168 | `(unless)` | `unless:cost:Discard<1/Card>` 20, `unless:payer:Player` 6, `unless:cost:PayLife<2>` 5 |
-| 160 | `(pump-param)` | `pump-param:KW.Shroud` 22, `pump-param:KW.Fear` 18, `pump-param:KW.HIDDEN All creatures able to block CARDNAME do so.` 11 |
+| 161 | `(pump-param)` | `pump-param:KW.Shroud` 22, `pump-param:KW.Fear` 18, `pump-param:KW.HIDDEN All creatures able to block CARDNAME do so.` 11 |
 | 124 | `(mana-cost)` | `mana-cost:SubCounter<X/STORAGE>` 12, `mana-cost:tapXType<1/Creature>` 8, `mana-cost:SubCounter<1/CHARGE>` 7 |
 | 113 | `Pump` | `param:Pump.Duration` 21, `param:Pump.KWChoice` 20, `param:Pump.AtEOT` 18 |
 | 107 | `(targets)` | `targets:Fight.count` 44, `targets:many` 28, `targets:none` 27 |
@@ -233,7 +233,7 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 
 ## Keyword lines (`K:`)
 
-18627 `K:` lines on 14633 faces; 4776 have a spec parser, 4495 of those parse completely. Informational: these never veto a face or count toward the automated totals.
+18627 `K:` lines on 14633 faces; 4854 have a spec parser, 4573 of those parse completely. Informational: these never veto a face or count toward the automated totals.
 
 | Lines | Parsed | Keyword | Parser reasons |
 |---:|---:|---|---|
@@ -255,13 +255,15 @@ Spells, abilities, triggers and statics combined; grouped by the API named in th
 | 76 | 30 | `Class` | `keyword:Class.level-trigger` 26, `keyword:Class.gated` 10, `keyword:Class.replacement` 6, `keyword:Class.svar-missing` 4 |
 | 69 | 0 | `Station` | `keyword:Station-threshold` 69 |
 | 58 | 58 | `Unearth` |  |
+| 42 | 42 | `Cascade` |  |
 | 40 | 40 | `Buyback` |  |
 | 37 | 37 | `Storm` |  |
+| 36 | 36 | `Evoke` |  |
 | 33 | 32 | `Escape` | `keyword:Escape.escape:exileAmount` 1 |
 | 24 | 23 | `Devour` | `keyword:Devour.count` 1 |
 | 19 | 19 | `Multikicker` |  |
 
-13647 further `K:` lines (223 keyword names) have no spec parser yet.
+13569 further `K:` lines (221 keyword names) have no spec parser yet.
 
 ### Top 25 keyword names without a spec parser
 

@@ -43,6 +43,7 @@ struct PromptSpec
     int max = 1;
     int total = 0; ///< Divide: the amount to divide
     int step = 0; ///< how many questions were answered before this one
+    bool charmMode = false; ///< the question is a Charm spell's mode pick (MODES-AT-CAST asks it at cast time)
     bool declinesOffer = false; ///< a target pick for an offered trigger: cancelling it declines the offer
     QList<PromptOption> options;
 };
@@ -145,6 +146,8 @@ public:
     bool revealsDraw = false;
     /// Out: the resolve stopped at that question because @ref truncateAtReveal was set.
     bool truncated = false;
+    /// MODES-AT-CAST: in: plan only, stop once the questions are known (nothing is applied even when none is needed).
+    bool castProbe = false;
 
 private:
     QList<QStringList> answers;
@@ -190,6 +193,14 @@ struct PendingResolve
     /// stack and crewVehicleId the Vehicle. Cancelling, timing out or going stale takes the token off the stack again.
     int crewNeeded = -1;
     int crewVehicleId = -1;
+    /// MODES-AT-CAST: the question is a choice made as part of casting the spell (CR 601.2b), asked after it went onto
+    /// the stack. cardId is the spell and casterId its caster. The answer is stored on the spell; nothing resolves.
+    /// Named generically so X and kicker can move into it later.
+    enum CastChoice
+    {
+        NoCastChoice = 0,
+        CastModes = 1,
+    } castChoice = NoCastChoice;
 };
 
 #endif

@@ -372,6 +372,22 @@ CardScript CardScript::parse(const QString &text)
             ++instance;
         }
     }
+    // KW-STORM (CR 702.40a): `K:Storm` is "when you cast this spell, copy it for each other spell cast before it this
+    // turn", by any player. A SpellCast trigger the spell has while on the stack (the same shape SPELLCAST-SELF
+    // offers). The count is taken when the spell is cast (TriggerCount$CurrentStormCount), so spells cast in response
+    // to the trigger don't add copies.
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QLatin1String("Storm")) || face.svars.contains(QStringLiteral("StormCopy"))) {
+            continue;
+        }
+        face.svars.insert(QStringLiteral("StormCopy"),
+                          QStringLiteral("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ StormCount | "
+                                         "MayChooseTarget$ True"));
+        face.svars.insert(QStringLiteral("StormCount"), QStringLiteral("TriggerCount$CurrentStormCount"));
+        face.triggers.append(ScriptAbility::parse(
+            QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ StormCopy | "
+                           "TriggerDescription$ Storm")));
+    }
     // KW-CLASS: each Class face's levels become a gated level-up ability and gated triggers and statics (class_spec.h).
     for (CardFace &face : script.faces) {
         ClassSpec::synthesize(face);

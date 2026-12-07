@@ -1257,6 +1257,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 spell = i;
             }
         }
+        if (cursor && cursor->castProbe &&
+            (spell == -1 || face.abilities[spell].api != QLatin1String("Charm"))) {
+            return QString(); // MODES-AT-CAST: nothing to ask; a probe never resolves anything
+        }
         const bool auraLostTarget = spell == -1 && face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura")) &&
                                     card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();
         if (auraLostTarget) {
@@ -1591,6 +1595,24 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
         } else if (link.api == QLatin1String("Charm") && linkCheck.isEmpty()) {
             const QStringList modes = link.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+            if (card->getCastModesChosen() && !card->isOfferedAbility() && !card->isOfferedTrigger()) {
+                // MODES-AT-CAST: the caster chose the modes when casting (CR 601.2b); they are fixed while the spell
+                // is on the stack, so resolving uses them and asks nothing (a target that became illegal fizzles it).
+                QStringList chosen;
+                for (const QString &mode : modes) {
+                    if (card->getCastModes().contains(mode.trimmed()) && face.svars.contains(mode.trimmed())) {
+                        chosen.append(mode.trimmed());
+                    }
+                }
+                if (chosen.isEmpty()) {
+                    choiceResolvedToNoOp = true;
+                }
+                charmModeChosen = charmModeChosen || !chosen.isEmpty();
+                for (const QString &key : chosen) {
+                    self(self, rules::ScriptAbility::parse(face.svars.value(key)), depth + 1);
+                }
+                return;
+            }
             // CHARM-NUM: CharmNum$ / MinCharmNum$ may be an SVar or Count$ expression (Count$Kicked, Count$Compare ...),
             // worked out now from the board and the spell's recorded kick count; one that can't be is manual.
             EffectPlanContext charmContext;
@@ -1671,6 +1693,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             spec.max = qMin(most, int(spec.options.size()));
             spec.min = qMin(least, spec.max);
+            spec.charmMode = true;
             if (!ask(spec, keys)) {
                 return;
             }
@@ -2030,6 +2053,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     }
     if (halted) {
         return prompts.refusal; // empty when cursor->needed holds the question to ask
+    }
+    if (prompts.castProbe) {
+        return QString(); // MODES-AT-CAST: only the questions were wanted; nothing has changed
     }
 
     // Partition chain into a supported prefix to run and a manual tail to finish by hand.
