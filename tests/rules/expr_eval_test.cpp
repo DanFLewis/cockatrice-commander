@@ -593,9 +593,11 @@ TEST(ExprEval, ListSumPtCountersAndTypes)
     board.targetedCard = a;
     board.parentTargetedCard = a;
     board.remembered = QList<CardFacts>{a, b};
-    const QMap<QString, QString> svars = {{"S", "Targeted$CardSumPT"},       {"C", "Targeted$CardCounters.ALL"},
+    const QMap<QString, QString> svars = {{"S", "Targeted$CardSumPT"},
+                                          {"C", "Targeted$CardCounters.ALL"},
                                           {"L", "ParentTargeted$CardCounters.loyalty"},
-                                          {"N", "Targeted$CardNumColors"},   {"T", "Remembered$CardTypes"},
+                                          {"N", "Targeted$CardNumColors"},
+                                          {"T", "Remembered$CardTypes"},
                                           {"G", "Remembered$GreatestCardManaCost"}};
     EXPECT_EQ(eval("S", svars, board), 7);
     EXPECT_EQ(eval("C", svars, board), 5);

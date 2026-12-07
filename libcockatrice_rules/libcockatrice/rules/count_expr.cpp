@@ -258,14 +258,15 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 continue;
             }
             if (node.distinctProp == QLatin1String("CreatureType")) {
-                // EXPR-AMOUNTS-4 `$CreatureType`: the different creature types the matching creatures have. A changeling
-                // has every type, which the count can't list, and a mutable type line can't be trusted.
+                // EXPR-AMOUNTS-4 `$CreatureType`: the different creature types the matching creatures have. A
+                // changeling has every type, which the count can't list, and a mutable type line can't be trusted.
                 if (!card.typesKnown || card.typesMutable || card.changeling) {
                     return false;
                 }
                 static const QStringList notCreatureTypes = {
-                    "Legendary", "Basic", "Snow", "World", "Ongoing", "Elite", "Host", "Equipment", "Vehicle", "Aura",
-                    "Fortification", "Clue", "Food", "Treasure", "Blood", "Gold", "Map", "Powerstone", "Shard", "Incubator"};
+                    "Legendary", "Basic",   "Snow", "World",         "Ongoing", "Elite",    "Host",
+                    "Equipment", "Vehicle", "Aura", "Fortification", "Clue",    "Food",     "Treasure",
+                    "Blood",     "Gold",    "Map",  "Powerstone",    "Shard",   "Incubator"};
                 if (!card.types.contains(QLatin1String("Creature"))) {
                     continue;
                 }
@@ -1028,10 +1029,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::ListProp;
         node->listName = head.section(QLatin1Char('$'), 0, 0);
         const QString prop = head.section(QLatin1Char('$'), 1).trimmed();
-        static const QStringList known = {"Amount",        "CardPower",        "CardToughness",
-                                          "CardManaCost",  "CardNumColors",    "CardSumPT",
-                                          "CardTypes",     "GreatestCardPower", "GreatestCardToughness",
-                                          "GreatestCardManaCost"};
+        static const QStringList known = {
+            "Amount",    "CardPower", "CardToughness",     "CardManaCost",          "CardNumColors",
+            "CardSumPT", "CardTypes", "GreatestCardPower", "GreatestCardToughness", "GreatestCardManaCost"};
         if (known.contains(prop)) {
             node->listProp = prop;
             return node;
@@ -1469,8 +1469,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (arg.endsWith(suffix)) {
             selectorText = arg.left(arg.size() - suffix.size()).trimmed();
             node->distinctProp = QLatin1String(prop);
-            // EXPR-AMOUNTS-4: a graveyard count (`Count$ValidGraveyard Card.YouOwn$DifferentCardManaCost`) reads the same way.
-            if (selectorText.isEmpty() || !parseCountSelector(selectorText, node->graveyard && !node->battlefield, *node, reasons)) {
+            // EXPR-AMOUNTS-4: a graveyard count (`Count$ValidGraveyard Card.YouOwn$DifferentCardManaCost`) reads the
+            // same way.
+            if (selectorText.isEmpty() ||
+                !parseCountSelector(selectorText, node->graveyard && !node->battlefield, *node, reasons)) {
                 if (selectorText.isEmpty()) {
                     reasons.append(QStringLiteral("valid:") + arg);
                 }
@@ -1479,7 +1481,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             return node;
         }
     }
-    // `Count$Valid Creature.nonBorg+YouCtrl$CreatureType`: how many different creature types the matching creatures have.
+    // `Count$Valid Creature.nonBorg+YouCtrl$CreatureType`: how many different creature types the matching creatures
+    // have.
     if (arg.endsWith(QLatin1String("$CreatureType")) && plain) {
         selectorText = arg.left(arg.size() - 13).trimmed();
         node->distinctProp = QStringLiteral("CreatureType");
