@@ -278,7 +278,7 @@ protected:
 
 
 
-Server_Card *tableOf1(Server_Player *p) { return p->getZones().value(ZoneNames::TABLE)->getCards().value(0, nullptr); }
+} // namespace
 
 TEST_F(ChangeZoneDurationTest, SupportCheck)
 {

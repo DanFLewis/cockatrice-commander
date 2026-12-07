@@ -1513,7 +1513,7 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
         LeaveRememberedEffect effect(game, card, owner, ZoneNames::EXILE, ZoneNames::TABLE, 0, false);
         effect.execute(ges, record.steps);
         if (casterId < 0) {
-            casterId = owner->getPlayerId();
+            casterId = entry.controllerId; // the host's last controller owns the effect, so theirs is the undo
         }
     }
     if (!record.steps.isEmpty()) {
