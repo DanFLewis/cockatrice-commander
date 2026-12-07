@@ -116,14 +116,8 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"bear", "Name:Test Bear
-ManaCost:1 G
-Types:Creature Bear
-PT:2/2
-"},
-    {"forest", "Name:Forest
-Types:Basic Land Forest
-"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 /// Real Forge scripts: the pump exert (Bitterblade Warrior), the untap-all exert (Ahn-Crop Champion), and a plain
@@ -339,10 +333,6 @@ protected:
         return card;
     }
 };
-
-
-namespace
-{
 Response::ResponseCode resolveOffer(Server_Player *player, Server_Card *offer, ResponseContainer &rc, Server_Game *game)
 {
     Command_ResolveCard cmd;
