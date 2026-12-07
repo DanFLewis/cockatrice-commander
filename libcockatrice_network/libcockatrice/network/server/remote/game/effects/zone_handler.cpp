@@ -14,6 +14,7 @@
 //    is planned again. Library origins are searches (library_search_handler.cpp).
 
 #include "../defined_resolver.h"
+#include "defined_choosers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_cant_target.h"
@@ -830,11 +831,18 @@ public:
             }
         }
         if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::TABLE) && !spec.changeType.isEmpty()) {
+            if (link.has(QStringLiteral("DefinedPlayer"))) {
+                return effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
+                    return planPickFromBattlefield(link, spec, inner, destination, libraryX(spec), out, who);
+                });
+            }
             return planPickFromBattlefield(link, spec, ctx, destination, libraryX(spec), out);
         }
         if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::HAND)) {
             QList<Server_Card *> moved;
-            const QString reason = planChosen(link, spec, ctx, origin, destination, libraryX(spec), out, &moved);
+            const QString reason = effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
+                return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, &moved, who);
+            });
             if (reason.isEmpty() && imprintOn) {
                 imprint(ctx, imprintOn, moved, out);
             }
@@ -844,7 +852,9 @@ public:
             return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
         }
         if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE)) {
-            return planChosen(link, spec, ctx, origin, destination, libraryX(spec), out);
+            return effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
+                return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, nullptr, who);
+            });
         }
         if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::DECK)) {
             return effecthandlers::planLibrarySearch(link, spec, ctx, out);
@@ -1241,7 +1251,8 @@ private:
                               const QString &destination,
                               int x,
                               EffectPlan &out,
-                              QList<Server_Card *> *moved = nullptr)
+                              QList<Server_Card *> *moved = nullptr,
+                              Server_Player *who = nullptr)
     {
         const QString manual = QStringLiteral("this ChangeZone is not resolved by the server yet");
         const bool fromHand = origin == QLatin1String(ZoneNames::HAND);
@@ -1259,7 +1270,7 @@ private:
         if (!effectsupport::amountOf(link, QStringLiteral("ChangeNum"), ctx, &wanted, QStringLiteral("1")) || wanted < 0) {
             return manual;
         }
-        Server_Player *caster = ctx.caster;
+        Server_Player *caster = who ? who : ctx.caster; // CHANGEZONE-V5: DefinedPlayer$ names whose zone and choice it is
         Server_CardZone *source = caster ? caster->getZones().value(origin) : nullptr;
         if (!source) {
             return QStringLiteral("the %1 is unavailable").arg(origin);
@@ -1387,10 +1398,13 @@ private:
                                            const EffectPlanContext &ctx,
                                            const QString &destination,
                                            int x,
-                                           EffectPlan &out)
+                                           EffectPlan &out,
+                                           Server_Player *who = nullptr)
     {
         const QString manual = QStringLiteral("this ChangeZone is not resolved by the server yet");
-        if (!spec.hidden || !ctx.caster || spec.transformed || spec.tapped || spec.rememberChanged ||
+        // CHANGEZONE-V5: with DefinedPlayer$ the named player picks among the permanents they control.
+        Server_Player *chooser = who ? who : ctx.caster;
+        if (!spec.hidden || !chooser || spec.transformed || spec.tapped || spec.rememberChanged ||
             (destination != QLatin1String(ZoneNames::HAND) && destination != QLatin1String(ZoneNames::GRAVE) &&
              destination != QLatin1String(ZoneNames::EXILE) && destination != QLatin1String(ZoneNames::DECK))) {
             return manual;
@@ -1414,9 +1428,12 @@ private:
         }
         QList<Server_Card *> candidates;
         for (Server_Player *p : ctx.players) {
+            if (who && p != who) {
+                continue;
+            }
             Server_CardZone *zone = p->getZones().value(ZoneNames::TABLE);
             for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, p == ctx.caster,
+                rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, p == chooser,
                                                               ctx.sourcePermanent && card == ctx.sourcePermanent,
                         ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
                 facts.xValue = selectorX;
@@ -1442,7 +1459,7 @@ private:
         } else {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
-            prompt.responderId = ctx.caster->getPlayerId();
+            prompt.responderId = chooser->getPlayerId();
             prompt.min = mustChoose ? most : 0;
             prompt.max = most;
             const QString what = wanted == 1 ? QStringLiteral("a permanent") : QStringLiteral("up to %1 permanents").arg(wanted);

@@ -10,6 +10,7 @@
 // hidden state that is not kept.
 
 #include "../effect_handler.h"
+#include "defined_choosers.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -217,10 +218,15 @@ bool paramTrue(const rules::ScriptAbility &link, const QString &key)
 
 } // namespace
 
-QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
-                                          const rules::ZoneMoveSpec &spec,
-                                          const EffectPlanContext &ctx,
-                                          EffectPlan &out)
+namespace
+{
+
+/// One player's search of their own library (the whole of a `ChangeZone` out of a library for that player).
+QString planSearchBy(const rules::ScriptAbility &link,
+                     const rules::ZoneMoveSpec &spec,
+                     const EffectPlanContext &ctx,
+                     Server_Player *searcher,
+                     EffectPlan &out)
 {
     const QString manual = QStringLiteral("this library search is not resolved by the server yet");
     using Zone = rules::ZoneMoveSpec::Zone;
@@ -252,19 +258,6 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
                                 : spec.destination == Zone::Graveyard  ? QString(ZoneNames::GRAVE)
                                 : spec.destination == Zone::Library    ? QString(ZoneNames::DECK)
                                                                        : QString(ZoneNames::EXILE);
-    const QString definedPlayer = link.param(QStringLiteral("DefinedPlayer")).trimmed();
-    Server_Player *searcher = ctx.caster;
-    if (definedPlayer == QLatin1String("TargetedController")) {
-        if (ctx.targets.size() > 1 || !ctx.targetController) {
-            return QStringLiteral("this library search needs a targeted permanent or spell's controller");
-        }
-        searcher = ctx.targetController;
-        if (searcher->getConceded()) {
-            return {};
-        }
-    } else if (!definedPlayer.isEmpty() && definedPlayer != QLatin1String("You")) {
-        return manual;
-    }
     Server_CardZone *deck = searcher ? searcher->getZones().value(ZoneNames::DECK) : nullptr;
     if (!deck) {
         return QStringLiteral("the library is unavailable");
@@ -418,6 +411,8 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
     return {};
 }
 
+} // namespace
+
 QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
                                               const rules::ZoneMoveSpec &spec,
                                               const EffectPlanContext &ctx,
@@ -559,4 +554,26 @@ std::shared_ptr<PlannedEffect> effecthandlers::makeShuffleEffect(Server_Player *
 std::shared_ptr<const EffectHandler> effecthandlers::makeShuffleHandler()
 {
     return std::make_shared<ShuffleHandler>();
+}
+
+QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
+                                          const rules::ZoneMoveSpec &spec,
+                                          const EffectPlanContext &ctx,
+                                          EffectPlan &out)
+{
+    const QString definedPlayer = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+    if (definedPlayer == QLatin1String("TargetedController")) {
+        if (ctx.targets.size() > 1 || !ctx.targetController) {
+            return QStringLiteral("this library search needs a targeted permanent or spell's controller");
+        }
+        if (ctx.targetController->getConceded()) {
+            return {};
+        }
+        return planSearchBy(link, spec, ctx, ctx.targetController, out);
+    }
+    // CHANGEZONE-V5: `DefinedPlayer$ Player` (each player), `Player.Opponent` / `Player.Other` and the like: each named
+    // player searches their own library and answers their own prompt.
+    return effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
+        return planSearchBy(link, spec, inner, who, out);
+    });
 }
