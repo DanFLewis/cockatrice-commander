@@ -489,6 +489,18 @@ endif()
 
 include(CPack)
 
+# Shared precompiled header. Every library target uses
+# target_precompile_headers(<t> REUSE_FROM cockatrice_pch_qtcore) so the header is compiled once per
+# build instead of once per library. The base target is built with the same global compile options and
+# definitions as everything else (including the sanitizer and coverage flags).
+# Executables (servatrice, servatrice-dev, cockatrice, oracle) keep their own PCH: with
+# CMAKE_POSITION_INDEPENDENT_CODE they compile with -fPIE while this static library compiles with
+# -fPIC, and GCC rejects the shared PCH ("created and used with different settings of -fpie"),
+# which is fatal under -Werror=invalid-pch.
+add_library(cockatrice_pch_qtcore STATIC ${CMAKE_SOURCE_DIR}/cmake/pch/pch_stub.cpp)
+target_link_libraries(cockatrice_pch_qtcore PUBLIC ${QT_CORE_MODULE})
+target_precompile_headers(cockatrice_pch_qtcore PRIVATE "${CMAKE_SOURCE_DIR}/cmake/pch/qtcore_pch.h")
+
 add_subdirectory(${CMAKE_SOURCE_DIR}/libcockatrice_interfaces ${CMAKE_BINARY_DIR}/libcockatrice_interfaces)
 add_subdirectory(${CMAKE_SOURCE_DIR}/libcockatrice_protocol ${CMAKE_BINARY_DIR}/libcockatrice_protocol)
 if(WITH_CLIENT
