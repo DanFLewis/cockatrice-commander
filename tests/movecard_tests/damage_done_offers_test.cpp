@@ -154,10 +154,11 @@ const char *kScripts[][2] = {
                 "TriggerZones$ Battlefield | TriggerDescription$ Whenever CARDNAME deals damage to an opponent, that "
                 "player discards a card at random.\n"
                 "SVar:TrigDiscard:DB$ Discard | Defined$ TriggeredTarget | NumCards$ 1 | Mode$ Random\n"},
-    {"basilisk", "Name:Test Basilisk\nManaCost:2 G\nTypes:Creature Basilisk\nPT:1/1\n"
-                 "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Creature | TriggerZones$ Battlefield | "
-                 "Execute$ TrigDestroy | TriggerDescription$ Whenever CARDNAME deals damage to a creature, destroy it.\n"
-                 "SVar:TrigDestroy:DB$ Destroy | Defined$ TriggeredTargetLKICopy\n"},
+    {"basilisk",
+     "Name:Test Basilisk\nManaCost:2 G\nTypes:Creature Basilisk\nPT:1/1\n"
+     "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Creature | TriggerZones$ Battlefield | "
+     "Execute$ TrigDestroy | TriggerDescription$ Whenever CARDNAME deals damage to a creature, destroy it.\n"
+     "SVar:TrigDestroy:DB$ Destroy | Defined$ TriggeredTargetLKICopy\n"},
     {"ruiner", "Name:Test Ruiner\nManaCost:2 R\nTypes:Creature Dragon\nPT:2/2\n"
                "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | TriggerZones$ Battlefield | "
                "Execute$ TrigDestroy | TriggerDescription$ Whenever CARDNAME deals damage to a player, destroy target "
@@ -172,9 +173,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Scout", "Test Brawler", "Test Guard Dog", "Test Watcher", "Test Pack Banner", "Test Lightning Rod",
-          "Test Zap", "Test Odd Scout", "Test Specter", "Test Ogre", "Test Bear", "Test Biter", "Test Basilisk", "Test Ruiner", "Test Rock"}) {
+    for (const char *name : {"Test Scout", "Test Brawler", "Test Guard Dog", "Test Watcher", "Test Pack Banner",
+                             "Test Lightning Rod", "Test Zap", "Test Odd Scout", "Test Specter", "Test Ogre",
+                             "Test Bear", "Test Biter", "Test Basilisk", "Test Ruiner", "Test Rock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -286,7 +287,8 @@ protected:
                         static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},      {"Test Scout", "2/2"},
                                                                    {"Test Brawler", "2/2"},   {"Test Odd Scout", "2/2"},
                                                                    {"Test Guard Dog", "1/4"}, {"Test Ogre", "4/4"},
-                                                                   {"Test Biter", "3/3"},     {"Test Specter", "2/2"}, {"Test Basilisk", "1/1"}, {"Test Ruiner", "2/2"}};
+                                                                   {"Test Biter", "3/3"},     {"Test Specter", "2/2"},
+                                                                   {"Test Basilisk", "1/1"},  {"Test Ruiner", "2/2"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
@@ -748,7 +750,8 @@ TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetLimitsTheTargets)
         GameEventStorage ges;
         players[0]->cmdResolveCard(cmd, rc, ges);
     }
-    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2) << "the controller's own artifact is not a legal target";
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 2)
+        << "the controller's own artifact is not a legal target";
     EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
 }
 

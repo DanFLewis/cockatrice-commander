@@ -95,12 +95,14 @@ QString resolveCards(const rules::DefinedSpec &spec,
             return add(named);
         }
         case Kind::TriggeredTarget: {
-            // TRIGGERED-TARGET-2: the damaged permanent, from the offer token's record. A permanent that moved since is a
-            // new object (rule 400.7), and damage to a player names no card; both go to the player by hand.
-            Server_Card *named = ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().damagedCardPtr() : nullptr;
+            // TRIGGERED-TARGET-2: the damaged permanent, from the offer token's record. A permanent that moved since is
+            // a new object (rule 400.7), and damage to a player names no card; both go to the player by hand.
+            Server_Card *named =
+                ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().damagedCardPtr() : nullptr;
             if (!named) {
-                return QStringLiteral("the permanent the damage went to has moved since (or the damage went to a player); "
-                                      "resolve it by hand");
+                return QStringLiteral(
+                    "the permanent the damage went to has moved since (or the damage went to a player); "
+                    "resolve it by hand");
             }
             return add(named);
         }

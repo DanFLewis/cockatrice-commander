@@ -271,7 +271,8 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
 QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events, GameEventStorage &ges);
 
 /// TRIGGERED-TARGET-2: tells @p facts whether its controller is the player the damage of the DamageDone trigger offer
-/// @p offer went to (`ControlledBy TriggeredTarget`). Left unknown for any other spell, or when the damage went to a permanent.
+/// @p offer went to (`ControlledBy TriggeredTarget`). Left unknown for any other spell, or when the damage went to a
+/// permanent.
 void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer, int controllerId);
 
 /// Removes the offered-trigger tokens in @p offers that are still on a stack (an undone deal or resolve).

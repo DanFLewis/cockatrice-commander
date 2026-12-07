@@ -70,7 +70,8 @@ struct TriggerEventRecord
     /// The player a DamageDone trigger's damage went to; -1 when it damaged a permanent (Defined$ TriggeredTarget).
     int damagedPlayer = -1;
     /// TRIGGERED-TARGET-2: the permanent a DamageDone trigger's damage went to, and its zone count then (Defined$
-    /// TriggeredTarget as a card); null/-1 when it damaged a player. Z: n/a (on the offer token); R: no; U: yes (whole record).
+    /// TriggeredTarget as a card); null/-1 when it damaged a player. Z: n/a (on the offer token); R: no; U: yes (whole
+    /// record).
     QPointer<Server_ArrowTarget> damagedCard;
     int damagedCardZoneChanges = -1;
     /// EVENT-CARD-AMOUNTS: the event card's last-known facts (power, toughness, mana value, colours, types) as they were

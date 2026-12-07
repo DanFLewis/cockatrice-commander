@@ -57,7 +57,8 @@ struct DefinedSpec
         /// LKI-TRIGGERED: TriggeredAttacker / TriggeredAttackerLKICopy: the attacking creature of an attack or block
         /// trigger
         TriggeredAttacker,
-        /// TRIGGERED-TARGET-2: TriggeredTarget / TriggeredTargetLKICopy: the permanent a DamageDone trigger's damage went to
+        /// TRIGGERED-TARGET-2: TriggeredTarget / TriggeredTargetLKICopy: the permanent a DamageDone trigger's damage
+        /// went to
         TriggeredTarget
     };
 
