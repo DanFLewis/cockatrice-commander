@@ -83,6 +83,9 @@ add_library(
   game/effects/fixed_tokens_handler.cpp
   game/effects/token_replace.cpp
   game/effects/prevent_damage_handler.cpp
+  game/effects/debuff_handler.cpp
+  game/effects/fog_handler.cpp
+  game/effects/goad_handler.cpp
   game/effects/regenerate_handler.cpp
   game/effects/mana_handler.cpp
   game/effects/gain_control_handler.cpp

@@ -9,6 +9,7 @@ set(MOVECARD_STANDARD_TESTS
   amass_protect_test
   animate_test
   animate_triggers_test
+  api_small_1_test
   attach_effect_test
   attach_nonspell_test
   attached_by_static_test

@@ -78,6 +78,7 @@ void registerTapUntapChecks(EffectRegistry &registry)
     check.check = checkTapUntap;
     registry.add(QStringLiteral("Tap"), check);
     registry.add(QStringLiteral("Untap"), check);
+    registry.add(QStringLiteral("TapOrUntap"), check); // TAP-OR-UNTAP: the caster picks the direction when it resolves
     EffectCheck crew;
     crew.check = checkCrew;
     crew.changesBoard = true;
