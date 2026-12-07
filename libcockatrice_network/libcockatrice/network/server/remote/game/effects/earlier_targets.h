@@ -13,7 +13,8 @@
 namespace earliertargets
 {
 
-/// True for the form this helper reads. Only valid on a link without its own ValidTgts$ (the rules check refuses the rest).
+/// True for the form this helper reads. Only valid on a link without its own ValidTgts$ (the rules check refuses the
+/// rest).
 inline bool names(const QString &defined)
 {
     return defined == QLatin1String("Targeted");

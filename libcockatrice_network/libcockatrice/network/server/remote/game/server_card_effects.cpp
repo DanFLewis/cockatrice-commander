@@ -2998,7 +2998,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (targeted && !target.player) {
                 return QStringLiteral("this spell targets a player, not a card");
             }
-            QList<Server_Player *> affected = targeted ? QList<Server_Player *>{target.player} : QList<Server_Player *>{};
+            QList<Server_Player *> affected =
+                targeted ? QList<Server_Player *>{target.player} : QList<Server_Player *>{};
             if (!targeted && !earliertargets::names(defined)) {
                 affected = definedPlayers(defined);
             } else if (!targeted) {
@@ -3357,7 +3358,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
             } else if (targeted || earliertargets::names(defined)) {
-                // Every arrow's target takes the damage (Defined$ Targeted: the earlier link's, still in allTargets): cards one by one, then the players together.
+                // Every arrow's target takes the damage (Defined$ Targeted: the earlier link's, still in allTargets):
+                // cards one by one, then the players together.
                 QList<Server_Player *> hurtPlayers;
                 for (const Target &each : allTargets) {
                     if (each.card) {
