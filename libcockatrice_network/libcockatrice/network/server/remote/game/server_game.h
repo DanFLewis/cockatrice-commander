@@ -163,6 +163,8 @@ private:
     bool resolveEntered = false;
     /// Per-player spells cast this turn, in cast order, for `ActivatorThisTurnCast$` triggers. Reset in setActivePlayer.
     QHash<int, QList<rules::SpellFacts>> spellsCastThisTurn;
+    /// Spells each player cast during the previous turn (werewolf transform conditions); replaced at every turn start.
+    QHash<int, int> spellsCastLastTurn;
     std::shared_ptr<rules::TurnHistory> turnHistory = std::make_shared<rules::TurnHistory>();
     /// The previous turn's history as it ended (undone casts already dropped), for the werewolf conditions. Empty
     /// before the first turn change.
@@ -570,8 +572,10 @@ public:
     void noteSpellTargeted(Server_Card *spell, Server_ArrowTarget *target, const QList<Server_ArrowTarget *> &priorTargets);
     void noteEntered(QObject *card);
     /// Remembers an event about @p card (a Server_Card) as it is now, e.g. it became tapped or targeted.
+    /// @p originZone (LandPlayed: the zone the land was played from) and @p counterType (CounterAddedOnce: the kind put on).
     void noteCardEvent(rules::TriggerSpec::Event kind, QObject *card, int sourceControllerId = -1,
-                       QObject *sourceCard = nullptr);
+                       QObject *sourceCard = nullptr, const QString &originZone = QString(),
+                       const QString &counterType = QString());
     /// Remembers that @p card, a Server_Card now in @p playerId's graveyard, was discarded from that player's hand by an
     /// effect or cycling. Nothing when automation is off. A card moved from hand to graveyard by hand is not noted.
     void noteDiscard(QObject *card, int playerId);

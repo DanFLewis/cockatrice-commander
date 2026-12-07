@@ -1611,7 +1611,7 @@ Server_AbstractPlayer::cmdCreateToken(const Command_CreateToken &cmd, ResponseCo
                 // Reuses each counter's id and type. A clone that already holds other named counters could end up with
                 // different dynamic ids than the source, so ids are only guaranteed stable for undo, not for clones.
                 mutators::setCardCounter(ges, playerId, card->getZone(), card, i.key(),
-                                         targetCard->getCounterType(i.key()), i.value());
+                                         targetCard->getCounterType(i.key()), i.value(), nullptr, false);
             }
 
             // Copy parent card
