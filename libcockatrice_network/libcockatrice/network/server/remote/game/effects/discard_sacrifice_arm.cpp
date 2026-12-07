@@ -19,8 +19,8 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/utility/zone_names.h>
-#include "../server.h"
-#include "../server_room.h"
+#include "../../server.h"
+#include "../../server_room.h"
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
