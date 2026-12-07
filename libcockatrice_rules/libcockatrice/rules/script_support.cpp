@@ -868,7 +868,8 @@ void checkChain(const CardFace &face,
                        depth + 1);
         }
     }
-    if (ability.api == QLatin1String("Play") && !flow.remembers) {
+    if (ability.api == QLatin1String("Play") && !flow.remembers &&
+        ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {

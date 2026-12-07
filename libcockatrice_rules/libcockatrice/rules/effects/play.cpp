@@ -75,7 +75,10 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen)
     if (hasDefined && hasValid) {
         reasons.append(QStringLiteral("param:Play.source"));
     } else if (hasDefined) {
-        if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
+        const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+        if (defined == QLatin1String("Self")) {
+            reasons.removeAll(QStringLiteral("defined:Play.Self")); // PLAY-SELF: the source card, wherever it sits
+        } else if (defined != QLatin1String("Remembered")) {
             reasons.append(QStringLiteral("defined:Play.") + ability.param(QStringLiteral("Defined")).trimmed());
         }
     } else if (hasValid) {
