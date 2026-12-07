@@ -115,14 +115,15 @@ TriggerSpec phaseSpec(const QString &extra)
 
 TEST(TriggerSpecPhase, SupportedShapesMatchThePhaseEvent)
 {
-    for (const QString &p : QStringList{"Phase$ Upkeep | ValidPlayer$ You", "Phase$ Upkeep | ValidPlayer$ Player",
-                                        "Phase$ End of Turn | ValidPlayer$ Opponent", "Phase$ BeginCombat",
-                                        "Phase$ Upkeep | ValidPlayer$ You | OptionalDecider$ You",
-                                        "Phase$ End Of Turn | ValidPlayer$ Player.Opponent",
-                                        "Phase$ Upkeep | TriggerZones$ Graveyard", "Phase$ Upkeep | TriggerZones$ Command",
-                                        "Phase$ Upkeep | TriggerZones$ Exile", "Phase$ Upkeep | TriggerZones$ Battlefield,Graveyard",
-                                        "Phase$ Upkeep | WerewolfTransformCondition$ True | TriggerZones$ Battlefield",
-                                        "Phase$ Upkeep | WerewolfUntransformCondition$ True | TriggerZones$ Battlefield"}) {
+    for (const QString &p :
+         QStringList{"Phase$ Upkeep | ValidPlayer$ You", "Phase$ Upkeep | ValidPlayer$ Player",
+                     "Phase$ End of Turn | ValidPlayer$ Opponent", "Phase$ BeginCombat",
+                     "Phase$ Upkeep | ValidPlayer$ You | OptionalDecider$ You",
+                     "Phase$ End Of Turn | ValidPlayer$ Player.Opponent", "Phase$ Upkeep | TriggerZones$ Graveyard",
+                     "Phase$ Upkeep | TriggerZones$ Command", "Phase$ Upkeep | TriggerZones$ Exile",
+                     "Phase$ Upkeep | TriggerZones$ Battlefield,Graveyard",
+                     "Phase$ Upkeep | WerewolfTransformCondition$ True | TriggerZones$ Battlefield",
+                     "Phase$ Upkeep | WerewolfUntransformCondition$ True | TriggerZones$ Battlefield"}) {
         const TriggerSpec s = phaseSpec(p);
         EXPECT_TRUE(s.supported()) << p.toStdString();
         EXPECT_TRUE(s.phaseReady) << p.toStdString();
