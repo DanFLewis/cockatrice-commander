@@ -383,6 +383,22 @@ TEST(ReplacementCounterAmount, UnreadableLinesStayManual)
               ReplacementSpec::Unsupported);
 }
 
+TEST(ReplacementCounterAmount, YourTeamIsYouAndNoTypeMeansEveryKind)
+{
+    // REPLACE-QW: Pir, Imaginative Rascal (real script lines). No teams in commander-rules: YourTeamCtrl reads as YouCtrl.
+    CardFace f;
+    f.replacements.append(ScriptAbility::parse(
+        "Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YourTeamCtrl+inZoneBattlefield | "
+        "ReplaceWith$ AddOneMoreCounters | Description$ x"));
+    f.svars.insert("AddOneMoreCounters", "DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X");
+    f.svars.insert("X", "ReplaceCount$CounterNum/Plus.1");
+    const ReplacementSpec s = ReplacementSpec::parse(f, f.replacements[0]);
+    EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
+    EXPECT_TRUE(s.counterAmount.counterType.isEmpty());
+    EXPECT_EQ(s.counterAmount.apply(1), 2);
+    EXPECT_TRUE(s.counterAmount.validCard.isSupported());
+}
+
 TEST(ReplacementUntapPrevent, UntapLinesOnPermanents)
 {
     const ReplacementSpec aura = parse(face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
