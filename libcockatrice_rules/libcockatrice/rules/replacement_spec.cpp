@@ -240,10 +240,24 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("AddCounter")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event", "ActiveZones", "ValidCard", "ValidCounterType", "EffectOnly",
-                                           "ReplaceWith"};
+    static const QSet<QString> lineKeys = {"Event",      "ActiveZones", "ValidCard",   "ValidCounterType",
+                                           "EffectOnly", "ReplaceWith", "ValidSource", "ValidObject",
+                                           "ValidPlayer"};
+    // Exactly one of ValidCard$ (permanents), ValidObject$ (permanents and/or you) or ValidPlayer$ (players).
+    const int subjects = int(r.has(QStringLiteral("ValidCard"))) + int(r.has(QStringLiteral("ValidObject"))) +
+                         int(r.has(QStringLiteral("ValidPlayer")));
     if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield") ||
-        !r.has(QStringLiteral("ValidCard"))) {
+        subjects != 1) {
+        return false;
+    }
+    // REPLACE-QW-2: `ValidSource$ You` (Doc Samson, Lae'zel) is the only source filter read: the server passes who puts
+    // the counters. `ValidPlayer$ You` (Winding Constrictor) is the only player filter.
+    if (r.has(QStringLiteral("ValidSource")) &&
+        r.param(QStringLiteral("ValidSource")).trimmed() != QLatin1String("You")) {
+        return false;
+    }
+    if (r.has(QStringLiteral("ValidPlayer")) &&
+        r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
         return false;
     }
     const QString effectOnly = r.param(QStringLiteral("EffectOnly")).trimmed();
@@ -276,13 +290,30 @@ bool parseCounterAmount(const CardFace &face, const ScriptAbility &r, Replacemen
     }
     // The line sits on a battlefield permanent and the server only asks about permanents, so `inZoneBattlefield` is
     // always true here.
-    QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
+    out.sourceYou = r.has(QStringLiteral("ValidSource"));
+    out.playerYou = r.has(QStringLiteral("ValidPlayer"));
+    out.cards = !out.playerYou;
+    QString subject =
+        r.param(QString::fromLatin1(r.has(QStringLiteral("ValidObject")) ? "ValidObject" : "ValidCard")).trimmed();
+    if (r.has(QStringLiteral("ValidObject"))) {
+        // A bare `You` alternative is the line's controller as a player; the rest is a card selector.
+        QStringList cardParts;
+        for (const QString &part : subject.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            if (part.trimmed() == QLatin1String("You")) {
+                out.playerYou = true;
+            } else {
+                cardParts.append(part.trimmed());
+            }
+        }
+        subject = cardParts.join(QLatin1Char(','));
+        out.cards = !subject.isEmpty();
+    }
     subject.remove(QStringLiteral("+inZoneBattlefield"));
     subject.remove(QStringLiteral(".inZoneBattlefield"));
     // REPLACE-QW: commander-rules games have no teams, so "your team" is you (Pir, Imaginative Rascal).
     subject.replace(QStringLiteral("YourTeamCtrl"), QStringLiteral("YouCtrl"));
-    out.validCard = ValidSelector::parse(subject);
-    if (!out.validCard.isSupported()) {
+    out.validCard = ValidSelector::parse(out.cards ? subject : QString());
+    if (out.cards && !out.validCard.isSupported()) {
         return false;
     }
     out.counterType = r.param(QStringLiteral("ValidCounterType")).trimmed();

@@ -7,6 +7,13 @@
 
 #include <libcockatrice/utility/zone_names.h>
 
+namespace effecthandlers
+{
+// SEEK-MAKECARD: declared here, not in effect_handler.h, so this slice doesn't touch the header other slices edit.
+std::shared_ptr<const EffectHandler> makeSeekHandler();
+std::shared_ptr<const EffectHandler> makeMakeCardHandler();
+} // namespace effecthandlers
+
 QStringList EffectHandler::targetZones() const
 {
     return {QString::fromLatin1(ZoneNames::TABLE)};
@@ -45,6 +52,8 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeLibraryLookHandler());
     add(effecthandlers::makeDigUntilHandler());
     add(effecthandlers::makeDiscoverHandler());
+    add(effecthandlers::makeSeekHandler());
+    add(effecthandlers::makeMakeCardHandler());
     add(effecthandlers::makeCascadeHandler());
     add(effecthandlers::makeZoneAllHandler());
     add(effecthandlers::makeFixedTokensHandler());
@@ -65,6 +74,9 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makePlayHandler());
     add(effecthandlers::makePeekRevealHandler());
     add(effecthandlers::makeLifeEndHandler());
+    add(effecthandlers::makeDebuffHandler());
+    add(effecthandlers::makeFogHandler());
+    add(effecthandlers::makeGoadHandler());
 }
 
 EffectHandlerRegistry &EffectHandlerRegistry::instance()

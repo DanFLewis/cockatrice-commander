@@ -136,7 +136,18 @@ QString planPumpArm(PlanArmContext &arm,
             step.noUntap.append({proto.targetPlayerId, proto.targetCardId});
         }
     };
-    if (api == QLatin1String("Pump") && !targeted) {
+    if (api == QLatin1String("Pump") && !targeted && rules::isPlayerProtectionPump(link)) {
+        // PLAYER-PROTECTION: `Defined$ You | KW$ Protection from everything`. The buff sits on the player (card id -1)
+        // until the duration ends; damage to that player is prevented (effectPreventsDamage).
+        if (!caster) {
+            return QStringLiteral("nobody controls this pump; apply it by hand");
+        }
+        proto.targetPlayerId = caster->getPlayerId();
+        proto.targetCardId = -1;
+        proto.addKeywords = {QString::fromLatin1(rules::kPlayerProtectionKeyword)};
+        hasBuff = true;
+        addSubject();
+    } else if (api == QLatin1String("Pump") && !targeted) {
         // DEFINED-S1: the card(s) come from Defined$ (Self, Targeted, Enchanted, Equipped, Remembered, Valid ...).
         QList<EffectTarget> subjects;
         const rules::DefinedSpec definedSpec = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));

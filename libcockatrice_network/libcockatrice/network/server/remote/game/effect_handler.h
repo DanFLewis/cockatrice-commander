@@ -345,6 +345,10 @@ std::shared_ptr<const EffectHandler> makeEffectStaticHandler();
 std::shared_ptr<const EffectHandler> makeDelayedTriggerHandler();
 std::shared_ptr<const EffectHandler> makeRegenerateHandler();
 std::shared_ptr<const EffectHandler> makePreventDamageHandler();
+/// API-SMALL-1: Debuff (effects/debuff_handler.cpp), Fog (effects/fog_handler.cpp), Goad (effects/goad_handler.cpp).
+std::shared_ptr<const EffectHandler> makeDebuffHandler();
+std::shared_ptr<const EffectHandler> makeFogHandler();
+std::shared_ptr<const EffectHandler> makeGoadHandler();
 std::shared_ptr<const EffectHandler> makeAnimateHandler();
 std::shared_ptr<const EffectHandler> makeCopyHandler();
 /// COPY-SPELL (effects/copy_spell_handler.cpp): CopySpellAbility.

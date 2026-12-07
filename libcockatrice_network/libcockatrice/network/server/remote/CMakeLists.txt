@@ -74,6 +74,8 @@ add_library(
   game/effects/play_handler.cpp
   game/effects/dig_until_handler.cpp
   game/effects/discover_handler.cpp
+  game/effects/seek_handler.cpp
+  game/effects/make_card_handler.cpp
   game/effects/cascade_handler.cpp
   game/effects/library_look_handler.cpp
   game/effects/library_search_handler.cpp
@@ -83,6 +85,9 @@ add_library(
   game/effects/fixed_tokens_handler.cpp
   game/effects/token_replace.cpp
   game/effects/prevent_damage_handler.cpp
+  game/effects/debuff_handler.cpp
+  game/effects/fog_handler.cpp
+  game/effects/goad_handler.cpp
   game/effects/regenerate_handler.cpp
   game/effects/mana_handler.cpp
   game/effects/gain_control_handler.cpp

@@ -1,17 +1,16 @@
 #include "effect_support.h"
-#include "server_gap_recorder.h"
-#include <libcockatrice/rules/gap_report.h>
 
 #include "server_card.h"
-#include "server_counter.h"
 #include "server_cardzone.h"
+#include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_keyword_statics.h"
+#include "server_mutators.h"
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
-#include "server_mutators.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -21,17 +20,19 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/count_expr.h>
-#include <optional>
+#include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -232,6 +233,13 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     }
     if (ctx.spell && ctx.spell->getXPaid() >= 0) {
         board.xPaid = ctx.spell->getXPaid(); // the server charged it; a manual cast leaves X unknown
+    }
+    if (ctx.spell && !ctx.spell->getManaSpent().isEmpty()) {
+        board.manaSpent = ctx.spell->getManaSpent(); // recorded by CostPayer; a manual cast leaves it unknown
+    } else if (ctx.spell && ctx.spell->getZone() &&
+               ctx.spell->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
+               ctx.spell->getEnteredCastFrom().isEmpty()) {
+        board.manaSpent = QList<int>(rules::ManaPool::TypeCount, 0); // a permanent that was not cast: no mana was spent
     }
     if (ctx.spell && ctx.spell->getTimesKicked() >= 0) {
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
@@ -761,40 +769,14 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
     return firstBlocker(library, players, events, affected, origin, destination, true, appliesPrevention, appliesDamageAmount);
 }
 
-int replacedCounterCount(const rules::CardScriptLibrary &library,
-                         const QList<Server_Player *> &players,
-                         const Server_Card *target,
-                         const Server_Player *targetController,
-                         const QString &counterType,
-                         int count)
+namespace
 {
-    if (count <= 0 || !target) {
-        return count;
-    }
-    const QString wanted = Server_Card::normalizeCounterType(counterType);
-    QList<rules::ReplacementSpec::CounterAmount> lines;
-    for (Server_Player *p : players) {
-        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = holder->getFaceDown() ? nullptr : faceOf(library, holder);
-            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind != rules::ReplacementSpec::CounterAmountLine) {
-                    continue;
-                }
-                if (!spec.counterAmount.counterType.isEmpty() &&
-                    Server_Card::normalizeCounterType(spec.counterAmount.counterType) != wanted) {
-                    continue;
-                }
-                const rules::CardFacts facts = serverrules::factsOf(library, target, targetController == p, target == holder);
-                if (spec.counterAmount.validCard.matches(facts) == rules::Match::Yes) {
-                    lines.append(spec.counterAmount);
-                }
-            }
-        }
-    }
-    for (const auto mode : {rules::ReplacementSpec::CounterAmount::PlusOne, rules::ReplacementSpec::CounterAmount::Twice,
-                            rules::ReplacementSpec::CounterAmount::MinusOne}) {
+/// Applies @p lines in the order that gives the most: plus one, then doubling, then minus one.
+int applyCounterLines(const QList<rules::ReplacementSpec::CounterAmount> &lines, int count)
+{
+    for (const auto mode :
+         {rules::ReplacementSpec::CounterAmount::PlusOne, rules::ReplacementSpec::CounterAmount::Twice,
+          rules::ReplacementSpec::CounterAmount::MinusOne}) {
         for (const auto &line : lines) {
             if (line.mode == mode) {
                 count = line.apply(count);
@@ -802,6 +784,81 @@ int replacedCounterCount(const rules::CardScriptLibrary &library,
         }
     }
     return count;
+}
+
+/// Every face-up battlefield CounterAmount line, with the player who controls it.
+template <typename Fn>
+void forEachCounterLine(const rules::CardScriptLibrary &library, const QList<Server_Player *> &players, Fn &&fn)
+{
+    for (Server_Player *p : players) {
+        Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face = holder->getFaceDown() ? nullptr : faceOf(library, holder);
+            for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
+                if (spec.kind == rules::ReplacementSpec::CounterAmountLine) {
+                    fn(p, holder, spec.counterAmount);
+                }
+            }
+        }
+    }
+}
+} // namespace
+
+int replacedCounterCount(const rules::CardScriptLibrary &library,
+                         const QList<Server_Player *> &players,
+                         const Server_Card *target,
+                         const Server_Player *targetController,
+                         const QString &counterType,
+                         int count,
+                         const Server_Player *sourceController)
+{
+    if (count <= 0 || !target) {
+        return count;
+    }
+    const QString wanted = Server_Card::normalizeCounterType(counterType);
+    QList<rules::ReplacementSpec::CounterAmount> lines;
+    forEachCounterLine(
+        library, players,
+        [&](const Server_Player *p, const Server_Card *holder, const rules::ReplacementSpec::CounterAmount &line) {
+            if (!line.cards || (line.sourceYou && sourceController != p)) {
+                return;
+            }
+            if (!line.counterType.isEmpty() && Server_Card::normalizeCounterType(line.counterType) != wanted) {
+                return;
+            }
+            const rules::CardFacts facts =
+                serverrules::factsOf(library, target, targetController == p, target == holder);
+            if (line.validCard.matches(facts) == rules::Match::Yes) {
+                lines.append(line);
+            }
+        });
+    return applyCounterLines(lines, count);
+}
+
+int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
+                               const QList<Server_Player *> &players,
+                               const Server_Player *target,
+                               const QString &counterName,
+                               int count,
+                               const Server_Player *sourceController)
+{
+    if (count <= 0 || !target) {
+        return count;
+    }
+    QList<rules::ReplacementSpec::CounterAmount> lines;
+    forEachCounterLine(
+        library, players,
+        [&](const Server_Player *p, const Server_Card *, const rules::ReplacementSpec::CounterAmount &line) {
+            if (!line.playerYou || p != target || (line.sourceYou && sourceController != p)) {
+                return;
+            }
+            if (!line.counterType.isEmpty() && rules::playerCounterName(line.counterType) != counterName) {
+                return;
+            }
+            lines.append(line);
+        });
+    return applyCounterLines(lines, count);
 }
 
 MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
@@ -1047,6 +1104,18 @@ bool effectPreventsDamage(Server_Game *game,
             *effectName = QStringLiteral("protection");
         }
         return true;
+    }
+    // PLAYER-PROTECTION: a player who gained protection from everything (Pump `Defined$ You`) takes no damage.
+    if (!victimCard) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.targetPlayerId == victim->getPlayerId() && buff.targetCardId == -1 &&
+                buff.addKeywords.contains(QString::fromLatin1(rules::kPlayerProtectionKeyword))) {
+                if (effectName) {
+                    *effectName = QStringLiteral("protection");
+                }
+                return true;
+            }
+        }
     }
     const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId) {
         return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat);

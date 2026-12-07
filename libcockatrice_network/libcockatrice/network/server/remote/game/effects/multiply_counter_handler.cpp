@@ -42,9 +42,10 @@ public:
                           QString _type,
                           int _multiplier,
                           const rules::CardScriptLibrary *_library,
-                          QList<Server_Player *> _players)
+                          QList<Server_Player *> _players,
+                          const Server_Player *_caster)
         : subjects(std::move(_subjects)), type(std::move(_type)), multiplier(_multiplier), library(_library),
-          players(std::move(_players))
+          players(std::move(_players)), caster(_caster)
     {
     }
 
@@ -79,8 +80,8 @@ public:
                 }
                 int added = (multiplier - 1) * before;
                 if (library && !kind.isEmpty()) {
-                    added = effectsupport::replacedCounterCount(*library, players, subject.card, subject.controller, kind,
-                                                                added);
+                    added = effectsupport::replacedCounterCount(*library, players, subject.card, subject.controller,
+                                                                kind, added, caster);
                 }
                 if (added <= 0) {
                     continue;
@@ -113,6 +114,7 @@ private:
     int multiplier;
     const rules::CardScriptLibrary *library;
     QList<Server_Player *> players;
+    const Server_Player *caster; ///< REPLACE-QW-2: who puts the counters (`ValidSource$ You`)
 };
 
 class MultiplyCounterHandler : public EffectHandler
@@ -188,8 +190,8 @@ public:
                     return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
                 }
             }
-            out.effects.append(
-                std::make_shared<MultiplyCounterEffect>(subjects, type, multiplier, ctx.library, ctx.players));
+            out.effects.append(std::make_shared<MultiplyCounterEffect>(subjects, type, multiplier, ctx.library,
+                                                                       ctx.players, ctx.caster));
         }
         return {};
     }

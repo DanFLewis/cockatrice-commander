@@ -1341,7 +1341,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                 // COUNTER-REPLACE: starting loyalty is counters put on it as it enters.
                 const int landing =
                     effectsupport::replacedCounterCount(*library, serverrules::livePlayers(this), card, controller,
-                                                        QStringLiteral("loyalty"), startLoyalty);
+                                                        QStringLiteral("loyalty"), startLoyalty, controller);
                 mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, QStringLiteral("loyalty"),
                                                landing);
             }

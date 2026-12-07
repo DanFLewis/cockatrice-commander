@@ -5,12 +5,12 @@
 #include "server_card_effects.h"
 #include "server_trigger_offers.h"
 
-#include <libcockatrice/rules/player_spec.h>
-#include <libcockatrice/rules/token_effect.h>
-
 #include <QList>
 #include <QPair>
 #include <QString>
+#include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/zone_move_spec.h>
 
 class GameEventStorage;
 class Server_Card;
@@ -91,6 +91,13 @@ void moveCards(GameEventStorage &ges,
                int x,
                const QString &activeFace = QString());
 
+/// CHANGEZONE-V3: where a card put in a library at @p destinationX (0 top, -1 bottom, n from the top) sits now, in a
+/// library of @p size cards (the position clamps to the last card when the library was short).
+inline int libraryIndexOf(int destinationX, int size)
+{
+    return destinationX == -1 ? size - 1 : qMin(qMax(0, destinationX), size - 1);
+}
+
 /// The card's state before a resolve moves it, for undo.
 ResolveSnapshotCard snapshotCard(const Server_Card *card,
                                  int controllerId,
@@ -134,12 +141,26 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
 /// reads (rules::ReplacementSpec::CounterAmount: "that many plus one", "twice that many", "one fewer"). The controller
 /// of the affected permanent orders the replacements, so the server takes the order that gives the most: plus one,
 /// then doubling, then minus one. @p count <= 0 comes back unchanged. Manual counter changes never pass through here.
+/// REPLACE-QW-2: @p sourceController is the player putting the counters (the resolving ability's controller; for a
+/// permanent entering with counters, or one of its own keywords, its controller). `ValidSource$ You` lines apply only
+/// when that is the line's controller.
 int replacedCounterCount(const rules::CardScriptLibrary &library,
                          const QList<Server_Player *> &players,
                          const Server_Card *target,
                          const Server_Player *targetController,
                          const QString &counterType,
-                         int count);
+                         int count,
+                         const Server_Player *sourceController);
+
+/// REPLACE-QW-2: the same for @p count counters called @p counterName (rules::playerCounterName) that
+/// @p sourceController puts on player @p target: lines about their controller as a player (`ValidPlayer$ You`,
+/// `ValidObject$ ...,You`) held by @p target.
+int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
+                               const QList<Server_Player *> &players,
+                               const Server_Player *target,
+                               const QString &counterName,
+                               int count,
+                               const Server_Player *sourceController);
 
 /// What the replacement layer says about one automated move of @p affected.
 struct MoveVerdict

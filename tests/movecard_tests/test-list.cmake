@@ -9,6 +9,7 @@ set(MOVECARD_STANDARD_TESTS
   amass_protect_test
   animate_test
   animate_triggers_test
+  api_small_1_test
   attach_effect_test
   attach_nonspell_test
   attached_by_static_test
@@ -36,6 +37,7 @@ set(MOVECARD_STANDARD_TESTS
   condition_gate_test
   cont_addability_test
   cont_addtrigger_test
+  cont_grants2_test
   convoke_test
   copy_permanent_test
   copy_spell_test
@@ -96,6 +98,7 @@ set(MOVECARD_STANDARD_TESTS
   madness_test
   mana_eachcolor_test
   mana_effect_test
+  mana_qw_test
   mana_sub_test
   mana_test
   manual_token_trigger_test
@@ -111,6 +114,7 @@ set(MOVECARD_STANDARD_TESTS
   phasing_test
   play_permission_test
   player_order_test
+  player_protection_test
   populate_test
   prevent_damage_test
   proliferate_test
@@ -127,6 +131,7 @@ set(MOVECARD_STANDARD_TESTS
   sac_discard_mode_test
   saga_chapters_test
   sba_test
+  seek_make_card_test
   set_pt_test
   set_state_test
   sick_state_test

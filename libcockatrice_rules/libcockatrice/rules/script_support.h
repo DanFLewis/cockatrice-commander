@@ -58,7 +58,7 @@ struct FaceSupport
     /// `K:` lines in order. Reporting only; see KeywordSupport.
     QList<KeywordSupport> keywordLines;
 
-    /// The face can be automated at all and at least one of its abilities or statics runs.
+    /// The face can be automated at all and at least one of its abilities, statics or replacement lines runs.
     [[nodiscard]] bool anythingAutomated(const CardFace &face) const;
     /// True when enters-the-battlefield replacements/keywords on this face are automated and not ETB-vetoed.
     [[nodiscard]] bool hasAutomatedEtb(const CardFace &face) const;
@@ -114,6 +114,12 @@ QString hiddenPumpKeyword(const QString &keyword);
 /// The simple keywords of a Pump$/PumpAll$ `KW$` list (`Flying & Trample`), in order. Anything else
 /// (protection, `Hexproof:Card.Red`, unknown words) is appended to @p unsupported when given.
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);
+
+/// PLAYER-PROTECTION: the keyword a player-subject Pump gives the player.
+inline constexpr const char *kPlayerProtectionKeyword = "Protection from everything";
+/// True for `DB$ Pump | Defined$ You | KW$ Protection from everything`: the caster gains protection from everything
+/// for the duration (damage to the player is prevented). Any other player-subject pump stays manual.
+bool isPlayerProtectionPump(const ScriptAbility &ability);
 
 /// Parameter keys that never change what a card does (AI hints, display text).
 bool isIgnoredParam(const QString &key);

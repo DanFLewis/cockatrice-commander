@@ -138,10 +138,11 @@ bool takesSeveralTargets(const QString &api)
 bool takesDefinedCards(const QString &api)
 {
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("ChangeZone") ||
-           api == QLatin1String("Animate") || api == QLatin1String("Fight") ||
-           api == QLatin1String("GainControl") || api == QLatin1String("SetState") || api == QLatin1String("Tap") ||
-           api == QLatin1String("Untap") || api == QLatin1String("PutCounter") ||
-           api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") || api == QLatin1String("Phases");
+           api == QLatin1String("Animate") || api == QLatin1String("Fight") || api == QLatin1String("GainControl") ||
+           api == QLatin1String("SetState") || api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
+           api == QLatin1String("PutCounter") || api == QLatin1String("SacrificeAll") ||
+           api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
+           api == QLatin1String("Phases");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
@@ -367,7 +368,11 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         return definedPlayerSupported(who, triggerScope) ||
                (who == QLatin1String("TargetedController") && targetAvailable);
     };
+    const bool playerProtection = isPlayerProtectionPump(ability);
     for (const auto &[key, value] : ability.params) {
+        if (playerProtection && (key == QLatin1String("Defined") || key == QLatin1String("KW"))) {
+            continue; // PLAYER-PROTECTION: read by isPlayerProtectionPump
+        }
         if (ability.kind != QLatin1String("AB") &&
             (key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed"))) {
             // ACTIVATION-LIMIT: enforced only where an activated ability is activated
@@ -598,7 +603,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue;
         }
         if (key == QLatin1String("LibraryPosition") && allowed.contains(key) && value.trimmed() != QLatin1String("0") &&
-            value.trimmed() != QLatin1String("-1")) {
+            value.trimmed() != QLatin1String("-1") &&
+            !(value.trimmed() == QLatin1String("1") && ability.api == QLatin1String("ChangeZone") &&
+              ability.has(QStringLiteral("AlternativeDecider")))) { // CHANGEZONE-V3: zone.cpp checks the rest
             reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
             continue;
         }
@@ -948,10 +955,11 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         return;
     }
     if (statics::checkCombatRestriction(face, ability, reasons) || statics::checkHandSize(face, ability, reasons) ||
-        statics::checkLandPlays(face, ability, reasons) ||
-        statics::checkUntapOther(face, ability, reasons) || statics::checkPanharmonicon(face, ability, reasons) ||
-        statics::checkCostModifier(face, ability, reasons) || statics::checkAlternativeCost(face, ability, reasons) ||
-        statics::checkMayPlay(face, ability, reasons) || statics::checkCastRestriction(face, ability, reasons) || statics::checkCantTarget(face, ability, reasons)) {
+        statics::checkLandPlays(face, ability, reasons) || statics::checkUntapOther(face, ability, reasons) ||
+        statics::checkPanharmonicon(face, ability, reasons) || statics::checkCostModifier(face, ability, reasons) ||
+        statics::checkAlternativeCost(face, ability, reasons) || statics::checkMayPlay(face, ability, reasons) ||
+        statics::checkCastRestriction(face, ability, reasons) || statics::checkCantTarget(face, ability, reasons) ||
+        statics::checkCantAttach(face, ability, reasons)) {
         return;
     }
     if (ability.api == QLatin1String("OptionalAttackCost")) {
@@ -1018,7 +1026,9 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     if (spec.event == TriggerSpec::Event::TapsForMana && spec.staticMana) {
         // A triggered mana ability: the mana path adds its mana at once (manaBonuses), so it is judged there, not as a chain.
         const ScriptAbility effect = ScriptAbility::parse(face.svars.value(execute));
-        if (!effect.isValid() || effect.api != QLatin1String("Mana") || effect.kind == QLatin1String("Mode")) {
+        if (!effect.isValid() ||
+            (effect.api != QLatin1String("Mana") && effect.api != QLatin1String("ManaReflected")) ||
+            effect.kind == QLatin1String("Mode")) {
             reasons.append(QStringLiteral("trigger-mana:effect"));
             return;
         }
@@ -1198,6 +1208,14 @@ QStringList checkLinkParams(const ScriptAbility &ability, const QSet<QString> &a
     return reasons;
 }
 
+bool isPlayerProtectionPump(const ScriptAbility &ability)
+{
+    return ability.api == QLatin1String("Pump") && !ability.has(QStringLiteral("ValidTgts")) &&
+           ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("You") &&
+           ability.param(QStringLiteral("KW")).trimmed() == QLatin1String(kPlayerProtectionKeyword) &&
+           !ability.has(QStringLiteral("NumAtt")) && !ability.has(QStringLiteral("NumDef"));
+}
+
 QString hiddenPumpKeyword(const QString &keyword)
 {
     // PUMP-HIDDEN-KW: the three hidden keywords a Pump grants (`KW$ HIDDEN ...`), by their Forge text.
@@ -1279,13 +1297,13 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
 
 bool isIgnoredParam(const QString &key)
 {
-    static const QSet<QString> ignored = {"TgtPrompt", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
-                                                  // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
-                                                  // limit are enforced where the ability is activated and paid
-                                                  "Planeswalker", "Ultimate",
-                                                  // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
-                                                  // activated (server_abilities.cpp); values judged by ActivationRestriction
-                                                  "ActivationLimit", "SorcerySpeed"};
+    static const QSet<QString> ignored = {"TgtPrompt", "SacMessage", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
+                                          // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
+                                          // limit are enforced where the ability is activated and paid
+                                          "Planeswalker", "Ultimate",
+                                          // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
+                                          // activated (server_abilities.cpp); values judged by ActivationRestriction
+                                          "ActivationLimit", "SorcerySpeed"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) ||
            ignored.contains(key);
@@ -1587,6 +1605,12 @@ bool FaceSupport::anythingAutomated(const CardFace &face) const
     }
     for (const AbilitySupport &a : abilities) {
         if (a.supported) {
+            return true;
+        }
+    }
+    // REPLACE-QW-2: a replacement line the server applies (Pir, Hardened Scales) is automation too.
+    for (const ScriptAbility &r : face.replacements) {
+        if (ReplacementSpec::parse(face, r).isApplied()) {
             return true;
         }
     }

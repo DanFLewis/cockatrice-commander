@@ -419,6 +419,48 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
         }
     }
 
+    // API-SMALL-1: Goad (CR 701.15). A goaded creature attacks each combat if able and attacks a player other than the
+    // goader if able. Advisory like the statics above; the goad itself is an EndOfTurnBuff::goadedBy that lapses when
+    // the goader's next turn begins.
+    if (!attacks.isEmpty()) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.goadedBy < 0 || buff.targetPlayerId != activePlayer) {
+                continue;
+            }
+            const Server_Card *goaded = cardOf(game, activePlayer, buff.targetCardId);
+            if (!goaded || goaded->getFaceDown()) {
+                continue;
+            }
+            const CombatAttack *attack = nullptr;
+            for (const CombatAttack &candidate : attacks) {
+                if (candidate.attackerPlayerId == activePlayer && candidate.attackerCardId == goaded->getId()) {
+                    attack = &candidate;
+                    break;
+                }
+            }
+            if (!attack) {
+                if (!goaded->getTapped()) {
+                    ctx.add(activePlayer, goaded->getId(),
+                            QStringLiteral("%1 is goaded and must attack if able").arg(nameOf(goaded)));
+                }
+                continue;
+            }
+            if (attack->defenderPlayerId != buff.goadedBy) {
+                continue;
+            }
+            bool otherOpponent = false;
+            for (const Server_Player *other : serverrules::livePlayers(game)) {
+                otherOpponent =
+                    otherOpponent || (other->getPlayerId() != activePlayer && other->getPlayerId() != buff.goadedBy);
+            }
+            if (otherOpponent) {
+                ctx.add(activePlayer, goaded->getId(),
+                        QStringLiteral("%1 is goaded and must attack a player other than its goader if able")
+                            .arg(nameOf(goaded)));
+            }
+        }
+    }
+
     if (ctx.total > ctx.issues.size()) {
         ctx.issues.append({-1, -1, QStringLiteral("%1 more combat restrictions not shown").arg(ctx.total - ctx.issues.size())});
     }

@@ -1,7 +1,14 @@
 #include "effect_registry.h"
 
+#include "effects/seek_make_card.h"
+
 namespace rules
 {
+
+// API-SMALL-1: declared here, not in effect_registry.h, which an open PR owns (move them next to their siblings later).
+void registerDebuffChecks(EffectRegistry &registry);
+void registerFogChecks(EffectRegistry &registry);
+void registerGoadChecks(EffectRegistry &registry);
 
 EffectRegistry::EffectRegistry()
 {
@@ -21,6 +28,8 @@ EffectRegistry::EffectRegistry()
     registerLibraryLookChecks(*this);
     registerDigUntilChecks(*this);
     registerDiscoverChecks(*this);
+    registerSeekChecks(*this);
+    registerMakeCardChecks(*this);
     registerCascadeChecks(*this);
     registerSetStateChecks(*this);
     registerZoneChecks(*this);
@@ -47,6 +56,9 @@ EffectRegistry::EffectRegistry()
     registerShuffleChecks(*this);
     registerPeekAndRevealChecks(*this);
     registerLifeEndChecks(*this);
+    registerDebuffChecks(*this);
+    registerFogChecks(*this);
+    registerGoadChecks(*this);
     registerExtraTurnChecks(*this);
 }
 
