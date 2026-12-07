@@ -1262,6 +1262,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (const EtbChooseSpec choose = EtbChooseSpec::parseLine(line, face); choose.present) {
             entry.recognised = true;
             prefixed(choose.unsupported);
+        } else if (entry.family == QLatin1String("Cumulative upkeep")) {
+            // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks
+            // judge like any other (a non-mana cost shows there as `unless:cost:<cost>`).
+            entry.recognised = true;
         } else if (entry.family == QLatin1String("Affinity")) {
             entry.recognised = true;
             prefixed(CostModifier::fromAffinityKeyword(line).reasons);
