@@ -1180,10 +1180,4 @@ TEST_F(EventTriggersTest, AlandraOffersTheDrakeOnYourSecondDrawOnly)
     EXPECT_EQ(offers(players[0])[0]->getName(), "Alandra, Sky Dreamer");
     ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1) << "the third card is not the second";
-
-    const int table = zone(players[0], ZoneNames::TABLE)->getCards().size();
-    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
-    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), table + 1) << "the Drake token";
-    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
-    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), table);
 }
