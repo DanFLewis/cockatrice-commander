@@ -22,6 +22,7 @@
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_mutators.h"
+#include "../server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -219,11 +220,91 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("GainControl")};
+        return {QStringLiteral("GainControl"), QStringLiteral("ExchangeControl")};
+    }
+
+    /// ExchangeControl names two permanents; GainControl acts on its first target only.
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
+    /// EXCHANGE-CONTROL: two permanents swap controllers (CR 701.12). Each half is an ordinary GainControl move, so
+    /// the swap shares its move, undo and event path. Both halves are checked here, before anything moves: if either
+    /// permanent has left the battlefield, or the two are not controlled by different players (or lack the shared
+    /// card type / different controllers the script demands), nothing happens (CR 701.12b).
+    QString planExchange(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        const rules::EffectCheck *check = rules::EffectRegistry::instance().find(QStringLiteral("ExchangeControl"));
+        if (!check || !check->check || !check->check(link, false).isEmpty()) {
+            return QStringLiteral("this exchange of control is done by hand");
+        }
+        const rules::ControlSpec spec = rules::ControlSpec::parse(link);
+        QList<EffectTarget> subjects;
+        if (!spec.defined.isEmpty()) {
+            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
+                                                                      ZoneNames::TABLE, subjects);
+                !reason.isEmpty()) {
+                return reason;
+            }
+        }
+        if (ctx.targeted) {
+            subjects.append(ctx.targets);
+        }
+        if (!ctx.caster) {
+            return QStringLiteral("this exchange of control is done by hand");
+        }
+        if (subjects.size() != 2 || !subjects[0].card || !subjects[1].card) {
+            return {}; // a target was lost: the exchange doesn't happen
+        }
+        Server_Card *cards[2] = {subjects[0].card, subjects[1].card};
+        Server_Player *holders[2] = {subjects[0].controller, subjects[1].controller};
+        for (int i = 0; i < 2; ++i) {
+            if (!holders[i] || cards[i]->getParentCard() || cards[i]->isOfferedTrigger()) {
+                return {};
+            }
+            Server_CardZone *table = tableOf(holders[i]);
+            if (!table || table->getCard(cards[i]->getId()) != cards[i] || (ctx.isLeaving && ctx.isLeaving(cards[i]))) {
+                return {}; // no longer a legal target: nothing is exchanged
+            }
+        }
+        if (cards[0] == cards[1] || holders[0] == holders[1]) {
+            return {}; // controlled by the same player: swapping changes nothing
+        }
+        if (spec.sameCardType) {
+            static const QStringList kinds = {QStringLiteral("Artifact"),     QStringLiteral("Creature"),
+                                              QStringLiteral("Enchantment"),  QStringLiteral("Land"),
+                                              QStringLiteral("Planeswalker"), QStringLiteral("Battle"),
+                                              QStringLiteral("Kindred"),      QStringLiteral("Tribal")};
+            const rules::CardFacts first = serverrules::factsOf(*ctx.library, cards[0], holders[0] == ctx.caster);
+            const rules::CardFacts second = serverrules::factsOf(*ctx.library, cards[1], holders[1] == ctx.caster);
+            if (!first.typesKnown || !second.typesKnown || first.typesMutable || second.typesMutable) {
+                return QStringLiteral("the card types of the permanents are not known; exchange them by hand");
+            }
+            bool shared = false;
+            for (const QString &kind : kinds) {
+                shared = shared || (first.types.contains(kind) && second.types.contains(kind));
+            }
+            if (!shared) {
+                return {};
+            }
+        }
+        const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
+        out.effects.append(std::make_shared<GainControlEffect>(ctx.game, holders[1], holders[0], cards[0], false, false,
+                                                               QStringList(), sourceName));
+        out.effects.append(std::make_shared<GainControlEffect>(ctx.game, holders[0], holders[1], cards[1], false, false,
+                                                               QStringList(), sourceName));
+        return {};
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("ExchangeControl")) {
+            return planExchange(link, ctx, out);
+        }
+        if (ctx.targets.size() > 1) {
+            return QStringLiteral("this change of control is done by hand");
+        }
         const rules::EffectCheck *check = rules::EffectRegistry::instance().find(QStringLiteral("GainControl"));
         if (!check || !check->check || !check->check(link, false).isEmpty()) {
             return QStringLiteral("this change of control is done by hand");
