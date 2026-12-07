@@ -79,9 +79,9 @@ TEST(TriggerSpec, WatcherShapesTheServerCannotJudgeNameTheirReason)
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.nonPurple | Execute$ X")
                   .unsupported,
               QStringList{"trigger-valid:Creature.nonPurple"});
-    EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.EnchantedBy | Execute$ X")
-                  .unsupported,
-              QStringList{"trigger-valid:Creature.EnchantedBy"});
+    // ATTACHED-BY-VALID: EnchantedBy is judged now.
+    EXPECT_TRUE(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.EnchantedBy | Execute$ X")
+                    .unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | Execute$ X").unsupported,
               QStringList{"trigger-valid:(none)"});
     EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | "

@@ -102,8 +102,8 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
     auto reasons = [](const QString &line) { return specOf(line).attacks.unsupported; };
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self+IsSaddled | Execute$ X"),
               QStringList{"trigger-valid:Card.Self+IsSaddled"});
-    EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.EquippedBy | Execute$ X"),
-              QStringList{"trigger-valid:Card.EquippedBy"});
+    // ATTACHED-BY-VALID: EquippedBy is judged now.
+    EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.EquippedBy | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ Attacks | Execute$ X"), QStringList{"trigger-valid:(none)"});
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.withMostLife | Execute$ X"),
               QStringList{"trigger-param:Attacks.Attacked"});
