@@ -7,6 +7,7 @@
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
 #include "choose_spec.h"
+#include "copy_spec.h"
 #include "cost_modifier.h"
 #include "count_expr.h"
 #include "combat_restriction.h"
@@ -1165,6 +1166,62 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
     }
 }
 
+/// Static lines that are provably disjoint from enters-the-battlefield replacements/counters/choices
+/// (e.g. granting an activated/triggered ability like Station$ 12 | AddAbility$, or spell/combat/hand/land statics).
+static bool staticContinuousAbilityGrantOnly(const ScriptAbility &ability)
+{
+    if (!ability.isValid() || ability.api != QLatin1String("Continuous")) {
+        return false;
+    }
+    if (!ability.has(QStringLiteral("AddAbility")) && !ability.has(QStringLiteral("AddTrigger"))) {
+        return false;
+    }
+    static const QSet<QString> allowedKeys = {
+        "Affected", "AffectedDefined", "AffectedZone", "EffectZone", "Condition", "ConditionPresent",
+        "ConditionCompare", "CheckSVar", "SVarCompare", "IsPresent", "PresentCompare", "Station", "Level",
+        "ClassLevel", "Exhaust", "References", "StaticAbilities", "AddAbility", "AddTrigger"};
+    for (const auto &[key, value] : ability.params) {
+        Q_UNUSED(value);
+        if (isIgnoredParam(key)) {
+            continue;
+        }
+        if (!allowedKeys.contains(key)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool staticDisjointFromEtb(const ScriptAbility &ability)
+{
+    if (!ability.isValid()) {
+        return false;
+    }
+    if (staticContinuousAbilityGrantOnly(ability)) {
+        return true;
+    }
+    static const QSet<QString> safeApis = {"AlternativeCost", "ReduceCost", "RaiseCost", "CantBeCast",
+                                           "CantBeActivated", "MayPlay",    "CantAttack", "CantBlock",
+                                           "MustAttack",      "MustBlock",  "MaxHandSize", "AdjustLandPlays"};
+    return safeApis.contains(ability.api);
+}
+
+static bool staticDisjointFromPrintedAbilities(const ScriptAbility &ability)
+{
+    if (!ability.isValid()) {
+        return false;
+    }
+    if (staticContinuousAbilityGrantOnly(ability)) {
+        return true;
+    }
+    if (ability.api == QLatin1String("AlternativeCost")) {
+        return !ability.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Activated"));
+    }
+    static const QSet<QString> safeApis = {"CantAttack", "CantBlock", "MustAttack", "MustBlock",
+                                           "MaxHandSize", "AdjustLandPlays", "MayPlay"};
+    return safeApis.contains(ability.api);
+}
+
 FaceSupport checkSupport(const CardFace &face)
 {
     FaceSupport result;
@@ -1172,14 +1229,22 @@ FaceSupport checkSupport(const CardFace &face)
     bool cdaPower = false;
     bool cdaToughness = false;
     for (const ScriptAbility &s : face.statics) {
-        checkStatic(face, s, result.vetoReasons);
+        QStringList staticReasons;
+        checkStatic(face, s, staticReasons);
+        bool duplicateCda = false;
         const PtStatic pt = PtStatic::parse(s, face.svars);
         if (pt.kind == PtStatic::Cda) {
             if ((pt.setsPower && cdaPower) || (pt.setsToughness && cdaToughness)) {
-                result.vetoReasons.append(QStringLiteral("cda:duplicate"));
+                staticReasons.append(QStringLiteral("cda:duplicate"));
+                duplicateCda = true;
             }
             cdaPower = cdaPower || pt.setsPower;
             cdaToughness = cdaToughness || pt.setsToughness;
+        }
+        if (!staticReasons.isEmpty()) {
+            result.vetoReasons.append(staticReasons);
+            result.etbVetoed = result.etbVetoed || duplicateCda || !staticDisjointFromEtb(s);
+            result.abilitiesVetoed = result.abilitiesVetoed || duplicateCda || !staticDisjointFromPrintedAbilities(s);
         }
     }
     result.vetoedByStatic = !result.vetoReasons.isEmpty();
@@ -1188,6 +1253,11 @@ FaceSupport checkSupport(const CardFace &face)
         if (spec.kind == ReplacementSpec::Unsupported) { // applied kinds: Server_Game::applyEnterReplacements
             result.vetoReasons.append(spec.reason());
             result.vetoedByReplacement = true;
+            result.abilitiesVetoed = true;
+            const bool affectsBattlefieldEntry =
+                ((spec.events & ReplacementSpec::MoveEvent) || spec.event.isEmpty() || spec.event == QLatin1String("?")) &&
+                (spec.destinations.isEmpty() || spec.destinations.contains(QLatin1String("Battlefield")));
+            result.etbVetoed = result.etbVetoed || affectsBattlefieldEntry;
         }
     }
     result.vetoed = !result.vetoReasons.isEmpty();
@@ -1212,7 +1282,7 @@ FaceSupport checkSupport(const CardFace &face)
             checkChain(face, a, entry.reasons, targeted, playerChosen, flow);
             entry.reasons.append(ActivationRestriction::parse(a).reasons);
         }
-        entry.supported = entry.reasons.isEmpty() && !result.vetoed;
+        entry.supported = entry.reasons.isEmpty() && !result.abilitiesVetoed;
         result.abilities.append(entry);
     }
     // Triggers are offered to their controller as stack tokens and run only when resolved.
@@ -1221,7 +1291,7 @@ FaceSupport checkSupport(const CardFace &face)
         entry.source = QStringLiteral("T:%1").arg(i);
         entry.api = face.triggers[i].api;
         checkTrigger(face, face.triggers[i], entry.reasons);
-        entry.supported = entry.reasons.isEmpty() && !result.vetoed;
+        entry.supported = entry.reasons.isEmpty() && !result.abilitiesVetoed;
         result.abilities.append(entry);
     }
     checkKeywords(face, result.keywordLines);
@@ -1242,6 +1312,25 @@ bool FaceSupport::anythingAutomated(const CardFace &face) const
         }
     }
     return false;
+}
+
+bool FaceSupport::hasAutomatedEtb(const CardFace &face) const
+{
+    if (etbVetoed) {
+        return false;
+    }
+    for (const ScriptAbility &r : face.replacements) {
+        const ReplacementSpec::Kind kind = ReplacementSpec::parse(face, r).kind;
+        if (kind == ReplacementSpec::SelfEntersTapped || kind == ReplacementSpec::SelfDoesntUntap) {
+            return true;
+        }
+    }
+    for (const QString &k : face.keywords) {
+        if (EtbCounter::parse(k, face.svars).isValid()) {
+            return true;
+        }
+    }
+    return EtbCopySpec::parse(face).isReadable() || EtbChooseSpec::parse(face).present;
 }
 
 } // namespace rules

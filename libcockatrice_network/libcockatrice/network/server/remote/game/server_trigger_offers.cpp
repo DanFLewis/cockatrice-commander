@@ -180,7 +180,7 @@ void offerTriggers(Server_Game *game,
         if (lookup && lookup.face >= 0) {
             const rules::CardFace &face = lookup.script->faces[lookup.face];
             const rules::FaceSupport support = rules::checkSupport(face);
-            if (!support.vetoed) {
+            if (!support.abilitiesVetoed) {
                 entry.face = &face;
                 for (int i = 0; i < face.triggers.size(); ++i) {
                     const QString source = QStringLiteral("T:%1").arg(i);
