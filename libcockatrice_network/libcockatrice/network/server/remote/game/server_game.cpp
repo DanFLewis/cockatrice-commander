@@ -1725,7 +1725,8 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     for (int i = eotBuffs.size() - 1; i >= 0; --i) {
         auto *player = qobject_cast<Server_Player *>(getPlayers().value(eotBuffs[i].targetPlayerId, nullptr));
         Server_CardZone *table = player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (!table || !table->getCard(eotBuffs[i].targetCardId)) {
+        // A buff on a player (card id -1, a damage prevention shield) lives while the player does.
+        if (!player || player->getConceded() || (eotBuffs[i].targetCardId != -1 && (!table || !table->getCard(eotBuffs[i].targetCardId)))) {
             eotBuffs.removeAt(i);
         }
     }
