@@ -50,6 +50,7 @@ struct ManaRecord
     QList<ResolveUndoStep> altLeft;
     int altLifePlayer = -1;
     int altLifeAmount = 0;
+    bool giftRecorded = false; ///< PayCost (GIFT): the payment recorded who the gift was promised to; undoing it forgets that
     bool kickRecorded = false; ///< PayCost: the payment set the spell's kick count or Buyback; undoing it clears them
     bool paidRecorded = false; ///< PayCost (COST-PAID-LKI): the payment set the ability token's paid-card facts; undoing clears them
     bool xRecorded = false; ///< PayCost: the payment set the spell's xPaid; undoing it clears it
@@ -234,6 +235,8 @@ struct CostPayResult
     QStringList issues;        ///< advisory, in words
     bool xCharged = false;     ///< the cost had X and the request's x is in the plan
     int xValue = 0;
+    bool giftCharged = false;   ///< the payer answered the gift question: `giftValue` is the opponent (or -1, none)
+    int giftValue = -1;
     bool kickCharged = false;   ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;
     bool buybackCharged = false;

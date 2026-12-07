@@ -45,8 +45,11 @@ struct KeywordSupport
 
 struct FaceSupport
 {
-    /// True when an unsupported static or replacement keeps the whole face manual.
+    /// True when any unsupported static or replacement is present on the face.
     bool vetoed = false;
+    /// Scoped vetoes: true only when an unsupported static or replacement can affect that domain.
+    bool etbVetoed = false;
+    bool abilitiesVetoed = false;
     /// Which kind of line caused the veto (both can be set).
     bool vetoedByStatic = false;
     bool vetoedByReplacement = false;
@@ -57,6 +60,8 @@ struct FaceSupport
 
     /// The face can be automated at all and at least one of its abilities or statics runs.
     [[nodiscard]] bool anythingAutomated(const CardFace &face) const;
+    /// True when enters-the-battlefield replacements/keywords on this face are automated and not ETB-vetoed.
+    [[nodiscard]] bool hasAutomatedEtb(const CardFace &face) const;
 };
 
 FaceSupport checkSupport(const CardFace &face);
@@ -73,8 +78,10 @@ struct TriggerScope
     bool hasTriggeredDefendingPlayer = false;   ///< Defined$ TriggeredDefendingPlayer: the attacked player
     bool hasTriggeredAttackerController = false; ///< Defined$ TriggeredAttackerController: the attacker's controller
     bool hasTriggeredActivator = false;      ///< UnlessPayer$ TriggeredActivator: the player who cast the spell
+    bool hasTriggeredCardFacts = false;      ///< TriggeredCard$CardPower and kin: the event card's last-known facts (kept after it leaves)
     bool hasLifeAmount = false;              ///< TriggerCount$LifeAmount
     bool hasDamageAmount = false;            ///< TriggerCount$DamageAmount
+    bool hasGift = false;                    ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
 };
 
 /// Which triggered players and counts @p trigger supplies to its Execute$ chain.

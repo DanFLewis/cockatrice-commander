@@ -5,6 +5,7 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -21,11 +22,15 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <QFile>
+#include <QProcessEnvironment>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -104,6 +109,13 @@ const char *kScripts[][2] = {
     {"tool", "Name:Test Tool\nManaCost:1\nTypes:Artifact\n"
              "S:Mode$ ReduceCost | ValidCard$ Artifact | Type$ Ability | Activator$ You | Amount$ 1\n"
              "A:AB$ Draw | Cost$ 2 | NumCards$ 1\n"},
+    {"lchan", "Name:Test Channel\nManaCost:no cost\nTypes:Legendary Land\n"
+              "A:AB$ Draw | Cost$ 3 U Discard<1/CARDNAME> | ActivationZone$ Hand | NumCards$ 1 | ReduceCost$ X\n"
+              "SVar:X:Count$Valid Creature.Legendary+YouCtrl\n"},
+    {"lking", "Name:Test King\nManaCost:2\nTypes:Legendary Creature Human\nPT:1/1\n"},
+    {"ltgt", "Name:Test Targeted Reducer\nManaCost:no cost\nTypes:Land\n"
+             "A:AB$ Draw | Cost$ 3 U | NumCards$ 1 | ReduceCost$ X\n"
+             "SVar:X:Targeted$CardPower\n"},
     {"hag", "Name:Test Hag\nManaCost:1\nTypes:Artifact\n"
             "S:Mode$ ReduceCost | ValidCard$ Instant | Type$ Spell | Activator$ Hexed | Amount$ 1\n"},
     {"demon", "Name:Test Demon\nManaCost:5 B R\nTypes:Legendary Creature Demon\nPT:7/5\n"
@@ -112,6 +124,19 @@ const char *kScripts[][2] = {
     {"wrecker", "Name:Test Wrecker\nManaCost:6 R\nTypes:Creature Giant\nPT:7/5\n"
                 "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ X | EffectZone$ All\n"
                 "SVar:X:PlayerCountPropertyYou$SacrificedThisTurn Creature/Times.2\n"},
+    {"ifbear", "Name:Test Ifbear\nManaCost:2 W\nTypes:Instant\n"
+               "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All | IsPresent$ Bear.YouCtrl\n"},
+    {"chk", "Name:Test Chk\nManaCost:2 W\nTypes:Instant\n"
+            "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | CheckSVar$ X | SVarCompare$ GE2\n"
+            "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"unk", "Name:Test Unk\nManaCost:2 W\nTypes:Instant\n"
+            "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | EffectZone$ All | CheckSVar$ X | SVarCompare$ GE1\n"
+            "SVar:X:Count$xPaid\n"},
+    {"aimed", "Name:Test Aimed\nManaCost:3 W\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1\n"
+              "S:Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ Creature.Bear\n"},
+    {"taxed", "Name:Test Taxed\nManaCost:W\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1\n"
+              "S:Mode$ RaiseCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 2 | EffectZone$ All | ValidTarget$ Creature.Bear\n"},
+    {"wiz", "Name:Test Wizard\nManaCost:1\nTypes:Creature Human Wizard\nPT:1/1\n"},
     {"petal", "Name:Test Petal\nManaCost:0\nTypes:Artifact\n"
               "A:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ R\n"},
     {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\n"
@@ -127,7 +152,7 @@ std::string makeDeck(bool withBanner)
         deck.setBannerCard(CardRef{"Test Leader"});
     }
     for (const char *name : {"Test Charm", "Test Bear", "Test Crowd", "Test Pricey", "Test Tool", "Test Hag",
-                             "Test Demon", "Test Wrecker", "Test Petal", "Test Edict", "Test Mass Sac"}) {
+                             "Test Demon", "Test Wrecker", "Test Channel", "Test King", "Test Targeted Reducer", "Otawara, Soaring City", "Test Petal", "Test Edict", "Test Mass Sac", "Test Ifbear", "Test Chk", "Test Unk", "Test Aimed", "Test Taxed", "Test Wizard", "Academy Journeymage", "Ajani's Response"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -413,6 +438,74 @@ TEST_F(CostChangeTest, AbilityCostReducedByAStaticThatNamesAbilities)
     EXPECT_GE(planned.response.adjustments_size(), 1);
 }
 
+/// REDUCE-COST: an ability's own ReduceCost$ counted from the board when it is paid.
+TEST_F(CostChangeTest, AbilityOwnReduceCostCountsTheBoardAndIsShown)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *chan = put(p, "Test Channel", ZoneNames::HAND);
+    ASSERT_NE(chan, nullptr);
+    put(p, "Test King");
+    Command_ActivateAbility act;
+    act.set_card_id(chan->getId());
+    act.set_zone(ZoneNames::HAND);
+    act.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+    const QList<Server_Card *> stack = zone(p, ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    GameEventStorage preview;
+    Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
+    EXPECT_EQ(planned.response.base_cost(), "3 U Discard<1/CARDNAME>");
+    EXPECT_EQ(planned.response.cost(), "2 U Discard<1/CARDNAME>");
+    EXPECT_EQ(planned.response.adjustments_size(), 1);
+}
+
+TEST_F(CostChangeTest, AbilityOwnReduceCostReadingTheTargetStaysManual)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *land = put(p, "Test Targeted Reducer");
+    Command_ActivateAbility act;
+    act.set_card_id(land->getId());
+    act.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_NE(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+}
+
+TEST_F(CostChangeTest, RealChannelLandReducedPerLegendaryCreature)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/o/otawara_soaring_city.txt");
+    if (folder.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("o/otawara_soaring_city.txt", QString::fromUtf8(f.readAll()));
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *land = put(p, "Otawara, Soaring City", ZoneNames::HAND);
+    ASSERT_NE(land, nullptr);
+    put(p, "Test King");
+    Server_Card *target = put(players[1], "Test Bear");
+    ASSERT_NE(target, nullptr);
+    Command_ActivateAbility act;
+    act.set_card_id(land->getId());
+    act.set_zone(ZoneNames::HAND);
+    act.set_ability_index(1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(p->cmdActivateAbility(act, rc, ges), Response::RespOk);
+    const QList<Server_Card *> stack = zone(p, ZoneNames::STACK)->getCards();
+    GameEventStorage preview;
+    Paid planned = pay(p, stack.last(), preview, Pay{.preview = true});
+    ASSERT_EQ(planned.code, Response::RespOk);
+    EXPECT_EQ(planned.response.cost(), "2 U Discard<1/CARDNAME>");
+}
+
 TEST_F(CostChangeTest, SpellStaticsDoNotPriceAbilities)
 {
     startGame();
@@ -529,6 +622,153 @@ TEST_F(CostChangeTest, ReduceCostYouScopeIgnoresOpponentSacrificesAndTracksSacri
     Paid planned = pay(p0, wrecker, preview, Pay{.preview = true});
     ASSERT_EQ(planned.code, Response::RespOk);
     EXPECT_EQ(planned.response.cost(), "4 R");
+}
+
+Response::ResponseCode aimAt(Server_Player *player, Server_Card *spell, Server_Card *target)
+{
+    Command_CreateArrow cmd;
+    cmd.set_start_player_id(player->getPlayerId());
+    cmd.set_start_zone(ZoneNames::STACK);
+    cmd.set_start_card_id(spell->getId());
+    cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+    cmd.set_target_zone(target->getZone()->getName().toStdString());
+    cmd.set_target_card_id(target->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return player->cmdCreateArrow(cmd, rc, ges);
+}
+
+TEST_F(CostChangeTest, IsPresentConditionIsEvaluatedAtCastTime)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Ifbear", ZoneNames::STACK);
+    GameEventStorage g1;
+    Paid without = pay(p, spell, g1, Pay{.preview = true});
+    ASSERT_EQ(without.code, Response::RespOk);
+    EXPECT_EQ(without.response.cost(), "2 W");
+    EXPECT_FALSE(without.hasIssueContaining("may be changed"));
+    put(p, "Test Bear");
+    GameEventStorage g2;
+    Paid with = pay(p, spell, g2, Pay{.preview = true});
+    EXPECT_EQ(with.response.cost(), "1 W");
+    EXPECT_EQ(with.response.adjustments_size(), 1);
+    EXPECT_FALSE(with.hasIssueContaining("may be changed"));
+}
+
+TEST_F(CostChangeTest, CheckSVarConditionIsEvaluatedAtCastTime)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Chk", ZoneNames::STACK);
+    put(p, "Test Bear");
+    GameEventStorage g1;
+    EXPECT_EQ(pay(p, spell, g1, Pay{.preview = true}).response.cost(), "2 W");
+    put(p, "Test King");
+    GameEventStorage g2;
+    Paid two = pay(p, spell, g2, Pay{.preview = true});
+    EXPECT_EQ(two.response.cost(), "W");
+    EXPECT_FALSE(two.hasIssueContaining("may be changed"));
+}
+
+TEST_F(CostChangeTest, AConditionTheServerCannotMeasureVetoesAutoPay)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *spell = put(p, "Test Unk", ZoneNames::STACK);
+    GameEventStorage g;
+    EXPECT_TRUE(pay(p, spell, g, Pay{.preview = true}).hasIssueContaining("Test Unk"));
+}
+
+TEST_F(CostChangeTest, ValidTargetReductionIsPricedOnceTargetsAreChosen)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *king = put(players[1], "Test King");
+    Server_Card *spell = put(p, "Test Aimed", ZoneNames::STACK);
+    GameEventStorage g1;
+    Paid noTarget = pay(p, spell, g1, Pay{.preview = true});
+    EXPECT_EQ(noTarget.response.cost(), "3 W");
+    EXPECT_TRUE(noTarget.hasIssueContaining("Test Aimed")); // no target yet: the cost may still change
+    ASSERT_EQ(aimAt(p, spell, king), Response::RespOk);
+    GameEventStorage g2;
+    Paid wrong = pay(p, spell, g2, Pay{.preview = true});
+    EXPECT_EQ(wrong.response.cost(), "3 W");
+    EXPECT_FALSE(wrong.hasIssueContaining("may be changed"));
+    // Retarget at the bear: the arrow is replaced.
+    for (const auto &entry : p->getArrows()) {
+        Command_DeleteArrow del;
+        del.set_arrow_id(entry->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->cmdDeleteArrow(del, rc, ges), Response::RespOk);
+        break;
+    }
+    ASSERT_EQ(aimAt(p, spell, bear), Response::RespOk);
+    GameEventStorage g3;
+    Paid right = pay(p, spell, g3, Pay{.preview = true});
+    EXPECT_EQ(right.response.cost(), "1 W");
+    EXPECT_EQ(right.response.adjustments_size(), 1);
+    EXPECT_FALSE(right.hasIssueContaining("may be changed"));
+}
+
+TEST_F(CostChangeTest, ValidTargetRaiseAddsGenericWhenTargetMatches)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(p, "Test Taxed", ZoneNames::STACK);
+    ASSERT_EQ(aimAt(p, spell, bear), Response::RespOk);
+    GameEventStorage g;
+    Paid planned = pay(p, spell, g, Pay{.preview = true});
+    EXPECT_EQ(planned.response.cost(), "2 W");
+    EXPECT_EQ(planned.response.base_cost(), "W");
+}
+
+TEST_F(CostChangeTest, RealCardsIsPresentAndValidTargetReductions)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile a(folder + "/a/academy_journeymage.txt");
+    QFile b(folder + "/a/ajanis_response.txt");
+    if (folder.isEmpty() || !a.open(QIODevice::ReadOnly) || !b.open(QIODevice::ReadOnly)) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    server.library.addScript("a/academy_journeymage.txt", QString::fromUtf8(a.readAll()));
+    server.library.addScript("a/ajanis_response.txt", QString::fromUtf8(b.readAll()));
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *mage = put(p, "Academy Journeymage", ZoneNames::STACK);
+    ASSERT_NE(mage, nullptr);
+    GameEventStorage g1;
+    EXPECT_EQ(pay(p, mage, g1, Pay{.preview = true}).response.cost(), "4 U");
+    put(p, "Test Wizard");
+    GameEventStorage g2;
+    Paid reduced = pay(p, mage, g2, Pay{.preview = true});
+    EXPECT_EQ(reduced.response.cost(), "3 U");
+    EXPECT_FALSE(reduced.hasIssueContaining("may be changed"));
+
+    Server_Card *victim = put(players[1], "Test Bear");
+    Server_Card *response = put(p, "Ajani's Response", ZoneNames::STACK);
+    ASSERT_EQ(aimAt(p, response, victim), Response::RespOk);
+    GameEventStorage g3;
+    EXPECT_EQ(pay(p, response, g3, Pay{.preview = true}).response.cost(), "4 W");
+    victim->setTapped(true);
+    GameEventStorage g4;
+    EXPECT_EQ(pay(p, response, g4, Pay{.preview = true}).response.cost(), "1 W");
+    // Pricing is a read: nothing was spent or moved.
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 2);
+}
+
+TEST_F(CostChangeTest, AutomationOffPricingDoesNotChangeTheBoard)
+{
+    startGame(false, false);
+    Server_Player *p = players[0];
+    put(p, "Test Bear");
+    Server_Card *spell = put(p, "Test Ifbear", ZoneNames::STACK);
+    GameEventStorage g;
+    pay(p, spell, g, Pay{.preview = true});
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
 }
 
 } // namespace

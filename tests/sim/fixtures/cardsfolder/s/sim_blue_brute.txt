@@ -1,0 +1,5 @@
+Name:Sim Blue Brute
+ManaCost:2 U U
+Types:Creature Sim Brute
+PT:4/3
+Oracle:
