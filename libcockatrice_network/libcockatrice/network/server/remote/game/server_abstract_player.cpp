@@ -533,6 +533,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         event.kind = rules::TriggerSpec::Event::Dies;
         event.destinationZone = targetzone->getName();
         event.subject = card;
+        event.subjectZoneChanges = card->getZoneChanges(); // LKI-TRIGGERED: before the move
         event.name = card->getName();
         event.activeFace = card->getActiveFace();
         event.providerId = card->getProviderId();
@@ -557,6 +558,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         TriggerEvent event;
         event.kind = rules::TriggerSpec::Event::ZoneChanged;
         event.subject = card;
+        event.subjectZoneChanges = card->getZoneChanges(); // LKI-TRIGGERED: before the move
         event.name = card->getName();
         event.activeFace = card->getActiveFace();
         event.providerId = card->getProviderId();
