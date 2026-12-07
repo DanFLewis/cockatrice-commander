@@ -686,6 +686,45 @@ void offerTriggers(Server_Game *game,
             }
         }
     }
+    // SPELLCAST-SELF: the cast spell is a watcher for its own `ValidCard$ Card.Self` SpellCast triggers ("when you cast
+    // this spell": Cascade, Storm-style cards). It is on the stack, not a battlefield watcher, so it is judged here, as
+    // a cardless watcher named for the spell, like a leaver.
+    for (int e = 0; e < events.size(); ++e) {
+        const TriggerEvent &event = events[e];
+        auto *caster = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
+        const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(event.kind);
+        if (event.kind != rules::TriggerSpec::Event::SpellCast || !rule || !caster || caster->getConceded() ||
+            !caster->getZones().value(ZoneNames::STACK) || event.faceDown) {
+            continue;
+        }
+        const Prepared &prep = prepare(event.name, event.activeFace);
+        if (!prep.face) {
+            continue;
+        }
+        rules::TriggerContext context;
+        context.phase = event.phase;
+        context.spell = event.spell;
+        context.spell.card.isSource = true;
+        context.spell.card.youControl = true;
+        context.casterIsController = true;
+        context.controllerIsTurnPlayer = caster->getPlayerId() == event.turnPlayerId;
+        context.castHistory = event.castHistory;
+        for (rules::SpellFacts &past : context.castHistory) {
+            past.card.youControl = true;
+        }
+        for (int i = 0; i < prep.specs.size(); ++i) {
+            const rules::TriggerSpec &spec = prep.specs[i];
+            if (!spec.selfOnly || !spec.matches(event.kind) || spec.hasTargetsValid || !rule->matches(spec, context)) {
+                continue;
+            }
+            if (spec.gate.conditional &&
+                serverrules::phaseGateHolds(game, *library, spec, *prep.face, caster, nullptr) == rules::Match::No) {
+                continue;
+            }
+            watchers.append({nullptr, e, event.name, event.providerId, event.activeFace, caster});
+            candidates.append({e, int(watchers.size()) - 1, i, rankOf(caster->getPlayerId())});
+        }
+    }
     // Ward (TARGET-KW): a permanent with a Ward keyword, printed or granted, that an opponent's spell now targets. It is
     // a keyword, not a T: line, so it is read from the permanent's effective keywords.
     for (int e = 0; e < events.size(); ++e) {
