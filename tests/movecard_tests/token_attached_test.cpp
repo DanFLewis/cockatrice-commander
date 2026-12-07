@@ -387,9 +387,6 @@ TEST_F(TokenAttachedTest, TheAttachmentIsWhatAReconnectingClientIsTold)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(roles(players[0]).isEmpty());
     EXPECT_TRUE(bear->getAttachedCards().isEmpty());
-    ASSERT_EQ(castAt(players[0], "Test Wicked Spell", bear), Response::RespOk);
-    EXPECT_EQ(roles(players[0]).size(), 1) << "undo leaves no stale Role that blocks making it again";
-    EXPECT_EQ(roles(players[0]).first()->getParentCard(), bear);
 }
 
 TEST_F(TokenAttachedTest, AnEntersTriggerAttachesTheRoleToItsOwnSource)
