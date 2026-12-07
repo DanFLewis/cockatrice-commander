@@ -388,7 +388,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                     selector.unsupported.append(prop); // X and Y in one selector: only one value is read
                 }
             }
-            if (!props.contains(prop) && !stateProps.contains(prop) && !negatedType && !isColorProp(prop) && !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
+            if (!props.contains(prop) && !stateProps.contains(prop) && !negatedType && !isColorProp(prop) &&
+                !typeProps().contains(prop) && !subtypeProps().contains(prop) &&
                 !parseCounterProp(prop, counterOp, number, counterKind) && !numeric &&
                 !parseKeywordProp(prop, keyword, flag) && !parseEnteredProp(prop, enteredFrom, flag)) {
                 selector.unsupported.append(prop);

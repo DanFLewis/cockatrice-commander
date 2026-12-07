@@ -1,6 +1,7 @@
 /** @file this_turn_entered_test.cpp
  *  @brief THIS-TURN-ENTERED: the per-card record of the turn a card entered its zone and where from
- *         (`ThisTurnEntered`, `ThisTurnEnteredFrom_<Zone>` selectors): moves, tokens, the turn boundary, undo, reconnect.
+ *         (`ThisTurnEntered`, `ThisTurnEnteredFrom_<Zone>` selectors): moves, tokens, the turn boundary, undo,
+ * reconnect.
  *  @ingroup Tests
  */
 
@@ -247,8 +248,8 @@ TEST_F(EnteredTest, ACardThatNeverMovedDidNotEnter)
 {
     startGame();
     Server_Card *top = zone(players[0], ZoneNames::DECK)->getCards().first();
-    EXPECT_FALSE(top->enteredInTurn(game->getTurnEpoch()));
-    EXPECT_EQ(top->getEnteredFrom(), QString());
+    EXPECT_FALSE(matches("Card.ThisTurnEntered", top));
+    EXPECT_TRUE(matches("Card.!ThisTurnEntered", top));
 }
 
 TEST_F(EnteredTest, TheRecordLapsesWhenTheNextTurnBegins)
@@ -287,35 +288,48 @@ TEST_F(EnteredTest, TheRecordFollowsTheCardThroughACastAndUndoRestoresIt)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
     ges.sendToGame(game);
-    EXPECT_EQ(giant->getEnteredFrom(), QString(ZoneNames::HAND));
+    EXPECT_TRUE(matches("Creature.ThisTurnEnteredFrom_Hand", giant));
     GameCommand resolveCommand;
     resolveCommand.MutableExtension(Command_ResolveCard::ext)->set_card_id(giant->getId());
     GameEventStorage done;
     ASSERT_EQ(players[0]->processGameCommand(resolveCommand, rc, done), Response::RespOk);
     done.sendToGame(game);
     ASSERT_EQ(giant->getZone()->getName(), QString(ZoneNames::TABLE));
-    EXPECT_EQ(giant->getEnteredFrom(), QString(ZoneNames::STACK));
     EXPECT_TRUE(matches("Creature.ThisTurnEnteredFrom_Stack", giant));
+    EXPECT_FALSE(matches("Creature.ThisTurnEnteredFrom_Hand", giant));
     // Undoing the resolve puts the spell back on the stack with the record it had there.
     Command_UndoResolve undo;
     GameEventStorage undone;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, undone), Response::RespOk);
     Server_Card *spell = zone(players[0], ZoneNames::STACK)->getCards().last();
-    EXPECT_EQ(spell->getEnteredFrom(), QString(ZoneNames::HAND));
-    EXPECT_TRUE(spell->enteredInTurn(game->getTurnEpoch()));
+    ASSERT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
     EXPECT_TRUE(matches("Creature.ThisTurnEnteredFrom_Hand", spell));
+    EXPECT_FALSE(matches("Creature.ThisTurnEnteredFrom_Battlefield", spell));
 }
 
-TEST_F(EnteredTest, TheWholeRecordIsPartOfTheRulesSnapshot)
+TEST_F(EnteredTest, TheRecordIsPartOfTheTurnHistoryThatUndoRestores)
 {
     startGame();
+    const auto before = game->getTurnHistory();
     Server_Card *giant = move(players[0], "Test Giant", ZoneNames::DECK, ZoneNames::TABLE);
     ASSERT_NE(giant, nullptr);
-    const CardRulesState snapshot = giant->snapshotRules();
-    giant->setEntered(-1, QString());
-    ASSERT_FALSE(matches("Creature.ThisTurnEntered", giant));
-    giant->restoreRules(snapshot);
-    EXPECT_TRUE(matches("Creature.ThisTurnEnteredFrom_Library", giant));
+    ASSERT_TRUE(matches("Creature.ThisTurnEnteredFrom_Library", giant));
+    // The history before the move is a snapshot the move did not touch; restoring it forgets the entry.
+    game->restoreTurnHistory(before, game->getTurnHistoryEpoch());
+    EXPECT_FALSE(matches("Creature.ThisTurnEntered", giant));
+}
+
+TEST_F(EnteredTest, ATokenEntersFromNoZone)
+{
+    startGame();
+    Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
+    GameEventStorage ges;
+    Server_Card *token =
+        players[0]->createTokenCard(table, {QStringLiteral("Test Bear"), QString()}, 0, 0, QString(), true, ges);
+    ASSERT_NE(token, nullptr);
+    EXPECT_TRUE(matches("Card.ThisTurnEntered", token));
+    EXPECT_FALSE(matches("Card.ThisTurnEnteredFrom_Battlefield", token));
+    EXPECT_FALSE(matches("Card.ThisTurnEnteredFrom_Library", token));
 }
 
 TEST_F(EnteredTest, TheRecordSurvivesADisconnectAndReconnect)
@@ -338,9 +352,10 @@ TEST_F(EnteredTest, ARealForgeSelectorFromTheScriptsIsSupported)
     if (folder.isEmpty()) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
-    for (const char *text : {"Creature.ThisTurnEntered", "Creature.OppOwn+ThisTurnEnteredFrom_Battlefield",
-                             "Creature.nonLand+ThisTurnEntered+!ThisTurnEnteredFrom_Battlefield",
-                             "Card.Self+!ThisTurnEntered", "Artifact.ThisTurnEnteredFrom_Battlefield,Creature.ThisTurnEnteredFrom_Battlefield"}) {
+    for (const char *text :
+         {"Creature.ThisTurnEntered", "Creature.OppOwn+ThisTurnEnteredFrom_Battlefield",
+          "Creature.nonLand+ThisTurnEntered+!ThisTurnEnteredFrom_Battlefield", "Card.Self+!ThisTurnEntered",
+          "Artifact.ThisTurnEnteredFrom_Battlefield,Creature.ThisTurnEnteredFrom_Battlefield"}) {
         EXPECT_TRUE(rules::ValidSelector::parse(QString::fromLatin1(text)).isSupported()) << text;
     }
 }
