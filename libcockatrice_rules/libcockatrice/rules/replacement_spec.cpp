@@ -181,7 +181,7 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     out.present = true;
     out.newDestination = dest;
 
-    static const QSet<QString> lineKeys = {"Event", "ValidCard", "Destination", "Origin", "ReplaceWith", "ReplacementResult"};
+    static const QSet<QString> lineKeys = {"Event", "ValidCard", "ValidLKI", "Destination", "Origin", "ReplaceWith", "ReplacementResult"};
     for (const auto &[key, value] : r.params) {
         if (key == QLatin1String("ActiveZones") && value.trimmed() == QLatin1String("Battlefield")) {
             continue; // the normal case for a permanent's own replacement effect
@@ -214,11 +214,20 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
         out.reasons.append(QStringLiteral("body.LibraryPosition"));
     }
 
-    const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
+    // REPLACE-MOVED: `ValidLKI$` (the card as it last existed on the battlefield) names the dying card like ValidCard$
+    // does; the server judges the card before it leaves, so the two read the same. Both on one line stay manual.
+    const bool lki = r.has(QStringLiteral("ValidLKI"));
+    if (lki && r.has(QStringLiteral("ValidCard"))) {
+        out.reasons.append(QStringLiteral("param.ValidLKI"));
+    }
+    const QString subject = r.param(lki ? QStringLiteral("ValidLKI") : QStringLiteral("ValidCard")).trimmed();
     if (subject == QLatin1String("Card.Self")) {
         out.selfOnly = true;
     } else if (subject.isEmpty()) {
         out.reasons.append(QStringLiteral("valid:missing"));
+    } else if (subject.contains(QLatin1String("Other"))) {
+        // The server's global-redirect check does not say which permanent holds the line, so "another" cannot be told.
+        out.reasons.append(QStringLiteral("valid:Other"));
     } else {
         out.validCard = ValidSelector::parse(subject);
         for (const QString &part : out.validCard.unsupported) {
