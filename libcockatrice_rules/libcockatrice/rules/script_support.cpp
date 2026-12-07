@@ -21,6 +21,7 @@
 #include "panharmonicon_static.h"
 #include "keyword_grant.h"
 #include "protection_spec.h"
+#include "optional_attack_cost.h"
 #include "player_spec.h"
 #include "pt_static.h"
 #include "repeat_each.h"
@@ -918,6 +919,25 @@ void checkStatic(const CardFace &face, const ScriptAbility &ability, QStringList
         statics::checkUntapOther(face, ability, reasons) || statics::checkPanharmonicon(face, ability, reasons) ||
         statics::checkCostModifier(face, ability, reasons) || statics::checkAlternativeCost(face, ability, reasons) ||
         statics::checkMayPlay(face, ability, reasons) || statics::checkCastRestriction(face, ability, reasons) || statics::checkCantTarget(face, ability, reasons)) {
+        return;
+    }
+    if (ability.api == QLatin1String("OptionalAttackCost")) {
+        // OPT-ATTACK-COST: "you may exert CARDNAME as it attacks. When you do, <Trigger$ SVar>": the chain is judged like a trigger's.
+        const OptionalAttackCost cost = OptionalAttackCost::parse(ability);
+        for (const QString &reason : cost.reasons) {
+            reasons.append(QStringLiteral("static:OptionalAttackCost:") + reason);
+        }
+        if (cost.isSupported() && !cost.triggerSvar.isEmpty()) {
+            if (!face.svars.contains(cost.triggerSvar)) {
+                reasons.append(QStringLiteral("svar-missing:") + cost.triggerSvar);
+                return;
+            }
+            int targeted = 0;
+            bool playerChosen = false;
+            ChainFlow flow;
+            checkChain(face, ScriptAbility::parse(face.svars.value(cost.triggerSvar)), reasons, targeted, playerChosen,
+                       flow, 0, triggerScopeFor(TriggerSpec::Event::Attacks));
+        }
         return;
     }
     if (ability.api != QLatin1String("Continuous")) {

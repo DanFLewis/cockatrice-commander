@@ -51,6 +51,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/ability_grant.h>
@@ -1148,6 +1149,21 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
             }
             firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
+        } else if (index == rules::kAttackCostOffer) {
+            // OPT-ATTACK-COST: exert the attacker (the cost), then run the static's Trigger$ chain ("when you do").
+            rules::OptionalAttackCost cost;
+            for (const rules::ScriptAbility &line : face.statics) {
+                const rules::OptionalAttackCost parsed = rules::OptionalAttackCost::parse(line);
+                if (parsed.isSupported() && parsed.triggerSvar == card->getOfferedTriggerSvar().trimmed()) {
+                    cost = parsed;
+                    break;
+                }
+            }
+            if (!cost.isSupported() || (!cost.triggerSvar.isEmpty() && !face.svars.contains(cost.triggerSvar))) {
+                return QStringLiteral("this exert is no longer on the card; move it away");
+            }
+            firstLink = cost.resolveLink();
+            triggerScope = rules::triggerScopeFor(rules::TriggerSpec::Event::Attacks);
         } else if (index == rules::kGrantedTriggerOffer) {
             // ANIM-TRIG: a trigger an Animate granted to a permanent; the token is the granting card, and its SVar
             // holds the trigger line and (through Execute$) the chain. It resolves even if the grant has ended.
