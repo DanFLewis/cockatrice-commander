@@ -324,7 +324,15 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "Historic",
                                         "ControlledBy TriggeredTarget"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
-    static const QSet<QString> stateProps = {"wasDealtDamageThisTurn", "equipped", "Attached", "!equipped", "!Attached"};
+    static const QSet<QString> stateProps = {"wasDealtDamageThisTurn",
+                                             "equipped",
+                                             "Attached",
+                                             "!equipped",
+                                             "!Attached",
+                                             "enchanted",
+                                             "!enchanted",
+                                             "HasCounters",
+                                             "!HasCounters"};
     ValidSelector selector;
     selector.source = text.trimmed();
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
@@ -366,7 +374,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
     return selector;
 }
 
-Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
+Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const std::optional<int> &boundX)
 {
     // On the battlefield every card is a permanent, so Card and Permanent match anything.
     // A spell on the stack is a permanent spell only with a permanent type (an instant or sorcery spell is not).
@@ -404,6 +412,18 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("equipped") || prop == QLatin1String("!equipped")) {
             m = !card.equippedKnown ? Match::Unknown : (card.equipped == (prop == QLatin1String("equipped"))) ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("enchanted") || prop == QLatin1String("!enchanted")) {
+            m = !card.enchantedKnown                                       ? Match::Unknown
+                : (card.enchanted == (prop == QLatin1String("enchanted"))) ? Match::Yes
+                                                                           : Match::No;
+        } else if (prop == QLatin1String("HasCounters") || prop == QLatin1String("!HasCounters")) {
+            // Any counter of any kind: one counter the server tracks by name is certain; none is certain only when
+            // every counter on the card is named.
+            const bool any = !card.counters.isEmpty();
+            const bool want = prop == QLatin1String("HasCounters");
+            m = any                  ? (want ? Match::Yes : Match::No)
+                : card.countersKnown ? (want ? Match::No : Match::Yes)
+                                     : Match::Unknown;
         } else if (prop == QLatin1String("Attached") || prop == QLatin1String("!Attached")) {
             m = !card.attachedKnown ? Match::Unknown : (card.attached == (prop == QLatin1String("Attached"))) ? Match::Yes : Match::No;
 
@@ -490,15 +510,16 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card)
             if (isColorProp(prop)) {
                 m = colorPropMatch(prop, card);
             } else if (parseNumeric(prop, stat, numOp, number, isX, true)) {
-                const bool known = (stat == QLatin1String("cmc") ? card.cmcKnown : card.powerKnown) &&
-                                   (!isX || card.xValue.has_value());
+                const std::optional<int> xValue = card.xValue ? card.xValue : boundX;
+                const bool known =
+                    (stat == QLatin1String("cmc") ? card.cmcKnown : card.powerKnown) && (!isX || xValue.has_value());
                 const int have = stat == QLatin1String("cmc")     ? card.cmc
                                  : stat == QLatin1String("power") ? card.power
                                                                   : card.toughness;
                 if (!known) {
                     m = Match::Unknown;
                 } else {
-                    const int rhs = isX ? *card.xValue : number;
+                    const int rhs = isX ? *xValue : number;
                     const bool holds = numOp == QLatin1String("GE")   ? have >= rhs
                                    : numOp == QLatin1String("LE") ? have <= rhs
                                    : numOp == QLatin1String("LT") ? have < rhs
@@ -536,7 +557,7 @@ Match ValidSelector::matches(const CardFacts &card) const
 {
     Match result = Match::No;
     for (const Term &term : alternatives) {
-        const Match m = matchTerm(term, card);
+        const Match m = matchTerm(term, card, boundX);
         if (m == Match::Yes) {
             return Match::Yes;
         }
