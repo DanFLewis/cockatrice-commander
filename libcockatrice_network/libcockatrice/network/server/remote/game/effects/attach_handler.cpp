@@ -306,10 +306,25 @@ public:
     /// ATTACH-NONSPELL: a `DB$ Attach` step. Plans one attach per object; changes nothing.
     QString planStep(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
+        // ATTACH-PARAMS: `TargetMin$ 0` is "up to one target": with none chosen the step does nothing. `Object$
+        // Targeted` makes the target the attached card and `Defined$` names the host.
+        const bool hasTargetClause = link.has(QStringLiteral("ValidTgts"));
+        if (hasTargetClause && !ctx.targetCard &&
+            link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+            return {};
+        }
+        const QString objectParam = link.param(QStringLiteral("Object")).trimmed();
+        const bool targetIsObject = hasTargetClause && (objectParam == QLatin1String("Targeted") ||
+                                                        objectParam == QLatin1String("ThisTargetedCard"));
+        if (targetIsObject && (!ctx.targetCard || !ctx.targetController ||
+                               ctx.targetCard->getZone() != ctx.targetController->getZones().value(ZoneNames::TABLE))) {
+            return QStringLiteral("this ability needs a permanent as its target");
+        }
+
         // The host: the link's target, else the one card Defined$ names.
         Server_Card *host = nullptr;
         Server_Player *hostController = nullptr; // null: read when the step runs (a card an earlier link moves)
-        if (ctx.targeted) {
+        if (ctx.targeted && !targetIsObject) {
             if (!ctx.targetCard || !ctx.targetController || ctx.targetZone != QLatin1String(ZoneNames::TABLE)) {
                 return QStringLiteral("this ability needs a permanent as its target");
             }
@@ -351,14 +366,16 @@ public:
         // earlier link's target.
         const QString objectForm = link.param(QStringLiteral("Object"), QStringLiteral("Self")).trimmed();
         QList<EffectTarget> objects;
-        if (ctx.targeted && objectForm == QLatin1String("ParentTarget")) {
+        if (targetIsObject) {
+            objects.append({nullptr, ctx.targetCard, ctx.targetController});
+        } else if (ctx.targeted && objectForm == QLatin1String("ParentTarget")) {
             if (!ctx.parentTargetCard || !ctx.parentTargetController ||
                 ctx.parentTargetCard->getZone() != ctx.parentTargetController->getZones().value(ZoneNames::TABLE)) {
                 return QStringLiteral("this needs the permanent an earlier link targeted; attach it by hand");
             }
             objects.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
         } else if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(objectForm), ctx,
-                                                                         ZoneNames::TABLE, objects);
+                                                                        ZoneNames::TABLE, objects);
                    !reason.isEmpty()) {
             return reason;
         }
