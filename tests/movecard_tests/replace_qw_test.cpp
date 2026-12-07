@@ -386,6 +386,34 @@ protected:
         return player->cmdPromptResponse(cmd, rc, ges);
     }
 
+    /// Plays @p name from @p player's hand (drawing it first) as a client's Command_MoveCard would, so enters
+    /// replacements apply; returns the card on the battlefield.
+    Server_Card *play(Server_Player *player, const QString &name, GameEventStorage &ges)
+    {
+        Server_Card *card = nullptr;
+        for (Server_Card *c : zone(player, ZoneNames::HAND)->getCards()) {
+            card = c->getName() == name ? c : card;
+        }
+        if (!card) {
+            card = put(player, name, ZoneNames::HAND);
+        }
+        if (!card) {
+            return nullptr;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        return zone(player, ZoneNames::TABLE)->getCards().last();
+    }
+
     unsigned pendingId() const
     {
         return game->getPendingResolve() ? game->getPendingResolve()->promptId : 0;
@@ -395,16 +423,16 @@ protected:
 
 
 
-/// Plays Game Trail from the library to the battlefield and returns it.
-#define GAME_TRAIL_ENTERS() put(players[0], "Game Trail", ZoneNames::TABLE)
 
 TEST_F(ReplaceQwTest, GameTrailRevealEntersUntapped)
 {
     startGame();
     Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
     ASSERT_NE(forest, nullptr);
-    Server_Card *trail = GAME_TRAIL_ENTERS();
+    GameEventStorage enterGes;
+    Server_Card *trail = play(players[0], "Game Trail", enterGes);
     ASSERT_NE(trail, nullptr);
+    ASSERT_EQ(trail->getName(), "Game Trail");
     EXPECT_FALSE(trail->getTapped()) << "waiting on the reveal prompt";
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_TRUE(game->getPendingResolve()->enterTapUnlessReveal);
@@ -424,7 +452,9 @@ TEST_F(ReplaceQwTest, GameTrailDeclineOrNoRevealEntersTappedAndMovesBackClean)
 {
     startGame();
     put(players[0], "Forest", ZoneNames::HAND);
-    Server_Card *trail = GAME_TRAIL_ENTERS();
+    GameEventStorage enterGes;
+    Server_Card *trail = play(players[0], "Game Trail", enterGes);
+    ASSERT_EQ(trail->getName(), "Game Trail");
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage ges;
     ASSERT_EQ(answer(players[0], pendingId(), {1}, ges), Response::RespOk);
@@ -458,10 +488,12 @@ TEST_F(ReplaceQwTest, GameTrailDeclineOrNoRevealEntersTappedAndMovesBackClean)
                       Response::RespOk);
         }
     }
-    trail = put(players[0], "Game Trail", ZoneNames::TABLE);
-    ASSERT_NE(trail, nullptr);
+    GameEventStorage noRevealGes;
+    trail = play(players[0], "Game Trail", noRevealGes);
+    ASSERT_EQ(trail->getName(), "Game Trail");
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_TRUE(trail->getTapped());
+    EXPECT_EQ(noticesOf(noRevealGes, Event_GameLogNotice::ENTERED_TAPPED).size(), 1);
 }
 
 TEST_F(ReplaceQwTest, HardenedScalesAddsOneMoreAndUndoes)
@@ -518,7 +550,8 @@ TEST_F(ReplaceQwTest, AutomationOffAddsNothingAndPromptsNothing)
     put(players[0], "Hardened Scales", ZoneNames::TABLE);
     put(players[0], "Pir, Imaginative Rascal", ZoneNames::TABLE);
     put(players[0], "Forest", ZoneNames::HAND);
-    Server_Card *trail = put(players[0], "Game Trail", ZoneNames::TABLE);
+    GameEventStorage offGes;
+    Server_Card *trail = play(players[0], "Game Trail", offGes);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_FALSE(trail->getTapped());
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
