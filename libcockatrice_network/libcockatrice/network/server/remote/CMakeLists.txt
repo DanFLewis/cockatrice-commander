@@ -94,6 +94,9 @@ add_library(
   game/effects/goad_handler.cpp
   game/effects/alter_attribute_handler.cpp
   game/effects/must_block_handler.cpp
+  game/effects/learn_handler.cpp
+  game/effects/each_damage_handler.cpp
+  game/effects/remove_from_combat_handler.cpp
   game/effects/repeat_expand.cpp
   game/effects/regenerate_handler.cpp
   game/effects/mana_handler.cpp

@@ -446,6 +446,47 @@ void playerLeft(Server_Game *game, GameEventStorage &ges, int playerId)
     }
 }
 
+bool removeFromCombat(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool unblockSoleBlocked)
+{
+    CombatState &state = game->getCombat();
+    const QList<CombatAttack> before = state.getAttacks();
+    const QPair<int, int> key(playerId, cardId);
+    QList<CombatAttack> after;
+    bool changed = false;
+    for (CombatAttack attack : before) {
+        if (attack.attackerPlayerId == playerId && attack.attackerCardId == cardId) {
+            changed = true;
+            continue;
+        }
+        if (attack.blockers.contains(key)) {
+            changed = true;
+            const bool sole = attack.blockers.size() == 1;
+            attack.blockers.removeAll(key);
+            if (sole && unblockSoleBlocked) {
+                attack.blocked = false;
+            }
+        }
+        after.append(attack);
+    }
+    QList<CombatIssue> issues;
+    for (const CombatIssue &issue : state.getIssues()) {
+        if (issue.playerId == playerId && issue.cardId == cardId) {
+            changed = true;
+        } else {
+            issues.append(issue);
+        }
+    }
+    if (!changed) {
+        return false;
+    }
+    state.setAttacks(after);
+    state.setIssues(issues);
+    clearDroppedAttackers(game, ges, before, -1, -1);
+    lockBlocksIfAllConfirmed(game, ges);
+    sendChanged(game, ges);
+    return true;
+}
+
 void reset(Server_Game *game, GameEventStorage &ges)
 {
     CombatState &state = game->getCombat();

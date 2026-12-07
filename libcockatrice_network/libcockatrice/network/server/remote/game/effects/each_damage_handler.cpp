@@ -1,0 +1,233 @@
+// EachDamage: the resolve side. The support side is libcockatrice/rules/effects/each_damage.cpp.
+//
+// "Each of these creatures deals damage to that creature" (a one-sided fight, many damagers). The damagers are
+// DefinedDamagers$ or ValidCards$; the recipients are the link's target, Defined$ cards, or with EachToItself$ each
+// damager itself. Damage is marked at once (like Fight) and undone through the ordinary Damage step. Damagers with
+// Lifelink, Infect, Wither or Deathtouch, damage replacement and prevention all send the link back to the player.
+
+#include "../defined_resolver.h"
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_mutators.h"
+#include "../server_player.h"
+#include "../server_rules_support.h"
+
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::nameOf;
+
+namespace
+{
+
+struct Hit
+{
+    Server_Card *card = nullptr;
+    Server_Player *controller = nullptr;
+    int damage = 0;
+};
+
+class EachDamageEffect : public PlannedEffect
+{
+public:
+    explicit EachDamageEffect(const QList<Hit> &_hits) : hits(_hits)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (const Hit &hit : hits) {
+            const int before = hit.card->getDamage();
+            mutators::setCardDamage(hit.controller, ges, hit.card->getId(), before + hit.damage);
+            const int delta = hit.card->getDamage() - before;
+            if (delta > 0) {
+                ResolveUndoStep undoStep;
+                undoStep.kind = ResolveUndoStep::Damage;
+                undoStep.playerId = hit.controller->getPlayerId();
+                undoStep.cardId = hit.card->getId();
+                undoStep.delta = delta;
+                undoSteps.append(undoStep);
+            }
+        }
+    }
+
+private:
+    QList<Hit> hits;
+};
+
+bool onBattlefield(const Server_Card *card)
+{
+    return card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
+}
+
+class EachDamageHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return QStringLiteral("EachDamage");
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("EachDamage")};
+    }
+
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const bool toItself = link.has(QStringLiteral("EachToItself"));
+
+        // The damagers.
+        QList<EffectTarget> damagers;
+        const QString damagerSpec = link.has(QStringLiteral("DefinedDamagers"))
+                                        ? link.param(QStringLiteral("DefinedDamagers")).trimmed()
+                                        : QStringLiteral("Valid ") + link.param(QStringLiteral("ValidCards")).trimmed();
+        if (damagerSpec == QLatin1String("ParentTarget")) {
+            for (const EffectTarget &each : ctx.parentTargets) {
+                if (each.card) {
+                    damagers.append(each);
+                }
+            }
+            if (damagers.isEmpty()) {
+                return QStringLiteral("the damaging creatures are not permanents an earlier link targeted; do it by "
+                                      "hand");
+            }
+        } else if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(damagerSpec), ctx,
+                                                                        ZoneNames::TABLE, damagers);
+                   !reason.isEmpty()) {
+            return reason;
+        }
+
+        // The recipients.
+        QList<EffectTarget> recipients;
+        if (!toItself) {
+            if (link.has(QStringLiteral("ValidTgts"))) {
+                if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
+                    if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                        return {};
+                    }
+                    return QStringLiteral("this effect needs a creature on the battlefield as its target");
+                }
+                recipients.append(ctx.targets);
+            } else if (const QString reason = definedresolver::resolveCards(
+                           rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed()), ctx,
+                           ZoneNames::TABLE, recipients);
+                       !reason.isEmpty()) {
+                return reason;
+            }
+            if (recipients.isEmpty()) {
+                return {};
+            }
+        }
+
+        const QString amountText = link.param(QStringLiteral("NumDmg")).trimmed();
+        QList<Hit> hits;
+        for (const EffectTarget &damager : damagers) {
+            if (!onBattlefield(damager.card) || !damager.controller || ctx.isLeaving(damager.card)) {
+                return QStringLiteral("a damaging creature is not on the battlefield; do it by hand");
+            }
+            rules::CardFacts facts =
+                serverrules::factsOf(*ctx.library, damager.card, damager.controller == ctx.caster);
+            int basePower = 0;
+            int baseToughness = 0;
+            if (!facts.powerKnown && damager.card->getPT().isEmpty() &&
+                serverrules::basePtOf(*ctx.library, damager.card, basePower, baseToughness)) {
+                facts.powerKnown = true;
+                facts.power = basePower;
+                facts.toughness = baseToughness;
+            }
+            if (!facts.keywordsKnown && !damager.card->getFaceDown()) {
+                return QStringLiteral("the keywords of %1 are not known; do it by hand").arg(nameOf(damager.card));
+            }
+            for (const QString &keyword : facts.keywords) {
+                const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
+                for (const char *banned : {"Lifelink", "Infect", "Wither", "Deathtouch"}) {
+                    if (name == QLatin1String(banned)) {
+                        return QStringLiteral("%1 has %2; do it by hand").arg(nameOf(damager.card), name);
+                    }
+                }
+            }
+            int amount = 0;
+            bool isInteger = false;
+            amount = amountText.toInt(&isInteger);
+            if (!isInteger) {
+                if (amountText == QLatin1String("Count$CardPower") || amountText == QLatin1String("Count$CardToughness")) {
+                    if (!facts.powerKnown) {
+                        return QStringLiteral("the power of %1 is not known; do it by hand").arg(nameOf(damager.card));
+                    }
+                    amount = amountText == QLatin1String("Count$CardPower") ? facts.power : facts.toughness;
+                } else if (!effectsupport::evalAmount(amountText, ctx, &amount)) {
+                    return QStringLiteral("the amount of damage can't be worked out; do it by hand");
+                }
+            }
+            amount = qMax(0, amount);
+            if (amount == 0) {
+                continue;
+            }
+            QList<EffectTarget> toHit = recipients;
+            if (toItself) {
+                toHit = {damager};
+            }
+            for (const EffectTarget &recipient : toHit) {
+                if (!onBattlefield(recipient.card) || !recipient.controller || ctx.isLeaving(recipient.card)) {
+                    return QStringLiteral("a creature to be damaged is not on the battlefield; do it by hand");
+                }
+                const rules::CardFacts recipientFacts =
+                    serverrules::factsOf(*ctx.library, recipient.card, recipient.controller == ctx.caster);
+                if (!recipientFacts.typesKnown || !recipientFacts.types.contains(QStringLiteral("Creature"))) {
+                    return QStringLiteral("%1 is not a creature; do it by hand").arg(nameOf(recipient.card));
+                }
+                if (ctx.game->preventShieldOf(recipient.controller->getPlayerId(), recipient.card->getId()) > 0) {
+                    return QStringLiteral("%1 has a damage prevention shield; do it by hand")
+                        .arg(nameOf(recipient.card));
+                }
+                QString byEffect;
+                if (effectsupport::effectPreventsDamage(ctx.game, *ctx.library, damager.card,
+                                                        damager.controller->getPlayerId(), recipient.controller,
+                                                        recipient.card, amount, false, &byEffect)) {
+                    return QStringLiteral("%1 changes how damage is dealt; do it by hand").arg(byEffect);
+                }
+                hits.append({recipient.card, recipient.controller, amount});
+            }
+        }
+        if (hits.isEmpty()) {
+            return {};
+        }
+        if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                *ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true)) {
+            return QStringLiteral("%1 changes how damage is dealt; do it by hand").arg(nameOf(replacer));
+        }
+        for (const Hit &hit : hits) {
+            ctx.markDamaged(hit.card, hit.damage);
+        }
+        out.effects.append(std::make_shared<EachDamageEffect>(hits));
+        return {};
+    }
+
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {}; // only ordinary Damage steps are recorded
+    }
+
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeEachDamageHandler()
+{
+    return std::make_shared<EachDamageHandler>();
+}

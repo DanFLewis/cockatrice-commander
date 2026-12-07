@@ -1,0 +1,231 @@
+// Learn (CR 701.48): the resolve side. The support side is libcockatrice/rules/effects/learn.cpp.
+//
+// "You may reveal a Lesson card you own from outside the game and put it into your hand, or discard a card to draw a
+// card." The sideboard is the outside of the game: one PICK_MODE prompt offers only what is possible (fetch a Lesson
+// from the sideboard, rummage when the hand isn't empty) and always "do neither"; a second PICK_CARDS prompt picks the
+// card. The rummage is the ordinary discard and draw steps, so their undo is the usual one. The fetch moves the card
+// sideboard to hand and records one Handler step that moves it back. Known limit: the hand is read when the link is
+// planned, so a card an earlier link of the same resolve draws can't be picked for the rummage.
+
+#include "../effect_handler.h"
+#include "../effect_support.h"
+#include "../server_card.h"
+#include "../server_cardzone.h"
+#include "../server_game.h"
+#include "../server_mutators.h"
+#include "../server_player.h"
+#include "../server_prompt.h"
+#include "../server_rules_support.h"
+#include "resolve_arms.h"
+
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/zone_names.h>
+
+using effecthandlers::findLivePlayer;
+
+namespace
+{
+
+const QString kFamily = QStringLiteral("Learn");
+const QString kCard = QStringLiteral("card");
+
+PromptOption modeOption(const QString &key, const QString &label)
+{
+    PromptOption option;
+    option.key = key;
+    option.label = label;
+    return option;
+}
+
+PromptOption cardOption(const Server_Card *card, int playerId, const QString &zone, int position)
+{
+    PromptOption option;
+    option.key = QStringLiteral("c%1").arg(card->getId());
+    option.label = card->getName();
+    option.playerId = playerId;
+    option.zoneName = zone;
+    option.cardId = position; // a hidden zone (the sideboard) is addressed by position
+    return option;
+}
+
+class LearnEffect : public PlannedEffect
+{
+public:
+    LearnEffect(Server_Player *_player, Server_Card *_fetch, Server_Card *_discard)
+        : player(_player), fetch(_fetch), discard(_discard)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        if (fetch) {
+            Server_CardZone *sideboard = player->getZones().value(ZoneNames::SIDEBOARD);
+            const int position = sideboard ? int(sideboard->getCards().indexOf(fetch)) : -1;
+            if (!hand || position < 0) {
+                return; // the card is gone from the sideboard: nothing to fetch
+            }
+            const int fetchId = fetch->getId();
+            CardToMove move;
+            move.set_card_id(position); // a hidden zone addresses a card by position
+            if (mutators::moveCard(player, ges, sideboard, {&move}, hand, 0, 0) == Response::RespOk) {
+                ResolveUndoStep step;
+                step.kind = ResolveUndoStep::Handler;
+                step.handler = kFamily;
+                step.playerId = player->getPlayerId();
+                step.data.insert(kCard, fetchId);
+                undoSteps.append(step);
+            }
+            return;
+        }
+        if (!discard || !hand || hand->getCard(discard->getId()) != discard) {
+            return; // the card left the hand: no rummage
+        }
+        resolvearms::Step discarding{resolvearms::Step::Discard, {player}, 0};
+        discarding.discarded = {discard};
+        resolvearms::executeDiscardStep(player->getGame(), discarding, ges, undoSteps);
+
+        QSet<int> beforeIds;
+        for (const Server_Card *c : hand->getCards()) {
+            beforeIds.insert(c->getId());
+        }
+        player->drawCards(ges, 1);
+        ResolveUndoStep drawn;
+        drawn.kind = ResolveUndoStep::Draw;
+        drawn.playerId = player->getPlayerId();
+        for (const Server_Card *c : hand->getCards()) {
+            if (!beforeIds.contains(c->getId())) {
+                drawn.drawnCardIds.append(c->getId());
+            }
+        }
+        if (!drawn.drawnCardIds.isEmpty()) {
+            undoSteps.append(drawn);
+            player->noteDrawEvents(drawn.drawnCardIds.size());
+        }
+    }
+
+private:
+    Server_Player *player;
+    Server_Card *fetch;
+    Server_Card *discard;
+};
+
+class LearnHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("Learn")};
+    }
+
+    QString plan(const rules::ScriptAbility &, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        Server_Player *player = ctx.caster;
+        if (!player || !ctx.library) {
+            return QStringLiteral("Learn needs the card scripts; resolve it by hand");
+        }
+        if (ctx.targeted) {
+            return QStringLiteral("Learn with a target is not resolved by the server yet");
+        }
+        Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+        Server_CardZone *sideboard = player->getZones().value(ZoneNames::SIDEBOARD);
+        QList<Server_Card *> lessons;
+        if (sideboard) {
+            for (Server_Card *card : sideboard->getCards()) {
+                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+                if (facts.typesKnown && facts.types.contains(QStringLiteral("Lesson"))) {
+                    lessons.append(card);
+                }
+            }
+        }
+        const QList<Server_Card *> inHand = hand ? hand->getCards() : QList<Server_Card *>();
+        if (lessons.isEmpty() && inHand.isEmpty()) {
+            return {}; // nothing to fetch and nothing to discard
+        }
+
+        PromptSpec mode;
+        mode.kind = PromptSpec::PickMode;
+        mode.responderId = player->getPlayerId();
+        mode.min = 1;
+        mode.max = 1;
+        mode.text = QStringLiteral("Learn");
+        if (!lessons.isEmpty()) {
+            mode.options.append(modeOption(QStringLiteral("fetch"), QStringLiteral("Put a Lesson from your sideboard into your hand")));
+        }
+        if (!inHand.isEmpty()) {
+            mode.options.append(modeOption(QStringLiteral("rummage"), QStringLiteral("Discard a card, then draw a card")));
+        }
+        mode.options.append(modeOption(QStringLiteral("none"), QStringLiteral("Do neither")));
+        QStringList keys;
+        if (!ctx.ask(mode, keys)) {
+            return {}; // the resolver reports the question
+        }
+        const QString choice = keys.value(0);
+        if (choice != QLatin1String("fetch") && choice != QLatin1String("rummage")) {
+            return {};
+        }
+        const bool fetch = choice == QLatin1String("fetch");
+        const QList<Server_Card *> &candidates = fetch ? lessons : inHand;
+
+        PromptSpec pick;
+        pick.kind = PromptSpec::PickCards;
+        pick.responderId = player->getPlayerId();
+        pick.min = 1;
+        pick.max = 1;
+        pick.text = fetch ? QStringLiteral("Choose a Lesson to put into your hand")
+                          : QStringLiteral("Choose a card to discard");
+        for (int i = 0; i < candidates.size(); ++i) {
+            const Server_Card *card = candidates.at(i);
+            pick.options.append(cardOption(card, player->getPlayerId(), fetch ? ZoneNames::SIDEBOARD : ZoneNames::HAND,
+                                           fetch ? int(sideboard->getCards().indexOf(card)) : card->getId()));
+        }
+        keys.clear();
+        if (!ctx.ask(pick, keys)) {
+            return {};
+        }
+        Server_Card *chosen = nullptr;
+        for (Server_Card *card : candidates) {
+            if (card->getId() == keys.value(0).mid(1).toInt()) {
+                chosen = card;
+            }
+        }
+        if (!chosen) {
+            return QStringLiteral("the card chosen for Learn is no longer there; resolve it by hand");
+        }
+        out.effects.append(std::make_shared<LearnEffect>(player, fetch ? chosen : nullptr, fetch ? nullptr : chosen));
+        return {};
+    }
+
+    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        Server_CardZone *hand = p ? p->getZones().value(ZoneNames::HAND) : nullptr;
+        if (!hand || !hand->getCard(step.data.value(kCard).toInt())) {
+            return QStringLiteral("the Lesson learned is no longer in the hand");
+        }
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        Server_Player *p = findLivePlayer(game, step.playerId);
+        CardToMove move;
+        move.set_card_id(step.data.value(kCard).toInt());
+        mutators::moveCard(p, ges, p->getZones().value(ZoneNames::HAND), {&move}, p->getZones().value(ZoneNames::SIDEBOARD),
+                           0, 0, false);
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeLearnHandler()
+{
+    return std::make_shared<LearnHandler>();
+}
