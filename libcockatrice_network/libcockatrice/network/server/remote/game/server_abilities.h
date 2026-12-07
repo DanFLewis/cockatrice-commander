@@ -58,7 +58,7 @@ AbilityActivation activateAbility(Server_Player *player,
                                   bool payCost = false);
 
 /// CONT-ADDABILITY: the same for an ability a static grants @p source right now, addressed by its key
-/// (`G:<grantorCardId>:<SVar>`, see grantedAbilitiesOf). Refused when no static gives it any more. The token is named
+/// (`G:<controllerId>:<grantorCardId>:<SVar>`, see grantedAbilitiesOf). Refused when no static gives it any more. The token is named
 /// after @p source, marked as an ability of it, and carries the grantor's face name and SVar so it resolves from the
 /// grantor's script even if the grant has ended by then.
 AbilityActivation activateGrantedAbility(Server_Player *player,

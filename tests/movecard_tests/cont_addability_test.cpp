@@ -308,7 +308,7 @@ static int lifeOf(Server_Player *player)
 /// The key Command_ActivateAbility.ability_key names for @p svar granted by @p grantor.
 static std::string keyOf(const Server_Card *grantor, const char *svar)
 {
-    return QStringLiteral("G:%1:%2").arg(grantor->getId()).arg(QLatin1String(svar)).toStdString();
+    return QStringLiteral("G:%1:%2:%3").arg(grantor->getZone()->getPlayer()->getPlayerId()).arg(grantor->getId()).arg(QLatin1String(svar)).toStdString();
 }
 
 class ContAddAbilityActivateTest : public ContAddAbilityTest
@@ -404,7 +404,7 @@ TEST_F(ContAddAbilityActivateTest, AGrantNeverReachesWhatTheStaticDoesNotAffect)
     Server_Card *grantor = put(players[0], "Barbed Sliver");
     Server_Card *rock = put(players[0], "Test Rock"); // not a Sliver
     EXPECT_NE(activate(players[0], rock, keyOf(grantor, "Pump")), Response::RespOk);
-    EXPECT_NE(activate(players[0], grantor, "G:999:Pump"), Response::RespOk);
+    EXPECT_NE(activate(players[0], grantor, "G:0:999:Pump"), Response::RespOk);
 }
 
 TEST_F(ContAddAbilityActivateTest, GrantedDamageFromAnEnchantedLandActivatesAndUndoes)

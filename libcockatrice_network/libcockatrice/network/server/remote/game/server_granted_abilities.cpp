@@ -11,6 +11,19 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
 
+namespace
+{
+/// `G:<controllerId>:<grantorCardId>:<SVar>`. Card ids are per player, so the grantor's controller is part of the key:
+/// two players' grantors can share an id and an SVar name.
+QString grantKey(const ContinuousStatic &line, const QString &svar)
+{
+    return QStringLiteral("G:%1:%2:%3")
+        .arg(line.player ? line.player->getPlayerId() : -1)
+        .arg(line.source->getId())
+        .arg(svar);
+}
+} // namespace
+
 ContinuousWalk::ContinuousWalk(Server_Game *_game, const rules::CardScriptLibrary &_library, const Server_Card *_card)
     : game(_game), library(_library), card(_card), players(serverrules::livePlayers(_game))
 {
@@ -100,7 +113,7 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
         }
         for (const QString &name : grant.abilities) {
             rules::GrantedManaLine granted;
-            granted.key = QStringLiteral("G:%1:%2").arg(line.source->getId()).arg(name);
+            granted.key = grantKey(line, name);
             granted.line = rules::ScriptAbility::parse(line.face->svars.value(name));
             granted.grantor = line.face;
             result.lines.append(granted);
@@ -159,7 +172,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
         }
         for (const QString &name : grant.abilities) {
             result.append({line.source, line.face, name,
-                           QStringLiteral("G:%1:%2").arg(line.source->getId()).arg(name),
+                           grantKey(line, name),
                            rules::ScriptAbility::parse(line.face->svars.value(name))});
         }
     });

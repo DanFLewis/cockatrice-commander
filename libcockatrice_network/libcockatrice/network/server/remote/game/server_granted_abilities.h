@@ -68,7 +68,7 @@ struct GrantedManaSet
 
 /**
  * Mana abilities granted to @p card by `AddAbility$` statics on the live board (GRANTED-ABILITIES S2). Derived on every
- * call, never stored: the key `G:<grantorCardId>:<SVar>` lives exactly as long as the grant. Only grants
+ * call, never stored: the key `G:<controllerId>:<grantorCardId>:<SVar>` lives exactly as long as the grant. Only grants
  * `AbilityGrant::manaOnly` accepts are read. Face-down permanents neither grant nor receive.
  */
 GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
@@ -100,7 +100,7 @@ struct GrantedActivatedAbility
     const Server_Card *grantor = nullptr;
     const rules::CardFace *face = nullptr; ///< the grantor's face: its SVars hold the line and its SubAbility chain
     QString svar;
-    QString key; ///< `G:<grantorCardId>:<SVar>`, what Command_ActivateAbility.ability_key names
+    QString key; ///< `G:<controllerId>:<grantorCardId>:<SVar>`, what Command_ActivateAbility.ability_key names
     rules::ScriptAbility line;
 };
 
