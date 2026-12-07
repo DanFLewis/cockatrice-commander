@@ -103,10 +103,12 @@ void parseReflected(const ScriptAbility &ability, ManaAbility &out)
     out.choose = true;
     out.amount = 1;
     const QString property = ability.param(QStringLiteral("ReflectProperty")).trimmed();
-    if (property != QLatin1String("Produce")) {
+    const QString colorOrType = ability.param(QStringLiteral("ColorOrType")).trimmed();
+    // MANA-QW: `Is` reads the matching permanents' own colours; colourless is not a colour, so `Type` stays manual.
+    out.reflectIs = property == QLatin1String("Is") && colorOrType == QLatin1String("Color");
+    if (property != QLatin1String("Produce") && !out.reflectIs) {
         out.unsupported << QStringLiteral("reflect:%1").arg(property);
     }
-    const QString colorOrType = ability.param(QStringLiteral("ColorOrType")).trimmed();
     if (colorOrType == QLatin1String("Type")) {
         out.reflectType = true;
     } else if (colorOrType != QLatin1String("Color")) {
@@ -498,7 +500,9 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
             continue;
         }
         const ScriptAbility effect = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
-        if (!effect.isValid() || effect.api != QLatin1String("Mana") || effect.kind == QLatin1String("Mode")) {
+        const bool reflected = effect.api == QLatin1String("ManaReflected");
+        if (!effect.isValid() || (effect.api != QLatin1String("Mana") && !reflected) ||
+            effect.kind == QLatin1String("Mode")) {
             continue; // an effect that is not mana (damage, counters) is not a bonus
         }
         ManaBonus bonus;
@@ -521,6 +525,34 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         bonus.valid = ValidSelector::parse(trigger.param(QStringLiteral("ValidCard")));
         for (const QString &part : bonus.valid.unsupported) {
             bonus.unsupported << QStringLiteral("valid:") + part;
+        }
+        if (reflected) {
+            // MANA-QW: "add one mana of any type that permanent produced", into the tapping player's pool. `Defined$
+            // You` is that player only when the trigger is limited to its controller's taps.
+            static const QSet<QString> effectAllowed = {"ColorOrType", "ReflectProperty", "Defined"};
+            for (const auto &param : effect.params) {
+                if (!isIgnoredParam(param.first) && !effectAllowed.contains(param.first)) {
+                    bonus.unsupported << QStringLiteral("param:") + param.first;
+                }
+            }
+            if (effect.param(QStringLiteral("ReflectProperty")).trimmed() != QLatin1String("Produced")) {
+                bonus.unsupported << QStringLiteral("reflect:") +
+                                         effect.param(QStringLiteral("ReflectProperty")).trimmed();
+            }
+            const QString kind = effect.param(QStringLiteral("ColorOrType")).trimmed();
+            if (kind != QLatin1String("Type") && kind != QLatin1String("Color")) {
+                bonus.unsupported << QStringLiteral("reflect-kind:") + kind;
+            }
+            const QString defined =
+                effect.param(QStringLiteral("Defined"), QStringLiteral("TriggeredActivator")).trimmed();
+            if (defined != QLatin1String("TriggeredActivator") &&
+                !(defined == QLatin1String("You") && bonus.activatorYou)) {
+                bonus.unsupported << QStringLiteral("defined:") + defined;
+            }
+            bonus.reflectProduced = true;
+            bonus.reflectType = kind == QLatin1String("Type");
+            result.append(bonus);
+            continue;
         }
         ManaAbility parsed;
         parseProduced(effect, face.svars, parsed);

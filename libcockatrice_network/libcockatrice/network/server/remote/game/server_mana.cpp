@@ -212,8 +212,8 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             continue;
         }
         for (const Server_Card *card : table->getCards()) {
-            if (card == self || card->getFaceDown()) {
-                continue;
+            if ((card == self && !ability.reflectIs) || card->getFaceDown()) {
+                continue; // a face-down permanent is colourless and has no abilities
             }
             const rules::Match match =
                 ability.reflectValid.matches(serverrules::factsOf(library, card, other == player, false));
@@ -222,6 +222,22 @@ QString reflectedOptions(const rules::ManaAbility &ability,
                 continue;
             }
             if (match != rules::Match::Yes) {
+                continue;
+            }
+            if (ability.reflectIs) {
+                // MANA-QW `ReflectProperty$ Is`: the permanent's own colours.
+                const rules::CardFacts facts = serverrules::factsOf(library, card, other == player, false);
+                if (!facts.colorsKnown) {
+                    known = false;
+                    continue;
+                }
+                const QList<QPair<QString, QChar>> names = {
+                    {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
+                for (const auto &c : names) {
+                    if (facts.colors.contains(c.first)) {
+                        letters.append(c.second);
+                    }
+                }
                 continue;
             }
             const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
@@ -327,7 +343,8 @@ QString bonusLetters(Server_Game *game,
                      Server_Player *player,
                      const Server_Card *tapped,
                      const rules::CardScriptLibrary &library,
-                     QString &unreadable)
+                     QString &unreadable,
+                     QList<bool> &reflectedKinds)
 {
     QString letters;
     for (Server_Player *holder : serverrules::livePlayers(game)) {
@@ -352,6 +369,10 @@ QString bonusLetters(Server_Game *game,
                 }
                 if (match == rules::Match::Unknown || !bonus.unsupported.isEmpty()) {
                     unreadable = source->getName();
+                    continue;
+                }
+                if (bonus.reflectProduced) {
+                    reflectedKinds.append(bonus.reflectType); // worked out from what the tap produced
                     continue;
                 }
                 letters += bonus.fixed;
@@ -679,7 +700,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
     }
     const int amount = *counted;
     QString unreadable;
-    const QString bonus = bonusLetters(game, player, card, library, unreadable);
+    QList<bool> reflectedKinds;
+    QString bonus = bonusLetters(game, player, card, library, unreadable, reflectedKinds);
     if (!unreadable.isEmpty()) {
         return refused(QStringLiteral("%1 may add mana when this taps; tap it by hand").arg(unreadable), true);
     }
@@ -728,6 +750,21 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
             }
         }
         produced = picks.join(QString());
+    }
+    // MANA-QW: each "one mana of any type that permanent produced" bonus. With one kind produced there is nothing to
+    // choose; with two or more the player picks, so the tap is left to them.
+    for (const bool type : reflectedKinds) {
+        QString kinds;
+        for (const QChar c : produced) {
+            if (!kinds.contains(c) && (type || c != QLatin1Char('C'))) {
+                kinds.append(c);
+            }
+        }
+        if (kinds.size() > 1) {
+            return refused(
+                QStringLiteral("a mana bonus adds one of the types it produced (%1); tap it by hand").arg(kinds), true);
+        }
+        bonus += kinds;
     }
     produced += bonus;
 

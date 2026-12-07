@@ -96,6 +96,7 @@ set(MOVECARD_STANDARD_TESTS
   madness_test
   mana_eachcolor_test
   mana_effect_test
+  mana_qw_test
   mana_sub_test
   mana_test
   manual_token_trigger_test
