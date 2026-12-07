@@ -143,6 +143,9 @@ struct CardRulesState
     bool etbCountersApplied = false;
     /// A Monstrosity effect resolved on this permanent. Z: any reset; R: no; U: yes.
     bool monstrous = false;
+    /// RING-TEMPTS: this permanent is its controller's Ring-bearer (CR 701.54). Z: any reset; R: no (the Ring emblem's
+    /// annotation names the bearer); U: yes (whole-struct snapshot; the RingTempts undo step restores it by hand).
+    bool ringBearer = false;
     /// The type and colour chosen for this permanent by ChooseType / ChooseColor (statics read them as `ChosenType` /
     /// `ChosenColor`). Z: any reset except onto the stack; R: chosen (summary); U: yes.
     QString chosenType;
@@ -808,6 +811,14 @@ public:
     void setMonstrous(bool value)
     {
         rules.monstrous = value;
+    }
+    bool isRingBearer() const
+    {
+        return rules.ringBearer;
+    }
+    void setRingBearer(bool value)
+    {
+        rules.ringBearer = value;
     }
     bool getEtbCountersApplied() const
     {
