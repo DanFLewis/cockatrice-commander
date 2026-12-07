@@ -1,6 +1,7 @@
 #include "token_effect.h"
 
 #include "count_expr.h"
+#include "defined_spec.h"
 #include "repeat_each.h"
 #include "script_support.h"
 
@@ -22,6 +23,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     static const QRegularExpression nameRegex{QStringLiteral("^[A-Za-z0-9_]+$")};
     TokenEffect effect;
     bool sawScript = false;
+    bool sawValidTgts = false;
     QSet<QString> seen;
     auto refuse = [&](const QString &reason) {
         if (!seen.contains(reason)) {
@@ -129,6 +131,25 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             } else if (value != QLatin1String("False")) {
                 refuse(QStringLiteral("token-param:") + key);
             }
+        } else if (key == QLatin1String("AttachedTo")) {
+            // TOKEN-ATTACHED: an Aura or Equipment token enters already attached to the one permanent this names. Only
+            // forms that name a single permanent the server can find when the token is made are read.
+            const QString form = value == QLatin1String("ThisTargetedCard") ? QStringLiteral("Targeted") : value;
+            const DefinedSpec spec = DefinedSpec::parse(form);
+            using Kind = DefinedSpec::Kind;
+            if (spec.kind == Kind::Self || spec.kind == Kind::Targeted || spec.kind == Kind::Triggered ||
+                spec.kind == Kind::ChosenCard) {
+                effect.attachedTo = form;
+            } else {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("ValidTgts")) {
+            sawValidTgts = true; // judged below: only AttachedTo$ Targeted reads the target
+        } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
+            if (key == QLatin1String("TargetMax") ? value != QLatin1String("1")
+                                                  : (value != QLatin1String("0") && value != QLatin1String("1"))) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
         } else if (key == QLatin1String("TokenAttacking")) {
             QString mode = value;
             if (const qsizetype amp = mode.indexOf(QLatin1String(" & Valid Planeswalker")); amp >= 0) {
@@ -158,6 +179,13 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     }
     if (!sawScript) {
         refuse(QStringLiteral("token-script:"));
+    }
+    if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted")) {
+        refuse(QStringLiteral("token-param:ValidTgts"));
+    }
+    if (!effect.attachedTo.isEmpty() && (effect.rememberTokens || effect.atEot != EndStep::None ||
+                                         effect.attacking != Attacking::None || effect.tapped)) {
+        refuse(QStringLiteral("token-param:AttachedTo")); // an attached token is made alone: nothing else reads it
     }
     if (effect.powerExpr.isEmpty() != effect.toughnessExpr.isEmpty()) {
         refuse(effect.powerExpr.isEmpty() ? QStringLiteral("token-param:TokenPower") : QStringLiteral("token-param:TokenToughness"));

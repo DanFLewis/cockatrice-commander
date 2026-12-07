@@ -52,6 +52,9 @@ struct TokenEffect
     /// given together or the effect stays manual.
     QString powerExpr;
     QString toughnessExpr;
+    /// TOKEN-ATTACHED: `AttachedTo$` as DefinedSpec reads it (`Self`, `Targeted`, `TriggeredCard...`, `ChosenCard`; the
+    /// `ThisTargetedCard` spelling is stored as `Targeted`). Empty when the token is not made attached.
+    QString attachedTo;
     QStringList unsupported;
 
     /// @p svars lets `TokenAmount$` name an SVar or `Count$...` expression CountExpr can read; without it only
