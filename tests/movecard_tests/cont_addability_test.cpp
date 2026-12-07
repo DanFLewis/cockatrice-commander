@@ -356,7 +356,8 @@ TEST_F(ContAddAbilityActivateTest, SupportNoLongerVetoesTheGrants)
     for (const char *name : {"Barbed Sliver", "Barbed Field"}) {
         const auto lookup = server.library.find(name);
         ASSERT_TRUE(lookup) << name;
-        EXPECT_FALSE(rules::checkSupport(lookup.script->faces[lookup.face]).vetoed) << name;
+        EXPECT_FALSE(rules::checkSupport(lookup.script->faces[lookup.face]).vetoed)
+            << name << ": " << rules::checkSupport(lookup.script->faces[lookup.face]).vetoReasons.join(",").toStdString();
     }
 }
 
@@ -372,10 +373,13 @@ TEST_F(ContAddAbilityActivateTest, GrantedPumpActivatesResolvesAndUndoes)
     EXPECT_TRUE(token->isOfferedAbility());
     EXPECT_EQ(token->getOfferedTriggerSource(), other);
     ASSERT_EQ(resolve(players[0], token), Response::RespOk);
-    EXPECT_NE(other->getPT(), before) << "+1/+0 until end of turn";
+    ASSERT_EQ(game->getEotBuffs().size(), 1) << "+1/+0 until end of turn";
+    EXPECT_EQ(game->getEotBuffs().first().addPower, 1);
+    EXPECT_EQ(game->getEotBuffs().first().targetCardId, other->getId());
     Command_UndoResolve undo;
     GameEventStorage g2;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, g2), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_EQ(other->getPT(), before);
     int marked = 0;
     for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
@@ -421,9 +425,15 @@ TEST_F(ContAddAbilityActivateTest, GrantedDamageFromAnEnchantedLandActivatesAndU
     ASSERT_NE(token, nullptr);
     EXPECT_EQ(token->getOfferedTriggerSource(), land);
     const int life = lifeOf(players[1]);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(token->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    GameEventStorage g1;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, g1), Response::RespOk);
     Command_ResolveCard cmd;
     cmd.set_card_id(token->getId());
-    cmd.add_target_player_ids(players[1]->getPlayerId());
     GameEventStorage g2;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, g2), Response::RespOk);
     EXPECT_EQ(lifeOf(players[1]), life - 1);

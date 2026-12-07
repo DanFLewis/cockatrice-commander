@@ -128,6 +128,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (key == QLatin1String("Condition") && !pt.defining &&
                    (grantOk || (pt.kind == PtStatic::Additive && pt.condition.isSupported()))) {
             continue; // a named condition the server measures from the board (StaticCondition)
+        } else if (abilityGrantRuns && (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
+            continue; // AbilityGrant has read the affected set (continuousAffectedSelector) and the zone
         } else if (abilityGrantRuns &&
                    (key == QLatin1String("AddAbility") || key == QLatin1String("AddTrigger") ||
                     key == QLatin1String("AddStaticAbility") || key == QLatin1String("AddSVar"))) {
