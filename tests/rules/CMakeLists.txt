@@ -16,6 +16,7 @@ cockatrice_add_test(NAME keyword_grant_test SOURCES keyword_grant_test.cpp LIBS 
 cockatrice_add_test(NAME ability_grant_test SOURCES ability_grant_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_move_spec_test SOURCES zone_move_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME valid_selector_test SOURCES valid_selector_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME valid_selector_player_props_test SOURCES valid_selector_player_props_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME life_static_test SOURCES life_static_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME replacement_spec_test SOURCES replacement_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME damage_color_source_test SOURCES damage_color_source_test.cpp LIBS libcockatrice_rules)

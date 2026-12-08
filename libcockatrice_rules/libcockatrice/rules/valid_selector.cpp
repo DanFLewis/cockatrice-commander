@@ -347,7 +347,10 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "TargetedPlayerCtrl",
                                         "hasABasicLandType",
                                         "Historic",
-                                        "ControlledBy TriggeredTarget"};
+                                        "ControlledBy TriggeredTarget",
+                                        "ControlledBy TriggeredDefendingPlayer",
+                                        "modified",
+                                        "!modified"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
     static const QSet<QString> stateProps = {"wasDealtDamageThisTurn",
                                              "equipped",
@@ -414,6 +417,11 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         bool enteredNegated = false;
         if (prop == QLatin1String("YouCtrl")) {
             m = card.youControl ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ControlledBy TriggeredDefendingPlayer")) {
+            // Controlled by the player (or planeswalker controller) the trigger's attacker is attacking.
+            m = !card.triggeredDefenderKnown ? Match::Unknown : card.controlledByTriggeredDefender ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("modified") || prop == QLatin1String("!modified")) {
+            m = !card.modifiedKnown ? Match::Unknown : (card.modified == (prop == QLatin1String("modified"))) ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("OppCtrl") || prop == QLatin1String("YouDontCtrl")) {
             m = card.youControl ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("YouOwn")) {
