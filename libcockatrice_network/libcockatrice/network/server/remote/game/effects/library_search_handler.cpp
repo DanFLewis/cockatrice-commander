@@ -538,6 +538,25 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         ids.append(card->getId());
         moving.append(card);
     }
+    // FORGET-PLAYED: a conditional "you may" move is asked here, once there is a card to move. "No" moves and forgets
+    // nothing.
+    if (condition.present && paramTrue(link, QStringLiteral("Optional")) && !moving.isEmpty()) {
+        QStringList names;
+        for (const Server_Card *card : moving) {
+            names.append(card->getName());
+        }
+        PromptSpec spec;
+        spec.kind = PromptSpec::Confirm;
+        spec.text = QStringLiteral("Move %1 from your library to %2?")
+                        .arg(names.join(QStringLiteral(", ")), destination == QLatin1String(ZoneNames::TABLE)
+                                                                    ? QStringLiteral("the battlefield")
+                                                                    : forgeZone(destination).toLower());
+        spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+        QStringList keys;
+        if (!ctx.ask || !ctx.ask(spec, keys) || keys.value(0) != QLatin1String("yes")) {
+            return {};
+        }
+    }
     for (const Server_Card *card : moving) {
         ctx.remembered->movedFromLibrary.insert(card);
     }

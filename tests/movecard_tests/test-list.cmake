@@ -109,6 +109,7 @@ set(MOVECARD_STANDARD_TESTS
   fizzle_single_target_test
   flashback_test
   foretell_test
+  forget_played_test
   freeform_position_test
   gain_control_test
   gap_guard_test

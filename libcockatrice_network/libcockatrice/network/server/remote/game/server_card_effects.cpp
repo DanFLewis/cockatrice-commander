@@ -1859,9 +1859,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // LKI-PAID: an Optional$ Sacrifice with SacValid$ asks its own "up to Amount" pick instead.
             // KW-SUSPEND: an Optional$ Play gated by ConditionCheckSVar$ asks in PlayHandler::plan, once the condition
             // is known to hold (the suspend cast is offered only when the last time counter was removed).
+            // FORGET-PLAYED: a ForgetPlayed$ Play, and a conditional move of the remembered library card behind it, also
+            // ask in their handlers: after the card was revealed, and only if it can be cast or moved.
+            const bool askedByHandler =
+                (link.api == QLatin1String("Play") &&
+                 (link.has(QStringLiteral("ConditionCheckSVar")) || link.has(QStringLiteral("ForgetPlayed")))) ||
+                (link.api == QLatin1String("ChangeZone") && link.has(QStringLiteral("ConditionPresent")) &&
+                 link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
+                 link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
+                 !link.has(QStringLiteral("ValidTgts")));
             if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
                 !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) &&
-                !(link.api == QLatin1String("Play") && link.has(QStringLiteral("ConditionCheckSVar")))) {
+                !askedByHandler) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::Confirm;
                 const bool forTargetCtrl =

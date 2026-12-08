@@ -91,7 +91,7 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
 QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"WithoutManaCost", "Controller", "CopyCard", "Defined",    "Valid",
-                                          "ValidZone",       "ValidSA",    "Amount",   "SuspendCast"};
+                                          "ValidZone",       "ValidSA",    "Amount",   "SuspendCast", "ForgetPlayed"};
     // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // Defined$ Remembered is validated below rather than as a player name.
@@ -112,6 +112,11 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     if (ability.has(QStringLiteral("SuspendCast")) &&
         ability.param(QStringLiteral("SuspendCast")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Play.SuspendCast"));
+    }
+    // FORGET-PLAYED: the cast card leaves Remembered, so later Remembered links only see what was not cast.
+    if (ability.has(QStringLiteral("ForgetPlayed")) &&
+        ability.param(QStringLiteral("ForgetPlayed")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:Play.ForgetPlayed"));
     }
     if (ability.has(QStringLiteral("CopyCard"))) {
         const QString val = ability.param(QStringLiteral("CopyCard")).trimmed();
