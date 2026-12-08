@@ -107,6 +107,7 @@ struct CountExpr::Node
     bool graveyard = false;
     bool oppHands = false;
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
+    QString namedCard; ///< Cards: `Card.namedAncestral Anger`: only cards with exactly this name count
     QString devotionColors; ///< Devotion: colour letters in WUBRG whose symbols count
     bool cardTypes = false; ///< `$CardTypes`: the number of distinct card types among the matching cards (delirium)
     QString counterType; ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
@@ -249,6 +250,14 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
             }
             if (m != Match::Yes) {
                 continue;
+            }
+            if (!node.namedCard.isEmpty()) {
+                if (!card.nameKnown) {
+                    return false; // a face-down card or one without a script: its name can't be told
+                }
+                if (card.name != node.namedCard) {
+                    continue;
+                }
             }
             if (node.cardTypes) {
                 if (!card.typesKnown || card.typesMutable) {
@@ -1768,6 +1777,25 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (node->counterType.isEmpty() || selectorText.isEmpty() || !plain) {
             reasons.append(QStringLiteral("valid:") + arg.mid(counterAt));
             return nullptr;
+        }
+    }
+    // W12-EXPR-PUMP-AND-TAP: `Card.namedMuscle Burst` ("for each card named ... in your graveyard"): the name test is
+    // read here against CardFacts::name; the rest of the selector goes to ValidSelector.
+    if (!arg.contains(QLatin1Char(','))) {
+        const int dot = selectorText.indexOf(QLatin1Char('.'));
+        if (dot > 0) {
+            QStringList words = selectorText.mid(dot + 1).split(QLatin1Char('+'));
+            for (int i = 0; i < words.size(); ++i) {
+                if (words[i].startsWith(QLatin1String("named"))) {
+                    const QString name = words[i].mid(5).trimmed();
+                    if (!name.isEmpty()) {
+                        node->namedCard = name;
+                        words.removeAt(i);
+                        selectorText = selectorText.left(dot) + (words.isEmpty() ? QString() : QLatin1Char('.') + words.join(QLatin1Char('+')));
+                    }
+                    break;
+                }
+            }
         }
     }
     if (!parseCountSelector(selectorText, node->graveyard, *node, reasons)) {
