@@ -235,6 +235,23 @@ const QStringList &cardTypeWords()
     return words;
 }
 
+/// The planeswalker types (CR 205.3j), which tell them apart from the creature types of a planeswalker that is also a
+/// creature.
+const QSet<QString> &planeswalkerTypes()
+{
+    static const QSet<QString> words = {
+        "Ajani",  "Aminatou", "Angrath",  "Arlinn",    "Ashiok",  "Bahamut",      "Basri",      "Bolas",   "Calix",
+        "Chandra", "Comet",   "Dack",     "Dakkon",    "Daretti", "Davriel",      "Dellian",    "Dihada",  "Domri",
+        "Dovin",  "Ellywick", "Elminster", "Elspeth",  "Estrid",  "Freyalise",    "Garruk",     "Gideon",  "Grist",
+        "Guff",   "Huatli",   "Jace",     "Jared",     "Jaya",    "Jeska",        "Kaito",      "Karn",    "Kasmina",
+        "Kaya",   "Kiora",    "Koth",     "Liliana",   "Lolth",   "Lukka",        "Minsc",      "Mordenkainen",
+        "Nahiri", "Narset",   "Niko",     "Nissa",     "Nixilis", "Oko",          "Quintorius", "Ral",     "Rowan",
+        "Saheeli", "Samut",   "Sarkhan",  "Serra",     "Sivitri", "Sorin",        "Szat",       "Tamiyo",  "Tasha",
+        "Teferi", "Teyo",     "Tezzeret", "Tibalt",    "Tyvar",   "Ugin",         "Urza",       "Venser",  "Vivien",
+        "Vraska", "Vronos",   "Will",     "Windgrace", "Wrenn",   "Xenagos",      "Yanggu",     "Yanling", "Zariel"};
+    return words;
+}
+
 std::optional<int> countCards(const Node &node, const BoardView &board)
 {
     QSet<QString> namesSeen;
@@ -307,6 +324,23 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 }
                 continue;
             }
+            if (node.distinctProp == QLatin1String("PlaneswalkerType")) {
+                if (!card.typesKnown || card.typesMutable) {
+                    return false;
+                }
+                if (!card.types.contains(QLatin1String("Planeswalker"))) {
+                    continue;
+                }
+                // A subtype newer than the list still counts unless the card is a creature too.
+                const bool creature = card.types.contains(QLatin1String("Creature"));
+                for (const QString &word : card.types) {
+                    if (planeswalkerTypes().contains(word) ||
+                        (!creature && !isCardTypeWord(word) && subtypeOwner(word) == QLatin1String("Creature"))) {
+                        typesSeen.insert(word);
+                    }
+                }
+                continue;
+            }
             if (!node.distinctProp.isEmpty()) {
                 const bool cmc = node.distinctProp == QLatin1String("CardManaCost");
                 if (cmc ? !card.cmcKnown : !card.powerKnown) {
@@ -349,7 +383,7 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     if (node.distinctProp == QLatin1String("CardNames")) {
         return static_cast<int>(namesSeen.size());
     }
-    if (node.distinctProp == QLatin1String("CreatureType")) {
+    if (node.distinctProp == QLatin1String("CreatureType") || node.distinctProp == QLatin1String("PlaneswalkerType")) {
         return static_cast<int>(typesSeen.size());
     }
     if (!node.distinctProp.isEmpty()) {
@@ -1771,6 +1805,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (arg.endsWith(QLatin1String("$CreatureType")) && plain) {
         selectorText = arg.left(arg.size() - 13).trimmed();
         node->distinctProp = QStringLiteral("CreatureType");
+        if (selectorText.isEmpty() || !parseCountSelector(selectorText, false, *node, reasons)) {
+            if (selectorText.isEmpty()) {
+                reasons.append(QStringLiteral("valid:") + arg);
+            }
+            return nullptr;
+        }
+        return node;
+    }
+    // `Count$Valid Planeswalker.YouCtrl$PlaneswalkerType`: how many different planeswalker types there are.
+    if (arg.endsWith(QLatin1String("$PlaneswalkerType")) && plain) {
+        selectorText = arg.left(arg.size() - 17).trimmed();
+        node->distinctProp = QStringLiteral("PlaneswalkerType");
         if (selectorText.isEmpty() || !parseCountSelector(selectorText, false, *node, reasons)) {
             if (selectorText.isEmpty()) {
                 reasons.append(QStringLiteral("valid:") + arg);
