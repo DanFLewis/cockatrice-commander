@@ -1,4 +1,5 @@
-// PutCounter with Adapt$, Monstrosity$, Bolster$, a list of counter kinds or a Choices$ permanent (COUNTERS-DEFINED):
+// PutCounter with Adapt$, Monstrosity$, Bolster$, a list or set of counter kinds, another card's counters
+// (EachFromSource$) or a Choices$ permanent (COUNTERS-DEFINED):
 // the resolve side. The support side is libcockatrice/rules/effects/counter_defined.cpp. The subject comes from the
 // link's arrows or from Defined$ (through the Defined resolver; Self when absent). A kind list and a Choices$ permanent
 // are asked of the caster before anything changes. The counters are recorded as the resolver's own CardCounter undo
@@ -90,7 +91,8 @@ public:
             if (monstrosity) {
                 subject.card->setMonstrous(true);
                 if (!subject.card->getFaceDown() && !subject.card->isOfferedTrigger()) {
-                    subject.controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::BecomeMonstrous, subject.card);
+                    subject.controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::BecomeMonstrous,
+                                                                 subject.card);
                 }
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::Handler;
@@ -117,8 +119,8 @@ private:
 
 /// PLAYER-COUNTERS: counters of a player kind (energy, experience, poison, ticket; rules::playerCounterName) on each
 /// player Defined$ names. A player's counter is found by name; the first time one is needed it is created at 0 (so a
-/// reconnect sends it with the rest of the player's counters). Each change is the resolver's own Counter undo step, which
-/// lowers the counter by what was added; the counter itself stays.
+/// reconnect sends it with the rest of the player's counters). Each change is the resolver's own Counter undo step,
+/// which lowers the counter by what was added; the counter itself stays.
 class PlayerCounterEffect : public PlannedEffect
 {
 public:
@@ -208,6 +210,7 @@ public:
     {
         return putsOnPlayers(link) || link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
                link.has(QStringLiteral("Bolster")) || link.has(QStringLiteral("Choices")) ||
+               link.has(QStringLiteral("CounterTypes")) || link.has(QStringLiteral("EachFromSource")) ||
                link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
 
@@ -219,7 +222,8 @@ public:
     QString planPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
         int count = 0;
-        if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) || count <= 0) {
+        if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) ||
+            count <= 0) {
             return QStringLiteral("this effect has no counter amount the server can read");
         }
         if (!ctx.definedPlayers) {
@@ -230,8 +234,8 @@ public:
             return {}; // nobody to put them on
         }
         if (ctx.library) {
-            if (const Server_Card *replacer =
-                    effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
                 return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
             }
         }
@@ -349,6 +353,40 @@ public:
         return {};
     }
 
+    /// PUTCOUNTER-EACH: the kinds and numbers of counters on the EachFromSource$ card. A card that has left is read
+    /// from what the trigger's event saw (CR 608.2h).
+    static QString
+    sourceCounters(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QMap<QString, int> &kinds)
+    {
+        const bool self = link.param(QStringLiteral("EachFromSource")).trimmed() == QLatin1String("Self");
+        const Server_Card *source = self ? ctx.sourcePermanent : ctx.triggeredCard;
+        if (source && source->getZone() && source->getZone()->getName() == ZoneNames::TABLE) {
+            for (auto it = source->getCounters().cbegin(); it != source->getCounters().cend(); ++it) {
+                if (it.value() <= 0) {
+                    continue;
+                }
+                const QString type = source->getCounterType(it.key());
+                if (type.isEmpty()) {
+                    return QStringLiteral("%1 has a counter of an unknown kind; put the counters on by hand")
+                        .arg(nameOf(source));
+                }
+                kinds[type] += it.value();
+            }
+            return {};
+        }
+        if (!self && ctx.spell) {
+            if (const auto &seen = ctx.spell->getOfferedEvent().cardLki; seen && seen->countersKnown) {
+                for (auto it = seen->counters.cbegin(); it != seen->counters.cend(); ++it) {
+                    if (it.value() > 0) {
+                        kinds[it.key()] += it.value();
+                    }
+                }
+                return {};
+            }
+        }
+        return QStringLiteral("the server doesn't know what counters that card had; put them on by hand");
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (putsOnPlayers(link)) {
@@ -361,6 +399,7 @@ public:
                                   : monstrosity ? QStringLiteral("Monstrosity")
                                   : bolster     ? QStringLiteral("Bolster")
                                                 : QStringLiteral("CounterNum");
+        const bool fromSource = link.has(QStringLiteral("EachFromSource"));
         int count = 0;
         if (!effectsupport::amountOf(link, amountKey, ctx, &count, QStringLiteral("1"))) {
             return QStringLiteral("this effect has no counter amount the server can read");
@@ -387,16 +426,20 @@ public:
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
             prompt.responderId = ctx.caster->getPlayerId();
-            prompt.text = QStringLiteral("Choose a permanent to put the counters on");
+            prompt.text = link.has(QStringLiteral("ChoiceTitle"))
+                              ? link.param(QStringLiteral("ChoiceTitle")).trimmed()
+                              : QStringLiteral("Choose a permanent to put the counters on");
             QMap<QString, Subject> byKey;
             for (Server_Player *p : ctx.players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                    const rules::Match m = selector.matches(serverrules::factsOf(
-                        *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                    const rules::Match m = selector.matches(
+                        serverrules::factsOf(*ctx.library, permanent, p == ctx.caster,
+                                             ctx.sourcePermanent && permanent == ctx.sourcePermanent,
+                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
                     if (m == rules::Match::Unknown) {
-                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(permanent), valid);
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                            .arg(nameOf(permanent), valid);
                     }
                     if (m != rules::Match::Yes || (ctx.isLeaving && ctx.isLeaving(permanent))) {
                         continue;
@@ -433,16 +476,17 @@ public:
                     return QStringLiteral("this spell targets a player, not a card");
                 }
                 if (ctx.isLeaving && ctx.isLeaving(each.card)) {
-                    return QStringLiteral("%1 is leaving the battlefield; put the counters on by hand").arg(nameOf(each.card));
+                    return QStringLiteral("%1 is leaving the battlefield; put the counters on by hand")
+                        .arg(nameOf(each.card));
                 }
                 subjects.append({each.card, each.controller});
             }
         } else {
-            const QString defined = link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined"))
-                                                                          : QStringLiteral("Self");
+            const QString defined =
+                link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self");
             QList<EffectTarget> named;
-            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
-                                                                     ZoneNames::TABLE, named);
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, named);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -452,57 +496,77 @@ public:
         }
 
         // The kind: fixed for Adapt and Monstrosity, else the one CounterType$ names or the caster picks from the list.
-        QString type = kPlusCounter;
-        if (!adapt && !monstrosity && !bolster) {
-            QStringList kinds;
-            for (const QString &kind : link.param(QStringLiteral("CounterType")).split(QLatin1Char(','))) {
-                kinds.append(kind.trimmed());
-            }
-            if (kinds.size() == 1) {
-                type = kinds.first();
-            } else if (subjects.isEmpty()) {
-                return {}; // nothing to put them on, so nothing to ask
-            } else {
-                PromptSpec prompt;
-                prompt.kind = PromptSpec::PickMode;
-                prompt.responderId = ctx.caster->getPlayerId();
-                prompt.min = 1;
-                prompt.max = 1;
-                prompt.text = QStringLiteral("Choose a kind of counter to put on");
-                for (const QString &kind : kinds) {
-                    PromptOption o;
-                    o.key = kind;
-                    o.label = kind;
-                    prompt.options.append(o);
+        // CounterTypes$ and EachFromSource$ put several kinds, each with its own number.
+        QMap<QString, int> placed;
+        if (fromSource) {
+            if (!subjects.isEmpty()) {
+                if (const QString reason = sourceCounters(link, ctx, placed); !reason.isEmpty()) {
+                    return reason;
                 }
-                QStringList keys;
-                if (!ctx.ask || !ctx.ask(prompt, keys)) {
-                    return {}; // asked: the resolver reports the question
-                }
-                type = keys.value(0);
             }
+        } else if (link.has(QStringLiteral("CounterTypes"))) {
+            for (const QString &kind : link.param(QStringLiteral("CounterTypes")).split(QLatin1Char(','))) {
+                placed[kind.trimmed()] += count;
+            }
+        } else {
+            QString type = kPlusCounter;
+            if (!adapt && !monstrosity && !bolster) {
+                QStringList kinds;
+                for (const QString &kind : link.param(QStringLiteral("CounterType")).split(QLatin1Char(','))) {
+                    kinds.append(kind.trimmed());
+                }
+                if (kinds.size() == 1) {
+                    type = kinds.first();
+                } else if (subjects.isEmpty()) {
+                    return {}; // nothing to put them on, so nothing to ask
+                } else {
+                    PromptSpec prompt;
+                    prompt.kind = PromptSpec::PickMode;
+                    prompt.responderId = ctx.caster->getPlayerId();
+                    prompt.min = 1;
+                    prompt.max = 1;
+                    prompt.text = QStringLiteral("Choose a kind of counter to put on");
+                    for (const QString &kind : kinds) {
+                        PromptOption o;
+                        o.key = kind;
+                        o.label = kind;
+                        prompt.options.append(o);
+                    }
+                    QStringList keys;
+                    if (!ctx.ask || !ctx.ask(prompt, keys)) {
+                        return {}; // asked: the resolver reports the question
+                    }
+                    type = keys.value(0);
+                }
+            }
+            placed.insert(type, count);
+        }
+        if (subjects.isEmpty() || placed.isEmpty()) {
+            return {};
         }
         for (const Subject &subject : subjects) {
-            if (subject.card->counterIdForType(type) < 0) {
-                return QStringLiteral("%1 can't hold another kind of counter (%2); put the counters on by hand")
-                    .arg(nameOf(subject.card), type);
-            }
-        }
-        if (!subjects.isEmpty()) {
-            if (ctx.library) {
-                if (const Server_Card *replacer =
-                        effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
-                    return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+            for (auto it = placed.cbegin(); it != placed.cend(); ++it) {
+                if (subject.card->counterIdForType(it.key()) < 0) {
+                    return QStringLiteral("%1 can't hold another kind of counter (%2); put the counters on by hand")
+                        .arg(nameOf(subject.card), it.key());
                 }
             }
+        }
+        if (ctx.library) {
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+            }
+        }
+        for (auto it = placed.cbegin(); it != placed.cend(); ++it) {
             for (Subject &subject : subjects) {
                 // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
-                subject.count = ctx.library
-                                    ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject.card,
-                                                                          subject.controller, type, count, ctx.caster)
-                                    : count;
+                subject.count = ctx.library ? effectsupport::replacedCounterCount(*ctx.library, ctx.players,
+                                                                                  subject.card, subject.controller,
+                                                                                  it.key(), it.value(), ctx.caster)
+                                            : it.value();
             }
-            out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, type, adapt, monstrosity));
+            out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, it.key(), adapt, monstrosity));
         }
         return {};
     }

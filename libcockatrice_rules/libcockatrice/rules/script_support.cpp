@@ -1465,6 +1465,12 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
                 registeredReasons.removeAll(QStringLiteral("expr:Untap.Amount"));
             }
         }
+        // PUTCOUNTER-EACH: the triggering card, and its last-known counters, exist only where the event hands them over.
+        if (ability.api == QLatin1String("PutCounter") &&
+            ability.param(QStringLiteral("EachFromSource")).trimmed().startsWith(QLatin1String("TriggeredCard")) &&
+            !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
+            registeredReasons.append(QStringLiteral("param:PutCounter.EachFromSource"));
+        }
         // SetState's ConditionCheckSVar$ gate is the resolver's generic one; judge it as for any built-in effect.
         if (ability.api == QLatin1String("SetState")) {
             ScriptAbility gateOnly = ability;
