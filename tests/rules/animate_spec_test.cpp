@@ -96,8 +96,10 @@ TEST(AnimateSpec, AnimateAll)
 
 TEST(AnimateSpec, GrantedAbilitiesAreUnsupported)
 {
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Abilities$ ABDraw | Types$ Creature").unsupported.contains("svar-missing:ABDraw"));
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | staticAbilities$ Foo | Types$ Creature").unsupported.contains("grants:staticAbilities"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Abilities$ ABDraw | Types$ Creature")
+                    .unsupported.contains("svar-missing:ABDraw"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | staticAbilities$ Foo | Types$ Creature")
+                    .unsupported.contains("grants:staticAbilities"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Triggers$ TrigDmg | Types$ Creature").unsupported.contains("svar-missing:TrigDmg"));
     const AnimateSpec granted = parse("AB$ Animate | Defined$ Self | Triggers$ TrigDmg", {{"TrigDmg", "Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | TriggerZones$ Battlefield | Execute$ TrigDraw"}, {"TrigDraw", "DB$ Draw"}});
     EXPECT_TRUE(granted.isSupported()) << granted.unsupported.join(",").toStdString();

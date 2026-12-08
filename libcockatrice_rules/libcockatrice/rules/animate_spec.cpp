@@ -1,15 +1,14 @@
 #include "animate_spec.h"
 
 #include "ability_grant.h"
-
-#include <QRegularExpression>
-#include <QSet>
-
 #include "effect_registry.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
 #include "script_support.h"
 #include "trigger_mode.h"
+
+#include <QRegularExpression>
+#include <QSet>
 
 namespace rules
 {

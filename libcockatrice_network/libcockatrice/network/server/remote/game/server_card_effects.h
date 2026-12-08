@@ -153,11 +153,11 @@ struct EndOfTurnBuff
                preventAmount == o.preventAmount && setsPT == o.setsPT && setPower == o.setPower &&
                setToughness == o.setToughness && addTypes == o.addTypes && permanent == o.permanent &&
                untilControllerId == o.untilControllerId && addTriggers == o.addTriggers &&
-               addAbilities == o.addAbilities &&
-               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
-               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
-               removeLandTypes == o.removeLandTypes && allCreatureTypes == o.allCreatureTypes &&
-               changesColors == o.changesColors && overwriteColors == o.overwriteColors && colors == o.colors;
+               addAbilities == o.addAbilities && grantProviderId == o.grantProviderId &&
+               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
+               removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
+               allCreatureTypes == o.allCreatureTypes && changesColors == o.changesColors &&
+               overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };
 
