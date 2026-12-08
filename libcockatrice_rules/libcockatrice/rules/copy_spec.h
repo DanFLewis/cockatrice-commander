@@ -3,6 +3,7 @@
 
 #include "card_script.h"
 #include "count_expr.h"
+#include "token_effect.h"
 #include "valid_selector.h"
 
 #include <QMap>
@@ -62,6 +63,8 @@ struct CopySpec
     QStringList addTypes;     ///< `AddTypes$ Artifact & Legendary`, in order
     QStringList addKeywords;  ///< `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
     bool nonLegendary = false; ///< CopyPermanent `NonLegendary$ True`: "except it isn't legendary"
+    /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
+    TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
     bool setsPower = false;
     bool setsToughness = false;
     int setPower = 0;     ///< `SetPower$`, valid when setsPower

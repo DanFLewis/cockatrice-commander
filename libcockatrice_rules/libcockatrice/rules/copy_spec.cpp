@@ -69,10 +69,9 @@ struct Parser
     bool allowed(const QString &key) const
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
-        static const QSet<QString> permanent = {"NumCopies",    "TokenTapped",  "TokenAttacking",
-                                                "PumpKeywords", "AddTypes",     "SetPower",
-                                                "SetToughness", "PumpDuration", "Populate",
-                                                "AddKeywords",  "NonLegendary"};
+        static const QSet<QString> permanent = {"NumCopies", "TokenTapped", "TokenAttacking", "PumpKeywords",
+                                                "AddTypes",  "SetPower",    "SetToughness",   "PumpDuration",
+                                                "Populate",  "AddKeywords", "NonLegendary",   "AtEOT"};
         static const QSet<QString> clone = {"Choices",  "CloneTarget", "Duration", "AddTypes",
                                             "SetPower", "SetToughness", "AddKeywords"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
@@ -221,6 +220,16 @@ struct Parser
             count(key, value);
         } else if (key == QLatin1String("Populate")) {
             boolFlag(key, value, spec.populate);
+        } else if (key == QLatin1String("AtEOT")) {
+            if (value == QLatin1String("Exile")) {
+                spec.atEot = TokenEffect::EndStep::Exile;
+            } else if (value == QLatin1String("Sacrifice") || value == QLatin1String("SacrificeCtrl")) {
+                spec.atEot = TokenEffect::EndStep::Sacrifice;
+            } else if (value == QLatin1String("Destroy")) {
+                spec.atEot = TokenEffect::EndStep::Destroy;
+            } else {
+                refuse(QStringLiteral("param:%1.AtEOT").arg(api)); // ExileCombat, Library, ...
+            }
         } else if (key == QLatin1String("NonLegendary")) {
             boolFlag(key, value, spec.nonLegendary);
         } else if (key == QLatin1String("TokenTapped")) {
