@@ -14,7 +14,7 @@ namespace rules
 
 /**
  * What one combat `S:` line restricts (Mode$ CantBlockBy, CantAttack, CantBlock, MustAttack,
- * CantAttackUnless, MinMaxBlocker, CanAttackDefender). Parser only: the server reports these as
+ * CantAttackUnless, MinMaxBlocker, CanAttackDefender, CombatDamageToughness). Parser only: the server reports these as
  * advisory combat issues in a later slice.
  *
  * Statics with a condition (IsPresent$, CheckSVar$, Condition$ ...), a defender filter the server can't
@@ -34,6 +34,7 @@ struct CombatRestriction
         BlockerCount,   ///< MinMaxBlocker: `attacker` needs minBlockers..maxBlockers blockers
         IgnoreDefender, ///< CanAttackDefender: `attacker` can attack despite defender
         MustBlock,      ///< MustBlock (COMBAT-REQS): `blocker` blocks each combat if able
+        ToughnessDamage, ///< CombatDamageToughness: `attacker` (attacking or blocking) assigns by toughness
     };
 
     enum DefenderBit
@@ -71,6 +72,7 @@ struct CombatRestriction
             Named,               ///< `named<Name>` / `!named<Name>`
             Keyword,             ///< `hasKeyword<K:V>` / `!...`, granted keywords included
             EnchantedByYourAura, ///< `EnchantedBy Aura.YouCtrl`
+            ToughnessAbovePower, ///< `powerLTtoughness`
         };
         Test test = Named;
         bool negate = false;

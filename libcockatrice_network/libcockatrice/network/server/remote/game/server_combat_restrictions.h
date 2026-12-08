@@ -37,4 +37,11 @@ bool combatIgnoresDefender(Server_Game *game,
                            const Server_Card *attacker,
                            int attackerPlayerId);
 
+/// Whether a `Mode$ CombatDamageToughness` static (printed or from an Effect) makes @p card, controlled by
+/// @p playerId, assign combat damage equal to its toughness rather than its power.
+bool combatAssignsToughness(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            const Server_Card *card,
+                            int playerId);
+
 #endif

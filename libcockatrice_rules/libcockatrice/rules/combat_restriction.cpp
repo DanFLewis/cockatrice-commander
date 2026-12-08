@@ -54,6 +54,8 @@ void extractCardTests(ScriptAbility &ability, QList<CombatRestriction::CardTest>
                 test.value = prop.mid(10);
             } else if (prop == QLatin1String("EnchantedBy Aura.YouCtrl")) {
                 test.test = Test::EnchantedByYourAura;
+            } else if (prop == QLatin1String("powerLTtoughness")) {
+                test.test = Test::ToughnessAbovePower;
             } else {
                 kept.append(raw);
                 continue;
@@ -236,11 +238,18 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.kind = IgnoreDefender;
         attackerKey = QStringLiteral("ValidCard");
         allowed.insert(QStringLiteral("ValidCard"));
+    } else if (mode == QLatin1String("CombatDamageToughness")) {
+        result.kind = ToughnessDamage;
+        attackerKey = QStringLiteral("ValidCard");
+        allowed.insert(QStringLiteral("ValidCard"));
     } else {
         return result;
     }
 
     ScriptAbility rest = ability;
+    if (result.kind == ToughnessDamage) {
+        extractCardTests(rest, result.cardTests);
+    }
     if (result.kind == CantAttack || result.kind == CantBlock) {
         extractCardTests(rest, result.cardTests);
         extractZoneGate(rest, result.zoneGate);

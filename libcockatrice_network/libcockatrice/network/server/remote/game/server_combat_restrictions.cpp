@@ -124,6 +124,11 @@ bool passesCardTests(Context &ctx,
                     }
                 }
                 break;
+            case T::ToughnessAbovePower: {
+                const rules::CardFacts facts = serverrules::factsOf(ctx.library, card, true, false);
+                holds = facts.powerKnown && facts.power < facts.toughness;
+                break;
+            }
         }
         if (holds == test.negate) {
             return false;
@@ -351,7 +356,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                     }
                     continue;
                 }
-                if (!restriction.isSupported()) {
+                // CombatDamageToughness restricts no declaration: the damage plan reads it.
+                if (!restriction.isSupported() || restriction.kind == rules::CombatRestriction::ToughnessDamage) {
                     continue;
                 }
                 if (!extraGatesHold(ctx, restriction, controller)) {
@@ -693,10 +699,15 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
     return ctx.issues;
 }
 
-bool combatIgnoresDefender(Server_Game *game,
-                           const rules::CardScriptLibrary &library,
-                           const Server_Card *attacker,
-                           int attackerPlayerId)
+namespace
+{
+
+/// Whether a static of @p kind (condition holding, `attacker` matching @p card of @p cardPlayerId) is in force.
+bool staticAppliesTo(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     rules::CombatRestriction::Kind kind,
+                     const Server_Card *card,
+                     int cardPlayerId)
 {
     if (!game->getAutomateCardEffects()) {
         return false;
@@ -704,13 +715,13 @@ bool combatIgnoresDefender(Server_Game *game,
     Context ctx{game, library, {}, 0};
     const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
     std::optional<bool> typesMutable;
-    // "can attack as though it didn't have defender" granted by an Effect.
+    // Granted by an Effect.
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
         const rules::CombatRestriction restriction = rules::CombatRestriction::parse(effect.ability);
-        if (restriction.kind == rules::CombatRestriction::IgnoreDefender && restriction.isSupported() &&
-            !restriction.condition.conditional &&
-            matches(ctx, restriction.attacker, attacker, effect.card, attackerPlayerId,
-                    effect.controller->getPlayerId(), &effect)) {
+        if (restriction.kind == kind && restriction.isSupported() && !restriction.condition.conditional &&
+            matches(ctx, restriction.attacker, card, effect.card, cardPlayerId, effect.controller->getPlayerId(),
+                    &effect) &&
+            passesCardTests(ctx, restriction, card, effect.controller->getPlayerId())) {
             return true;
         }
     }
@@ -722,7 +733,7 @@ bool combatIgnoresDefender(Server_Game *game,
             }
             for (const rules::ScriptAbility &ability : face->statics) {
                 const rules::CombatRestriction restriction = rules::CombatRestriction::parse(ability);
-                if (restriction.kind != rules::CombatRestriction::IgnoreDefender || !restriction.isSupported() ||
+                if (restriction.kind != kind || !restriction.isSupported() ||
                     !restriction.condition.unmeasurable(face->svars).isEmpty()) {
                     continue;
                 }
@@ -737,11 +748,30 @@ bool combatIgnoresDefender(Server_Game *game,
                         continue;
                     }
                 }
-                if (matches(ctx, restriction.attacker, attacker, source, attackerPlayerId, controller->getPlayerId())) {
+                if (matches(ctx, restriction.attacker, card, source, cardPlayerId, controller->getPlayerId()) &&
+                    passesCardTests(ctx, restriction, card, controller->getPlayerId())) {
                     return true;
                 }
             }
         }
     }
     return false;
+}
+
+} // namespace
+
+bool combatIgnoresDefender(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const Server_Card *attacker,
+                           int attackerPlayerId)
+{
+    return staticAppliesTo(game, library, rules::CombatRestriction::IgnoreDefender, attacker, attackerPlayerId);
+}
+
+bool combatAssignsToughness(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            const Server_Card *card,
+                            int playerId)
+{
+    return staticAppliesTo(game, library, rules::CombatRestriction::ToughnessDamage, card, playerId);
 }
