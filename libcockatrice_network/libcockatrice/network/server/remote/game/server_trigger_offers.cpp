@@ -447,6 +447,7 @@ void offerTriggers(Server_Game *game,
         context.phase = event.phase;
         context.produced = event.produced;
         context.counterType = event.counterType;
+        context.counterTotal = event.kind == rules::TriggerSpec::Event::CounterAdded ? event.eventAmount : 0;
         auto *subject = qobject_cast<Server_Card *>(event.subject.data());
         int subjectController = event.controllerId;
         rules::CardFacts subjectFacts = event.facts;
