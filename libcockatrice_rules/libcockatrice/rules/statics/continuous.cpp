@@ -1,4 +1,5 @@
 #include "../ability_grant.h"
+#include "../block_count_grant.h"
 #include "../card_script.h"
 #include "../control_static.h"
 #include "../keyword_grant.h"
@@ -20,20 +21,19 @@ namespace
 {
 
 /// Keywords a static may grant while the server can still run the card: the ones combat reads, plus the
-/// plain ones that change nothing it checks. Hexproof, Shroud, a fixed Ward, Flash, Convoke and the plain trigger keywords are shown on the card but
-/// target legality does not read granted keywords yet (KW-S2c), so the server does not enforce them.
+/// plain ones that change nothing it checks. Hexproof, Shroud, a fixed Ward, Flash, Convoke and the plain trigger
+/// keywords are shown on the card but target legality does not read granted keywords yet (KW-S2c), so the server does
+/// not enforce them.
 bool isGrantableKeyword(const QString &keyword)
 {
-    static const QSet<QString> grantable = {"Flying",       "Reach",   "Trample",       "Deathtouch", "Lifelink",
-                                            "First Strike", "Double Strike", "Vigilance", "Menace",  "Haste",
-                                            "Defender",     "Indestructible", "Hexproof", "Shroud",
-                                            "Flash",        "Convoke", "Cascade", "Exalted", "Prowess", "Melee",
-                                            // Evasion and damage keywords the combat code reads from granted keywords.
-                                            "Infect",       "Wither",  "Fear",          "Intimidate", "Skulk",
-                                            "Shadow",       "Horsemanship",
-                                            // Shown on the card; the trigger or replacement they stand for stays manual.
-                                            "Riot",         "Myriad",  "Undying",       "Persist",    "Dethrone",
-                                            "Evolve",       "Training", "Mentor",       "Battle cry"};
+    static const QSet<QString> grantable = {
+        "Flying", "Reach", "Trample", "Deathtouch", "Lifelink", "First Strike", "Double Strike", "Vigilance", "Menace",
+        "Haste", "Defender", "Indestructible", "Hexproof", "Shroud", "Flash", "Convoke", "Cascade", "Exalted",
+        "Prowess", "Melee",
+        // Evasion and damage keywords the combat code reads from granted keywords.
+        "Infect", "Wither", "Fear", "Intimidate", "Skulk", "Shadow", "Horsemanship",
+        // Shown on the card; the trigger or replacement they stand for stays manual.
+        "Riot", "Myriad", "Undying", "Persist", "Dethrone", "Evolve", "Training", "Mentor", "Battle cry"};
     return grantable.contains(keyword) || isFixedWard(keyword);
 }
 
@@ -68,6 +68,10 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             }
         }
     }
+    // CanBlockAmount$ / CanBlockAny$: the server reads these when blockers are declared.
+    const BlockCountGrant block = BlockCountGrant::parse(ability, face.svars);
+    const bool blockOk = block.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty())) &&
+                         (!grant.present || grantOk);
     // GRANTED-ABILITIES: AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ are parsed; the server runs only a
     // grant of mana abilities so far (S2, kManaGrantsRun), so every other grant keeps reporting its legacy reason.
     const AbilityGrant abilityGrant = AbilityGrant::parse(ability, face);
@@ -111,6 +115,12 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (grantOk && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedDefined") ||
                                key == QLatin1String("EffectZone"))) {
             continue; // KeywordGrant has checked these
+        } else if (blockOk && (key == QLatin1String("CanBlockAmount") || key == QLatin1String("CanBlockAny") ||
+                               key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone") ||
+                               key == QLatin1String("Condition") || key == QLatin1String("CheckSVar") ||
+                               key == QLatin1String("SVarCompare") || key == QLatin1String("IsPresent") ||
+                               key == QLatin1String("PresentCompare") || key == QLatin1String("PresentZone"))) {
+            continue; // BlockCountGrant has checked these
         } else if (abilityGrantRuns &&
                    (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
             continue; // AbilityGrant has read the affected set (continuousAffectedSelector) and the zone

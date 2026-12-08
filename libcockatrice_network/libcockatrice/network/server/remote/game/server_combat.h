@@ -37,7 +37,7 @@ struct CombatAttack
     int attackerPlayerId = -1;
     int attackerCardId = -1;
     int defenderPlayerId = -1;
-    int defenderCardId = -1; ///< a planeswalker or battle of the defender, or -1 for the player
+    int defenderCardId = -1;         ///< a planeswalker or battle of the defender, or -1 for the player
     QList<QPair<int, int>> blockers; ///< (player id, card id), in declaration order
     /// Blockers were declared for it. Stays set when they leave combat (rule 509.1h), so the attacker then
     /// deals no combat damage unless it has trample.
@@ -69,8 +69,9 @@ private:
     QList<CombatIssue> issues_;
     QList<QPair<int, int>> attackOffers_;
     QList<QPair<int, int>> blockOffers_;
-    /// KW-NINJUTSU: ability token id (on the activator's stack) -> (defender player id, defender card id) of the attacker
-    /// returned to pay for it; the card put onto the battlefield attacks the same defender. Per combat, so it clears with it.
+    /// KW-NINJUTSU: ability token id (on the activator's stack) -> (defender player id, defender card id) of the
+    /// attacker returned to pay for it; the card put onto the battlefield attacks the same defender. Per combat, so it
+    /// clears with it.
     QMap<int, QPair<int, int>> ninjutsuDefenders_;
 
 public:
@@ -184,9 +185,18 @@ public:
     }
     /// The attack the blocker blocks, or nullptr.
     const CombatAttack *findBlockedAttack(int blockerPlayerId, int blockerCardId) const;
-    /// Makes the creature a blocker of the attack, moving it from the attack it blocked before.
+    /// How many attacks the creature is blocking.
+    int blockedAttackCount(int blockerPlayerId, int blockerCardId) const;
+    /// Makes the creature a blocker of the attack, moving it from the attack it blocked before unless
+    /// @p keepOthers (a creature that can block additional creatures).
     /// Returns false when the attack doesn't exist.
-    bool setBlocker(int attackerPlayerId, int attackerCardId, int blockerPlayerId, int blockerCardId);
+    bool setBlocker(int attackerPlayerId,
+                    int attackerCardId,
+                    int blockerPlayerId,
+                    int blockerCardId,
+                    bool keepOthers = false);
+    /// Takes back the block of one attacker only. Returns whether it was blocking it.
+    bool removeBlock(int attackerPlayerId, int attackerCardId, int blockerPlayerId, int blockerCardId);
     /// Returns whether the creature was blocking.
     bool removeBlocker(int blockerPlayerId, int blockerCardId);
     void addTappedByDeclare(int playerId, int cardId)
@@ -241,8 +251,12 @@ void sendChanged(Server_Game *game, GameEventStorage &ges);
 /// A token (or other permanent) put onto the battlefield attacking (rule 508.4): joins the combat as attacking
 /// the player (and their planeswalker or battle, or -1), flagged so it never counts as a declared attacker.
 /// Returns the name of what it attacks, or an empty string when the defender is gone (nothing changes).
-QString enterAttacking(Server_Game *game, GameEventStorage &ges, Server_Player *owner, Server_Card *token,
-                       int defenderPlayerId, int defenderCardId);
+QString enterAttacking(Server_Game *game,
+                       GameEventStorage &ges,
+                       Server_Player *owner,
+                       Server_Card *token,
+                       int defenderPlayerId,
+                       int defenderCardId);
 /// A card left the battlefield, or a hand edit took it out of combat as an attacker (@p asAttackerOnly).
 void cardLeft(Server_Game *game, GameEventStorage &ges, int playerId, int cardId, bool asAttackerOnly = false);
 void playerLeft(Server_Game *game, GameEventStorage &ges, int playerId);
@@ -259,8 +273,8 @@ void discard(Server_Game *game);
 /// Combat damage (Combat S3 players, S4 creatures): one plan builder used by both the preview and the deal,
 /// the deal itself as one undo unit, and its undo. Blocked attackers divide their damage among their
 /// blockers (by default lethal damage to each in declaration order, the rest to the last or, with trample, to
-/// the player), blockers damage the attacker they block, and creatures with lethal damage die inside the
-/// same unit. Damage to planeswalkers and battles is still reported as a manual issue.
+/// the player), blockers damage the attacker they block (one blocking several divides its damage), and creatures with
+/// lethal damage die inside the same unit. Damage to planeswalkers and battles is still reported as a manual issue.
 class CombatResolver
 {
 public:
