@@ -6,6 +6,7 @@
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -48,6 +49,7 @@ public:
             return; // a flipped card stays flipped
         }
         const QString next = faceNames.at(1 - current);
+        const QString faceBefore = card->getActiveFace();
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
@@ -58,6 +60,9 @@ public:
         if (controller->setCardAttrHelper(ges, undoStep.playerId, ZoneNames::TABLE, undoStep.cardId, AttrActiveFace,
                                           next) == Response::RespOk) {
             undoSteps.append(undoStep);
+            if (!flip) {
+                controller->getGame()->noteTransformed(card, faceBefore);
+            }
         }
     }
 

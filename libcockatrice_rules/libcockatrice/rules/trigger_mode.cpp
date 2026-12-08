@@ -37,6 +37,8 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerLandPlayedTrigger(*this);
     registerCounterAddedOnceTrigger(*this);
     registerRingTemptsTrigger(*this);
+    registerTransformedTrigger(*this);
+    registerCounterAddedTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()
