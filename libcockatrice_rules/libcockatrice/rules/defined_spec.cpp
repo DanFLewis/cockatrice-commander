@@ -1,4 +1,5 @@
 #include "defined_spec.h"
+#include <algorithm>
 
 namespace rules
 {
@@ -52,6 +53,8 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         spec.kind = TriggeredTarget;
     } else if (v == QLatin1String("ChosenCard")) {
         spec.kind = ChosenCard;
+    } else if (v == QLatin1String("ExiledWith")) {
+        spec.kind = ExiledWith;
     } else if (v == QLatin1String("Imprinted")) {
         spec.kind = Imprinted;
     } else if (v.startsWith(QLatin1String("Valid "))) {
@@ -84,6 +87,11 @@ QStringList DefinedSpec::reasons(const QString &api, bool allowValid) const
                 return {QStringLiteral("defined:%1.%2").arg(api, form)};
             }
         }
+    }
+    const bool exiledWithPart = std::any_of(parts.cbegin(), parts.cend(),
+                                            [](const DefinedSpec &part) { return part.kind == ExiledWith; });
+    if (exiledWithPart || (kind == ExiledWith && api != QLatin1String("ChangeZone"))) {
+        return {QStringLiteral("defined:%1.%2").arg(api, form)}; // EXILED-WITH: only ChangeZone reads the record
     }
     if (kind == Unsupported || kind == ValidCards || kind == PlayerPart) {
         return {QStringLiteral("defined:%1.%2").arg(api, form)};

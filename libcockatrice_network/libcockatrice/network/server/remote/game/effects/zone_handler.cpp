@@ -50,6 +50,7 @@
 #include <libcockatrice/rules/zone_move_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
+#include <algorithm>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -227,6 +228,94 @@ private:
     Server_Game *game;
     Server_Card *host;
     Server_Card *card;
+};
+
+/// EXILED-WITH: whether the script of @p host has a link that reads `Defined$ ExiledWith`. Only those hosts keep a
+/// record.
+bool readsExiledWith(const rules::CardFace *face)
+{
+    if (!face) {
+        return false;
+    }
+    const auto reads = [](const rules::ScriptAbility &line) {
+        return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith");
+    };
+    return std::any_of(face->abilities.cbegin(), face->abilities.cend(), reads) ||
+           std::any_of(face->svars.cbegin(), face->svars.cend(),
+                       [&](const QString &line) { return reads(rules::ScriptAbility::parse(line)); });
+}
+
+QList<Server_Card *> cardsInExile(Server_Game *game)
+{
+    QList<Server_Card *> cards;
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        if (const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE)) {
+            cards.append(exile->getCards());
+        }
+    }
+    return cards;
+}
+
+/// EXILED-WITH: runs before a link's moves to exile, noting what is already there.
+class ExileSnapshotEffect : public PlannedEffect
+{
+public:
+    ExileSnapshotEffect(Server_Game *_game, std::shared_ptr<QList<Server_Card *>> _before)
+        : game(_game), before(std::move(_before))
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &) override
+    {
+        *before = cardsInExile(game);
+    }
+
+private:
+    Server_Game *game;
+    std::shared_ptr<QList<Server_Card *>> before;
+};
+
+/// EXILED-WITH: runs after them: every card that arrived in exile is recorded as exiled with @p host. Undo drops the
+/// records the same way as an exile link's.
+class ExiledWithRecordEffect : public PlannedEffect
+{
+public:
+    ExiledWithRecordEffect(Server_Game *_game,
+                           Server_Card *_host,
+                           Server_Player *_controller,
+                           std::shared_ptr<QList<Server_Card *>> _before)
+        : game(_game), host(_host), controller(_controller), before(std::move(_before))
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (Server_Card *card : cardsInExile(game)) {
+            if (card == host || before->contains(card)) {
+                continue;
+            }
+            EffectStatic entry;
+            entry.controllerId = controller->getPlayerId();
+            entry.sourcePlayerId = controller->getPlayerId();
+            entry.sourceCardId = host->getId();
+            entry.sourceCard = host;
+            entry.exiledWith = true;
+            entry.permanent = true;
+            entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
+            ResolveUndoStep undoStep;
+            undoStep.kind = ResolveUndoStep::Handler;
+            undoStep.handler = kFamily;
+            undoStep.playerId = controller->getPlayerId();
+            undoStep.data.insert(QStringLiteral("exileLinkId"), game->addEffectStatic(entry));
+            undoSteps.append(undoStep);
+        }
+    }
+
+private:
+    Server_Game *game;
+    Server_Card *host;
+    Server_Player *controller;
+    std::shared_ptr<QList<Server_Card *>> before;
 };
 
 /// CHANGEZONE-STATIC: after the moves, the cards that reached the battlefield get the permanent animation a
@@ -735,6 +824,25 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        // EXILED-WITH: a move to exile by an ability of a permanent whose script reads `Defined$ ExiledWith` records
+        // what arrived there.
+        Server_Card *host = nullptr;
+        if (ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility()) && ctx.library && ctx.caster &&
+            link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
+            host = ctx.spell->getOfferedTriggerSource();
+        }
+        if (!host || !readsExiledWith(serverrules::faceOf(*ctx.library, host))) {
+            return planMove(link, ctx, out);
+        }
+        const auto before = std::make_shared<QList<Server_Card *>>();
+        out.effects.append(std::make_shared<ExileSnapshotEffect>(ctx.game, before));
+        const QString reason = planMove(link, ctx, out);
+        out.effects.append(std::make_shared<ExiledWithRecordEffect>(ctx.game, host, ctx.caster, before));
+        return reason;
+    }
+
+    static QString planMove(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
         const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
         QStringList unsupported = spec.unsupported;
         unsupported.removeAll(QStringLiteral("zone-param:Optional")); // read by planChosen
@@ -818,7 +926,8 @@ public:
             return QStringLiteral("this remembers targets the server can't follow; resolve it by hand");
         }
         if (spec.gainControl && (destination != QLatin1String(ZoneNames::TABLE) || !ctx.caster ||
-                                 (spec.defined != QLatin1String("Remembered") && origin != QLatin1String(ZoneNames::GRAVE)))) {
+                                 (spec.defined != QLatin1String("Remembered") && spec.defined != QLatin1String("ExiledWith") &&
+                                  origin != QLatin1String(ZoneNames::GRAVE)))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         if (spec.transformed && (spec.defined != QLatin1String("Remembered") || ctx.targeted)) {
@@ -838,7 +947,9 @@ public:
             }
             imprintOn = source;
         }
-        if (!ctx.targeted && (spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard")) &&
+        if (!ctx.targeted &&
+            (spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard") ||
+             spec.defined == QLatin1String("ExiledWith")) &&
             (origin == QLatin1String(ZoneNames::EXILE) || origin == QLatin1String(ZoneNames::GRAVE))) {
             QList<EffectTarget> named;
             if (const QString reason =

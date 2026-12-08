@@ -330,10 +330,39 @@ QStringList staticEffectReasons(const ScriptAbility &ability, const QMap<QString
     return reasons;
 }
 
+/// EXILED-WITH: "return the exiled cards": every card the source's own abilities exiled that is still in exile
+/// (CR 607.2a) leaves exile. `GainControl$ True` is read for a move to the battlefield.
+QStringList checkChangeZoneExiledWith(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> allowed = {"Origin", "Destination", "LibraryPosition",
+                                          "Defined", "Tapped",     "GainControl"};
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
+    const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
+    static const QSet<QString> destinations = {"Graveyard", "Hand", "Library", "Battlefield"};
+    if (origin != QLatin1String("Exile")) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
+    }
+    if (!destinations.contains(destination)) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
+    }
+    for (const char *key : {"Tapped", "GainControl"}) {
+        const QString name = QLatin1String(key);
+        if (ability.has(name) && (ability.param(name).trimmed() != QLatin1String("True") ||
+                                  destination != QLatin1String("Battlefield"))) {
+            reasons.append(QStringLiteral("param:ChangeZone.") + name);
+        }
+    }
+    return reasons;
+}
+
 /// DEFINED-S1: the move names its card with `Defined$` (Self, Targeted, Enchanted, Equipped; defined_spec.h) instead of
 /// an arrow of its own. The card moves out of the battlefield or a graveyard, as for a targeted move.
 QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
+    if (ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith")) {
+        return checkChangeZoneExiledWith(ability, playerChosen);
+    }
     static const QSet<QString> allowed = {"Origin",           "Destination",        "LibraryPosition", "Defined",
                                           "Tapped",           "RememberChanged",    "Imprint",         "Attacking",
                                           "WithCountersType", "WithCountersAmount", "Shuffle",         "StaticEffect"};

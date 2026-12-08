@@ -59,6 +59,10 @@ struct EffectStatic
     /// found on a battlefield), remembered[0] the exiled card. Returned by exilelinks::returnOrphaned once the host has
     /// left every battlefield, and dropped when the exiled card leaves exile by any other means.
     bool exileLink = false;
+    /// EXILED-WITH: a record that sourceCard's ability exiled remembered[0] (`Defined$ ExiledWith`). sourceCardId is the
+    /// host's id then, which tells a host that left and came back (a new object) from the one that exiled the card. Kept
+    /// while the card stays in exile.
+    bool exiledWith = false;
 
     bool operator==(const EffectStatic &o) const
     {

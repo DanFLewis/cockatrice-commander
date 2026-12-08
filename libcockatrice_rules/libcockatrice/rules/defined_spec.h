@@ -59,7 +59,9 @@ struct DefinedSpec
         TriggeredAttacker,
         /// TRIGGERED-TARGET-2: TriggeredTarget / TriggeredTargetLKICopy: the permanent a DamageDone trigger's damage
         /// went to
-        TriggeredTarget
+        TriggeredTarget,
+        /// EXILED-WITH: the cards the source's own abilities exiled that are still in exile (ChangeZone only)
+        ExiledWith
     };
 
     Kind kind = Unsupported;
