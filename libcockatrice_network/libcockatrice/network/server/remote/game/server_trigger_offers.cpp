@@ -485,6 +485,7 @@ void offerTriggers(Server_Game *game,
             // The source's facts were captured when it dealt the damage.
             context.damageToPlayer = event.damageToPlayer;
             context.damageCombat = event.combatDamage;
+            context.damageAmount = event.eventAmount;
         }
         const int count = rule->watchesLeavers ? watchers.size() : tableWatchers;
         for (int w = 0; w < count; ++w) {

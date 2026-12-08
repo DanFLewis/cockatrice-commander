@@ -455,6 +455,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
     auto playerSupported = [&](const QString &who) {
         return definedPlayerSupported(who, triggerScope) ||
                (who == QLatin1String("TargetedController") && targetAvailable) ||
+               // DealDamage also takes the damaged permanent (deal_damage_arm.cpp), not only a damaged player.
+               (who == QLatin1String("TriggeredTarget") && ability.api == QLatin1String("DealDamage") &&
+                triggerScope.hasTriggeredTargetCard) ||
                (who == QLatin1String("Targeted") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
                 (ability.api == QLatin1String("LoseLife") || ability.api == QLatin1String("GainLife") ||
                  ability.api == QLatin1String("DealDamage")));

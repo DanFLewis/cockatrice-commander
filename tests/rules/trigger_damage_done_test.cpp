@@ -131,17 +131,19 @@ TEST(TriggerDamageDone, ShapesTheServerCannotJudgeNameTheirReason)
     // ATTACHED-BY-VALID: EquippedBy is judged now.
     EXPECT_TRUE(specOf("Mode$ DamageDone | ValidSource$ Creature.EquippedBy | ValidTarget$ Player | Execute$ X")
                     .unsupported.isEmpty());
-    EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Player | Execute$ X")
-                  .unsupported,
-              (QStringList{"trigger-valid:Card.YouCtrl,Emblem.YouCtrl"}));
+    // Emblems are not modelled: the alternative matches nothing and the card one still reads.
+    EXPECT_TRUE(specOf("Mode$ DamageDone | ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Player | Execute$ X")
+                    .unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player.TriggeredDefendingPlayer | "
                      "Execute$ X")
                   .unsupported,
               (QStringList{"trigger-valid:Player.TriggeredDefendingPlayer"}));
-    EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | DamageAmount$ GE3 | "
-                     "Execute$ X")
-                  .unsupported,
-              (QStringList{"trigger-param:DamageDone.DamageAmount"}));
+    const auto atLeast = specOf("Mode$ DamageDone | ValidSource$ Card.Self | DamageAmount$ GE3 | Execute$ X");
+    EXPECT_TRUE(atLeast.unsupported.isEmpty());
+    EXPECT_FALSE(atLeast.damageDone.amountMatches(2));
+    EXPECT_TRUE(atLeast.damageDone.amountMatches(3));
+    EXPECT_EQ(specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | DamageAmount$ GE3 | Execute$ X").unsupported,
+              (QStringList{"trigger-param:DamageDealtOnce.DamageAmount"}));
     // IsPresent$ alone is the shared intervening-if gate since TRIG-COND (#282). A gate it cannot judge (PresentZone$ Hand)
     // keeps the trigger manual and names each gate parameter.
     EXPECT_TRUE(specOf("Mode$ DamageDoneOnce | ValidTarget$ Player | IsPresent$ Creature | Execute$ X").unsupported.isEmpty());

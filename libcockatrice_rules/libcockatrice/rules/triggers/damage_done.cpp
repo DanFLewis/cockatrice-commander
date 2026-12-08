@@ -21,6 +21,21 @@ bool DamageParty::acceptsPlayer(bool controlledByYou) const
     return anyPlayer || (you && controlledByYou) || (opponent && !controlledByYou);
 }
 
+bool DamageDoneSpec::amountMatches(int amount) const
+{
+    const QString &op = amountCompare;
+    if (op.isEmpty()) {
+        return true;
+    }
+    if (op == QLatin1String("EQ") || op == QLatin1String("NE")) {
+        return (amount == amountOperand) == (op == QLatin1String("EQ"));
+    }
+    if (op == QLatin1String("GE") || op == QLatin1String("LT")) {
+        return (amount >= amountOperand) == (op == QLatin1String("GE"));
+    }
+    return (amount > amountOperand) == (op == QLatin1String("GT"));
+}
+
 namespace
 {
 
@@ -45,6 +60,8 @@ bool parseParty(const QString &text, DamageParty &out)
         } else if (term.startsWith(QLatin1String("Player")) || term.startsWith(QLatin1String("You.")) ||
                    term.startsWith(QLatin1String("Opponent."))) {
             ok = false; // a player with a property (EnchantedBy, TriggeredDefendingPlayer, ...)
+        } else if (term == QLatin1String("Emblem") || term.startsWith(QLatin1String("Emblem."))) {
+            continue; // emblems are not modelled, so this alternative matches nothing
         } else if (!term.isEmpty()) {
             cardTerms.append(term);
         }
@@ -54,9 +71,7 @@ bool parseParty(const QString &text, DamageParty &out)
         const QString joined = cardTerms.join(QLatin1Char(','));
         out.selfOnly = joined == QLatin1String("Card.Self");
         out.card = ValidSelector::parse(joined);
-        // Emblems are not cards on the battlefield.
-        static const QRegularExpression unjudged(QStringLiteral("Emblem"));
-        if (!out.card.isSupported() || unjudged.match(joined).hasMatch()) {
+        if (!out.card.isSupported()) {
             ok = false;
         }
     }
@@ -73,7 +88,7 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
     const QString prefix = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.');
 
     static const QSet<QString> known = {"Execute",     "OptionalDecider", "TriggerZones",
-                                        "ValidSource", "ValidTarget",     "CombatDamage", "PlayerTurn", "OpponentTurn"};
+                                        "ValidSource", "ValidTarget",     "CombatDamage", "PlayerTurn", "OpponentTurn", "DamageAmount"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("Mode") ||
@@ -92,6 +107,17 @@ DamageDoneSpec DamageDoneSpec::parse(const ScriptAbility &trigger)
         spec.unsupported.append(QStringLiteral("trigger-valid:") + target);
     }
 
+    if (trigger.has(QStringLiteral("DamageAmount"))) {
+        static const QRegularExpression compare(QStringLiteral("^(EQ|NE|GE|GT|LE|LT)(\\d+)$"));
+        const auto match = compare.match(trigger.param(QStringLiteral("DamageAmount")).trimmed());
+        // The Once forms judge a batch's total, which is not known when each hit is matched: they stay manual.
+        if (match.hasMatch() && !spec.once && !spec.dealtOnce) {
+            spec.amountCompare = match.captured(1);
+            spec.amountOperand = match.captured(2).toInt();
+        } else {
+            spec.unsupported.append(prefix + QStringLiteral("DamageAmount"));
+        }
+    }
     if (trigger.has(QStringLiteral("CombatDamage"))) {
         const QString combat = trigger.param(QStringLiteral("CombatDamage")).trimmed();
         if (combat == QLatin1String("True")) {
@@ -141,6 +167,9 @@ bool damageMatches(const TriggerSpec &spec, const TriggerContext &context)
     }
     if ((d.combat == DamageDoneSpec::Combat::Only && !context.damageCombat) ||
         (d.combat == DamageDoneSpec::Combat::NonCombat && context.damageCombat)) {
+        return false;
+    }
+    if (!d.amountMatches(context.damageAmount)) {
         return false;
     }
     if (!d.source.any && (!d.source.cards || d.source.card.matches(context.facts) != Match::Yes)) {
