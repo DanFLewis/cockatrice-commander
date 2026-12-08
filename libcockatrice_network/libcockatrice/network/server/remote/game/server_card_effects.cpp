@@ -3480,6 +3480,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (!hurtPlayers.isEmpty()) {
                     reason = damagePlayers(hurtPlayers);
                 }
+            } else if (Target hit; resolvearms::triggeredTargetPermanent(armContext, defined, hit)) {
+                if (hit.card) {
+                    reason = damageCard(hit.card, hit.controller, amount);
+                }
             } else {
                 reason = damagePlayers(definedPlayers(defined));
             }

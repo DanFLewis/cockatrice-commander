@@ -70,6 +70,7 @@ set(MOVECARD_STANDARD_TESTS
   cumulative_upkeep_test
   cycling_test
   damage_amount_test
+  damage_amount_trigger_test
   damage_dealt_once_test
   damage_done_offers_test
   damage_exile_test
