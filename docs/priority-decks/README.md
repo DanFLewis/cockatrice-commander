@@ -25,11 +25,12 @@ One deck per file, `docs/priority-decks/<slug>.txt`:
   submitted again; the audit counts that deck N times. Unknown or repeated headers are ignored.
 - `# tier: seed` marks the maintainer's own decks (all 53 files that were here first). A file without it is a
   submission, the default. The sync script and the converter never write it (the converter only with `--seed`).
-  The audit ranks lexicographically: the votes-weighted count from submitted decks first, seed decks only break
-  ties, so any blocker found in a submitted deck outranks every blocker found only in seed decks. Reports show the
-  submitted and seed counts in separate columns. A seed file counts 1 as seed weight; its `# votes: N` above 1
-  (people who submitted the same deck, bumped by the sync script) count N-1 as submitted weight. A submission
-  that is a duplicate of a seed deck in another file counts as submitted.
+  The audit ranks lexicographically: `(submitted commanders, submitted decks, seed commanders, seed decks)`, so
+  blockers on players' commanders always rank ahead of 99-card blockers within each tier, and any blocker found in a
+  submitted deck outranks every blocker found only in seed decks. Reports include a dedicated `## b. Blocked commanders`
+  section and show commander and total counts for submitted and seed decks in separate columns. A seed file counts 1
+  as seed weight; its `# votes: N` above 1 (people who submitted the same deck, bumped by the sync script) count N-1
+  as submitted weight. A submission that is a duplicate of a seed deck in another file counts as submitted.
 - Then `N Card Name` lines (`1x` also parses). Include the commander(s). Split and double-faced cards use `Front // Back`.
   Basic lands are skipped by the audit.
 
