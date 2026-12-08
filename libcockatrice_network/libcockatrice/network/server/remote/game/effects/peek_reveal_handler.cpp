@@ -1,8 +1,8 @@
 // PeekAndReveal: the resolve side. The support side is libcockatrice/rules/effects/peek_reveal.cpp.
-// The caster looks at the top N cards of each library Defined$ names (default their own) through the prompt protocol (the card names go only to the
-// responder, as for Scry and Dig) and/or reveals them to everyone in a notice; either way the cards stay where they
-// are. With RevealValid$ only the matching cards are revealed, and RevealOptional$ asks the caster first. The cards
-// can be remembered for the links after it. Planning reads the library and changes nothing.
+// The caster looks at the top N cards of each library Defined$ names (default their own) through the prompt protocol
+// (the card names go only to the responder, as for Scry and Dig) and/or reveals them to everyone in a notice; either
+// way the cards stay where they are. With RevealValid$ only the matching cards are revealed, and RevealOptional$ asks
+// the caster first. The cards can be remembered for the links after it. Planning reads the library and changes nothing.
 
 #include "../effect_handler.h"
 #include "../server_card.h"
@@ -133,8 +133,7 @@ public:
                 spec.max = 0;
                 spec.text = QStringLiteral("Look at the top %1 card(s) of %2 library. Nothing is moved.")
                                 .arg(n)
-                                .arg(own ? QStringLiteral("your")
-                                         : QStringLiteral("%1's").arg(p->getPlayerName()));
+                                .arg(own ? QStringLiteral("your") : QStringLiteral("%1's").arg(p->getPlayerName()));
                 for (int i = 0; i < looked.size(); ++i) {
                     PromptOption o;
                     o.key = QStringLiteral("c%1").arg(looked[i]->getId());

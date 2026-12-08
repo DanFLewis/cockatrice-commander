@@ -33,7 +33,8 @@ QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen)
     // Which players Defined$ may name (and in which trigger) is checkLinkParams' business. The "may reveal" question
     // is only asked of the caster about their own library.
     const QString who = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-    if (who != QLatin1String("You") && ability.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True")) {
+    if (who != QLatin1String("You") &&
+        ability.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True")) {
         reasons.append(QStringLiteral("param:PeekAndReveal.Defined"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
