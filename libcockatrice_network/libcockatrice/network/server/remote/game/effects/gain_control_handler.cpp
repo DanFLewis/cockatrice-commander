@@ -449,12 +449,22 @@ public:
                 (ctx.isLeaving && ctx.isLeaving(source))) {
                 return {};
             }
+            // CR 611.2b: a duration whose condition is already unmet when the effect would begin makes it do
+            // nothing. "For as long as you control" needs the ability's controller to control the source now, and
+            // "remains tapped" needs the source tapped now.
+            if (spec.loseControlCondition &&
+                (!ctx.caster || !source->getZone()->getPlayer() || source->getZone()->getPlayer() != ctx.caster)) {
+                return {};
+            }
+            if (spec.untapCondition && !source->getTapped()) {
+                return {};
+            }
         }
         QList<EffectTarget> subjects;
         if (spec.validTgts.isEmpty()) {
             // TARGETS-NONE-2: Defined$ Self / Targeted / Enchanted / Equipped / Remembered.
             if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
-                                                                      ZoneNames::TABLE, subjects);
+                                                                     ZoneNames::TABLE, subjects);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -490,9 +500,11 @@ public:
             if (whileSource) {
                 GainControlEffect::WhileSource duration;
                 duration.source = source;
-                duration.controllerId = source->getZone()->getPlayer()->getPlayerId();
+                // "You" is the ability's controller (CR 611.2b checked above that it controls the source now).
+                duration.controllerId =
+                    ctx.caster ? ctx.caster->getPlayerId() : source->getZone()->getPlayer()->getPlayerId();
                 duration.endOnControlChange = spec.loseControlCondition;
-                duration.endOnUntap = spec.untapCondition && source->getTapped();
+                duration.endOnUntap = spec.untapCondition;
                 effect->setWhileSource(duration);
             }
             planned.append(effect);
@@ -603,16 +615,18 @@ void effecthandlers::returnGainedControl(Server_Game &game)
 
 void effecthandlers::endGainedControlWhileSource(Server_Game &game, GameEventStorage &ges)
 {
-    static bool running = false; // giving a card back must not re-enter through the statics recompute
+    // Giving a card back must not re-enter through the statics recompute. The guard is per game: games on other
+    // server threads run their own checks.
+    static const char *const kRunningProperty = "gainControlWhileSourceRunning";
     const QList<ReturnEntry> all = loadReturns(&game);
     bool any = false;
     for (const ReturnEntry &entry : all) {
         any = any || !entry.untilEndOfTurn;
     }
-    if (!any || running) {
+    if (!any || game.property(kRunningProperty).toBool()) {
         return;
     }
-    running = true;
+    game.setProperty(kRunningProperty, true);
     QList<ReturnEntry> kept;
     for (const ReturnEntry &entry : all) {
         if (entry.untilEndOfTurn) {
@@ -656,5 +670,5 @@ void effecthandlers::endGainedControlWhileSource(Server_Game &game, GameEventSto
         }
     }
     saveReturns(&game, kept);
-    running = false;
+    game.setProperty(kRunningProperty, QVariant());
 }

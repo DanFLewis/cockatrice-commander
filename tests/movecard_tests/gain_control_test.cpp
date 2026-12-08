@@ -319,7 +319,6 @@ protected:
     }
 };
 
-
 TEST_F(GainControlTest, SupportCheck)
 {
     using rules::checkAbilityLink;
@@ -341,8 +340,10 @@ TEST_F(GainControlTest, SupportCheck)
                              "DB$ GainControl | Defined$ Self | NewController$ TriggeredPlayer"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(line)).isEmpty()) << line;
     }
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent | Defined$ Self")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent | Defined$ Self")).isEmpty());
     // TARGETS-NONE-2: the card comes from Defined$ when the link has no ValidTgts.
     for (const char *form : {"Self", "Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ GainControl | Defined$ %1").arg(form))),
@@ -351,7 +352,9 @@ TEST_F(GainControlTest, SupportCheck)
     }
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ TriggeredCard")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent"))
+            .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | Bogus$ 1")).isEmpty());
     EXPECT_EQ(checkAbilityLink(
                   ScriptAbility::parse("SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2")),
@@ -640,6 +643,64 @@ TEST_F(GainControlDurationTest, AnUntapConditionEndsTheEffectWhenTheSourceUntaps
     setTappedByCommand(players[0], oldman, false);
     EXPECT_EQ(tableSize(players[0]), 1);
     ASSERT_EQ(tableSize(players[1]), 1);
+}
+
+TEST_F(GainControlDurationTest, AnUntapConditionAlreadyUnmetAtResolutionDoesNothing)
+{
+    // CR 611.2b: "for as long as ... remains tapped" with the source untapped when the effect would begin.
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *oldman = put(players[0], "Test Old Man", ZoneNames::TABLE);
+    ASSERT_FALSE(oldman->getTapped());
+    ASSERT_EQ(activateAt(players[0], oldman, bear), Response::RespOk);
+    EXPECT_EQ(tableSize(players[0]), 1);
+    ASSERT_EQ(tableSize(players[1]), 1);
+    // Nothing lingers: tapping and untapping the source later moves nothing.
+    setTappedByCommand(players[0], oldman, true);
+    setTappedByCommand(players[0], oldman, false);
+    EXPECT_EQ(tableSize(players[0]), 1);
+    EXPECT_EQ(tableSize(players[1]), 1);
+}
+
+TEST_F(GainControlDurationTest, ASourceThatChangedHandsBeforeResolutionDoesNothing)
+{
+    // CR 611.2b: "for as long as you control" when the ability's controller no longer controls the source.
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aladdin = put(players[0], "Test Aladdin", ZoneNames::TABLE);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(aladdin->getId());
+    cmd.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    Server_Card *token = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    (void)arrow(players[0], token, bear);
+    // In response another player takes Aladdin for good.
+    ASSERT_EQ(castAt(players[2], "Test Steal", aladdin), Response::RespOk);
+    ASSERT_EQ(tableSize(players[2]), 1);
+    ASSERT_EQ(resolve(players[0], token), Response::RespOk);
+    EXPECT_EQ(tableSize(players[1]), 1);
+    EXPECT_EQ(tableSize(players[0]), 0);
+    // Nothing lingers: Aladdin leaving later moves nothing.
+    moveByCommand(players[2], aladdin, ZoneNames::GRAVE);
+    EXPECT_EQ(tableSize(players[1]), 1);
+}
+
+TEST_F(GainControlDurationTest, TheReentryGuardBelongsToOneGame)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aladdin = put(players[0], "Test Aladdin", ZoneNames::TABLE);
+    ASSERT_EQ(activateAt(players[0], aladdin, bear), Response::RespOk);
+    // Another game that is mid-check does not stop this game's check.
+    GameConfig config{.creatorInfo = users[0], .gameId = 2, .maxPlayers = 2, .automateCardEffects = true};
+    Server_Game other(config, &room);
+    other.setProperty("gainControlWhileSourceRunning", true);
+    moveByCommand(players[0], aladdin, ZoneNames::GRAVE);
+    ASSERT_EQ(tableSize(players[1]), 1);
+    // This game's own guard is cleared once its check is done.
+    EXPECT_FALSE(game->property("gainControlWhileSourceRunning").toBool());
 }
 
 TEST_F(GainControlDurationTest, ALaterPermanentStealWinsAndItsUndoBringsTheEffectBack)
