@@ -28,8 +28,9 @@ QString serverCounterType(const QString &forge)
 void parseCounterAdded(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::CounterAdded;
-    eventparams::checkParams(trigger, spec, QStringLiteral("CounterAdded"),
-                             {"ValidCard", "CounterType", "CounterAmount", "Execute", "TriggerZones", "OptionalDecider"});
+    eventparams::checkParams(
+        trigger, spec, QStringLiteral("CounterAdded"),
+        {"ValidCard", "CounterType", "CounterAmount", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard =

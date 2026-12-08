@@ -20,8 +20,8 @@ void parseTransformed(const ScriptAbility &trigger, TriggerSpec &spec)
                              {"ValidCard", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
-                                               QStringLiteral("ValidCard"));
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
 }
 
 bool transformedMatches(const TriggerSpec &spec, const TriggerContext &context)

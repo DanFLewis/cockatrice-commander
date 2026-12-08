@@ -5,8 +5,8 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
-#include "../server_game.h"
 #include "../server_cardzone.h"
+#include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 

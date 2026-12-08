@@ -63,8 +63,8 @@ struct TriggerSpec
                           ///< (triggers/ring_tempts.cpp)
         RingTemptsPlayer, ///< the Ring tempted a player, whether or not they chose a Ring-bearer (no ValidCard$;
                           ///< triggers/ring_tempts.cpp)
-        Transformed,      ///< a double-faced permanent on a battlefield turned to its other face (triggers/transformed.cpp)
-        CounterAdded,     ///< one counter was put on a permanent, noted once per counter (triggers/counter_added.cpp)
+        Transformed,  ///< a double-faced permanent on a battlefield turned to its other face (triggers/transformed.cpp)
+        CounterAdded, ///< one counter was put on a permanent, noted once per counter (triggers/counter_added.cpp)
     };
     enum class PlayerFilter
     {

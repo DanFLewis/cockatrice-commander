@@ -163,16 +163,15 @@ const char *kRealScripts[][2] = {
 };
 
 #define NEED_SCRIPTS()                                                                                                 \
-    if (realScript("b/blightreaper_thallid_blightsower_thallid.txt").isEmpty()) {                                                            \
+    if (realScript("b/blightreaper_thallid_blightsower_thallid.txt").isEmpty()) {                                      \
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
     }
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Wolf", "Test Wolf Watcher", "Test Lobby", "Test Grower", "Test Planner", "Test Sourced", "Test Bear",
-          "Blightreaper Thallid"}) {
+    for (const char *name : {"Test Wolf", "Test Wolf Watcher", "Test Lobby", "Test Grower", "Test Planner",
+                             "Test Sourced", "Test Bear", "Blightreaper Thallid"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {

@@ -18,40 +18,23 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 #include "server_game.h"
-#include "server_gap_recorder.h"
-#include "server_etb_counters.h"
-#include <libcockatrice/rules/effects/effect_static.h>
-
-#include <algorithm>
-#include <optional>
-
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/animate_spec.h>
-#include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/hand_size_static.h>
-#include <libcockatrice/rules/untap_other_static.h>
-#include <libcockatrice/utility/zone_names.h>
 
 #include "../server.h"
 #include "../server_database_interface.h"
 #include "../server_protocolhandler.h"
 #include "../server_room.h"
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
 #include "game/server_deck_validation_strategy.h"
 #include "game/server_game_lifecycle_strategy.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
-#include "game/server_keyword_statics.h"
-#include "game/server_rules_support.h"
-#include "game/effect_support.h"
 #include "game/server_rules_capabilities.h"
+#include "game/server_rules_support.h"
 #include "game/server_trigger_offers.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
@@ -70,14 +53,15 @@
 #include "server_abstractuserinterface.h"
 #include "server_arrow.h"
 #include "server_card.h"
-#include "server_phasing.h"
-#include "server_cardzone.h"
 #include "server_card_effects.h"
+#include "server_cardzone.h"
+#include "server_etb_counters.h"
+#include "server_gap_recorder.h"
 #include "server_mutators.h"
+#include "server_phasing.h"
 #include "server_player.h"
-#include "server_saga.h"
-#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include "server_response_containers.h"
+#include "server_saga.h"
 #include "server_spectator.h"
 
 #include <QDebug>
@@ -89,37 +73,48 @@
 #include <QSharedPointer>
 #include <QStringList>
 #include <QTimer>
+#include <algorithm>
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/message.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/context_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/context_ping_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_host_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_stack_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_join.pb.h>
 #include <libcockatrice/protocol/pb/event_kicked.pb.h>
 #include <libcockatrice/protocol/pb/event_leave.pb.h>
 #include <libcockatrice/protocol/pb/event_player_order_changed.pb.h>
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_replay_added.pb.h>
+#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/event_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/event_set_active_player.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/event_stack_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_replay.pb.h>
-#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/animate_spec.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/hand_size_static.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_state_spec.h>
+#include <libcockatrice/rules/untap_other_static.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 #include <qlogging.h>
 #include <qnamespace.h>
 #include <string>
@@ -1704,9 +1699,9 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::Taps || event.kind == rules::TriggerSpec::Event::Untaps ||
             event.kind == rules::TriggerSpec::Event::BecomeMonstrous ||
             event.kind == rules::TriggerSpec::Event::CounterAddedOnce || // counters an effect or an ability put on
-            event.kind == rules::TriggerSpec::Event::CounterAdded || event.kind == rules::TriggerSpec::Event::Transformed ||
-            event.kind == rules::TriggerSpec::Event::Scry || event.kind == rules::TriggerSpec::Event::Surveil ||
-            event.kind == rules::TriggerSpec::Event::RingTempts ||
+            event.kind == rules::TriggerSpec::Event::CounterAdded ||
+            event.kind == rules::TriggerSpec::Event::Transformed || event.kind == rules::TriggerSpec::Event::Scry ||
+            event.kind == rules::TriggerSpec::Event::Surveil || event.kind == rules::TriggerSpec::Event::RingTempts ||
             event.kind == rules::TriggerSpec::Event::RingTemptsPlayer ||
             // TOKEN-ETB: a token an effect created entered the battlefield; a card an effect moved there does not
             // offer enters triggers yet.
