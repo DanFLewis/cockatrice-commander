@@ -91,7 +91,8 @@ public:
             if (monstrosity) {
                 subject.card->setMonstrous(true);
                 if (!subject.card->getFaceDown() && !subject.card->isOfferedTrigger()) {
-                    subject.controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::BecomeMonstrous, subject.card);
+                    subject.controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::BecomeMonstrous,
+                                                                 subject.card);
                 }
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::Handler;
@@ -118,8 +119,8 @@ private:
 
 /// PLAYER-COUNTERS: counters of a player kind (energy, experience, poison, ticket; rules::playerCounterName) on each
 /// player Defined$ names. A player's counter is found by name; the first time one is needed it is created at 0 (so a
-/// reconnect sends it with the rest of the player's counters). Each change is the resolver's own Counter undo step, which
-/// lowers the counter by what was added; the counter itself stays.
+/// reconnect sends it with the rest of the player's counters). Each change is the resolver's own Counter undo step,
+/// which lowers the counter by what was added; the counter itself stays.
 class PlayerCounterEffect : public PlannedEffect
 {
 public:
@@ -221,7 +222,8 @@ public:
     QString planPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
         int count = 0;
-        if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) || count <= 0) {
+        if (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) ||
+            count <= 0) {
             return QStringLiteral("this effect has no counter amount the server can read");
         }
         if (!ctx.definedPlayers) {
@@ -232,8 +234,8 @@ public:
             return {}; // nobody to put them on
         }
         if (ctx.library) {
-            if (const Server_Card *replacer =
-                    effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
                 return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
             }
         }
@@ -353,8 +355,8 @@ public:
 
     /// PUTCOUNTER-EACH: the kinds and numbers of counters on the EachFromSource$ card. A card that has left is read
     /// from what the trigger's event saw (CR 608.2h).
-    static QString sourceCounters(const rules::ScriptAbility &link, const EffectPlanContext &ctx,
-                                  QMap<QString, int> &kinds)
+    static QString
+    sourceCounters(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QMap<QString, int> &kinds)
     {
         const bool self = link.param(QStringLiteral("EachFromSource")).trimmed() == QLatin1String("Self");
         const Server_Card *source = self ? ctx.sourcePermanent : ctx.triggeredCard;
@@ -431,11 +433,13 @@ public:
             for (Server_Player *p : ctx.players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                    const rules::Match m = selector.matches(serverrules::factsOf(
-                        *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                    const rules::Match m = selector.matches(
+                        serverrules::factsOf(*ctx.library, permanent, p == ctx.caster,
+                                             ctx.sourcePermanent && permanent == ctx.sourcePermanent,
+                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
                     if (m == rules::Match::Unknown) {
-                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(permanent), valid);
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
+                            .arg(nameOf(permanent), valid);
                     }
                     if (m != rules::Match::Yes || (ctx.isLeaving && ctx.isLeaving(permanent))) {
                         continue;
@@ -472,16 +476,17 @@ public:
                     return QStringLiteral("this spell targets a player, not a card");
                 }
                 if (ctx.isLeaving && ctx.isLeaving(each.card)) {
-                    return QStringLiteral("%1 is leaving the battlefield; put the counters on by hand").arg(nameOf(each.card));
+                    return QStringLiteral("%1 is leaving the battlefield; put the counters on by hand")
+                        .arg(nameOf(each.card));
                 }
                 subjects.append({each.card, each.controller});
             }
         } else {
-            const QString defined = link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined"))
-                                                                          : QStringLiteral("Self");
+            const QString defined =
+                link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self");
             QList<EffectTarget> named;
-            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
-                                                                     ZoneNames::TABLE, named);
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, named);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -548,19 +553,18 @@ public:
             }
         }
         if (ctx.library) {
-            if (const Server_Card *replacer =
-                    effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+            if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                    *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
                 return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
             }
         }
         for (auto it = placed.cbegin(); it != placed.cend(); ++it) {
             for (Subject &subject : subjects) {
                 // COUNTER-REPLACE: "that many plus one", doubling and the like, per permanent that gets the counters.
-                subject.count = ctx.library
-                                    ? effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject.card,
-                                                                          subject.controller, it.key(), it.value(),
-                                                                          ctx.caster)
-                                    : it.value();
+                subject.count = ctx.library ? effectsupport::replacedCounterCount(*ctx.library, ctx.players,
+                                                                                  subject.card, subject.controller,
+                                                                                  it.key(), it.value(), ctx.caster)
+                                            : it.value();
             }
             out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, it.key(), adapt, monstrosity));
         }

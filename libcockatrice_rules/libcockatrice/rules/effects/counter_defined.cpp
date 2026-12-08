@@ -32,8 +32,8 @@ bool isListOfKinds(const ScriptAbility &ability)
 
 QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"CounterType", "CounterNum", "Defined",     "ValidTgts", "TargetMin",
-                                          "TargetMax",   "Adapt",      "Monstrosity", "Choices",   "Bolster",
+    static const QSet<QString> allowed = {"CounterType",  "CounterNum",     "Defined",     "ValidTgts", "TargetMin",
+                                          "TargetMax",    "Adapt",          "Monstrosity", "Choices",   "Bolster",
                                           "CounterTypes", "EachFromSource", "ChoiceTitle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
