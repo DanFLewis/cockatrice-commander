@@ -14,19 +14,20 @@ namespace rules
 {
 
 /**
- * RAMP-SEARCH: the `ConditionDefined$` / `ConditionPresent$` / `ConditionCompare$` gate on one chain link ("if you control
- * four or more lands, untap that land"; "put it onto the battlefield if it's a land card"). Only the two readable forms are
- * supported: `ConditionDefined$ Remembered` counts the remembered cards matching the selector; no `ConditionDefined$`
- * counts the permanents on the battlefield matching it (`YouCtrl` and the like are relative to the effect's controller).
- * `ConditionCompare$` is a literal such as `GE4`; the default is `GE1`. Anything else leaves reasons non-empty.
+ * RAMP-SEARCH: the `ConditionDefined$` / `ConditionPresent$` / `ConditionCompare$` gate on one chain link ("if you
+ * control four or more lands, untap that land"; "put it onto the battlefield if it's a land card"). Only the two
+ * readable forms are supported: `ConditionDefined$ Remembered` counts the remembered cards matching the selector; no
+ * `ConditionDefined$` counts the permanents on the battlefield matching it (`YouCtrl` and the like are relative to the
+ * effect's controller). `ConditionCompare$` is a literal such as `GE4`; the default is `GE1`. Anything else leaves
+ * reasons non-empty.
  */
 struct LinkCondition
 {
-    bool present = false;       ///< the link carries a ConditionPresent$
-    bool onRemembered = false;  ///< ConditionDefined$ Remembered: count the remembered cards, not the battlefield
+    bool present = false;      ///< the link carries a ConditionPresent$
+    bool onRemembered = false; ///< ConditionDefined$ Remembered: count the remembered cards, not the battlefield
     ValidSelector selector;
     ConditionCompare compare;
-    QStringList reasons;        ///< why it can't be evaluated (`param:<api>.ConditionPresent` ...)
+    QStringList reasons; ///< why it can't be evaluated (`param:<api>.ConditionPresent` ...)
 
     [[nodiscard]] bool isSupported() const
     {
@@ -86,16 +87,16 @@ struct LinkCondition
  * the compare (Forge's default GE1). The objects are the cards `ConditionDefined$` names (Self, Targeted,
  * ParentTarget, Enchanted, Equipped, Remembered, TriggeredCard, ChosenCard, Imprinted), or, without it, the permanents
  * on the battlefield (`YouCtrl` and the like relative to the effect's controller). The compare's operand may be an
- * SVar (`GEX`); the caller checks that it can be counted.
+ * SVar (`GEX`), and so may the selector's (`Card.cmcLEX`: SVar X); the caller checks that they can be counted.
  *
  * The resolver measures the gate when it plans the link and drops the keys from the link the effect sees (without()).
  * A few effects read the same keys themselves with their own meaning (readsItself()); the gate leaves them alone.
  */
 struct LinkGate
 {
-    bool present = false;     ///< the link carries a gate the generic reader owns
+    bool present = false;      ///< the link carries a gate the generic reader owns
     bool onBattlefield = true; ///< no ConditionDefined$: count the battlefield
-    DefinedSpec defined;      ///< ConditionDefined$, when onBattlefield is false
+    DefinedSpec defined;       ///< ConditionDefined$, when onBattlefield is false
     bool parentTarget = false; ///< ConditionDefined$ ParentTarget: the parent link's one card target
     ValidSelector selector;
     ConditionCompare compare;
@@ -144,7 +145,7 @@ struct LinkGate
             return out;
         }
         const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
-        out.selector = ValidSelector::parse(present);
+        out.selector = ValidSelector::parse(present, true);
         if (!out.selector.isSupported()) {
             out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
         }
@@ -160,7 +161,7 @@ struct LinkGate
             out.parentTarget = form == QLatin1String("ParentTarget");
             out.defined = DefinedSpec::parse(form);
             using Kind = DefinedSpec::Kind;
-            static const QList<Kind> readable = {Kind::Self,      Kind::Targeted,   Kind::Enchanted, Kind::Equipped,
+            static const QList<Kind> readable = {Kind::Self,       Kind::Targeted,  Kind::Enchanted,  Kind::Equipped,
                                                  Kind::Remembered, Kind::Triggered, Kind::ChosenCard, Kind::Imprinted};
             if (!out.parentTarget && (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
                 out.reasons.append(prefix + QStringLiteral("ConditionDefined"));
@@ -175,6 +176,15 @@ struct LinkGate
             out.reasons.append(prefix + QStringLiteral("ConditionCompare"));
         }
         return out;
+    }
+
+    /// Whether the `X` of the selector (the SVar's text @p svar) still reads the same after the earlier links of the
+    /// resolve: the paid X never changes, and the controller's player counters survive plain card moves.
+    static bool xStableAfter(const QString &svar, bool onlyMovesEarlier)
+    {
+        const QString expr = svar.trimmed();
+        return expr == QLatin1String("Count$xPaid") ||
+               (onlyMovesEarlier && expr.startsWith(QLatin1String("Count$YourCounters")));
     }
 
     /// @p link without the keys parse() reads, so the effect is judged and planned on its own. Unchanged when the
