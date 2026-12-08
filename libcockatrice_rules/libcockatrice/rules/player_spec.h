@@ -23,7 +23,7 @@ struct PlayerSpec
         Promised,                    ///< `Promised`: the opponent the caster promised the gift to (gift_spec.h)
         RememberedPlayer,            ///< the player this RepeatEach iteration is on (repeat_each.h)
         TargetedController,          ///< whose zone the link's single target is in
-        TargetedPlayer,              ///< `Targeted`: the player the link's ValidTgts names (a Token's TokenOwner$)
+        TargetedPlayer,              ///< `Targeted`: ValidTgts' player; TokenOwner$ only, set by TokenEffect::parse
         TriggeredPlayer,             ///< the offered trigger's event player
         TriggeredActivator,          ///< the player who cast the spell or activated the ability
         TriggeredCardController,     ///< the controller of the triggering card
