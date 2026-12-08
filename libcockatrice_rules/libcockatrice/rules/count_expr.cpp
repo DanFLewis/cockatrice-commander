@@ -1,6 +1,7 @@
 #include "count_expr.h"
 
 #include "animate_spec.h"
+#include "cost.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -82,6 +83,8 @@ struct CountExpr::Node
         HighestOppControlled, ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent
                               ///< controls
         HighestOppLifeLost,   ///< PlayerCount*Opponents$HighestLifeLostThisTurn
+        Devotion,             ///< Count$Devotion.<Color>, Count$DevotionDual.<Color>.<Color>: coloured symbols in the
+                              ///< mana costs of permanents you control
         HandCards,            ///< Count$ValidHand <sel>: the cards of your hand matching the selector
         PlayersMoreLands, ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than
                           ///< you
@@ -101,6 +104,7 @@ struct CountExpr::Node
     bool graveyard = false;
     bool oppHands = false;
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
+    QString devotionColors; ///< Devotion: colour letters in WUBRG whose symbols count
     bool cardTypes = false; ///< `$CardTypes`: the number of distinct card types among the matching cards (delirium)
     QString counterType; ///< non-empty: add up this counter type (`ALL` for every type) instead of counting cards
     std::shared_ptr<const Node> ref;
@@ -224,6 +228,7 @@ const QStringList &cardTypeWords()
 
 std::optional<int> countCards(const Node &node, const BoardView &board)
 {
+    QSet<QString> namesSeen;
     int total = 0;
     QSet<QString> colorsSeen;
     QSet<int> distinctSeen;
@@ -257,6 +262,13 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 for (const QString &color : card.colors) {
                     colorsSeen.insert(color);
                 }
+                continue;
+            }
+            if (node.distinctProp == QLatin1String("CardNames")) {
+                if (!card.nameKnown) {
+                    return false;
+                }
+                namesSeen.insert(card.name);
                 continue;
             }
             if (node.distinctProp == QLatin1String("CreatureType")) {
@@ -317,6 +329,9 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
         (node.graveyard && !scan(board.oppGraveyards, true))) {
         return std::nullopt;
     }
+    if (node.distinctProp == QLatin1String("CardNames")) {
+        return static_cast<int>(namesSeen.size());
+    }
     if (node.distinctProp == QLatin1String("CreatureType")) {
         return static_cast<int>(typesSeen.size());
     }
@@ -327,6 +342,61 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
         return static_cast<int>(typesSeen.size());
     }
     return node.colors ? static_cast<int>(colorsSeen.size()) : total;
+}
+
+/// The coloured symbols of @p manaCost whose colour is among @p colors (WUBRG letters), each symbol counting once even
+/// when it has several asked colours (CR 700.5a); -1 when the cost can't be read. Generic, X, snow and colourless
+/// symbols never count.
+int devotionSymbols(const QString &manaCost, const QString &colors)
+{
+    const QString trimmed = manaCost.trimmed();
+    if (trimmed.isEmpty() || trimmed == QLatin1String("no cost")) {
+        return 0;
+    }
+    const ManaCost cost = ManaCost::parse(trimmed);
+    if (!cost.valid) {
+        return -1;
+    }
+    int total = 0;
+    for (const ManaShard &shard : cost.shards) {
+        if (shard.kind == ManaShard::Generic || shard.kind == ManaShard::X || shard.kind == ManaShard::Snow ||
+            shard.kind == ManaShard::Colorless) {
+            continue;
+        }
+        for (const QChar letter : colors) {
+            if (shard.colors.contains(letter)) {
+                ++total;
+                break;
+            }
+        }
+    }
+    return total;
+}
+
+/// `Count$Devotion.<Color>`: the symbols of the asked colours among the mana costs of the permanents you control. A
+/// hybrid or Phyrexian symbol counts once if it has any asked colour (CR 700.5a); generic, X, snow and colourless
+/// symbols never count. Unknown when a permanent's mana cost isn't known.
+std::optional<int> countDevotion(const Node &node, const BoardView &board)
+{
+    int total = 0;
+    for (const CardFacts &card : board.battlefield) {
+        const Match m = node.selector.matches(card);
+        if (m == Match::Unknown) {
+            return std::nullopt;
+        }
+        if (m != Match::Yes) {
+            continue;
+        }
+        if (!card.manaCostKnown) {
+            return std::nullopt;
+        }
+        const int symbols = devotionSymbols(card.manaCost, node.devotionColors);
+        if (symbols < 0) {
+            return std::nullopt;
+        }
+        total += symbols;
+    }
+    return total;
 }
 
 /// `Count$Party`: the size of the caster's party, each creature filling at most one of the four roles. Unknown when
@@ -519,6 +589,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::Cards:
             value = countCards(node, board);
+            break;
+        case Node::Devotion:
+            value = countDevotion(node, board);
             break;
         case Node::Hand: {
             int size = board.yourHandSize;
@@ -1153,6 +1226,27 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     const int space = body.indexOf(QLatin1Char(' '));
     const QString keyword = (space < 0 ? body : body.left(space)).trimmed();
     const QString arg = space < 0 ? QString() : body.mid(space + 1).trimmed();
+    if (keyword.startsWith(QLatin1String("Devotion")) && arg.isEmpty()) {
+        // `Count$Devotion.Blue`, `Count$DevotionDual.White.Black`.
+        const QStringList words = keyword.split(QLatin1Char('.'));
+        const bool dual = words[0] == QLatin1String("DevotionDual");
+        if ((words[0] != QLatin1String("Devotion") && !dual) || words.size() != (dual ? 3 : 2)) {
+            reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
+            return nullptr;
+        }
+        for (int i = 1; i < words.size(); ++i) {
+            static const QMap<QString, QChar> letters = {{"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'},
+                                                         {"Red", 'R'},   {"Green", 'G'}};
+            if (!letters.contains(words[i])) {
+                reasons.append(QStringLiteral("count:") + keyword);
+                return nullptr;
+            }
+            node->devotionColors.append(letters.value(words[i]));
+        }
+        node->kind = Node::Devotion;
+        node->selector = ValidSelector::parse(QStringLiteral("Permanent.YouCtrl"));
+        return node;
+    }
     if (keyword == QLatin1String("CardPower") && arg.isEmpty()) {
         node->kind = Node::SourcePower;
         return node;
@@ -1457,6 +1551,19 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         selectorText = arg.left(arg.size() - 7).trimmed();
         node->colors = true;
         if (selectorText.isEmpty() || !parseCountSelector(selectorText, false, *node, reasons)) {
+            if (selectorText.isEmpty()) {
+                reasons.append(QStringLiteral("valid:") + arg);
+            }
+            return nullptr;
+        }
+        return node;
+    }
+    // `Count$Valid Land.YouCtrl$DifferentCardNames`: how many different card names the matching cards have.
+    if (arg.endsWith(QLatin1String("$DifferentCardNames"))) {
+        selectorText = arg.left(arg.size() - 19).trimmed();
+        node->distinctProp = QStringLiteral("CardNames");
+        if (selectorText.isEmpty() ||
+            !parseCountSelector(selectorText, node->graveyard && !node->battlefield, *node, reasons)) {
             if (selectorText.isEmpty()) {
                 reasons.append(QStringLiteral("valid:") + arg);
             }
