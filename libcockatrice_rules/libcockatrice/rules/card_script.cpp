@@ -1,8 +1,7 @@
 #include "card_script.h"
 
-#include "dice_spec.h"
-
 #include "class_spec.h"
+#include "dice_spec.h"
 
 namespace rules
 {

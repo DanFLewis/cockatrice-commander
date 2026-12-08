@@ -88,7 +88,8 @@ public:
 
 const char *kScripts[][2] = {
     {"d20", "Name:Test D20 Spell\nManaCost:2 U\nTypes:Sorcery\n"
-            "A:SP$ RollDice | Sides$ 20 | ResultSubAbilities$ 1-9:DBLose,10-19:DBGain,20:DBBig | SpellDescription$ Roll a d20.\n"
+            "A:SP$ RollDice | Sides$ 20 | ResultSubAbilities$ 1-9:DBLose,10-19:DBGain,20:DBBig | SpellDescription$ "
+            "Roll a d20.\n"
             "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 3\n"
             "SVar:DBGain:DB$ GainLife | LifeAmount$ 4\n"
             "SVar:DBBig:DB$ GainLife | LifeAmount$ 10\n"},
