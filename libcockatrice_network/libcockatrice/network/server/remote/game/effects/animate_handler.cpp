@@ -6,8 +6,8 @@
 // keywords). Server_Game keeps it with the other buffs, so the turn-ended hook clears it, a card leaving the
 // battlefield drops it, and undoing the resolve removes it. The P/T compute reads the set P/T as the base (layer 7b),
 // factsOf adds the types, and combat reads the keywords. Generic over every card: the numbers and types come from the
-// link and no card name is looked at. Colours (layer 5) and removed types (layer 4) ride the same buff; UntilHostLeavesPlay and abilities
-// stay manual (rules::AnimateSpec lists them in `unsupported`).
+// link and no card name is looked at. Colours (layer 5) and removed types (layer 4) ride the same buff;
+// UntilHostLeavesPlay and abilities stay manual (rules::AnimateSpec lists them in `unsupported`).
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -18,11 +18,16 @@
 #include "../server_rules_support.h"
 
 #include <libcockatrice/rules/animate_spec.h>
-#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
+
+namespace effecthandlers
+{
+std::shared_ptr<const EffectHandler> makePermanentCreatureHandler();
+} // namespace effecthandlers
 
 using effecthandlers::nameOf;
 
@@ -86,7 +91,8 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const rules::CardFace *spellFace = ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const rules::CardFace *spellFace =
+            ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         const rules::AnimateSpec spec = rules::AnimateSpec::parse(link, svars ? *svars : none);
@@ -107,9 +113,10 @@ public:
                     if (permanent->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(permanent))) {
                         continue;
                     }
-                    const rules::Match m = spec.validCards.matches(serverrules::factsOf(
-                        *ctx.library, permanent, p == ctx.caster, ctx.sourcePermanent && permanent == ctx.sourcePermanent,
-                        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
+                    const rules::Match m = spec.validCards.matches(
+                        serverrules::factsOf(*ctx.library, permanent, p == ctx.caster,
+                                             ctx.sourcePermanent && permanent == ctx.sourcePermanent,
+                                             ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == permanent));
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 matches; animate by hand").arg(nameOf(permanent));
                     }
@@ -154,7 +161,8 @@ public:
                 controller = card->getZone()->getPlayer();
             }
             if (!card || !controller || (ctx.isLeaving && ctx.isLeaving(card))) {
-                return QStringLiteral("%1 is leaving the battlefield; animate it by hand").arg(card ? nameOf(card) : QString());
+                return QStringLiteral("%1 is leaving the battlefield; animate it by hand")
+                    .arg(card ? nameOf(card) : QString());
             }
             chosen.append({controller, card});
         }
@@ -202,8 +210,8 @@ public:
             std::optional<int> power = spec.powerIsExpr ? std::nullopt : std::optional<int>(spec.power);
             std::optional<int> toughness = spec.toughnessIsExpr ? std::nullopt : std::optional<int>(spec.toughness);
             if ((spec.powerIsExpr || spec.toughnessIsExpr) && ctx.library) {
-                const rules::BoardView board = serverrules::buildBoard(ctx.players, *ctx.library, ctx.caster,
-                                                                       ctx.sourcePermanent, false);
+                const rules::BoardView board =
+                    serverrules::buildBoard(ctx.players, *ctx.library, ctx.caster, ctx.sourcePermanent, false);
                 if (spec.powerIsExpr) {
                     power = spec.powerExpr.evaluate(board);
                 }
@@ -241,7 +249,65 @@ public:
     }
 };
 
+class PermanentCreatureEffect : public PlannedEffect
+{
+public:
+    PermanentCreatureEffect(Server_Game *_game, Server_Player *_caster, Server_Card *_spell)
+        : game(_game), caster(_caster), spell(_spell)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        effecthandlers::enterPermanentSpell(game, caster, spell, ges, undoSteps); // undone by PermanentEnters
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *caster;
+    Server_Card *spell;
+};
+
+/// `SP$ PermanentCreature`: Resolve puts the creature spell onto the battlefield (its costs were paid on casting).
+class PermanentCreatureHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return QStringLiteral("PermanentCreature");
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("PermanentCreature")};
+    }
+
+    QString plan(const rules::ScriptAbility &, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        if (!ctx.caster || !ctx.spell || ctx.spell->getDestroyOnZoneChange()) {
+            return QStringLiteral("a copy of a permanent spell is put onto the battlefield by hand");
+        }
+        out.effects.append(std::make_shared<PermanentCreatureEffect>(ctx.game, ctx.caster, ctx.spell));
+        out.placesSpell = true;
+        return {};
+    }
+
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+};
+
 } // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makePermanentCreatureHandler()
+{
+    return std::make_shared<PermanentCreatureHandler>();
+}
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeAnimateHandler()
 {

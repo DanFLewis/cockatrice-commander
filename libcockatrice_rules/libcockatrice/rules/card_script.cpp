@@ -8,8 +8,8 @@ namespace rules
 /// Card-level keys that never change what a card does: deckbuilding and AI hints, display text.
 static const QStringList &ignoredKeys()
 {
-    static const QStringList keys = {"AI",   "DeckHas", "DeckHints", "DeckNeeds", "DeckRule",
-                                     "Draft", "Text",    "Variant",   "SetInfo", "HandLifeModifier"};
+    static const QStringList keys = {"AI",    "DeckHas", "DeckHints", "DeckNeeds", "DeckRule",
+                                     "Draft", "Text",    "Variant",   "SetInfo",   "HandLifeModifier"};
     return keys;
 }
 
@@ -43,7 +43,7 @@ void addImplicitSelfZone(ScriptAbility &ability)
     // ZONE-SELF: "return this card to its owner's hand", "put this card onto the battlefield" from the battlefield or a
     // graveyard. Searches and picks (ChangeType$, Hidden$, chooser/player params) name their cards another way, and
     // the self exile that is followed by a return of the remembered card keeps its own reading.
-    static const QStringList other = {"ValidTgts", "Defined", "ChangeType", "Hidden", "Choices", "DefinedPlayer",
+    static const QStringList other = {"ValidTgts", "Defined", "ChangeType", "Hidden",    "Choices",  "DefinedPlayer",
                                       "Chooser",   "Tgt",     "AllDefined", "ChangeNum", "Mandatory"};
     QString origin;
     QString destination;
@@ -71,12 +71,13 @@ void addImplicitSelfZone(ScriptAbility &ability)
 
 void addImplicitSelf(ScriptAbility &ability)
 {
-    if (ability.kind != QLatin1String("SP") && ability.kind != QLatin1String("AB") && ability.kind != QLatin1String("DB")) {
+    if (ability.kind != QLatin1String("SP") && ability.kind != QLatin1String("AB") &&
+        ability.kind != QLatin1String("DB")) {
         return;
     }
     const QString &api = ability.api;
-    const bool selfDefault = api == QLatin1String("Pump") || api == QLatin1String("PutCounter") ||
-                             api == QLatin1String("RemoveCounter");
+    const bool selfDefault =
+        api == QLatin1String("Pump") || api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter");
     if (api == QLatin1String("ChangeZone")) {
         addImplicitSelfZone(ability);
         return;
@@ -106,8 +107,8 @@ void addImplicitSelf(ScriptAbility &ability)
         }
         return;
     }
-    static const QStringList other = {"ValidTgts", "Defined", "Choices", "Bolster", "Adapt", "Monstrosity", "Proliferate",
-                                      "Tgt", "Placer", "AllDefined"};
+    static const QStringList other = {"ValidTgts",   "Defined",     "Choices", "Bolster", "Adapt",
+                                      "Monstrosity", "Proliferate", "Tgt",     "Placer",  "AllDefined"};
     for (const auto &pair : ability.params) {
         if (other.contains(pair.first)) {
             return;
@@ -229,6 +230,54 @@ int CardScript::faceIndex(const QString &name) const
     return -1;
 }
 
+namespace
+{
+
+/// KW-EARTHBEND: `Earthbend$ N` is "target land you control becomes a 0/0 creature with haste that's still a land; put
+/// N +1/+1 counters on it; when it dies or is exiled, return it to the battlefield tapped". Written as the links it
+/// stands for: a permanent Animate (which carries the line's cost and timing), PutCounter, a DelayedTrigger, then the
+/// line's own SubAbility. @p key keeps the SVars of several Earthbend lines on one face apart.
+QString expandEarthbend(CardFace &face, const ScriptAbility &line, const QString &key)
+{
+    QString head = QStringLiteral("%1$ Animate").arg(line.kind);
+    for (const auto &pair : line.params) {
+        // `Defined$` is the implicit self parse() adds to a line without targets; the expansion targets a land.
+        if (pair.first != QLatin1String("Num") && pair.first != QLatin1String("SubAbility") &&
+            pair.first != QLatin1String("Defined")) {
+            head += QStringLiteral(" | %1$ %2").arg(pair.first, pair.second);
+        }
+    }
+    const QString counters = QStringLiteral("EarthbendCounters") + key;
+    const QString watch = QStringLiteral("EarthbendWatch") + key;
+    const QString back = QStringLiteral("EarthbendReturn");
+    head += QStringLiteral(" | ValidTgts$ Land.YouCtrl | Power$ 0 | Toughness$ 0 | Types$ Creature | Keywords$ Haste | "
+                           "Duration$ Permanent | SubAbility$ ") +
+            counters;
+    face.svars.insert(counters,
+                      QStringLiteral("DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ %1 | "
+                                     "SubAbility$ %2")
+                          .arg(line.param(QStringLiteral("Num"), QStringLiteral("1")), watch));
+    QString delayed = QStringLiteral("DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | "
+                                     "ValidCard$ Card.IsTriggerRemembered | Origin$ Battlefield | "
+                                     "Destination$ Graveyard,Exile | Execute$ %1 | TriggerDescription$ Return the "
+                                     "earthbent land to the battlefield tapped.")
+                          .arg(back);
+    if (line.has(QStringLiteral("SubAbility"))) {
+        delayed += QStringLiteral(" | SubAbility$ ") + line.param(QStringLiteral("SubAbility"));
+    }
+    face.svars.insert(watch, delayed);
+    // One return per zone it may be in; the link whose zone doesn't hold the card moves nothing.
+    const QString exiled = back + QStringLiteral("Exiled");
+    const QString move =
+        QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ %1 | Destination$ Battlefield | "
+                       "Tapped$ True | GainControl$ True");
+    face.svars.insert(back, move.arg(QStringLiteral("Graveyard")) + QStringLiteral(" | SubAbility$ ") + exiled);
+    face.svars.insert(exiled, move.arg(QStringLiteral("Exile")));
+    return head;
+}
+
+} // namespace
+
 CardScript CardScript::parse(const QString &text)
 {
     CardScript script;
@@ -285,8 +334,10 @@ CardScript CardScript::parse(const QString &text)
                 // remembered set; the server reads both forms as `Remembered` (the last-known-information copy is the
                 // same card object).
                 if (svarValue.contains(QLatin1String("DelayTriggerRemembered"))) {
-                    svarValue.replace(QLatin1String("Defined$ DelayTriggerRememberedLKI"), QLatin1String("Defined$ Remembered"));
-                    svarValue.replace(QLatin1String("Defined$ DelayTriggerRemembered"), QLatin1String("Defined$ Remembered"));
+                    svarValue.replace(QLatin1String("Defined$ DelayTriggerRememberedLKI"),
+                                      QLatin1String("Defined$ Remembered"));
+                    svarValue.replace(QLatin1String("Defined$ DelayTriggerRemembered"),
+                                      QLatin1String("Defined$ Remembered"));
                 }
                 face.svars.insert(value.left(split), svarValue);
             } else {
@@ -300,6 +351,22 @@ CardScript CardScript::parse(const QString &text)
             script.alternateMode = value;
         } else if (!ignoredKeys().contains(key)) {
             face.unknownKeys.append(key);
+        }
+    }
+    for (CardFace &face : script.faces) {
+        const QStringList names = face.svars.keys();
+        for (const QString &name : names) {
+            const ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
+            if (line.api == QLatin1String("Earthbend")) {
+                const QString head = expandEarthbend(face, line, name); // inserts SVars, so insert the head after
+                face.svars.insert(name, head);
+            }
+        }
+        for (int i = 0; i < face.abilities.size(); ++i) {
+            if (face.abilities[i].api == QLatin1String("Earthbend")) {
+                const ScriptAbility line = face.abilities[i];
+                face.abilities[i] = ScriptAbility::parse(expandEarthbend(face, line, QString::number(i)));
+            }
         }
     }
     // KW-EVOKE: `K:Evoke:<cost>` (CR 702.74) is a way to cast the spell for <cost> instead of its mana cost, plus a
@@ -323,29 +390,30 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
-    // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put this
-    // card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written as the
-    // ChangeZone it stands for; the Return cost part is paid with the usual cost pick (and only an unblocked attacker
-    // qualifies), and `Attacking$ True` joins the defender of the attacker returned. Commander ninjutsu (from the
-    // command zone) is not expanded: it stays manual.
+    // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put
+    // this card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written
+    // as the ChangeZone it stands for; the Return cost part is paid with the usual cost pick (and only an unblocked
+    // attacker qualifies), and `Attacking$ True` joins the defender of the attacker returned. Commander ninjutsu (from
+    // the command zone) is not expanded: it stays manual.
     for (CardFace &face : script.faces) {
         for (const QString &keyword : std::as_const(face.keywords)) {
             if (!keyword.startsWith(QLatin1String("Ninjutsu:"))) {
                 continue;
             }
             face.abilities.append(ScriptAbility::parse(
-                QStringLiteral("AB$ ChangeZone | Cost$ %1 Return<1/Creature.attacking+unblocked/an unblocked attacker you "
-                               "control> | Defined$ Self | Origin$ Hand | Destination$ Battlefield | Tapped$ True | "
-                               "Attacking$ True | ActivationZone$ Hand | SpellDescription$ Ninjutsu")
+                QStringLiteral(
+                    "AB$ ChangeZone | Cost$ %1 Return<1/Creature.attacking+unblocked/an unblocked attacker you "
+                    "control> | Defined$ Self | Origin$ Hand | Destination$ Battlefield | Tapped$ True | "
+                    "Attacking$ True | ActivationZone$ Hand | SpellDescription$ Ninjutsu")
                     .arg(keyword.mid(9).trimmed())));
             break;
         }
     }
-    // KW-CUMULATIVE-UPKEEP (CR 702.24): `K:Cumulative upkeep:<cost>[:<description>]` is "at the beginning of your upkeep,
-    // put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it".
-    // Expanded into an Upkeep trigger: PutCounter AGE, then a Sacrifice of the card gated by UnlessCost$ with the
-    // synthetic UnlessPerCounter$ AGE (the server multiplies the cost by the age counters, the new one included).
-    // Non-mana costs fail UnlessSpec's mana-only check and show up as `unless:cost:<cost>`.
+    // KW-CUMULATIVE-UPKEEP (CR 702.24): `K:Cumulative upkeep:<cost>[:<description>]` is "at the beginning of your
+    // upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age
+    // counter on it". Expanded into an Upkeep trigger: PutCounter AGE, then a Sacrifice of the card gated by
+    // UnlessCost$ with the synthetic UnlessPerCounter$ AGE (the server multiplies the cost by the age counters, the new
+    // one included). Non-mana costs fail UnlessSpec's mana-only check and show up as `unless:cost:<cost>`.
     for (CardFace &face : script.faces) {
         int instance = 0;
         for (const QString &keyword : std::as_const(face.keywords)) {
@@ -365,17 +433,20 @@ CardScript CardScript::parse(const QString &text)
             const QString putSvar = QStringLiteral("CumUpkeepTrig") + suffix;
             const QString paySvar = QStringLiteral("CumUpkeepPay") + suffix;
             face.triggers.append(ScriptAbility::parse(
-                QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-                               "Execute$ %1 | TriggerDescription$ Cumulative upkeep (At the beginning of your upkeep, put "
-                               "an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for "
-                               "each age counter on it.)")
+                QStringLiteral(
+                    "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                    "Execute$ %1 | TriggerDescription$ Cumulative upkeep (At the beginning of your upkeep, put "
+                    "an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for "
+                    "each age counter on it.)")
                     .arg(putSvar)));
-            face.svars.insert(putSvar, QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ AGE | CounterNum$ 1 | "
-                                                      "SubAbility$ %1")
-                                           .arg(paySvar));
-            face.svars.insert(paySvar, QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ You | "
-                                                      "UnlessPerCounter$ AGE")
-                                           .arg(cost));
+            face.svars.insert(putSvar,
+                              QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ AGE | CounterNum$ 1 | "
+                                             "SubAbility$ %1")
+                                  .arg(paySvar));
+            face.svars.insert(paySvar,
+                              QStringLiteral("DB$ Sacrifice | Defined$ Self | UnlessCost$ %1 | UnlessPayer$ You | "
+                                             "UnlessPerCounter$ AGE")
+                                  .arg(cost));
             ++instance;
         }
     }
@@ -391,9 +462,9 @@ CardScript CardScript::parse(const QString &text)
                           QStringLiteral("DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | Amount$ StormCount | "
                                          "MayChooseTarget$ True"));
         face.svars.insert(QStringLiteral("StormCount"), QStringLiteral("TriggerCount$CurrentStormCount"));
-        face.triggers.append(ScriptAbility::parse(
-            QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ StormCopy | "
-                           "TriggerDescription$ Storm")));
+        face.triggers.append(
+            ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ StormCopy | "
+                                                "TriggerDescription$ Storm")));
     }
     // KW-CLASS: each Class face's levels become a gated level-up ability and gated triggers and statics (class_spec.h).
     for (CardFace &face : script.faces) {
@@ -409,11 +480,13 @@ CardScript CardScript::parse(const QString &text)
             if (keyword.trimmed() != QLatin1String("Prowess")) {
                 continue;
             }
-            const QString svar = instance == 0 ? QStringLiteral("ProwessTrig") : QStringLiteral("ProwessTrig%1").arg(instance);
+            const QString svar =
+                instance == 0 ? QStringLiteral("ProwessTrig") : QStringLiteral("ProwessTrig%1").arg(instance);
             face.triggers.append(ScriptAbility::parse(
-                QStringLiteral("Mode$ SpellCast | ValidCard$ Card.nonCreature | ValidActivatingPlayer$ You | "
-                               "TriggerZones$ Battlefield | Execute$ %1 | TriggerDescription$ Prowess (Whenever you cast "
-                               "a noncreature spell, this creature gets +1/+1 until end of turn.)")
+                QStringLiteral(
+                    "Mode$ SpellCast | ValidCard$ Card.nonCreature | ValidActivatingPlayer$ You | "
+                    "TriggerZones$ Battlefield | Execute$ %1 | TriggerDescription$ Prowess (Whenever you cast "
+                    "a noncreature spell, this creature gets +1/+1 until end of turn.)")
                     .arg(svar)));
             face.svars.insert(svar, QStringLiteral("DB$ Pump | Defined$ Self | NumAtt$ +1 | NumDef$ +1"));
             ++instance;
@@ -428,12 +501,14 @@ CardScript CardScript::parse(const QString &text)
             if (keyword.trimmed() != QLatin1String("Cascade")) {
                 continue;
             }
-            const QString svar = instance == 0 ? QStringLiteral("CascadeTrig") : QStringLiteral("CascadeTrig%1").arg(instance);
+            const QString svar =
+                instance == 0 ? QStringLiteral("CascadeTrig") : QStringLiteral("CascadeTrig%1").arg(instance);
             face.triggers.append(ScriptAbility::parse(
-                QStringLiteral("Mode$ SpellCast | ValidCard$ Card.Self | Execute$ %1 | TriggerDescription$ Cascade (When "
-                               "you cast this spell, exile cards from the top of your library until you exile a nonland "
-                               "card that costs less. You may cast it without paying its mana cost. Put the exiled cards "
-                               "on the bottom in a random order.)")
+                QStringLiteral(
+                    "Mode$ SpellCast | ValidCard$ Card.Self | Execute$ %1 | TriggerDescription$ Cascade (When "
+                    "you cast this spell, exile cards from the top of your library until you exile a nonland "
+                    "card that costs less. You may cast it without paying its mana cost. Put the exiled cards "
+                    "on the bottom in a random order.)")
                     .arg(svar)));
             face.svars.insert(svar, QStringLiteral("DB$ Cascade"));
             ++instance;
