@@ -208,6 +208,7 @@ set(MOVECARD_STANDARD_TESTS
   vote_test
   wheels_test
   x_paid_test
+  zone_all_shuffle_test
   zone_all_test
   zone_effect_test
 )
