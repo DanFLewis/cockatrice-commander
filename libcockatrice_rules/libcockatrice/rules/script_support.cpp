@@ -109,7 +109,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
         // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
         {"Discard",
-         {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid", "RememberDiscarded"}},
+         {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid", "RememberDiscarded",
+          "RevealNumber"}},
         // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
         {"Sacrifice", {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed"}},
         // Parameters are judged by TokenEffect::parse; the allowed set here is unused.
@@ -129,9 +130,9 @@ const QSet<QString> &commonParams()
 /// Parameters whose value must be a plain integer until expressions (X, Count$...) exist.
 const QSet<QString> &numericParams()
 {
-    static const QSet<QString> params = {"NumCards", "LifeAmount",         "NumDmg",     "AddPower", "AddToughness",
-                                         "CharmNum", "MinCharmNum",        "CounterNum", "NumAtt",   "NumDef",
-                                         "Amount",   "DividedAsYouChoose", "Bolster"};
+    static const QSet<QString> params = {"NumCards", "LifeAmount",         "NumDmg",     "AddPower",    "AddToughness",
+                                         "CharmNum", "MinCharmNum",        "CounterNum", "NumAtt",      "NumDef",
+                                         "Amount",   "DividedAsYouChoose", "Bolster",    "RevealNumber"};
     return params;
 }
 
@@ -356,7 +357,7 @@ bool isCounterApi(const QString &api)
 const QSet<QString> &computedAmountParams()
 {
     static const QSet<QString> params = {"NumCards", "LifeAmount", "NumDmg",      "CounterNum", "NumAtt",
-                                         "NumDef",   "CharmNum",   "MinCharmNum", "Bolster"};
+                                         "NumDef",   "CharmNum",   "MinCharmNum", "Bolster",    "RevealNumber"};
     return params;
 }
 
@@ -867,6 +868,11 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
     }
     if (api == QLatin1String("Discard") && !ability.has(QStringLiteral("Mode"))) {
         reasons.append(QStringLiteral("param:Discard.Mode"));
+    }
+    // RevealNumber$ is only read by RevealYouChoose.
+    if (api == QLatin1String("Discard") && ability.has(QStringLiteral("RevealNumber")) &&
+        ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("RevealYouChoose")) {
+        reasons.append(QStringLiteral("param:Discard.RevealNumber"));
     }
     if (api == QLatin1String("Mill") && !ability.has(QStringLiteral("NumCards"))) {
         reasons.append(QStringLiteral("expr:Mill.NumCards"));
