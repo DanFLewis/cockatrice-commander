@@ -676,6 +676,9 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         // The one place the card's per-card state is cleared for this move; a target without coordinates also wipes
         // the board attributes. Only a move between the stack and the battlefield keeps the active face.
         card->resetOnZoneChange(startzone->getName(), targetzone->getName(), !targetzone->hasCoords());
+        if (startzone->getName() != targetzone->getName()) {
+            game->noteCardEntered(card, startzone->getName()); // THIS-TURN-ENTERED
+        }
         // RING-TEMPTS: a Ring-bearer another player gains control of stops being the Ring-bearer (CR 701.54c).
         if (startzone->getPlayer() != targetzone->getPlayer()) {
             card->setRingBearer(false);
@@ -827,6 +830,10 @@ void Server_AbstractPlayer::onCardBeingMoved(GameEventStorage &ges,
             setCardAttrHelper(ges, targetzone->getPlayer()->getPlayerId(), targetzone->getName(), card->getId(),
                               AttrActiveFace, card->getActiveFace());
         }
+    }
+    // TRIGGER-MODES-4: a Room entering with its half chosen has that door unlocked (after the face is set).
+    if (targetzone->getName() == ZoneNames::TABLE && startzone->getName() != ZoneNames::TABLE) {
+        game->noteDoorUnlocked(card);
     }
 
     // set card pt
@@ -1433,6 +1440,7 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     card->setAnnotation(annotation);
     card->setDestroyOnZoneChange(destroyOnZoneChange);
     card->setFaceDown(faceDown);
+    game->noteCardEntered(card, QString()); // THIS-TURN-ENTERED: a token comes from no zone
     zone->insertCard(card, xCoord, yCoord);
     sendCreateTokenEvents(zone, card, xCoord, yCoord, ges);
     if (zone->getName() == ZoneNames::TABLE) {
@@ -1901,6 +1909,12 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
     }
     if (response == Response::RespOk && cmd.attribute() == AttrPT) {
         markPtOverride(zoneName, cmd.card_id(), value);
+    }
+    // TRIGGER-MODES-4: switching a Room on the battlefield to a half that was still locked unlocks that door.
+    if (response == Response::RespOk && cmd.attribute() == AttrActiveFace && zoneName == ZoneNames::TABLE) {
+        if (Server_CardZone *table = zones.value(zoneName)) {
+            game->noteDoorUnlocked(table->getCard(cmd.card_id()));
+        }
     }
     return response;
 }
