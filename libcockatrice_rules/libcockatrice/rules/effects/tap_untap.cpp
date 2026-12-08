@@ -59,7 +59,9 @@ QStringList checkUntapChosen(const ScriptAbility &ability, bool playerChosen, co
 /// Taps or untaps the one targeted permanent (or, for Untap, the remembered cards); players can't be targeted.
 /// TAP-DEFINED: with no ValidTgts the subject is `Defined$` (Self, Targeted, Enchanted, Equipped, Remembered...), and
 /// Forge reads a missing `Defined$` as Self ("untap this artifact").
-QStringList checkTapUntap(const ScriptAbility &ability, bool playerChosen)
+/// W12-EXPR-PUMP-AND-TAP: `TargetMin$ X | TargetMax$ X` ("tap X target lands") is read through the SVars, as the other
+/// several-target effects read theirs, so a bound the server can count (`Count$xPaid`) no longer refuses the link.
+QStringList checkTapUntap(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
     if (ability.api == QLatin1String("Untap") && !ability.has(QStringLiteral("ValidTgts")) &&
         ability.has(QStringLiteral("UntapType"))) {
@@ -70,7 +72,7 @@ QStringList checkTapUntap(const ScriptAbility &ability, bool playerChosen)
         return checkUntapRemembered(ability, playerChosen);
     }
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // A missing Defined$ is Self, which needs nothing more; a named one was read by checkLinkParams.
     if (ability.has(QStringLiteral("ValidTgts")) &&
         TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
@@ -133,14 +135,18 @@ QStringList checkSaddle(const ScriptAbility &ability, bool)
 void registerTapUntapChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkTapUntap;
-    registry.add(QStringLiteral("Tap"), check);
+    check.check = [](const ScriptAbility &ability, bool playerChosen) { return checkTapUntap(ability, playerChosen); };
+    EffectCheck tap = check;
+    tap.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
+        return checkTapUntap(ability, playerChosen, svars);
+    };
+    registry.add(QStringLiteral("Tap"), tap);
     EffectCheck untap = check;
     untap.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
         if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("UntapType"))) {
             return checkUntapChosen(ability, playerChosen, svars);
         }
-        return checkTapUntap(ability, playerChosen);
+        return checkTapUntap(ability, playerChosen, svars);
     };
     registry.add(QStringLiteral("Untap"), untap);
     registry.add(QStringLiteral("TapOrUntap"), check); // TAP-OR-UNTAP: the caster picks the direction when it resolves

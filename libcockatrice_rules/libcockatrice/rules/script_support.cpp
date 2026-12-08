@@ -87,7 +87,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
          {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT"}},
-        {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW", "Duration", "AtEOT"}},
+        {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -717,6 +717,13 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             static const QSet<QString> runs = {"Permanent", "UntilYourNextTurn", "EOT", "EndOfTurn", "UntilEndOfTurn"};
             if (!runs.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:%1.Duration").arg(ability.api));
+            }
+            continue;
+        }
+        if (key == QLatin1String("PumpZone") && allowed.contains(key) && ability.api == QLatin1String("PumpAll")) {
+            // W12-EXPR-PUMP-AND-TAP: `PumpZone$ Battlefield` spells out the default; P/T in a hidden zone stays manual.
+            if (value.trimmed() != QLatin1String("Battlefield")) {
+                reasons.append(QStringLiteral("param:PumpAll.PumpZone"));
             }
             continue;
         }
