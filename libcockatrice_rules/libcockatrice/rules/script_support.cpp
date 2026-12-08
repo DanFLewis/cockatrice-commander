@@ -1420,6 +1420,14 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
                 registeredReasons.removeAll(QStringLiteral("expr:Dig.DigNum"));
             }
         }
+        // COPY-LKI: the copy family can't see the trigger. Only these events supply the card and its last-known facts.
+        if (ability.api == QLatin1String("CopyPermanent")) {
+            const QString what = ability.param(QStringLiteral("Defined")).trimmed();
+            if (what.startsWith(QLatin1String("TriggeredCard")) &&
+                !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
+                registeredReasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(what));
+            }
+        }
         // PUTCOUNTER-NUM: the counter family reads the link alone; its computed CounterNum stands when the amount can be
         // worked out from the chain (an earlier link's target) and the trigger's event.
         if (ability.api == QLatin1String("PutCounter") && svars &&
