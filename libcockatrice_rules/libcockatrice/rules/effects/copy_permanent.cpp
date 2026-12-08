@@ -5,11 +5,12 @@
 // trigger's event card (`TriggeredCard[LKICopy]`; script_support.cpp checks the trigger supplies it), making a
 // plain integer number of token copies (optionally tapped), or populating (`Populate$ True`: a copy of a creature token
 // the caster controls); `Clone` that makes the ability's own permanent a copy of
-// one permanent, targeted or picked from `Choices$`. A Clone with exceptions (`AddTypes$`, `AddKeywords$`, `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods.
-// A CopyPermanent's exceptions (`NonLegendary$`, `AddTypes$`, `AddKeywords$`, `SetPower$` with `SetToughness$`) are
-// copy mods on the tokens. `PumpKeywords$`,
-// attacking tokens, other durations), computed counts, `CloneTarget$` and CopySpellAbility stay
-// manual. The handler also refuses, per resolve, sources that are face down, tokens, copies or not on the battlefield.
+// one permanent, targeted or picked from `Choices$`. A Clone with exceptions (`AddTypes$`, `AddKeywords$`,
+// `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods. A CopyPermanent's exceptions (`NonLegendary$`,
+// `AddTypes$`, `AddKeywords$`, `SetPower$` with `SetToughness$`) are copy mods on the tokens. `AtEOT$
+// Exile|Sacrifice|Destroy` acts on the tokens at the next end step. `PumpKeywords$`, attacking tokens, other
+// durations), computed counts, `CloneTarget$` and CopySpellAbility stay manual. The handler also refuses, per resolve,
+// sources that are face down, tokens, copies or not on the battlefield.
 
 #include "../copy_spec.h"
 #include "../effect_registry.h"

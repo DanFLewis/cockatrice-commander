@@ -17,6 +17,7 @@
 #include "../script_support.h"
 #include "../target_spec.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <utility>
 
@@ -54,6 +55,21 @@ bool delayedOnlyKey(const QString &key)
 }
 
 } // namespace
+
+ScriptAbility effectStaticLine(const QString &svarValue)
+{
+    ScriptAbility line = ScriptAbility::parse(svarValue);
+    // Only combat statics: `EffectSource` is the card that made the effect, which the combat computes already call
+    // `Self` (they judge an effect static with that card as its source).
+    static const QRegularExpression effectSource(QStringLiteral("\\bEffectSource\\b"));
+    ScriptAbility renamed = line;
+    for (auto &[key, value] : renamed.params) {
+        if (key == QLatin1String("Affected") || key.startsWith(QLatin1String("Valid"))) {
+            value.replace(effectSource, QStringLiteral("Self"));
+        }
+    }
+    return CombatRestriction::parse(renamed).kind != CombatRestriction::None ? renamed : line;
+}
 
 bool isDelayedTriggerLine(const QString &svarValue)
 {
@@ -192,8 +208,10 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QM
 EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
 {
     EffectStaticSpec spec;
-    static const QSet<QString> allowed = {"StaticAbilities", "Triggers", "ReplacementEffects", "IsCurse", "Duration", "Name", "Defined", "Image",
-                                         "RememberObjects", "ExileOnMoved", "ForgetOnMoved", "ValidTgts", "TargetMin", "TargetMax"};
+    static const QSet<QString> allowed = {
+        "StaticAbilities", "Triggers",  "ReplacementEffects", "IsCurse",      "Duration",      "Name",
+        "Defined",         "Image",     "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
+        "TargetMin",       "TargetMax", "EffectOwner"};
     spec.reasons = checkLinkParams(link, allowed, false);
     if (link.has(QStringLiteral("Defined")) && link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
         spec.reasons.append(QStringLiteral("param:Effect.Defined"));
@@ -203,6 +221,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     spec.rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
     spec.exileOnMoved = link.param(QStringLiteral("ExileOnMoved")).trimmed();
     spec.forgetOnMoved = link.param(QStringLiteral("ForgetOnMoved")).trimmed();
+    // `ThisTargetedCard` is this link's own target, which is what `Targeted` means on a link with ValidTgts.
+    if (spec.rememberObjects == QLatin1String("ThisTargetedCard")) {
+        spec.rememberObjects = QStringLiteral("Targeted");
+    }
     static const QSet<QString> rememberForms = {"Targeted", "Self", "Remembered", "RememberedCard"};
     static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard"};
     if (link.has(QStringLiteral("RememberObjects")) && !rememberForms.contains(spec.rememberObjects)) {
@@ -214,8 +236,23 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         } else if (TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
             spec.reasons.append(QStringLiteral("valid:Player"));
         }
-    } else if (link.has(QStringLiteral("ValidTgts"))) {
+    } else if (link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("EffectOwner"))) {
         spec.reasons.append(QStringLiteral("param:Effect.ValidTgts")); // a target nothing reads
+    }
+    // `EffectOwner$ Targeted`: the one targeted player is the effect's "you". Only durations that mean the same for
+    // either player are run: "until your next turn" would have to pick between the activator and the owner.
+    if (link.has(QStringLiteral("EffectOwner"))) {
+        const QString length = link.param(QStringLiteral("Duration")).trimmed();
+        const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+        spec.ownedByTarget = link.param(QStringLiteral("EffectOwner")).trimmed() == QLatin1String("Targeted") &&
+                             link.has(QStringLiteral("ValidTgts")) && target.players != TargetSpec::None &&
+                             !target.hasCards && target.unsupported.isEmpty() &&
+                             !link.has(QStringLiteral("TargetMin")) && !link.has(QStringLiteral("TargetMax")) &&
+                             !link.has(QStringLiteral("RememberObjects")) &&
+                             (length == QLatin1String("Permanent") || endOfTurnDuration(length));
+        if (!spec.ownedByTarget) {
+            spec.reasons.append(QStringLiteral("param:Effect.EffectOwner"));
+        }
     }
     for (const auto &[key, zone] : {std::pair<QString, QString>{QStringLiteral("ExileOnMoved"), spec.exileOnMoved},
                                     std::pair<QString, QString>{QStringLiteral("ForgetOnMoved"), spec.forgetOnMoved}}) {
@@ -350,7 +387,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("svar-missing:") + name);
             continue;
         }
-        const ScriptAbility ability = ScriptAbility::parse(svars.value(name));
+        const ScriptAbility ability = effectStaticLine(svars.value(name));
         if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
             spec.reasons.append(QStringLiteral("static:unparsed"));
             continue;
@@ -400,8 +437,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         const CombatRestriction restriction = CombatRestriction::parse(ability);
         if (restriction.kind != CombatRestriction::None) {
             if (restriction.isSupported() && !restriction.condition.conditional &&
-                restriction.unlessDefender.isEmpty() && restriction.kind != CombatRestriction::IgnoreDefender &&
-                restriction.manualModes.isEmpty()) {
+                restriction.unlessDefender.isEmpty() && restriction.manualModes.isEmpty()) {
                 usable = true;
             } else if (!restriction.manualModes.isEmpty()) {
                 for (const QString &mode : restriction.manualModes) {

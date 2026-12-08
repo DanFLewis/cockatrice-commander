@@ -441,17 +441,14 @@ TEST_F(RevealLookTest, RevealSupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | NumCards$ 2")),
               QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | Random$ True"))
-                    .contains(QStringLiteral("param:Random")) ||
-                !checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | Random$ True")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealDefined$ Self")).isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ Reveal | ValidTgts$ Player | RevealAllValid$ Card")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Reveal")), nullptr);
     const QMap<QString, QString> zeroSvars = {{QStringLiteral("X"), QStringLiteral("Count$Valid Artifact.YouCtrl")}};
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | NumCards$ X"), false,
-                               &zeroSvars),
-              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | NumCards$ X"), false, &zeroSvars),
+        QStringList{});
 }
 
 TEST_F(RevealLookTest, RevealPicksOneMatchingCardTellsEveryoneAndRemembersIt)

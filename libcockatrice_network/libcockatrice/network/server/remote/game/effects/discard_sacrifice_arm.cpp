@@ -27,6 +27,45 @@ using effecthandlers::nameOf;
 using effectsupport::moveCards;
 using serverrules::factsOf;
 
+namespace
+{
+
+/// Shows a hand at execute time, for a discard nobody had to be asked about. Nothing moves, so nothing to undo.
+class ShowHandEffect : public PlannedEffect
+{
+public:
+    ShowHandEffect(Server_Player *_owner, QList<int> _cardIds, bool _toAll, int _lookerId)
+        : owner(_owner), cardIds(std::move(_cardIds)), toAll(_toAll), lookerId(_lookerId)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        if (Server_CardZone *hand = owner->getZones().value(ZoneNames::HAND)) {
+            effectsupport::showHand(owner, hand, cardIds, toAll, lookerId, ges);
+        }
+    }
+
+private:
+    Server_Player *owner;
+    QList<int> cardIds;
+    bool toAll;
+    int lookerId;
+};
+
+PromptOption handOption(const Server_Player *owner, const Server_Card *c)
+{
+    PromptOption o;
+    o.key = QStringLiteral("c%1").arg(c->getId());
+    o.label = c->getName();
+    o.playerId = owner->getPlayerId();
+    o.zoneName = ZoneNames::HAND;
+    o.cardId = c->getId();
+    return o;
+}
+
+} // namespace
+
 namespace resolvearms
 {
 
@@ -67,6 +106,17 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     const bool casterChooses = discardMode == QLatin1String("RevealYouChoose") ||
                                discardMode == QLatin1String("LookYouChoose") ||
                                discardMode == QLatin1String("YouChoose");
+    // CR 701.20a / 701.20e: a reveal is shown to everyone, a look only to the player looking.
+    const bool revealsHand = discardMode == QLatin1String("RevealYouChoose");
+    const bool showsHand = revealsHand || discardMode == QLatin1String("LookYouChoose");
+    // RevealNumber$: the affected player picks which cards to reveal; the controller chooses among those.
+    int revealNumber = -1;
+    if (revealsHand && link.has(QStringLiteral("RevealNumber")) &&
+        (!effectsupport::amountOf(link, QStringLiteral("RevealNumber"), handlerContext, &revealNumber,
+                                  QStringLiteral("1")) ||
+         revealNumber < 0)) {
+        return QStringLiteral("this spell has no number of cards to reveal that the server can read");
+    }
     // Mode$ Hand: the whole hand goes, nobody chooses; NumCards$ is not read.
     // LKI-PAID: an Optional$ Sacrifice with its own SacValid$ is a pick of up to Amount cards (min 0), asked here
     // rather than as the resolver's yes/no, so declining still lets RememberSacrificed$ remember "nothing".
@@ -94,6 +144,33 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         if (discard) {
             pool.append(plannedDrawn.value(p)); // PROMPT-AFTER: cards an earlier Draw link will have put here
         }
+        QList<int> shownIds; // empty: the whole hand
+        if (revealNumber >= 0 && pool.size() > revealNumber) {
+            QList<Server_Card *> revealed;
+            if (revealNumber > 0) {
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickCards;
+                spec.responderId = p->getPlayerId();
+                spec.min = spec.max = revealNumber;
+                spec.text = QStringLiteral("Reveal %1 card(s) from your hand").arg(revealNumber);
+                for (const Server_Card *c : pool) {
+                    spec.options.append(handOption(p, c));
+                }
+                QStringList keys;
+                if (!ask(spec, keys)) {
+                    return prompts.refusal;
+                }
+                for (Server_Card *c : pool) {
+                    if (keys.contains(QStringLiteral("c%1").arg(c->getId()))) {
+                        revealed.append(c);
+                        shownIds.append(c->getId());
+                    }
+                }
+            }
+            pool = revealed;
+        }
+        const bool nothingToShow = pool.isEmpty();
+        bool asked = false;
         for (Server_Card *c : pool) {
             const rules::Match m =
                 valid.isEmpty() ? rules::Match::Yes
@@ -109,8 +186,53 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             }
         }
         QList<Server_Card *> chosen = candidates;
-        if (wholeHand) {
-            chosen = candidates;
+        // UnlessType$: one card of that type may be discarded instead of the full amount. Asked first, as "pick up to
+        // one"; picking none leaves the ordinary discard. With one card or an amount of one there is nothing to save.
+        bool unlessTaken = false;
+        const QString unlessType = discard ? link.param(QStringLiteral("UnlessType")).trimmed() : QString();
+        if (!unlessType.isEmpty() && amount > 1 && candidates.size() > 1) {
+            const rules::ValidSelector unlessSelector = rules::ValidSelector::parse(unlessType);
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickCards;
+            spec.responderId = p->getPlayerId();
+            spec.min = 0;
+            spec.max = 1;
+            spec.text = QStringLiteral("Discard one %1 card instead of %2 cards? Pick none to discard %2")
+                            .arg(unlessType)
+                            .arg(amount);
+            bool revealsDrawn = false;
+            for (Server_Card *c : candidates) {
+                const rules::Match m = unlessSelector.matches(
+                    factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent));
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
+                        .arg(p->getPlayerName(), unlessType);
+                }
+                if (m == rules::Match::Yes) {
+                    spec.options.append(handOption(p, c));
+                }
+                revealsDrawn = revealsDrawn || plannedDrawn.value(p).contains(c);
+            }
+            if (!spec.options.isEmpty()) {
+                if (revealsDrawn && prompts.truncateAtReveal && prompts.wouldAsk()) {
+                    prompts.truncated = true;
+                    break;
+                }
+                QStringList keys;
+                if (!ask(spec, keys)) {
+                    prompts.revealsDraw = revealsDrawn && prompts.needed.valid;
+                    return prompts.refusal;
+                }
+                for (Server_Card *c : candidates) {
+                    if (keys.contains(QStringLiteral("c%1").arg(c->getId()))) {
+                        chosen = {c};
+                        unlessTaken = true;
+                    }
+                }
+            }
+        }
+        if (wholeHand || unlessTaken) {
+            // nothing more to pick
         } else if (amount == 0) {
             chosen.clear();
         } else if (candidates.size() > amount && randomPick) {
@@ -138,6 +260,12 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 o.cardId = c->getId();
                 spec.options.append(o);
             }
+            if (showsHand) {
+                spec.shownHandOf = p->getPlayerId();
+                spec.shownCardIds = shownIds;
+                spec.shownToAll = revealsHand;
+            }
+            asked = true;
             bool revealsDrawn = false;
             for (const Server_Card *c : candidates) {
                 revealsDrawn = revealsDrawn || plannedDrawn.value(p).contains(const_cast<Server_Card *>(c));
@@ -160,6 +288,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     }
                 }
             }
+        }
+        if (showsHand && !asked && !nothingToShow && (revealsHand || p != caster)) {
+            Step show{Step::Handler};
+            show.effect = std::make_shared<ShowHandEffect>(p, shownIds, revealsHand, caster->getPlayerId());
+            steps.append(show);
         }
         if (discard && link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
             // Windfall: the count of the largest discard this link makes, for a later Draw's amount.

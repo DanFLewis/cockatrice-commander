@@ -334,6 +334,13 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
 void Server_Game::openPrompt(const PendingResolve &pending, GameEventStorage &ges)
 {
     pendingResolve = pending;
+    // The hand goes out before the question, so the chooser has seen every card (not only the legal picks).
+    if (auto *owner = getPlayers().value(pending.spec.shownHandOf, nullptr)) {
+        if (Server_CardZone *hand = owner->getZones().value(ZoneNames::HAND)) {
+            effectsupport::showHand(owner, hand, pending.spec.shownCardIds, pending.spec.shownToAll,
+                                    pending.responderId, ges);
+        }
+    }
     Event_PromptRequest full;
     fillPrompt(full.mutable_prompt(), pending, true);
     Event_PromptRequest stripped;

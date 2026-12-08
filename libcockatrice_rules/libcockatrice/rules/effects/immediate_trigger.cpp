@@ -21,6 +21,29 @@ bool validLiteralCompare(const QString &text)
     return shape.match(text.trimmed()).hasMatch();
 }
 
+/// Whether the Execute$ chain, or any SVar it names, reads the objects RememberObjects$ would carry into it
+/// (`Remembered`, `TriggerRemembered$`, `IsTriggerRemembered`, `DelayTrigger...`). A `Cleanup` link only forgets.
+bool readsCarriedObjects(const QString &execute, const QMap<QString, QString> &svars)
+{
+    static const QRegularExpression notWord(QStringLiteral("[^A-Za-z0-9_]+"));
+    QStringList queue{execute};
+    QSet<QString> seen{execute};
+    while (!queue.isEmpty()) {
+        const QString text = svars.value(queue.takeFirst());
+        if (ScriptAbility::parse(text).api != QLatin1String("Cleanup") &&
+            (text.contains(QLatin1String("Remember")) || text.contains(QLatin1String("DelayTrigger")))) {
+            return true;
+        }
+        for (const QString &word : text.split(notWord, Qt::SkipEmptyParts)) {
+            if (svars.contains(word) && !seen.contains(word)) {
+                seen.insert(word);
+                queue.append(word);
+            }
+        }
+    }
+    return false;
+}
+
 QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Execute", "ConditionDefined", "ConditionPresent", "ConditionCompare",
@@ -53,7 +76,9 @@ QStringList checkImmediateTrigger(const ScriptAbility &ability, bool playerChose
 
     if (ability.has(QStringLiteral("RememberObjects"))) {
         const QString rem = ability.param(QStringLiteral("RememberObjects")).trimmed();
-        if (rem != QLatin1String("TriggeredCardLKICopy")) {
+        // TriggeredCardLKICopy carries the spell's mana value. Any other value is accepted only when the chain never
+        // reads what would be carried; the server keeps no objects for a reflexive trigger.
+        if (rem != QLatin1String("TriggeredCardLKICopy") && (!svars || readsCarriedObjects(execute, *svars))) {
             reasons.append(QStringLiteral("param:ImmediateTrigger.RememberObjects"));
         }
     }

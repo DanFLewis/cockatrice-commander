@@ -8,6 +8,7 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include <memory>
 #include <optional>
 
 namespace rules
@@ -42,16 +43,18 @@ struct StaticConditionCounts
     std::optional<int> secondSvarOperand; ///< the SVar named by SecondSVarCompare$, when it names one
     std::optional<int> present;         ///< how many objects match the IsPresent$ selector in presentZone
     std::optional<int> presentOperand;  ///< the SVar named by PresentCompare$, when it names one
+    std::optional<Match> secondPresence; ///< whether the IsPresent2$ condition holds
     std::optional<bool> named;          ///< whether the `Condition$ <name>` holds, when it can be told
 };
 
 /**
  * The condition on a `Mode$ Continuous` static: `CheckSVar$` with `SVarCompare$` (an SVar or count
  * expression against a number) and `IsPresent$` with `PresentCompare$` and `PresentZone$` (how many
- * matching objects exist). When both are present, both must hold. Pure: the parser only records what to
- * measure; the caller measures it and passes the numbers to evaluate().
+ * matching objects exist; `IsPresent2$` adds a second such count, `PresentPlayer$` narrows whose zone, and
+ * `PresentDefined$ Self` looks at the source only). When both are present, both must hold. Pure: the parser only
+ * records what to measure; the caller measures it and passes the numbers to evaluate().
  *
- * Anything else that gates a static (any other `Condition$`, `IsPresent2$`, `CheckThirdSVar$`, `PresentPlayer$`,
+ * Anything else that gates a static (any other `Condition$`, `IsPresent3$`, `CheckThirdSVar$`,
  * an unparseable compare, an unsupported selector or zone) makes the condition unsupported: evaluate()
  * answers Unknown and the reasons name the parameters for the coverage report.
  */
@@ -66,7 +69,10 @@ struct StaticCondition
     ConditionCompare secondSvarCompare;
     bool hasPresence = false;
     ValidSelector presentSelector;
-    QString presentZone = QStringLiteral("Battlefield"); ///< Battlefield or Graveyard
+    QString presentZone = QStringLiteral("Battlefield"); ///< Battlefield, Graveyard or Hand
+    QString presentPlayer;        ///< PresentPlayer$ You or Opponent; empty counts every player's
+    bool presentSelfOnly = false; ///< PresentDefined$ Self
+    std::shared_ptr<const StaticCondition> secondPresence; ///< IsPresent2$ and its companions
     ConditionCompare presentCompare;
     /// Why it can't be evaluated (`param:Condition`, `compare:XX1`, `zone:Stack`, `selector:...`).
     QStringList reasons;

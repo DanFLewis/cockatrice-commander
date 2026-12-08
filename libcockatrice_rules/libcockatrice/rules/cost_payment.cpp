@@ -421,4 +421,37 @@ QString checkPayment(const Cost &effectiveCost, const ManaPool &pool, const Paym
     return QStringLiteral("wrong life: pays %1 life, cost is %2").arg(chosen.life).arg(life + fitting.first().life);
 }
 
+std::optional<BeholdExileCost> takeBeholdExile(QList<CostModifier> &modifiers)
+{
+    std::optional<BeholdExileCost> found;
+    int modifierIndex = -1;
+    int partIndex = -1;
+    for (int i = 0; i < modifiers.size(); ++i) {
+        for (int j = 0; j < modifiers[i].extraParts.size(); ++j) {
+            const CostPart &part = modifiers[i].extraParts[j];
+            if (part.kind != QLatin1String("BeholdExile")) {
+                continue;
+            }
+            const QString selector = part.selector.trimmed();
+            if (found || part.amountIsX || part.amount < 1 || selector.isEmpty()) {
+                return std::nullopt;
+            }
+            BeholdExileCost behold;
+            behold.count = part.amount;
+            behold.selector = ValidSelector::parse(selector);
+            behold.raw = part.raw;
+            if (!behold.selector.isSupported()) {
+                return std::nullopt;
+            }
+            found = behold;
+            modifierIndex = i;
+            partIndex = j;
+        }
+    }
+    if (found) {
+        modifiers[modifierIndex].extraParts.removeAt(partIndex);
+    }
+    return found;
+}
+
 } // namespace rules

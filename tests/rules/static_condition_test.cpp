@@ -155,7 +155,7 @@ TEST(StaticCondition, UnsupportedShapesReportReasons)
     EXPECT_TRUE(parse("Mode$ Continuous | CheckSVar$ X | SVarCompare$ ZZ3").reasons.contains("compare:ZZ3"));
     EXPECT_TRUE(parse("Mode$ Continuous | CheckSVar$ X | SVarCompare$ GE").reasons.contains("compare:GE"));
     EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Stack").reasons.contains("zone:Stack"));
-    EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | IsPresent2$ Card").reasons.contains("param:IsPresent2"));
+    EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Card | IsPresent3$ Card").reasons.contains("param:IsPresent3"));
     EXPECT_TRUE(parse("Mode$ Continuous | CheckSVar$ X | CheckThirdSVar$ Y").reasons.contains("param:CheckThirdSVar"));
     EXPECT_TRUE(parse("Mode$ Continuous | SVarCompare$ GE2").reasons.contains("param:SVarCompare"));
     EXPECT_TRUE(parse("Mode$ Continuous | PresentCompare$ GE2").reasons.contains("param:PresentCompare"));
@@ -336,4 +336,21 @@ TEST(StaticCondition, ThresholdHellbentMetalcraftDelirium)
         board.battlefield.append(artifact);
         EXPECT_EQ(metal.evaluate(metal.measure(board, {})), i == 2 ? Match::Yes : Match::No);
     }
+}
+
+TEST(StaticCondition, PresentPlayerHandAndSecondPresence)
+{
+    EXPECT_TRUE(parse("Mode$ Continuous | IsPresent$ Creature | PresentPlayer$ You").isSupported());
+    EXPECT_FALSE(parse("Mode$ Continuous | IsPresent$ Creature | PresentZone$ Hand").isSupported());
+    EXPECT_FALSE(parse("Mode$ Continuous | IsPresent$ Card | PresentDefined$ Remembered").isSupported());
+    const StaticCondition hand =
+        parse("Mode$ Continuous | IsPresent$ Card | PresentZone$ Hand | PresentPlayer$ Opponent | PresentCompare$ GE5 "
+              "| IsPresent2$ Card.YouOwn | PresentZone2$ Hand | PresentCompare2$ EQ0");
+    ASSERT_TRUE(hand.isSupported());
+    BoardView board;
+    board.oppHandSizes = {2, 3};
+    board.yourHandSize = 0;
+    EXPECT_EQ(hand.evaluate(hand.measure(board, {})), Match::Yes);
+    board.yourHandSize = 1;
+    EXPECT_EQ(hand.evaluate(hand.measure(board, {})), Match::No);
 }

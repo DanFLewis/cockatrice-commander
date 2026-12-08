@@ -129,6 +129,24 @@ const char *kScripts[][2] = {
      "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
      "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Exiled\n"
      "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"handstone",
+     "Name:Test Handstone\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Moved\n"
+     "SVar:Moved:DB$ ChangeZone | Origin$ All | Destination$ Hand | Defined$ ReplacedCard\n"},
+    {"sinkstone",
+     "Name:Test Sinkstone\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Land | Destination$ Graveyard | ReplaceWith$ Moved\n"
+     "SVar:Moved:DB$ ChangeZone | Origin$ All | Destination$ Library | LibraryPosition$ -1 | Defined$ ReplacedCard\n"},
+    {"topstone",
+     "Name:Test Topstone\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Land | Destination$ Graveyard | ReplaceWith$ Moved\n"
+     "SVar:Moved:DB$ ChangeZone | Origin$ All | Destination$ Library | LibraryPosition$ 0 | Defined$ ReplacedCard\n"},
+    {"tally", "Name:Test Tally\nManaCost:U\nTypes:Sorcery\n"
+              "A:SP$ Mill | NumCards$ 2 | Defined$ You | RememberMilled$ True | SubAbility$ DBGain\n"
+              "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
+    {"dredger", "Name:Test Dredger\nManaCost:U\nTypes:Sorcery\n"
+                "A:SP$ Mill | NumCards$ 2 | Defined$ You | RememberMilled$ True | SubAbility$ DBReturn\n"
+                "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand\n"},
     {"forest", "Name:Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
     {"sievestone",
      "Name:Test Sievestone\nManaCost:2\nTypes:Enchantment\n"
@@ -139,7 +157,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Insight", "Test Counterspell", "Test Churn", "Test Voidstone", "Test Sievestone"}) {
+    for (const char *name : {"Test Insight", "Test Counterspell", "Test Churn", "Test Voidstone", "Test Sievestone",
+                             "Test Handstone", "Test Sinkstone", "Test Topstone", "Test Tally", "Test Dredger"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -537,6 +556,114 @@ TEST_F(RedirectMillCounterTest, MillWithoutARedirectStillFillsTheGraveyard)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::DECK), size - 2);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 2);
+}
+
+TEST_F(RedirectMillCounterTest, MillRedirectedToHandStaysUnnamedAndUndoes)
+{
+    startGame();
+    put(players[2], "Test Handstone", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Churn", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    const QStringList before = libraryOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(libraryOf(players[1]), before.mid(2));
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), 2);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
+    for (const auto &notice : noticesOf(ges, Event_GameLogNotice::GRAVEYARD_REDIRECTED)) {
+        if (notice.value() == 2) {
+            EXPECT_TRUE(notice.reason().empty());
+        }
+    }
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(libraryOf(players[1]), before);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), 0);
+}
+
+/// Puts two Forests on top of @p player's library, taking them from its bottom end.
+void stackForests(Server_Player *player)
+{
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+    for (int moved = 0; moved < 2; ++moved) {
+        int at = int(deck->getCards().size()) - 1;
+        while (at > 1 && deck->getCards().at(at)->getName() != "Forest") {
+            --at;
+        }
+        CardToMove move;
+        move.set_card_id(at);
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, deck, {&move}, deck, 0, 0), Response::RespOk);
+    }
+}
+
+TEST_F(RedirectMillCounterTest, MillRedirectedToTheLibraryBottomUndoesInOrder)
+{
+    startGame();
+    put(players[2], "Test Sinkstone", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Churn", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    stackForests(players[1]);
+    const QStringList before = libraryOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(libraryOf(players[1]), before.mid(2) + before.mid(0, 2));
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(libraryOf(players[1]), before);
+}
+
+TEST_F(RedirectMillCounterTest, MillRedirectedToTheLibraryTopIsLeftToThePlayer)
+{
+    startGame();
+    put(players[2], "Test Topstone", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Churn", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    stackForests(players[1]);
+    const QStringList before = libraryOf(players[1]);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_NE(refusalOf(ges).indexOf("Test Topstone"), -1);
+    EXPECT_EQ(libraryOf(players[1]), before);
+}
+
+TEST_F(RedirectMillCounterTest, RememberMilledCountsCardsRedirectedToExile)
+{
+    startGame();
+    put(players[2], "Test Voidstone", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Tally", ZoneNames::STACK);
+    const int start = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), start + 2);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(life(players[0]), start);
+    EXPECT_EQ(count(players[0], ZoneNames::EXILE), 0);
+}
+
+TEST_F(RedirectMillCounterTest, RememberMilledForgetsCardsRedirectedToAHiddenZone)
+{
+    startGame();
+    put(players[2], "Test Handstone", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Tally", ZoneNames::STACK);
+    const int start = life(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[0]), start);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), 3); // the two milled cards and the spell
+}
+
+TEST_F(RedirectMillCounterTest, RememberMilledIsLeftToThePlayerWhenALaterLinkWouldLookInTheGraveyard)
+{
+    startGame();
+    put(players[2], "Test Voidstone", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Dredger", ZoneNames::STACK);
+    const int size = count(players[0], ZoneNames::DECK);
+    GameEventStorage ges;
+    EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::DECK), size);
 }
 
 } // namespace

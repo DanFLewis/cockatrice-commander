@@ -49,16 +49,46 @@ struct CombatRestriction
     {
         enum Test
         {
-            Controls,       ///< `controls<Valid>`: the defender controls a permanent matching `selector`
-            Monarch,        ///< `isMonarch`
-            Poisoned,       ///< `IsPoisoned`: at least one poison counter
-            FewerCreatures, ///< `hasFewerCreaturesInPlayThanYou`: fewer creatures than the static's controller
-            FewerLands,     ///< `hasFewerLandsInPlayThanYou`
+            Controls,         ///< `controls<Valid>`: the defender controls a permanent matching `selector`
+            Monarch,          ///< `isMonarch`
+            Poisoned,         ///< `IsPoisoned`: at least one poison counter
+            FewerCreatures,   ///< `hasFewerCreaturesInPlayThanYou`: fewer creatures than the static's controller
+            FewerLands,       ///< `hasFewerLandsInPlayThanYou`
+            GraveyardAtLeast, ///< `HasCardsInGraveyard_Card_GE<N>`: at least `count` cards in their graveyard
         };
         Test test = Controls;
         bool negate = false; ///< a leading `!`
         ValidSelector selector;
+        int count = 0;
     };
+
+    /// A ValidCard$ property of CantAttack / CantBlock that ValidSelector doesn't read; the server judges it on the
+    /// creature in addition to the (stripped) selector.
+    struct CardTest
+    {
+        enum Test
+        {
+            Named,               ///< `named<Name>` / `!named<Name>`
+            Keyword,             ///< `hasKeyword<K:V>` / `!...`, granted keywords included
+            EnchantedByYourAura, ///< `EnchantedBy Aura.YouCtrl`
+        };
+        Test test = Named;
+        bool negate = false;
+        QString value;
+    };
+
+    /// `IsPresent$ Card[.YouOwn] | PresentZone$ Hand|Exile | PresentCompare$`: a count of cards in those zones.
+    struct ZoneGate
+    {
+        QString zone; ///< "Hand" or "Exile"; empty when there is no gate
+        bool ownOnly = false;
+        QString op;
+        int value = 0;
+        [[nodiscard]] bool holds(int count) const;
+    };
+
+    /// The SVar text that makes X in a CantAttack / CantBlock selector the controller's hand size.
+    static constexpr const char *HandSizeX = "Count$ValidHand Card.YouOwn";
 
     Kind kind = None;
     /// The gate (IsPresent$/PresentCompare$/PresentZone$, CheckSVar$/SVarCompare$, Condition$): the restriction
@@ -66,6 +96,9 @@ struct CombatRestriction
     StaticCondition condition;
     /// CantAttack `UnlessDefender$`: the creature may attack when ANY test holds for the defender (comma = or).
     QList<DefenderTest> unlessDefender;
+    QList<CardTest> cardTests;
+    bool whileMonarch = false; ///< `Condition$ Monarch`: the static's controller is the monarch
+    ZoneGate zoneGate;
     /// The creature that attacks (ValidAttacker$, ValidCard$ or ValidCreature$ by mode). Card when absent
     /// on CantBlockBy.
     ValidSelector attacker;

@@ -71,7 +71,7 @@ TEST(CopyPermanent, SelfWithTokenFlags)
 
 TEST(CopyPermanent, NumCopiesThroughCountExpr)
 {
-    const QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$Chroma.Red"}};
+    const QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$ChromaInGrave.Black"}};
     const CopySpec x = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ X", svars);
     EXPECT_TRUE(x.numCopiesIsExpr);
     EXPECT_TRUE(x.isSupported()) << x.unsupported.join(",").toStdString();
@@ -96,7 +96,7 @@ TEST(CopyPermanent, NumCopiesThroughCountExpr)
 
 TEST(CopyPermanent, ReasonsForEverythingElse)
 {
-    const CopySpec eot = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | AtEOT$ Sacrifice");
+    const CopySpec eot = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | AtEOT$ ExileCombat");
     EXPECT_EQ(eot.unsupported, (QStringList{"param:CopyPermanent.AtEOT"}));
     const CopySpec nonLegendary = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NonLegendary$ True | SetColor$ Black");
     EXPECT_EQ(nonLegendary.unsupported,

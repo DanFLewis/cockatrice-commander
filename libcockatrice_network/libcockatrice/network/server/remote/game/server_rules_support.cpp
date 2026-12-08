@@ -608,7 +608,7 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
         }
         if (const Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE)) {
             for (const Server_Card *card : grave->getCards()) {
-                rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
                 facts.ownerKnown = true; // a graveyard belongs to its owner
                 facts.youOwn = mine;
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);

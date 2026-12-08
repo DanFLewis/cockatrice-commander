@@ -18,17 +18,38 @@ namespace
 /// script's X is an expression the server can compute.
 bool selectorXReadable(const QMap<QString, QString> *svars)
 {
-    return svars && svars->contains(QStringLiteral("X")) && CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
+    return svars && svars->contains(QStringLiteral("X")) &&
+           CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
 }
 
-/// ChangeZoneAll from the battlefield or one graveyard to the battlefield, a graveyard, exile or hand, chosen
-/// by ChangeType$ at resolve. Hand and library origins, library destinations (hidden, ordered), Tapped$,
+/// The links after a shuffle are planned against the library as it was before it, so only links that read no
+/// library card may follow.
+bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> safe = {"Draw", "GainLife", "LoseLife", "Fog", "Cleanup", "ChangeZoneAll"};
+    QString next = ability.param(QStringLiteral("SubAbility")).trimmed();
+    for (int depth = 0; !next.isEmpty(); ++depth) {
+        if (!svars || !svars->contains(next) || depth >= 8) {
+            return false;
+        }
+        const ScriptAbility link = ScriptAbility::parse(svars->value(next));
+        if (!safe.contains(link.api)) {
+            return false;
+        }
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return true;
+}
+
+/// ChangeZoneAll from the battlefield or one graveyard to the battlefield, a graveyard, exile, hand or
+/// (with Shuffle$ True) library, chosen by ChangeType$ at resolve. Hand and library origins, ordered library
+/// destinations, Tapped$,
 /// GainControl$, Defined$ and ChangeNum$ keep the link manual.
 /// STAPLES-1: `ValidTgts$ Player` / `Opponent` with a graveyard origin acts on the targeted player's graveyard only
 /// (Bojuka Bog). Card targets, TargetMin$ / TargetMax$ and other origins keep the link manual.
 QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ChangeType", "Origin", "Destination", "GainControl", "ValidTgts"};
+    static const QSet<QString> allowed = {"ChangeType", "Origin", "Destination", "GainControl", "ValidTgts", "Shuffle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const ZoneMoveSpec spec = ZoneMoveSpec::parse(ability);
     for (const QString &reason : spec.unsupported) {
@@ -60,12 +81,18 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         const ZoneMoveSpec::Zone to = spec.destination;
         const bool toBattlefield = to == ZoneMoveSpec::Zone::Battlefield;
         const bool ok = to == ZoneMoveSpec::Zone::Graveyard || to == ZoneMoveSpec::Zone::Exile ||
-                        to == ZoneMoveSpec::Zone::Hand || toBattlefield;
+                        to == ZoneMoveSpec::Zone::Hand || toBattlefield ||
+                        (to == ZoneMoveSpec::Zone::Library && ability.has(QStringLiteral("Shuffle")));
         const bool same = to == spec.origins.first();
         if (!ok || same) {
             reasons.append(QStringLiteral("zone:ChangeZoneAll.Destination.") +
                            ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed());
         }
+    }
+    if (ability.has(QStringLiteral("Shuffle")) &&
+        (ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True") || !spec.hasDestination ||
+         spec.destination != ZoneMoveSpec::Zone::Library || !shuffleChainSafe(ability, svars))) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.Shuffle"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
@@ -121,7 +148,9 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
 void registerZoneAllChecks(EffectRegistry &registry)
 {
     EffectCheck change;
-    change.check = [](const ScriptAbility &ability, bool playerChosen) { return checkChangeZoneAll(ability, playerChosen, nullptr); };
+    change.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkChangeZoneAll(ability, playerChosen, nullptr);
+    };
     change.checkWithSvars = checkChangeZoneAll;
     change.changesHand = true;
     change.changesBoard = true;

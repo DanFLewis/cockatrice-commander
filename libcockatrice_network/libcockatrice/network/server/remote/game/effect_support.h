@@ -14,6 +14,7 @@
 #include <libcockatrice/rules/zone_move_spec.h>
 
 class GameEventStorage;
+class Server_AbstractPlayer;
 class Server_Card;
 class Server_CardZone;
 class Server_Game;
@@ -33,6 +34,14 @@ struct ScriptAbility;
 namespace effectsupport
 {
 
+/// Shows @p owner's @p hand (only @p cardIds when not empty) to the table, or privately to @p lookerId.
+void showHand(Server_AbstractPlayer *owner,
+              Server_CardZone *hand,
+              const QList<int> &cardIds,
+              bool toAll,
+              int lookerId,
+              GameEventStorage &ges);
+
 /// Most tokens one resolve may create; a typo'd amount must not flood the table.
 constexpr int MAX_TOKENS_PER_RESOLVE = 100;
 
@@ -49,6 +58,8 @@ struct TokenPlan
     rules::TokenEffect::EndStep atEot = rules::TokenEffect::EndStep::None; ///< AtEOT$
     bool rememberTokens = false;                                           ///< RememberTokens$ True
     QString pt; ///< EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` as "P/T"; empty keeps the token script's own
+    QStringList pumpKeywords;        ///< W11-TOKEN-PUMP: `PumpKeywords$` each new token gains
+    bool pumpUntilEndOfTurn = false; ///< `PumpDuration$ EOT`; otherwise the tokens keep them
     int total = 0;
 };
 

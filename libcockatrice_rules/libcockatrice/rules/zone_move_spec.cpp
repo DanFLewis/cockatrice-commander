@@ -193,6 +193,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.hidden);
         } else if (key == QLatin1String("ChangeType")) {
             spec.changeType = value;
+        } else if (key == QLatin1String("Chooser") && !spec.all) {
+            spec.chooser = value;
         } else if (key == QLatin1String("Defined")) {
             spec.defined = value;
         } else if (key == QLatin1String("ChangeNum")) {

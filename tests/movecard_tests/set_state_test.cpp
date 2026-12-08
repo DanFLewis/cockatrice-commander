@@ -98,6 +98,9 @@ const char *kScripts[][2] = {
     {"faceup", "Name:Test Face Up Spell\nManaCost:1 U\nTypes:Instant\nA:SP$ SetState | ValidTgts$ Creature | Mode$ TurnFaceUp\n"},
     {"cond", "Name:Test Cond Spell\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ SetState | ValidTgts$ Creature | Mode$ Transform | ConditionPresent$ Card.YouCtrl\n"},
+    {"gated", "Name:Test Gated Turn\nManaCost:1 G\nTypes:Instant\n"
+              "A:SP$ SetState | ValidTgts$ Creature | Mode$ Transform | ConditionCheckSVar$ X | "
+              "ConditionSVarCompare$ GE2\nSVar:X:Count$Valid Creature.YouCtrl\n"},
     {"villager", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
     {"kamigawa", "Name:Test Budoka\nManaCost:1 G\nTypes:Creature Human Monk\nPT:1/1\n"
@@ -109,7 +112,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Turner", "Test Turn Spell", "Test Chain Zap", "Test Flip Spell", "Test Face Up Spell",
-                             "Test Cond Spell", "Test Villager", "Test Budoka", "Test Bear"}) {
+                             "Test Cond Spell", "Test Gated Turn",
+                             "Test Villager", "Test Budoka", "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -370,6 +374,35 @@ TEST_F(SetStateTest, ADefinedTargetedTransformTurnsTheEarlierLinksTargetAndUndoR
     EXPECT_EQ(villager->getActiveFace(), "Test Wolf");
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_NE(villager->getActiveFace(), "Test Wolf");
+}
+
+TEST_F(SetStateTest, ACountGateRunsOrSkipsTheTransform)
+{
+    startGame();
+    Server_Card *villager = put(players[0], "Test Villager", ZoneNames::TABLE);
+    EXPECT_EQ(castAt(players[0], "Test Gated Turn", villager), Response::RespOk);
+    EXPECT_NE(villager->getActiveFace(), "Test Wolf"); // one creature: the gate fails
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(castAt(players[0], "Test Gated Turn", villager), Response::RespOk);
+    EXPECT_EQ(villager->getActiveFace(), "Test Wolf");
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_NE(villager->getActiveFace(), "Test Wolf");
+}
+
+TEST_F(SetStateTest, ACountGateStandsOnlyWhereEarlierLinksCannotChangeIt)
+{
+    const auto reasons = [](const char *first, const char *count) {
+        rules::CardFace face;
+        face.svars.insert(QStringLiteral("Turn"),
+                          QStringLiteral("DB$ SetState | Mode$ Transform | ConditionCheckSVar$ X"));
+        face.svars.insert(QStringLiteral("X"), QString::fromLatin1(count));
+        return rules::checkAbilityChain(face, rules::ScriptAbility::parse(QString::fromLatin1(first)));
+    };
+    const char *token = "AB$ Token | Cost$ T | TokenScript$ g_1_1_snake | SubAbility$ Turn";
+    const char *draw = "AB$ Draw | Cost$ T | SubAbility$ Turn";
+    EXPECT_EQ(reasons(token, "Count$Valid Creature.YouCtrl"), QStringList{});
+    EXPECT_TRUE(reasons(draw, "Count$ValidHand Card.YouOwn").contains("condition:after-draw"));
+    EXPECT_TRUE(reasons(draw, "Count$Valid Creature.YouCtrl").contains("condition:after-draw"));
 }
 
 } // namespace

@@ -91,7 +91,8 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     static const QSet<QString> additiveKeys = {"Affected",    "AffectedDefined", "AddPower",
                                                "AddToughness", "AddKeyword",    "AffectedZone", "CheckSVar",
                                                "SVarCompare",  "IsPresent",       "PresentCompare",
-                                               "PresentZone",  "AddType",       "Condition"}; // AddType: TypeGrant reads it
+                                               "PresentZone",  "AddType",       "Condition",
+                                               "CanBlockAmount", "CanBlockAny"}; // CanBlock*: BlockCountGrant; AddType: TypeGrant reads it
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
                                                "SetToughness"};
     // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It

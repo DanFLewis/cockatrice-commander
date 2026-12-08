@@ -23,6 +23,7 @@ set(MOVECARD_STANDARD_TESTS
   attacks_triggers_test
   aura_enchant_only_test
   auto_pass_test
+  behold_exile_test
   blocking_selector_test
   branch_test
   cant_change_life_test
@@ -33,6 +34,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_modes_test
   cast_restrict_test
   change_targets_test
+  changezone_chooser_test
   changezone_duration_test
   changezone_exiled_with_test
   changezone_static_test
@@ -42,6 +44,7 @@ set(MOVECARD_STANDARD_TESTS
   charm_restriction_test
   choose_test
   class_test
+  block_count_test
   combat_damage_test
   combat_restrictions_test
   combat_test
@@ -54,6 +57,7 @@ set(MOVECARD_STANDARD_TESTS
   cont_grants2_test
   cont_grants3_test
   convoke_test
+  copy_ateot_test
   copy_lki_test
   copy_permanent_test
   copy_spell_test
@@ -69,6 +73,7 @@ set(MOVECARD_STANDARD_TESTS
   damage_done_offers_test
   damage_exile_test
   damage_source_test
+  damaged_by_trigger_test
   defined_resolver_test
   delayed_trigger_test
   destroy_remember_test
@@ -76,12 +81,16 @@ set(MOVECARD_STANDARD_TESTS
   dice_coins_test
   dig_until_test
   discard_trigger_test
+  discard_unless_type_test
   discover_test
   divided_damage_test
   double_token_test
   draw_numcards_test
+  draw_params_test
   durations_pump_test
+  earthbend_permanent_creature_test
   effect_handler_test
+  effect_static_combat_test
   effect_static_test
   equip_effect_test
   etb_copy_test
@@ -104,6 +113,7 @@ set(MOVECARD_STANDARD_TESTS
   gap_log_test
   generic_choice_test
   gift_test
+  goad_defined_test
   granted_mana_test
   graveyard_redirect_mill_counter_test
   immediate_trigger_play_test
@@ -137,6 +147,7 @@ set(MOVECARD_STANDARD_TESTS
   pay_cost_test
   origin_alternative_test
   peek_reveal_test
+  phase_present_gate_test
   phase_triggers_test
   phasing_test
   play_exile_test
@@ -160,6 +171,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_untap_prevent_test
   replace_qw_test
   reveal_look_test
+  reveal_random_test
   reverse_card_move_test
   ring_tempts_test
   rules_integration_test
@@ -180,6 +192,7 @@ set(MOVECARD_STANDARD_TESTS
   suspend_prereq_test
   suspend_test
   tap_untap_all_test
+  tap_untap_chosen_test
   tap_untap_defined_test
   target_damage_source_test
   target_keywords_test
@@ -192,6 +205,7 @@ set(MOVECARD_STANDARD_TESTS
   token_attached_test
   token_attacking_test
   token_etb_test
+  token_pump_test
   token_row_test
   trigger_gates_3_test
   trigger_gates_test
@@ -207,6 +221,7 @@ set(MOVECARD_STANDARD_TESTS
   vote_test
   wheels_test
   x_paid_test
+  zone_all_shuffle_test
   zone_all_test
   zone_effect_test
 )

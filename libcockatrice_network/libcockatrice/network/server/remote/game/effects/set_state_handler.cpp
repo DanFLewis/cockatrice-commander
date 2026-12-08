@@ -89,7 +89,10 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         rules::SetStateSpec spec;
-        if (!rules::SetStateSpec::parseAbility(nullptr, link, spec) || !spec.isSupported() ||
+        const bool parsed = rules::SetStateSpec::parseAbility(nullptr, link, spec);
+        // The resolver has already measured a ConditionCheckSVar$ gate; a link that reaches here passed it.
+        spec.reasons.removeAll(QStringLiteral("condition:CheckSVar"));
+        if (!parsed || !spec.isSupported() ||
             (spec.mode != rules::SetStateSpec::Transform && spec.mode != rules::SetStateSpec::Flip)) {
             return QStringLiteral("this change of state is done by hand");
         }

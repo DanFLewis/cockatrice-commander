@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -17,46 +18,46 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -96,12 +97,17 @@ public:
     void sendProtocolItem(const GameEventContainer &container) override
     {
         for (const GameEvent &event : container.event_list()) {
+            if (event.HasExtension(Event_RevealCards::ext)) {
+                const auto &reveal = event.GetExtension(Event_RevealCards::ext);
+                reveals.append({event.player_id(), reveal.cards_size()});
+            }
             if (event.HasExtension(Event_GameLogNotice::ext)) {
                 notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
             }
         }
     }
     QList<int> notices;
+    QList<std::pair<int, int>> reveals; ///< (whose hand, how many cards this user was shown)
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -119,8 +125,14 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"rand", "Name:Test Rand\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ Random\n"},
-    {"brain", "Name:Test Brain\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ RevealYouChoose | DiscardValid$ Card.Creature\n"},
+    {"rand", "Name:Test Rand\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | "
+             "Mode$ Random\n"},
+    {"brain", "Name:Test Brain\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | "
+              "Mode$ RevealYouChoose | DiscardValid$ Card.Creature\n"},
+    {"look", "Name:Test Look\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | "
+             "Mode$ LookYouChoose | DiscardValid$ Card.Creature\n"},
+    {"peek", "Name:Test Peek\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | "
+             "Mode$ RevealYouChoose | RevealNumber$ 2\n"},
     {"fuse", "Name:Test Fuse\nManaCost:1\nTypes:Creature Human\nPT:1/1\nA:AB$ Sacrifice | Cost$ T\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -129,7 +141,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Rand", "Test Brain", "Test Fuse"}) {
+    for (const char *name : {"Test Rand", "Test Brain", "Test Fuse", "Test Look", "Test Peek"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -317,6 +329,23 @@ protected:
         return send(from, command);
     }
 
+    /// The pending question's responder picks the options at @p picks.
+    Response::ResponseCode answer(const QList<int> &picks)
+    {
+        const PendingResolve *pending = game->getPendingResolve();
+        Command_PromptResponse response;
+        response.set_prompt_id(pending->promptId);
+        for (int pick : picks) {
+            response.add_option(pick);
+        }
+        auto *responder = qobject_cast<Server_Player *>(game->getPlayers().value(pending->responderId));
+        GameEventStorage ges;
+        ResponseContainer rc2(0);
+        const Response::ResponseCode code = responder->cmdPromptResponse(response, rc2, ges);
+        ges.sendToGame(game);
+        return code;
+    }
+
     static QList<Server_Card *> offers(Server_Player *player)
     {
         QList<Server_Card *> result;
@@ -352,6 +381,12 @@ TEST(SacDiscardModeSupportTest, TheNewShapesAreSupported)
                   QStringList{})
             << mode;
     }
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ RevealYouChoose | RevealNumber$ 3 | Defined$ You")),
+        QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ TgtChoose | RevealNumber$ 3 | Defined$ You"))
+            .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ RevealDiscardAll | Defined$ You")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | Defined$ Self")), QStringList{});
@@ -413,6 +448,68 @@ TEST_F(SacDiscardModeTest, TheControllerChoosesFromEachRevealedHandWithAValidFil
     EXPECT_EQ(handSize(players[2]), hand2 - 1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(SacDiscardModeTest, RevealYouChooseShowsTheWholeHandToTheTableBeforeThePick)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Brain", ZoneNames::HAND);
+    ASSERT_NE(place(players[1], "Test Bear", ZoneNames::HAND), nullptr);
+    ASSERT_NE(place(players[1], "Test Bear", ZoneNames::HAND), nullptr);
+    ASSERT_NE(place(players[1], "Forest", ZoneNames::HAND), nullptr);
+    ASSERT_NE(place(players[2], "Forest", ZoneNames::HAND), nullptr);
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    const std::pair<int, int> first{players[1]->getPlayerId(), 3};
+    for (const auto *ui : uis) {
+        EXPECT_EQ(ui->reveals, (QList<std::pair<int, int>>{first})) << "land included, before any answer";
+    }
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    // The second opponent has nothing to pick, but the hand is revealed all the same, and only once each.
+    const std::pair<int, int> second{players[2]->getPlayerId(), 1};
+    for (const auto *ui : uis) {
+        EXPECT_EQ(ui->reveals, (QList<std::pair<int, int>>{first, second}));
+    }
+}
+
+TEST_F(SacDiscardModeTest, LookYouChooseShowsTheHandOnlyToTheController)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Look", ZoneNames::HAND);
+    ASSERT_NE(place(players[1], "Test Bear", ZoneNames::HAND), nullptr);
+    ASSERT_NE(place(players[1], "Test Bear", ZoneNames::HAND), nullptr);
+    ASSERT_NE(place(players[1], "Forest", ZoneNames::HAND), nullptr);
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    const int owner = players[1]->getPlayerId();
+    EXPECT_EQ(uis[0]->reveals, (QList<std::pair<int, int>>{{owner, 3}}));
+    EXPECT_EQ(uis[1]->reveals, (QList<std::pair<int, int>>{{owner, 0}}));
+    EXPECT_EQ(uis[2]->reveals, (QList<std::pair<int, int>>{{owner, 0}}));
+}
+
+TEST_F(SacDiscardModeTest, RevealNumberLetsTheOwnerPickWhatTheControllerChoosesFrom)
+{
+    startGame();
+    Server_Card *spell = place(players[0], "Test Peek", ZoneNames::HAND);
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_NE(place(players[1], "Forest", ZoneNames::HAND), nullptr);
+    }
+    ASSERT_EQ(moveCmd(players[0], {spell}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->responderId, players[1]->getPlayerId());
+    EXPECT_TRUE(uis[0]->reveals.isEmpty());
+    ASSERT_EQ(answer({1, 2}), Response::RespOk);
+    pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->responderId, players[0]->getPlayerId());
+    ASSERT_EQ(pending->spec.options.size(), 2);
+    EXPECT_EQ(uis[2]->reveals, (QList<std::pair<int, int>>{{players[1]->getPlayerId(), 2}}));
+    const int picked = pending->spec.options.first().cardId;
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_EQ(handSize(players[1]), 2);
+    EXPECT_NE(zone(players[1], ZoneNames::GRAVE)->getCard(picked), nullptr);
 }
 
 TEST_F(SacDiscardModeTest, SacrificeWithoutSacValidSacrificesTheSourceAndUndoRestoresIt)

@@ -48,7 +48,11 @@ public:
             return QStringLiteral("TargetOnly needs targets; resolve it by hand");
         }
         out.counts = false; // it only chooses: a resolve with nothing else supported is still "not automated"
-        if (link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True") && ctx.remembered) {
+        // `RememberObjects$` remembers this link's own card targets when it names `Targeted` or `ThisTargetedCard`.
+        const QString objects = link.param(QStringLiteral("RememberObjects")).trimmed();
+        const bool remember = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True") ||
+                              objects == QLatin1String("Targeted") || objects == QLatin1String("ThisTargetedCard");
+        if (remember && ctx.remembered) {
             for (const EffectTarget &each : ctx.targets) {
                 if (each.card && !ctx.remembered->cards.contains(each.card)) {
                     ctx.remembered->cards.append(each.card);

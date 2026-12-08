@@ -135,6 +135,7 @@ QString playSASelector(const QString &part);
 void registerRepeatEachChecks(EffectRegistry &registry);
 void registerBranchChecks(EffectRegistry &registry);
 void registerShuffleChecks(EffectRegistry &registry);
+void registerDiscardUnlessChecks(EffectRegistry &registry);
 void registerLifeEndChecks(EffectRegistry &registry);
 void registerVentureChecks(EffectRegistry &registry);
 

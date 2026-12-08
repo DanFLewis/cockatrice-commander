@@ -22,13 +22,30 @@ QStringList checkAnimate(const ScriptAbility &ability, bool, const QMap<QString,
     if (spec.duration == AnimateSpec::UntilHostLeavesPlay) {
         reasons.append(QStringLiteral("duration:host-leaves-play"));
     }
-    if ((spec.powerIsExpr && spec.powerExpr.usesTarget()) || (spec.toughnessIsExpr && spec.toughnessExpr.usesTarget())) {
+    if ((spec.powerIsExpr && spec.powerExpr.usesTarget()) ||
+        (spec.toughnessIsExpr && spec.toughnessExpr.usesTarget())) {
         reasons.append(QStringLiteral("animate:target-count"));
     }
     if (spec.hasPower != spec.hasToughness) {
         reasons.append(QStringLiteral("animate:half-pt"));
     }
     reasons.removeDuplicates();
+    return reasons;
+}
+
+/// `SP$ PermanentCreature`: a creature spell written out so it can carry additional costs in `Cost$`. The spell has
+/// no effect of its own; resolving it puts it onto the battlefield. The cost is judged where it is paid.
+QStringList checkPermanentCreature(const ScriptAbility &ability, bool)
+{
+    static const QStringList known = {QStringLiteral("Cost"), QStringLiteral("AILogic"),
+                                      QStringLiteral("AdditionalDesc"), QStringLiteral("PrecostDesc"),
+                                      QStringLiteral("SpellDescription")};
+    QStringList reasons;
+    for (const auto &pair : ability.params) {
+        if (!known.contains(pair.first)) {
+            reasons.append(QStringLiteral("param:PermanentCreature.") + pair.first);
+        }
+    }
     return reasons;
 }
 
@@ -44,6 +61,11 @@ void registerAnimateChecks(EffectRegistry &registry)
     check.changesBoard = true;
     registry.add(QStringLiteral("Animate"), check);
     registry.add(QStringLiteral("AnimateAll"), check);
+
+    EffectCheck permanent;
+    permanent.check = checkPermanentCreature;
+    permanent.changesBoard = true;
+    registry.add(QStringLiteral("PermanentCreature"), permanent);
 }
 
 } // namespace rules

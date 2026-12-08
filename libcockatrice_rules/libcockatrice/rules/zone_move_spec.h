@@ -42,6 +42,7 @@ struct ZoneMoveSpec
     bool shuffle = false;         ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
     bool gainControl = false;     ///< `GainControl$ True`: the caster controls it on the battlefield.
     QString changeType;           ///< `ChangeType$` selector, unparsed (see valid_selector.h).
+    QString chooser;              ///< W13 `Chooser$` (ChangeZone only): who picks; empty is the zone's own player.
     int changeNum = 1;            ///< `ChangeNum$` when an integer, else 1.
     bool hasChangeNum = false;
     QString defined;              ///< `Defined$` reference (`Self`, `Enchanted`, `Targeted`...), unparsed.

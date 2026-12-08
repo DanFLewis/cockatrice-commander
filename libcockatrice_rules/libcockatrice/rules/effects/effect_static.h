@@ -69,10 +69,15 @@ struct DelayedTriggerSpec
     static DelayedTriggerSpec parse(const ScriptAbility &link, const QMap<QString, QString> &svars);
 };
 
+/// The static line an `Effect`'s SVar holds, as the computes read it: in a combat static `EffectSource` (the card
+/// that made the effect) is rewritten to `Self`. Any other static is returned as written.
+ScriptAbility effectStaticLine(const QString &svarValue);
+
 /// What an `Effect` link adds, as far as the server can run it: one static ability and/or triggers, held until end
 /// of turn or (with triggers, `Duration$ Permanent`: an emblem) for the rest of the game.
 struct EffectStaticSpec
 {
+    bool ownedByTarget = false; ///< `EffectOwner$ Targeted`: the targeted player controls the effect
     QStringList statics;   ///< the SVars `StaticAbilities$` names (one or several), empty for an effect with only triggers
     QList<ScriptAbility> abilities; ///< those SVars' static lines, parsed, in the same order
     QStringList replacements; ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies

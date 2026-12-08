@@ -3,10 +3,12 @@
 
 #include "cost.h"
 #include "cost_modifier.h"
+#include "valid_selector.h"
 
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <optional>
 
 /**
  * Payment planning for a parsed cost (plan-mana-costs.md decisions 4 and 9; plan-wave4-batch.md, MANA-S3a).
@@ -101,6 +103,21 @@ PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax
  * wrong colour, wrong life, unsupported cost).
  */
 QString checkPayment(const Cost &effectiveCost, const ManaPool &pool, const PaymentChoice &chosen);
+
+/// `BeholdExile<N/valid>` (CR 701.4): choose N matching permanents you control or cards in your hand and exile them.
+struct BeholdExileCost
+{
+    int count = 1;
+    ValidSelector selector;
+    QString raw; ///< the part as written
+};
+
+/**
+ * Takes the one `BeholdExile` additional cost out of @p modifiers so planPayment() prices the rest and the caller pays
+ * it with a card pick. Nothing, with @p modifiers untouched (so the plan stays Unsupported), when there is none, more
+ * than one, or its amount or selector can't be read.
+ */
+std::optional<BeholdExileCost> takeBeholdExile(QList<CostModifier> &modifiers);
 
 } // namespace rules
 
