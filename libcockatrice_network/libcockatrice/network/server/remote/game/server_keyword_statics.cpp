@@ -18,6 +18,29 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
+namespace
+{
+/// CR 122.1b: a keyword counter on a permanent gives it that keyword.
+void addCounterKeywords(const Server_Card *card, QStringList &keywords)
+{
+    static const QHash<QString, QString> byCounter = {
+        {"flying", "Flying"},         {"first strike", "First Strike"},     {"double strike", "Double Strike"},
+        {"deathtouch", "Deathtouch"}, {"decayed", "Decayed"},               {"exalted", "Exalted"},
+        {"haste", "Haste"},           {"hexproof", "Hexproof"},             {"indestructible", "Indestructible"},
+        {"lifelink", "Lifelink"},     {"menace", "Menace"},                 {"reach", "Reach"},
+        {"shadow", "Shadow"},         {"trample", "Trample"},               {"vigilance", "Vigilance"}};
+    const Server_CardZone *zone = card->getZone();
+    if (!zone || zone->getName() != ZoneNames::TABLE) {
+        return;
+    }
+    for (const QString &type : card->getCounterTypes()) {
+        if (const QString keyword = byCounter.value(type); !keyword.isEmpty() && !keywords.contains(keyword)) {
+            keywords.append(keyword);
+        }
+    }
+}
+} // namespace
+
 GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     GrantedKeywords result;
@@ -34,6 +57,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             result.keywords.append(QStringLiteral("Haste"));
         }
     }
+    addCounterKeywords(card, result.keywords);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::KeywordGrant grant = rules::KeywordGrant::parse(*line.ability, line.face->svars);

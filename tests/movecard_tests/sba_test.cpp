@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/server_combat.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -367,6 +368,14 @@ protected:
         ASSERT_EQ(send(player, command), Response::RespOk);
     }
 
+    /// Sets a counter without a command, so no state-based action runs. A later command would, so put cards first.
+    void rawCounter(Server_Card *card, const char *type, int value)
+    {
+        ASSERT_TRUE(card->setCounterByType(type, value));
+        GameEventStorage ges;
+        game->recomputeStatics(ges);
+    }
+
     QList<SbaFinding> sbas()
     {
         return computeAdvisorySbas(game, server.library);
@@ -473,9 +482,9 @@ TEST_F(SbaTest, CurseThatEnchantsAPlayerIsNotReported)
 TEST_F(SbaTest, CounterCancellationReportsMinimumAndChangesNothing)
 {
     Server_Card *bear = put(players[0], "Test Bear");
-    counter(players[0], bear, "+1/+1", 3);
+    rawCounter(bear, "+1/+1", 3);
     EXPECT_TRUE(sbasOfKind(SbaFinding::CounterCancel).isEmpty());
-    counter(players[0], bear, "-1/-1", 2);
+    rawCounter(bear, "-1/-1", 2);
     const QString pt = bear->getPT();
     const QMap<int, int> counters = bear->getCounters();
     const QList<SbaFinding> got = sbasOfKind(SbaFinding::CounterCancel);
@@ -507,8 +516,8 @@ TEST_F(SbaTest, FaceDownCardsAreIgnored)
     put(players[0], "Test Legend");
     Server_Card *aura = put(players[0], "Test Aura");
     Server_Card *bear = put(players[0], "Test Warden");
-    counter(players[0], bear, "+1/+1", 1);
-    counter(players[0], bear, "-1/-1", 4);
+    rawCounter(bear, "+1/+1", 1);
+    rawCounter(bear, "-1/-1", 4);
     EXPECT_EQ(sbas().size(), 4); // legend, aura, zero toughness, counters
     a->setFaceDown(true);
     aura->setFaceDown(true);
@@ -522,9 +531,9 @@ TEST_F(SbaTest, TypeChangingStaticSkipsTypeChecksButNotCounters)
     put(players[0], "Test Legend");
     put(players[0], "Test Aura");
     Server_Card *bear = put(players[0], "Test Warden");
-    counter(players[0], bear, "+1/+1", 1);
-    counter(players[0], bear, "-1/-1", 4);
     put(players[1], "Test Shifter");
+    rawCounter(bear, "+1/+1", 1);
+    rawCounter(bear, "-1/-1", 4);
     const QList<SbaFinding> got = sbas();
     ASSERT_EQ(got.size(), 1);
     EXPECT_EQ(got[0].kind, SbaFinding::CounterCancel);
@@ -532,11 +541,14 @@ TEST_F(SbaTest, TypeChangingStaticSkipsTypeChecksButNotCounters)
 
 TEST_F(SbaTest, OutputIsCappedWithOneMoreEntry)
 {
+    QList<Server_Card *> forests;
     for (int i = 0; i < 30; ++i) {
-        Server_Card *forest = put(players[i % 2], "Forest");
-        ASSERT_NE(forest, nullptr);
-        counter(players[i % 2], forest, "+1/+1", 1);
-        counter(players[i % 2], forest, "-1/-1", 1);
+        forests.append(put(players[i % 2], "Forest"));
+        ASSERT_NE(forests.last(), nullptr);
+    }
+    for (Server_Card *forest : forests) {
+        rawCounter(forest, "+1/+1", 1);
+        rawCounter(forest, "-1/-1", 1);
     }
     const QList<SbaFinding> got = sbas();
     ASSERT_EQ(got.size(), SBA_FINDING_CAP + 1);
@@ -551,11 +563,14 @@ TEST_F(SbaTest, OutputIsCappedWithOneMoreEntry)
 
 TEST_F(SbaTest, ExactlyAtTheCapHasNoMoreEntry)
 {
+    QList<Server_Card *> forests;
     for (int i = 0; i < SBA_FINDING_CAP; ++i) {
-        Server_Card *forest = put(players[0], "Forest");
-        ASSERT_NE(forest, nullptr);
-        counter(players[0], forest, "+1/+1", 1);
-        counter(players[0], forest, "-1/-1", 1);
+        forests.append(put(players[0], "Forest"));
+        ASSERT_NE(forests.last(), nullptr);
+    }
+    for (Server_Card *forest : forests) {
+        rawCounter(forest, "+1/+1", 1);
+        rawCounter(forest, "-1/-1", 1);
     }
     const QList<SbaFinding> got = sbas();
     EXPECT_EQ(got.size(), SBA_FINDING_CAP);
@@ -710,3 +725,50 @@ TEST_F(SbaTest, NoticesAreCappedPerCommandWithOneMore)
 }
 
 } // namespace
+
+TEST_F(SbaTest, PlusAndMinusCountersAnnihilateAndUndoAsOneUnit)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    counter(players[0], bear, "+1/+1", 3);
+    counter(players[0], bear, "-1/-1", 2);
+    EXPECT_EQ(bear->getCounter(100), 1);
+    EXPECT_EQ(bear->getCounter(101), 0);
+
+    GameCommand command;
+    command.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    // Both counts come back, and stay: the player took the cancellation back.
+    EXPECT_EQ(bear->getCounter(100), 3);
+    EXPECT_EQ(bear->getCounter(101), 2);
+
+    // Changing a count makes it happen again.
+    counter(players[0], bear, "-1/-1", 3);
+    EXPECT_EQ(bear->getCounter(100), 0);
+    EXPECT_EQ(bear->getCounter(101), 0);
+}
+
+TEST_F(SbaTest, CountersDoNotCancelWithoutAutomation)
+{
+    delete game;
+    startGame(false);
+    Server_Card *bear = put(players[0], "Test Bear");
+    counter(players[0], bear, "+1/+1", 1);
+    counter(players[0], bear, "-1/-1", 1);
+    EXPECT_EQ(bear->getCounter(100), 1);
+    EXPECT_EQ(bear->getCounter(101), 1);
+}
+
+TEST_F(SbaTest, KeywordCountersGrantTheirKeywords)
+{
+    Server_Card *bear = put(players[0], "Test Bear");
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Flying"));
+    for (const char *type : {"flying", "First Strike", "indestructible", "lifelink"}) {
+        counter(players[0], bear, type, 1);
+    }
+    const QStringList keywords = combatKeywordsOf(server.library, bear);
+    for (const char *keyword : {"Flying", "First Strike", "Indestructible", "Lifelink"}) {
+        EXPECT_TRUE(keywords.contains(keyword)) << keyword;
+    }
+    counter(players[0], bear, "flying", 0);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bear).contains("Flying"));
+}

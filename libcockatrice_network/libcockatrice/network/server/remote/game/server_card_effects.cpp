@@ -192,8 +192,8 @@ using resolvearms::Target;
 
 bool isIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    const rules::CardFace *face = card->getFaceDown() ? nullptr : faceOf(library, card);
-    return face && face->keywords.contains(QStringLiteral("Indestructible"));
+    // Printed, granted and keyword-counter indestructible alike.
+    return combatKeywordsOf(library, card).contains(QStringLiteral("Indestructible"));
 }
 
 /// The card's toughness, read from the P/T the players see, else the script's base toughness. Returns
