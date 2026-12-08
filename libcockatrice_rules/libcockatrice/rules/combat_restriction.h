@@ -38,10 +38,10 @@ struct CombatRestriction
 
     enum DefenderBit
     {
-        AnyDefender = 0,               ///< no Target$ filter: applies regardless of what is attacked
-        ControllerPlayer = 1 << 0,     ///< `You`: attacking the static's controller
+        AnyDefender = 0,                 ///< no Target$ filter: applies regardless of what is attacked
+        ControllerPlayer = 1 << 0,       ///< `You`: attacking the static's controller
         ControllerPlaneswalker = 1 << 1, ///< `Planeswalker.YouCtrl`: attacking a planeswalker the controller controls
-        ControllerPermanent = 1 << 2,  ///< `Permanent.YouCtrl`: attacking any permanent the controller controls
+        ControllerPermanent = 1 << 2,    ///< `Permanent.YouCtrl`: attacking any permanent the controller controls
     };
 
     /// One test of `UnlessDefender$` on the player (or planeswalker controller) being attacked.
@@ -49,11 +49,11 @@ struct CombatRestriction
     {
         enum Test
         {
-            Controls,       ///< `controls<Valid>`: the defender controls a permanent matching `selector`
-            Monarch,        ///< `isMonarch`
-            Poisoned,       ///< `IsPoisoned`: at least one poison counter
-            FewerCreatures, ///< `hasFewerCreaturesInPlayThanYou`: fewer creatures than the static's controller
-            FewerLands,     ///< `hasFewerLandsInPlayThanYou`
+            Controls,         ///< `controls<Valid>`: the defender controls a permanent matching `selector`
+            Monarch,          ///< `isMonarch`
+            Poisoned,         ///< `IsPoisoned`: at least one poison counter
+            FewerCreatures,   ///< `hasFewerCreaturesInPlayThanYou`: fewer creatures than the static's controller
+            FewerLands,       ///< `hasFewerLandsInPlayThanYou`
             GraveyardAtLeast, ///< `HasCardsInGraveyard_Card_GE<N>`: at least `count` cards in their graveyard
         };
         Test test = Controls;
@@ -68,8 +68,8 @@ struct CombatRestriction
     {
         enum Test
         {
-            Named,             ///< `named<Name>` / `!named<Name>`
-            Keyword,           ///< `hasKeyword<K:V>` / `!...`, granted keywords included
+            Named,               ///< `named<Name>` / `!named<Name>`
+            Keyword,             ///< `hasKeyword<K:V>` / `!...`, granted keywords included
             EnchantedByYourAura, ///< `EnchantedBy Aura.YouCtrl`
         };
         Test test = Named;
@@ -128,7 +128,8 @@ struct CombatRestriction
     }
 
     /// CANT-BLOCK-BY: reasons for a `powerLTX` style selector whose SVar @p svars doesn't define as `Count$CardPower`
-    /// (the source's own power, the only variable the server reads). Empty when there is no such selector or it is fine.
+    /// (the source's own power, the only variable the server reads). Empty when there is no such selector or it is
+    /// fine.
     [[nodiscard]] QStringList unreadableX(const QMap<QString, QString> &svars) const;
 
     /// Parses a `Mode$` static; None for any other line. A `Mode$ Continuous` static whose only effect is

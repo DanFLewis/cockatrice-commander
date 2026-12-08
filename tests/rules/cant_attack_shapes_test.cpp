@@ -2,10 +2,9 @@
  *  @brief Parsing of the CantAttack / CantBlock shapes CombatRestriction reads beside ValidSelector (W12-CANTATTACK).
  *  @ingroup Tests
  */
+#include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/combat_restriction.h>
-
-#include <gtest/gtest.h>
 
 using namespace rules;
 
