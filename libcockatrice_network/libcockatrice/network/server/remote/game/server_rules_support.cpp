@@ -219,6 +219,11 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             }
         }
     }
+    // CARDFACTS-NAME-MANACOST: a face-down card has no name, and a copy's name isn't tracked here.
+    if (!card->getFaceDown() && card->getCopyOf().isEmpty() && !card->getName().isEmpty()) {
+        facts.nameKnown = true;
+        facts.name = card->getName();
+    }
     facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
     facts.kicked = card->getTimesKicked() > 0;
     facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
@@ -280,6 +285,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.tokenKnown = true;
         facts.isToken = true;
         facts.cmcKnown = true; // a token has no mana cost
+        facts.manaCostKnown = true;
     } else if (card->getDestroyOnZoneChange()) {
         facts.tokenKnown = true;
         facts.isToken = true; // a token copy or manual token; copies keep their copied mana cost
@@ -288,12 +294,14 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
         facts.types = {QStringLiteral("Creature")};
         facts.cmcKnown = true; // a face-down permanent has mana value 0
+        facts.manaCostKnown = true; // and no mana cost
         facts.colorsKnown = true; // and is colourless
     } else if (!card->getManualTypes().isEmpty() && card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
         facts.typesKnown = true;
         facts.types = card->getManualTypes();
         if (card->getDestroyOnZoneChange()) {
             facts.cmcKnown = true; // a manual token has no mana cost (mana value 0)
+            facts.manaCostKnown = true;
         }
         const QString c = card->getColor().trimmed().toLower();
         if (c.isEmpty() || c == QLatin1String("c")) {
@@ -324,6 +332,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         }
         facts.cmcKnown = true;
         facts.cmc = rules::ManaCost::parse(face->manaCost).manaValue();
+        facts.manaCostKnown = true;
+        facts.manaCost = face->manaCost;
         facts.keywordsKnown = true;
         facts.keywords = face->keywords;
         for (const QString &keyword : card->getCopyMods().addKeywords) { // ETB-CLONE-MODS

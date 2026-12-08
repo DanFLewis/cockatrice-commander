@@ -84,7 +84,7 @@ TEST(ExprEval, TokenAmountExpressionNeedsSVars)
     const TokenEffect effect = TokenEffect::parse(token, &svars);
     EXPECT_TRUE(effect.unsupported.isEmpty());
     EXPECT_EQ(effect.amountExpr, "X");
-    const QMap<QString, QString> bad = {{"X", "Count$Devotion.Red"}};
+    const QMap<QString, QString> bad = {{"X", "Count$Devotion.Chartreuse"}};
     EXPECT_FALSE(TokenEffect::parse(token, &bad).unsupported.isEmpty());
 }
 
@@ -665,4 +665,56 @@ TEST(ExprEval, CreatureTypesAndGraveyardDistinct)
     EXPECT_EQ(eval("M", svars, board), 2);
     board.yourGraveyard[2].cmcKnown = false;
     EXPECT_EQ(eval("M", svars, board), std::nullopt);
+}
+
+TEST(ExprEval, DevotionCountsColouredSymbolsOfYourPermanents)
+{
+    auto perm = [](const QString &cost, bool mine = true) {
+        CardFacts f;
+        f.typesKnown = true;
+        f.types = {"Creature"};
+        f.youControl = mine;
+        f.manaCostKnown = true;
+        f.manaCost = cost;
+        return f;
+    };
+    BoardView board;
+    board.battlefield = {perm("2 B B"), perm("1 B/R"), perm("X B"), perm("R P", true), perm("B B B B", false), perm("")};
+    board.battlefield[3].manaCost = QStringLiteral("R/P");
+    const QMap<QString, QString> svars = {{"B", "Count$Devotion.Black"},
+                                          {"R", "Count$Devotion.Red"},
+                                          {"D", "Count$DevotionDual.Black.Red"},
+                                          {"W", "Count$Devotion.White"}};
+    EXPECT_EQ(eval("B", svars, board), 4); // BB, hybrid B/R, X B; the opponent's permanent doesn't count
+    EXPECT_EQ(eval("R", svars, board), 2); // hybrid B/R and Phyrexian R
+    EXPECT_EQ(eval("D", svars, board), 6); // a hybrid symbol counts once per asked colour
+    EXPECT_EQ(eval("W", svars, board), 0);
+    board.battlefield[0].manaCostKnown = false;
+    EXPECT_EQ(eval("B", svars, board), std::nullopt);
+}
+
+TEST(ExprEval, DifferentCardNamesCountsDistinctNames)
+{
+    auto land = [](const QString &name) {
+        CardFacts f;
+        f.typesKnown = true;
+        f.types = {"Land"};
+        f.youControl = true;
+        f.nameKnown = true;
+        f.name = name;
+        return f;
+    };
+    BoardView board;
+    board.battlefield = {land("Forest"), land("Forest"), land("Island"), land("Plains")};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl$DifferentCardNames"},
+                                          {"G", "Count$ValidGraveyard Permanent.YouOwn$DifferentCardNames"}};
+    EXPECT_EQ(eval("X", svars, board), 3);
+    board.battlefield[1].nameKnown = false; // a face-down card's name is hidden
+    EXPECT_EQ(eval("X", svars, board), std::nullopt);
+    CardFacts g = land("Swamp");
+    g.ownerKnown = true;
+    g.youOwn = true;
+    board.battlefield.clear();
+    board.yourGraveyard = {g, g};
+    EXPECT_EQ(eval("G", svars, board), 1);
 }

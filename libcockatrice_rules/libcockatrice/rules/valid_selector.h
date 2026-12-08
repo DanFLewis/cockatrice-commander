@@ -108,6 +108,13 @@ struct CardFacts
     bool enteredKnown = false;
     bool enteredThisTurn = false;
     QString enteredFromZone;
+    /// CARDFACTS-NAME-MANACOST: the card's name (`Count$Valid ...$DifferentCardNames`) and printed mana cost as written
+    /// (`2 W U/B`, empty for a token or land; `Count$Devotion`). Each Known flag is false where the server can't say
+    /// (a face-down card's name, a card without a script), which makes the count unanswerable.
+    bool nameKnown = false;
+    QString name;
+    bool manaCostKnown = false;
+    QString manaCost;
 };
 
 /// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
