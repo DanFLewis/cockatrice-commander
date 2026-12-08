@@ -96,12 +96,14 @@ const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n
 const char *kWardedBear =
     "Name:Test Warded Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
     "S:Mode$ CantAttach | ValidCard$ Aura | Target$ Card.Self | Description$ Can't be enchanted.\n";
+const char *kProWhiteBear =
+    "Name:Test Pro White Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Protection from white\n";
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Aura", "Test Opp Aura", "Test Player Aura", "Test Bear", "Test Warded Bear", "Test Bear"}) {
+    for (const char *name : {"Test Aura", "Test Opp Aura", "Test Player Aura", "Test Bear", "Test Warded Bear",
+                             "Test Bear", "Test Pro White Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -128,6 +130,7 @@ protected:
         server.library.addScript("oppaura", kOppAura);
         server.library.addScript("playeraura", kPlayerAura);
         server.library.addScript("warded", kWardedBear);
+        server.library.addScript("prowhite", kProWhiteBear);
         server.library.addScript("bear", kBear);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 3; ++i) {
@@ -318,6 +321,22 @@ TEST_F(AuraEnchantOnlyTest, ACantAttachStaticFizzlesTheAuraAndUndoBringsItBack)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
     ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+}
+
+TEST_F(AuraEnchantOnlyTest, AnArrowAtACreatureWithProtectionFromTheAuraIsRefusedAndNothingAttaches)
+{
+    // 702.16b: a white Aura can't target a creature with protection from white, so the arrow was never a legal
+    // target; Resolve is the usual refusal (as for any drawn-illegal arrow) and the Aura stays on the stack.
+    startGame();
+    Server_Card *pro = put(players[1], "Test Pro White Bear", ZoneNames::TABLE);
+    Server_Card *aura = put(players[0], "Test Aura", ZoneNames::STACK);
+    ASSERT_NE(pro, nullptr);
+    ASSERT_NE(aura, nullptr);
+    ASSERT_EQ(arrow(players[0], aura, pro), Response::RespOk);
+    EXPECT_NE(resolve(players[0], aura), Response::RespOk);
+    EXPECT_NE(zone(players[0], ZoneNames::STACK)->getCard(aura->getId()), nullptr);
+    EXPECT_TRUE(pro->getAttachedCards().isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);
 }
 
 TEST_F(AuraEnchantOnlyTest, AnIllegalDrawnTargetIsTheUsualRefusalAndTheAuraStaysOnTheStack)
