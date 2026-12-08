@@ -137,6 +137,7 @@ set(MOVECARD_STANDARD_TESTS
   pay_cost_test
   origin_alternative_test
   peek_reveal_test
+  phase_present_gate_test
   phase_triggers_test
   phasing_test
   play_permission_test

@@ -209,9 +209,9 @@ TEST(TriggerSpecPhase, OtherParametersAreNotReady)
     const TriggerSpec present = phaseSpec("Phase$ Upkeep | IsPresent$ Creature.YouCtrl");
     EXPECT_TRUE(present.phaseReady) << "IsPresent$ is the shared gate now";
     EXPECT_TRUE(present.gate.hasPresence);
-    const TriggerSpec presentSecond = phaseSpec("Phase$ Upkeep | IsPresent2$ Creature.YouCtrl");
+    const TriggerSpec presentSecond = phaseSpec("Phase$ Upkeep | IsPresent3$ Creature.YouCtrl");
     EXPECT_FALSE(presentSecond.phaseReady);
-    EXPECT_TRUE(presentSecond.unsupported.contains("trigger-param:Phase.IsPresent2"));
+    EXPECT_TRUE(presentSecond.unsupported.contains("trigger-param:Phase.IsPresent3"));
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | PlayerTurn$ True").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | OpponentTurn$ True").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | TriggerZones$ Hand").phaseReady);
@@ -515,9 +515,9 @@ TEST(TriggerSpecGate, UnsupportedConditionsKeepTheTriggerManualWithAReason)
     const TriggerSpec zone = specOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | IsPresent$ Creature | PresentZone$ Hand | Execute$ X");
     EXPECT_FALSE(zone.supported());
     EXPECT_TRUE(zone.unsupported.contains("trigger-param:Drawn.PresentZone"));
-    const TriggerSpec second = specOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | IsPresent2$ Creature | Execute$ X");
+    const TriggerSpec second = specOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | IsPresent3$ Creature | Execute$ X");
     EXPECT_FALSE(second.supported());
-    EXPECT_TRUE(second.unsupported.contains("trigger-param:Drawn.IsPresent2"));
+    EXPECT_TRUE(second.unsupported.contains("trigger-param:Drawn.IsPresent3"));
     const TriggerSpec named = specOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | Condition$ Bogus | Execute$ X");
     EXPECT_FALSE(named.supported());
     EXPECT_TRUE(named.unsupported.contains("trigger-param:Drawn.Condition"));
