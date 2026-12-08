@@ -1,5 +1,6 @@
 #include "combat_restriction.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 #include "script_support.h"
@@ -31,7 +32,70 @@ bool parseCount(const ScriptAbility &ability, const QString &key, int &value, QS
     return ok;
 }
 
+/// Moves the properties ValidSelector can't read out of a single-alternative ValidCard$ into @p tests.
+void extractCardTests(ScriptAbility &ability, QList<CombatRestriction::CardTest> &tests)
+{
+    using Test = CombatRestriction::CardTest;
+    for (auto &[key, value] : ability.params) {
+        const int dot = value.indexOf(QLatin1Char('.'));
+        if (key != QLatin1String("ValidCard") || dot < 0 || value.contains(QLatin1Char(','))) {
+            continue;
+        }
+        QStringList kept;
+        for (const QString &raw : value.mid(dot + 1).trimmed().split(QLatin1Char('+'))) {
+            Test test;
+            test.negate = raw.startsWith(QLatin1Char('!'));
+            const QString prop = test.negate ? raw.mid(1) : raw;
+            if (prop.startsWith(QLatin1String("named")) && prop.size() > 5) {
+                test.test = Test::Named;
+                test.value = prop.mid(5);
+            } else if (prop.startsWith(QLatin1String("hasKeywordLandwalk:"))) {
+                test.test = Test::Keyword;
+                test.value = prop.mid(10);
+            } else if (prop == QLatin1String("EnchantedBy Aura.YouCtrl")) {
+                test.test = Test::EnchantedByYourAura;
+            } else {
+                kept.append(raw);
+                continue;
+            }
+            tests.append(test);
+        }
+        value = value.left(dot);
+        if (!kept.isEmpty()) {
+            value += QLatin1Char('.') + kept.join(QLatin1Char('+'));
+        }
+    }
+}
+
+/// Reads a hand or exile presence gate (which StaticCondition doesn't measure) and removes its params.
+void extractZoneGate(ScriptAbility &ability, CombatRestriction::ZoneGate &gate)
+{
+    const QString zone = ability.param(QStringLiteral("PresentZone")).trimmed();
+    const QString present = ability.param(QStringLiteral("IsPresent")).trimmed();
+    static const QRegularExpression shape(QStringLiteral("^(GE|LE|EQ|NE|GT|LT)([0-9]+)$"));
+    const auto compare = shape.match(ability.param(QStringLiteral("PresentCompare"), QStringLiteral("GE1")).trimmed());
+    if ((zone != QLatin1String("Hand") && zone != QLatin1String("Exile")) || !compare.hasMatch() ||
+        (present != QLatin1String("Card") && present != QLatin1String("Card.YouOwn"))) {
+        return;
+    }
+    gate = {zone, present != QLatin1String("Card"), compare.captured(1), compare.captured(2).toInt()};
+    ability.params.removeIf([](const auto &param) {
+        return param.first == QLatin1String("IsPresent") || param.first == QLatin1String("PresentZone") ||
+               param.first == QLatin1String("PresentCompare");
+    });
+}
+
 } // namespace
+
+bool CombatRestriction::ZoneGate::holds(int count) const
+{
+    return op == QLatin1String("GE")   ? count >= value
+           : op == QLatin1String("LE") ? count <= value
+           : op == QLatin1String("EQ") ? count == value
+           : op == QLatin1String("NE") ? count != value
+           : op == QLatin1String("GT") ? count > value
+                                       : count < value;
+}
 
 CombatRestriction CombatRestriction::fromHiddenKeyword(const QString &keywordText, const ValidSelector &affected)
 {
@@ -61,7 +125,9 @@ QStringList CombatRestriction::unreadableX(const QMap<QString, QString> &svars) 
 {
     QStringList out;
     for (const ValidSelector *selector : {&attacker, &blocker}) {
-        if (selector->usesX() && svars.value(selector->xVar).trimmed() != QLatin1String("Count$CardPower")) {
+        const QString definition = svars.value(selector->xVar).trimmed();
+        const bool handSize = (kind == CantAttack || kind == CantBlock) && definition == QLatin1String(HandSizeX);
+        if (selector->usesX() && !handSize && definition != QLatin1String("Count$CardPower")) {
             out.append(QStringLiteral("x:") + selector->xVar);
         }
     }
@@ -174,8 +240,17 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         return result;
     }
 
+    ScriptAbility rest = ability;
+    if (result.kind == CantAttack || result.kind == CantBlock) {
+        extractCardTests(rest, result.cardTests);
+        extractZoneGate(rest, result.zoneGate);
+        if (rest.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Monarch")) {
+            result.whileMonarch = true;
+            rest.params.removeIf([](const auto &param) { return param.first == QLatin1String("Condition"); });
+        }
+    }
     // The gate: CheckSVar/IsPresent/Condition ... the server evaluates it at declare time.
-    result.condition = StaticCondition::parseParams(ability);
+    result.condition = StaticCondition::parseParams(rest);
     if (result.condition.conditional) {
         result.reasons.append(result.condition.reasons);
         allowed |= {"IsPresent", "PresentCompare", "PresentZone", "CheckSVar", "SVarCompare", "Condition"};
@@ -183,7 +258,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     if (result.kind == CantAttack) {
         allowed.insert(QStringLiteral("UnlessDefender"));
     }
-    for (const auto &[key, value] : ability.params) {
+    for (const auto &[key, value] : rest.params) {
         if (isIgnoredParam(key) || key == QLatin1String("Secondary") || allowed.contains(key)) {
             continue;
         }
@@ -212,9 +287,20 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
                 test.test = DefenderTest::FewerCreatures;
             } else if (part == QLatin1String("hasFewerLandsInPlayThanYou")) {
                 test.test = DefenderTest::FewerLands;
-            } else if (part.startsWith(QLatin1String("controls")) && part.size() > 8) {
+            } else if (part.startsWith(QLatin1String("HasCardsInGraveyard_Card_GE"))) {
+                test.test = DefenderTest::GraveyardAtLeast;
+                bool ok = false;
+                test.count = part.mid(27).toInt(&ok);
+                if (!ok) {
+                    result.reasons.append(QStringLiteral("unless:") + part);
+                }
+            } else if ((part.startsWith(QLatin1String("controls")) && part.size() > 8) ||
+                       (part.startsWith(QLatin1String("Permanent.")) && !test.negate && !result.unlessDefender.isEmpty() &&
+                        result.unlessDefender.last().test == DefenderTest::Controls &&
+                        !result.unlessDefender.last().negate)) {
+                // `controlsA,Permanent.b`: the second alternative of the same controls test.
                 test.test = DefenderTest::Controls;
-                test.selector = ValidSelector::parse(part.mid(8));
+                test.selector = ValidSelector::parse(part.startsWith(QLatin1String("controls")) ? part.mid(8) : part);
                 if (!test.selector.unsupported.isEmpty()) {
                     result.reasons.append(QStringLiteral("unless:") + part);
                 }
@@ -231,11 +317,12 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.reasons.append(QStringLiteral("zone:") + zone);
     }
 
+    const bool allowX = result.kind == CantBeBlocked || result.kind == CantAttack || result.kind == CantBlock;
     if (!attackerKey.isEmpty()) {
-        result.attacker = selectorParam(ability, attackerKey, result.reasons, result.kind == CantBeBlocked);
+        result.attacker = selectorParam(rest, attackerKey, result.reasons, allowX);
     }
     if (!blockerKey.isEmpty()) {
-        result.blocker = selectorParam(ability, blockerKey, result.reasons, result.kind == CantBeBlocked);
+        result.blocker = selectorParam(rest, blockerKey, result.reasons, allowX);
     }
     if (ability.has(QStringLiteral("Target"))) {
         result.defender = ability.param(QStringLiteral("Target")).trimmed();

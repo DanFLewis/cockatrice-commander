@@ -174,6 +174,15 @@ const char *kScripts[][2] = {
      "Name:Test Stasis\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack,CantBlock | ValidCard$ Creature.OppCtrl\n"},
     {"shackle", "Name:Test Shackle\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack,CantBlock,CantBeActivated | "
                 "ValidCard$ Creature.OppCtrl | ValidSA$ Activated.!ManaAbility\n"},
+    // W12-CANTATTACK
+    {"lobsterban", "Name:Test Lobster Ban\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack,CantBlock | ValidCard$ Creature.namedTest Bear\n"},
+    {"legion", "Name:Test Legion\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature.!namedTest Bear\n"},
+    {"auraward", "Name:Test Aura Ward\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature.EnchantedBy Aura.YouCtrl | Target$ You\n"},
+    {"leash", "Name:Test Leash\nManaCost:1 W\nTypes:Enchantment Aura\nK:Enchant:Creature\nS:Mode$ Continuous | Affected$ Creature.EnchantedBy | AddPower$ 0\n"},
+    {"bridge", "Name:Test Bridge\nManaCost:1 W\nTypes:Artifact\nSVar:X:Count$ValidHand Card.YouOwn\nS:Mode$ CantAttack | ValidCard$ Creature.powerGTX\n"},
+    {"queen", "Name:Test Queen\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature.powerLE2 | Condition$ Monarch | Target$ You\n"},
+    {"mindful", "Name:Test Mindful\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature.OppCtrl | IsPresent$ Card.YouOwn | PresentZone$ Hand | PresentCompare$ LE0\n"},
+    {"gargoyle", "Name:Test Gargoyle\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | UnlessDefender$ HasCardsInGraveyard_Card_GE2\n"},
 };
 
 std::string makeDeck()
@@ -193,7 +202,8 @@ std::string makeDeck()
           "Test Glimmer"}) {
         deck.addCard(name, "main");
     }
-    for (const char *name : {"Test Stasis", "Test Shackle"}) {
+    for (const char *name : {"Test Stasis", "Test Shackle", "Test Lobster Ban", "Test Legion", "Test Aura Ward", "Test Leash",
+                             "Test Bridge", "Test Queen", "Test Mindful", "Test Gargoyle", "Test Glimmer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -941,4 +951,83 @@ TEST_F(RestrictionTest, ConditionalCanAttackDefenderFollowsIsPresent)
     ResponseContainer rc2(0);
     GameEventStorage ges2;
     EXPECT_EQ(players[0]->cmdDeclareAttacker(cmd, rc2, ges2), Response::RespOk);
+}
+
+namespace
+{
+/// Puts every card of @p player's hand into the graveyard.
+void emptyHand(Server_Player *player)
+{
+    Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+    while (!hand->getCards().isEmpty()) {
+        CardToMove move;
+        move.set_card_id(hand->getCards().first()->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, hand, {&move}, player->getZones().value(ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+}
+} // namespace
+
+TEST_F(RestrictionTest, NamedSelectorsLimitWhoCantAttackOrBlock)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *glimmer = put(players[0], "Test Glimmer");
+    put(players[1], "Test Lobster Ban");
+    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
+    EXPECT_TRUE(issues({attack(glimmer, 0, 1)}).isEmpty());
+    put(players[2], "Test Legion");
+    EXPECT_EQ(issues({attack(glimmer, 0, 1)}).size(), 1);
+}
+
+TEST_F(RestrictionTest, EnchantedByYourAuraNeedsTheControllersAura)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Aura Ward");
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+    Server_Card *leash = put(players[1], "Test Leash");
+    leash->setParentCard(bear);
+    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
+}
+
+TEST_F(RestrictionTest, PowerAboveTheControllersHandSizeCantAttack)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Bridge");
+    ASSERT_GE(zone(players[1], ZoneNames::HAND)->getCards().size(), 2);
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+    emptyHand(players[1]);
+    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
+}
+
+TEST_F(RestrictionTest, MonarchAndHandGatesApplyOnlyWhileTheyHold)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Queen");
+    put(players[1], "Test Mindful");
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+    emptyHand(players[1]);
+    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
+    Command_SetDesignation cmd;
+    cmd.set_designation(Command_SetDesignation::MONARCH);
+    cmd.set_player_id(players[1]->getPlayerId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->cmdSetDesignation(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 2);
+}
+
+TEST_F(RestrictionTest, DefenderGraveyardSizeLetsTheAttackerThrough)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[0], "Test Gargoyle");
+    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
+    put(players[1], "Forest", ZoneNames::GRAVE);
+    put(players[1], "Forest", ZoneNames::GRAVE);
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
 }
