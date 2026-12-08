@@ -229,6 +229,52 @@ int CardScript::faceIndex(const QString &name) const
     return -1;
 }
 
+namespace
+{
+
+/// KW-EARTHBEND: `Earthbend$ N` is "target land you control becomes a 0/0 creature with haste that's still a land; put
+/// N +1/+1 counters on it; when it dies or is exiled, return it to the battlefield tapped". Written as the links it
+/// stands for: a permanent Animate (which carries the line's cost and timing), PutCounter, a DelayedTrigger, then the
+/// line's own SubAbility. @p key keeps the SVars of several Earthbend lines on one face apart.
+QString expandEarthbend(CardFace &face, const ScriptAbility &line, const QString &key)
+{
+    QString head = QStringLiteral("%1$ Animate").arg(line.kind);
+    for (const auto &pair : line.params) {
+        // `Defined$` is the implicit self parse() adds to a line without targets; the expansion targets a land.
+        if (pair.first != QLatin1String("Num") && pair.first != QLatin1String("SubAbility") &&
+            pair.first != QLatin1String("Defined")) {
+            head += QStringLiteral(" | %1$ %2").arg(pair.first, pair.second);
+        }
+    }
+    const QString counters = QStringLiteral("EarthbendCounters") + key;
+    const QString watch = QStringLiteral("EarthbendWatch") + key;
+    const QString back = QStringLiteral("EarthbendReturn");
+    head += QStringLiteral(" | ValidTgts$ Land.YouCtrl | Power$ 0 | Toughness$ 0 | Types$ Creature | Keywords$ Haste | "
+                           "Duration$ Permanent | SubAbility$ ") +
+            counters;
+    face.svars.insert(counters, QStringLiteral("DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ %1 | "
+                                               "SubAbility$ %2")
+                                    .arg(line.param(QStringLiteral("Num"), QStringLiteral("1")), watch));
+    QString delayed = QStringLiteral("DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | "
+                                     "ValidCard$ Card.IsTriggerRemembered | Origin$ Battlefield | "
+                                     "Destination$ Graveyard,Exile | Execute$ %1 | TriggerDescription$ Return the "
+                                     "earthbent land to the battlefield tapped.")
+                          .arg(back);
+    if (line.has(QStringLiteral("SubAbility"))) {
+        delayed += QStringLiteral(" | SubAbility$ ") + line.param(QStringLiteral("SubAbility"));
+    }
+    face.svars.insert(watch, delayed);
+    // One return per zone it may be in; the link whose zone doesn't hold the card moves nothing.
+    const QString exiled = back + QStringLiteral("Exiled");
+    const QString move = QStringLiteral("DB$ ChangeZone | Defined$ Remembered | Origin$ %1 | Destination$ Battlefield | "
+                                        "Tapped$ True | GainControl$ True");
+    face.svars.insert(back, move.arg(QStringLiteral("Graveyard")) + QStringLiteral(" | SubAbility$ ") + exiled);
+    face.svars.insert(exiled, move.arg(QStringLiteral("Exile")));
+    return head;
+}
+
+} // namespace
+
 CardScript CardScript::parse(const QString &text)
 {
     CardScript script;
@@ -300,6 +346,22 @@ CardScript CardScript::parse(const QString &text)
             script.alternateMode = value;
         } else if (!ignoredKeys().contains(key)) {
             face.unknownKeys.append(key);
+        }
+    }
+    for (CardFace &face : script.faces) {
+        const QStringList names = face.svars.keys();
+        for (const QString &name : names) {
+            const ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
+            if (line.api == QLatin1String("Earthbend")) {
+                const QString head = expandEarthbend(face, line, name); // inserts SVars, so insert the head after
+                face.svars.insert(name, head);
+            }
+        }
+        for (int i = 0; i < face.abilities.size(); ++i) {
+            if (face.abilities[i].api == QLatin1String("Earthbend")) {
+                const ScriptAbility line = face.abilities[i];
+                face.abilities[i] = ScriptAbility::parse(expandEarthbend(face, line, QString::number(i)));
+            }
         }
     }
     // KW-EVOKE: `K:Evoke:<cost>` (CR 702.74) is a way to cast the spell for <cost> instead of its mana cost, plus a

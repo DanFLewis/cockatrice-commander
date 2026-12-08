@@ -16,6 +16,8 @@ std::shared_ptr<const EffectHandler> makeMakeCardHandler();
 std::shared_ptr<const EffectHandler> makeVentureHandler();
 // RING-TEMPTS
 std::shared_ptr<const EffectHandler> makeRingTemptsHandler();
+// W11: defined in effects/animate_handler.cpp
+std::shared_ptr<const EffectHandler> makePermanentCreatureHandler();
 } // namespace effecthandlers
 
 QStringList EffectHandler::targetZones() const
@@ -74,6 +76,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeRegenerateHandler());
     add(effecthandlers::makePreventDamageHandler());
     add(effecthandlers::makeAnimateHandler());
+    add(effecthandlers::makePermanentCreatureHandler());
     add(effecthandlers::makeCounterPickHandler());
     add(effecthandlers::makeCopyHandler());
     add(effecthandlers::makeCopySpellHandler());

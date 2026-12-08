@@ -24,6 +24,11 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
+namespace effecthandlers
+{
+std::shared_ptr<const EffectHandler> makePermanentCreatureHandler();
+} // namespace effecthandlers
+
 using effecthandlers::nameOf;
 
 namespace
@@ -241,7 +246,65 @@ public:
     }
 };
 
+class PermanentCreatureEffect : public PlannedEffect
+{
+public:
+    PermanentCreatureEffect(Server_Game *_game, Server_Player *_caster, Server_Card *_spell)
+        : game(_game), caster(_caster), spell(_spell)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        effecthandlers::enterPermanentSpell(game, caster, spell, ges, undoSteps); // undone by PermanentEnters
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *caster;
+    Server_Card *spell;
+};
+
+/// `SP$ PermanentCreature`: Resolve puts the creature spell onto the battlefield (its costs were paid on casting).
+class PermanentCreatureHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return QStringLiteral("PermanentCreature");
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("PermanentCreature")};
+    }
+
+    QString plan(const rules::ScriptAbility &, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        if (!ctx.caster || !ctx.spell || ctx.spell->getDestroyOnZoneChange()) {
+            return QStringLiteral("a copy of a permanent spell is put onto the battlefield by hand");
+        }
+        out.effects.append(std::make_shared<PermanentCreatureEffect>(ctx.game, ctx.caster, ctx.spell));
+        out.placesSpell = true;
+        return {};
+    }
+
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
+    {
+    }
+};
+
 } // namespace
+
+std::shared_ptr<const EffectHandler> effecthandlers::makePermanentCreatureHandler()
+{
+    return std::make_shared<PermanentCreatureHandler>();
+}
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeAnimateHandler()
 {
