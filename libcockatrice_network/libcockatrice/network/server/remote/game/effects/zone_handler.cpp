@@ -229,6 +229,49 @@ private:
     Server_Card *card;
 };
 
+/// CHANGEZONE-STATIC: after the moves, the cards that reached the battlefield get the permanent animation a
+/// `StaticEffect$` SVar stands for. It is stored like an Animate (permanent buff, kept until the permanent leaves), so
+/// undo is the Animate handler's.
+class StaticEffectBuff : public PlannedEffect
+{
+public:
+    StaticEffectBuff(Server_Game *_game, QList<Server_Card *> _cards, EndOfTurnBuff _buff)
+        : game(_game), cards(std::move(_cards)), buff(std::move(_buff))
+    {
+    }
+
+    void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
+    {
+        QList<EndOfTurnBuff> buffs;
+        for (Server_Card *card : cards) {
+            const Server_CardZone *zone = card->getZone();
+            if (!zone || zone->getName() != QLatin1String(ZoneNames::TABLE) || !zone->getPlayer()) {
+                continue; // the move did not happen, or the card left again
+            }
+            EndOfTurnBuff one = buff;
+            one.targetPlayerId = zone->getPlayer()->getPlayerId();
+            one.targetCardId = card->getId();
+            buffs.append(one);
+        }
+        if (buffs.isEmpty()) {
+            return;
+        }
+        game->addEotBuffs(buffs);
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = QStringLiteral("Animate");
+        undoStep.playerId = buffs.first().targetPlayerId;
+        undoStep.cardId = buffs.first().targetCardId;
+        undoStep.addedBuffs = buffs;
+        undoSteps.append(undoStep);
+    }
+
+private:
+    Server_Game *game;
+    QList<Server_Card *> cards;
+    EndOfTurnBuff buff;
+};
+
 /// A card leaves a graveyard. Undo records the destination and the card's slot in the graveyard, and is refused
 /// once the card has left the destination again.
 class LeaveGraveyardEffect : public PlannedEffect
@@ -754,6 +797,14 @@ public:
         if (anyOrigin && (ctx.targeted || spec.defined != QLatin1String("Remembered") || spec.transformed)) {
             return QStringLiteral("ChangeZone from any zone is not resolved by the server yet");
         }
+        // CHANGEZONE-STATIC: only the final targeted / Defined$ move path applies a `StaticEffect$`.
+        if (!spec.staticEffect.isEmpty() &&
+            (anyOrigin || handSelf || stackLink || spec.transformed || destination != QLatin1String(ZoneNames::TABLE) ||
+             (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE)) ||
+             (!ctx.targeted && (spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered") ||
+                                spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard"))))) {
+            return QStringLiteral("this ChangeZone's StaticEffect$ is applied by hand");
+        }
         if (spec.rememberTargets && (!ctx.targeted || !ctx.remembered)) {
             return QStringLiteral("this remembers targets the server can't follow; resolve it by hand");
         }
@@ -983,6 +1034,54 @@ public:
             }
             imprint(ctx, imprintOn, moved, out);
         }
+        if (!spec.staticEffect.isEmpty()) {
+            QList<Server_Card *> moved;
+            for (const EffectTarget &each : targets) {
+                moved.append(each.card);
+            }
+            return planStaticEffect(spec, ctx, moved, out);
+        }
+        return {};
+    }
+
+    /// CHANGEZONE-STATIC: the permanent animation `StaticEffect$` names, applied to @p cards once they are on the battlefield.
+    static QString planStaticEffect(const rules::ZoneMoveSpec &spec,
+                                    const EffectPlanContext &ctx,
+                                    const QList<Server_Card *> &cards,
+                                    EffectPlan &out)
+    {
+        const rules::CardFace *spellFace = ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
+        static const QMap<QString, QString> none;
+        QStringList reasons;
+        const rules::AnimateSpec animate =
+            rules::ZoneMoveSpec::animateOfStaticEffect(spec.staticEffect, svars ? *svars : none, reasons);
+        if (!reasons.isEmpty() || zoneNameFor(spec.destination) != QLatin1String(ZoneNames::TABLE)) {
+            return QStringLiteral("this ChangeZone's StaticEffect$ is applied by hand");
+        }
+        EndOfTurnBuff buff;
+        buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        buff.addKeywords = animate.keywords;
+        buff.addTypes = animate.types + animate.subTypes;
+        buff.permanent = true;
+        buff.removeCardTypes = animate.removeCardTypes;
+        buff.removeSubTypes = animate.removeSubTypes;
+        buff.removeCreatureTypes = animate.removeCreatureTypes;
+        buff.removeLandTypes = animate.removeLandTypes;
+        buff.allCreatureTypes = animate.addAllCreatureTypes;
+        buff.changesColors = !animate.colors.isEmpty() || animate.overwriteColors;
+        buff.overwriteColors = animate.overwriteColors;
+        for (const QString &color : animate.colors) {
+            if (color != QLatin1String("Colorless") && !buff.colors.contains(color)) {
+                buff.colors.append(color);
+            }
+        }
+        if (animate.hasPower) {
+            buff.setsPT = true;
+            buff.setPower = animate.power;
+            buff.setToughness = animate.toughness;
+        }
+        out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, cards, buff));
         return {};
     }
 
