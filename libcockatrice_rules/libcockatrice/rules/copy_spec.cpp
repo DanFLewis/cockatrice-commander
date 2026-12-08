@@ -71,7 +71,8 @@ struct Parser
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
         static const QSet<QString> permanent = {"NumCopies",    "TokenTapped",  "TokenAttacking",
                                                 "PumpKeywords", "AddTypes",     "SetPower",
-                                                "SetToughness", "PumpDuration", "Populate"};
+                                                "SetToughness", "PumpDuration", "Populate",
+                                                "AddKeywords",  "NonLegendary"};
         static const QSet<QString> clone = {"Choices",  "CloneTarget", "Duration", "AddTypes",
                                             "SetPower", "SetToughness", "AddKeywords"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
@@ -220,6 +221,8 @@ struct Parser
             count(key, value);
         } else if (key == QLatin1String("Populate")) {
             boolFlag(key, value, spec.populate);
+        } else if (key == QLatin1String("NonLegendary")) {
+            boolFlag(key, value, spec.nonLegendary);
         } else if (key == QLatin1String("TokenTapped")) {
             boolFlag(key, value, spec.tapped);
         } else if (key == QLatin1String("TokenAttacking")) {

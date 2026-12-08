@@ -60,7 +60,8 @@ struct CopySpec
     bool populate = false;  ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
     QStringList pumpKeywords; ///< `PumpKeywords$ Haste & Flying`, in order
     QStringList addTypes;     ///< `AddTypes$ Artifact & Legendary`, in order
-    QStringList addKeywords;  ///< Clone `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
+    QStringList addKeywords;  ///< `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
+    bool nonLegendary = false; ///< CopyPermanent `NonLegendary$ True`: "except it isn't legendary"
     bool setsPower = false;
     bool setsToughness = false;
     int setPower = 0;     ///< `SetPower$`, valid when setsPower

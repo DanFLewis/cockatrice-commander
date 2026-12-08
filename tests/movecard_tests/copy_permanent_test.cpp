@@ -14,6 +14,7 @@
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
+#include "game/server_sba.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -90,7 +91,9 @@ public:
 
 const char *kScripts[][2] = {
     {"duplicate", "Name:Test Duplicate\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ 2 | TokenTapped$ True\n"},
-    {"fancy", "Name:Test Fancy\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | AddTypes$ Artifact\n"},
+    {"fancy", "Name:Test Fancy\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste\n"},
+    {"mirror", "Name:Test Mirror\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | NonLegendary$ True | AddTypes$ Artifact | AddKeywords$ Haste | SetPower$ 7 | SetToughness$ 6\n"},
+    {"king", "Name:Test King\nManaCost:2 W\nTypes:Legendary Creature Human\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"shell", "Name:Test Shell\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"},
 };
@@ -98,7 +101,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Duplicate", "Test Duplicate", "Test Fancy", "Test Shell"}) {
+    for (const char *name : {"Test Duplicate", "Test Duplicate", "Test Fancy", "Test Shell", "Test Mirror", "Test King"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -267,16 +270,19 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ 2").isEmpty());
     EXPECT_TRUE(reasons("AB$ CopyPermanent | Defined$ Self").isEmpty());
     EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | Optional$ True").isEmpty());
-    EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | AddTypes$ Artifact").isEmpty());
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | AddTypes$ Artifact | NonLegendary$ True").isEmpty());
+    EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | AddKeywords$ Haste | SetPower$ 1 | SetToughness$ 1")
+                    .isEmpty());
+    EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | SetPower$ 1").isEmpty());
+    EXPECT_FALSE(reasons("SP$ CopyPermanent | Populate$ True | AddKeywords$ Haste").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ X").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ TriggeredCard").isEmpty());
-    // A Clone's exceptions are applied as copy mods; a CopyPermanent's are still manual.
+    // A Clone's exceptions are applied as copy mods.
     EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion | AddKeywords$ Haste | SetPower$ 4 | SetToughness$ 4")
                     .isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | AddKeywords$ Ward:2").isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | NonLegendary$ True").isEmpty());
-    EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | AddKeywords$ Haste").isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn").isEmpty());
 }
 
@@ -321,6 +327,34 @@ TEST_F(CopyTest, ExceptionsAndTokenSourcesStayManual)
     EXPECT_NE(resolve(players[1], fancy, ges), Response::RespOk);
     EXPECT_TRUE(players[1]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
 
+}
+
+TEST_F(CopyTest, TokenCopyAppliesItsExceptionsAndIsNotCheckedByTheLegendRule)
+{
+    startGame();
+    Server_Card *king = put(players[0], "Test King", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Mirror", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, king), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 2);
+    const Server_Card *token = table->getCards().last();
+    ASSERT_NE(token, king);
+    EXPECT_EQ(token->getCopyOf(), QString("Test King"));
+    EXPECT_TRUE(token->getCopyMods().nonLegendary);
+    EXPECT_EQ(token->getPT(), QString("7/6"));
+    EXPECT_TRUE(token->getAnnotation().contains("not legendary"));
+    const rules::CardFacts facts = serverrules::factsOf(server.library, token, true);
+    EXPECT_TRUE(facts.types.contains("Artifact"));
+    EXPECT_TRUE(facts.keywords.contains("Haste"));
+    game->recomputeStatics(ges);
+    EXPECT_EQ(token->getPT(), QString("7/6"));
+    for (const SbaFinding &finding : computeAdvisorySbas(game, server.library)) {
+        EXPECT_NE(finding.kind, SbaFinding::LegendRule);
+    }
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(table->getCards().size(), 1);
 }
 
 TEST_F(CopyTest, ACopyOfACopyStaysManual)

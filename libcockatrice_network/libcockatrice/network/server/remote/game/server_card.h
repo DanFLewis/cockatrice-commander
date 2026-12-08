@@ -125,8 +125,8 @@ struct CardRulesState
     /// Name of the card this permanent is a copy of (COPY-S1b), empty when it is not a copy. Z: any reset;
     /// R: copy_of; U: yes.
     QString copyOf;
-    /// ETB-CLONE-MODS: the exceptions an enters-as-a-copy replacement applied (CR 707.9), part of the copiable values:
-    /// types and keywords added, and set power/toughness. Empty when there are none. Z: any reset (with copyOf);
+    /// ETB-CLONE-MODS: the exceptions a copy effect applied (CR 707.9), part of the copiable values: types and keywords
+    /// added, set power/toughness, and "isn't legendary". Empty when there are none. Z: any reset (with copyOf);
     /// R: through the granted keywords, the "Copy of:" annotation and the copied P/T the server computes; U: yes
     /// (restore() copies the struct; the Copy undo step puts the before value back).
     struct CopyMods
@@ -135,11 +135,12 @@ struct CardRulesState
         QStringList addKeywords;
         bool setsPower = false;
         bool setsToughness = false;
+        bool nonLegendary = false; ///< the copied Legendary supertype is not copied (the legend rule skips it)
         int power = 0;
         int toughness = 0;
         [[nodiscard]] bool isEmpty() const
         {
-            return addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower && !setsToughness;
+            return addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower && !setsToughness && !nonLegendary;
         }
     };
     CopyMods copyMods;
