@@ -57,6 +57,10 @@ struct ReplacementSpec
         /// The server applies it to the damage it automates (combat and effect damage); fights and mana-ability
         /// damage keep refusing while one is on the battlefield (replacedDamageAmount).
         DamageAmountLine,
+        /// `Event$ Moved | ValidCard$ <selector> | Destination$ Battlefield | ReplaceWith$ <SVar: DB$ Tap | Defined$ ReplacedCard | ETB$ True>`
+        /// on a permanent (Kismet, Authority of the Consuls, Orb of Dreams, Thalia style "X enter tapped"). The server
+        /// taps every matching permanent as it enters, read against the line's controller (`OppCtrl`, `YouCtrl`).
+        EntersTappedLine,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -181,6 +185,11 @@ struct ReplacementSpec
         int factor = 2;          ///< 2 (`Amount` omitted) or 3 (`Amount$ Thrice`)
         ValidSelector validToken; ///< ValidToken$
         bool effectOnly = false;  ///< `EffectOnly$ True`: informational, every token the server makes comes from an effect
+        bool playerYou = false;   ///< `ValidPlayer$ You`: only tokens created under the holder's controller's control
+        /// `Type$ AddToken` (Chatterfang, Peregrin Took, Xorn): the creation also makes @c addAmount tokens of this script
+        /// and the count does not change (factor 1). Empty for a multiplying line.
+        QString addScript;
+        int addAmount = 0;
     } tokenAmount;
 
     /**
@@ -233,6 +242,9 @@ struct ReplacementSpec
         Prevention filter;
     } damageAmount;
 
+    /// `EntersTappedLine`: which entering permanents enter tapped (read against the card carrying the line).
+    ValidSelector entersTappedValid;
+
     /// `Event$ Untap` on a permanent: which permanents (read against the card carrying the line) don't untap.
     struct UntapBlock
     {
@@ -253,7 +265,8 @@ struct ReplacementSpec
     [[nodiscard]] bool isApplied() const
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect || kind == CounterAmountLine ||
-               kind == UntapPrevention || kind == DamagePrevention || kind == TokenAmountLine || kind == DamageAmountLine;
+               kind == UntapPrevention || kind == DamagePrevention || kind == TokenAmountLine || kind == DamageAmountLine ||
+               kind == EntersTappedLine;
     }
     [[nodiscard]] QString reason() const
     {

@@ -141,6 +141,7 @@ set(MOVECARD_STANDARD_TESTS
   regenerate_test
   remembered_play_test
   repeat_each_test
+  repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
   reveal_look_test

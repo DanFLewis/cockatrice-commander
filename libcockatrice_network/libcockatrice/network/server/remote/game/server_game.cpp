@@ -1300,6 +1300,32 @@ void Server_Game::dropEnteredEvent(const QObject *card)
     }
 }
 
+/// EntersTappedLine: does a permanent on the battlefield carry an `X enter tapped` line whose selector matches @p card?
+static bool entersTappedByLine(const rules::CardScriptLibrary &library,
+                               const QList<Server_Player *> &live,
+                               const Server_Card *card,
+                               const Server_Player *controller)
+{
+    for (Server_Player *holderPlayer : live) {
+        Server_CardZone *holderTable = holderPlayer->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *holder : holderTable ? holderTable->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *holderFace = holder->getFaceDown() || holder->isOfferedTrigger() ? nullptr : serverrules::faceOf(library, holder);
+            for (const rules::ScriptAbility &r : holderFace ? holderFace->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
+                if (spec.kind != rules::ReplacementSpec::EntersTappedLine) {
+                    continue;
+                }
+                // The line's `OppCtrl` / `YouCtrl` is its holder's controller, not the entering card's.
+                if (spec.entersTappedValid.matches(serverrules::factsOf(library, card, controller == holderPlayer, card == holder)) ==
+                    rules::Match::Yes) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 void Server_Game::applyEnterReplacements(GameEventStorage &ges)
 {
     const rules::CardScriptLibrary *library = automateCardEffects ? room->getServer()->getCardScriptLibrary() : nullptr;
@@ -1340,6 +1366,10 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             continue;
         }
         card->resetOnEnterBattlefield(); // a new permanent: no loyalty ability used, no activations counted
+        // Another permanent's "X enter tapped" line (Kismet, Orb of Dreams, Thalia), read against that permanent's controller.
+        if (!card->getTapped() && entersTappedByLine(*library, live, card, controller)) {
+            tapCard(controller, table, card);
+        }
         // PW-LOYALTY: a planeswalker enters with counters equal to its printed loyalty (an integer `Loyalty:` line).
         if (!face->loyalty.isEmpty() && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Planeswalker"))) {
             bool loyaltyOk = false;
