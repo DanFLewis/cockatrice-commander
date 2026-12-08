@@ -97,8 +97,8 @@ void addImplicitSelf(ScriptAbility &ability)
             ability.params.removeIf(
                 [](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Support"); });
             const bool spell = ability.kind == QLatin1String("SP");
-            ability.params.append({QStringLiteral("ValidTgts"),
-                                   spell ? QStringLiteral("Creature") : QStringLiteral("Creature.Other")});
+            ability.params.append(
+                {QStringLiteral("ValidTgts"), spell ? QStringLiteral("Creature") : QStringLiteral("Creature.Other")});
             ability.params.append({QStringLiteral("TargetMin"), QStringLiteral("0")});
             ability.params.append({QStringLiteral("TargetMax"), QString::number(count)});
             ability.params.append({QStringLiteral("CounterType"), QStringLiteral("P1P1")});

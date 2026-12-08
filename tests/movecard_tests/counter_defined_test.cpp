@@ -154,8 +154,8 @@ std::string makeDeck(const QStringList &extra = {})
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name :
-         {"Test Bolsterer", "Test Bolsterer", "Test Rallier", "Test Rallier", "Test Supporter", "Test Squire", "Test Wall"}) {
+    for (const char *name : {"Test Bolsterer", "Test Bolsterer", "Test Rallier", "Test Rallier", "Test Supporter",
+                             "Test Squire", "Test Wall"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
