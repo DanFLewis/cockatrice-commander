@@ -123,8 +123,8 @@ struct LinkGate
     static bool readsItself(const ScriptAbility &link)
     {
         const QString &api = link.api;
-        if (api == QLatin1String("ImmediateTrigger") || api == QLatin1String("Tap") ||
-            api == QLatin1String("Untap") || api == QLatin1String("DelayedTrigger")) {
+        if (api == QLatin1String("ImmediateTrigger") || api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
+            api == QLatin1String("DelayedTrigger")) {
             return true;
         }
         return api == QLatin1String("ChangeZone") &&

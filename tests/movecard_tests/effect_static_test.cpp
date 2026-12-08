@@ -98,42 +98,60 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"rally", "Name:Test Rally\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
-    {"gust", "Name:Test Gust\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Wings\nSVar:Wings:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample\n"},
-    {"smoke", "Name:Test Smoke\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ NoBlock\nSVar:NoBlock:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl\n"},
-    {"bond", "Name:Test Bond\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | Duration$ UntilYourNextTurn\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
-    {"charter", "Name:Test Charter\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | Duration$ Permanent\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
-    {"junk", "Name:Test Junk\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Hand | Duration$ Permanent\nSVar:Hand:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited\n"},
+    {"rally", "Name:Test Rally\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump\nSVar:Pump:Mode$ "
+              "Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"gust", "Name:Test Gust\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Wings\nSVar:Wings:Mode$ "
+             "Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample\n"},
+    {"smoke", "Name:Test Smoke\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ "
+              "NoBlock\nSVar:NoBlock:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl\n"},
+    {"bond",
+     "Name:Test Bond\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | Duration$ "
+     "UntilYourNextTurn\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"charter", "Name:Test Charter\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | Duration$ "
+                "Permanent\nSVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
+    {"junk", "Name:Test Junk\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Hand | Duration$ "
+             "Permanent\nSVar:Hand:Mode$ Continuous | Affected$ You | SetMaxHandSize$ Unlimited\n"},
     // FX-S3: an Effect with a trigger, until end of turn (Vow) and for good (Seal, an emblem).
     {"vow", "Name:Test Vow\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Upkeep | Duration$ EOT\n"
             "SVar:Upkeep:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal | "
-            "TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
-    {"seal", "Name:Test Seal\nManaCost:3 W\nTypes:Sorcery\nA:SP$ Effect | Name$ Test Seal Emblem | Triggers$ Upkeep | Duration$ Permanent\n"
+            "TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\nSVar:Heal:DB$ GainLife | Defined$ "
+            "You | LifeAmount$ 2\n"},
+    {"seal", "Name:Test Seal\nManaCost:3 W\nTypes:Sorcery\nA:SP$ Effect | Name$ Test Seal Emblem | Triggers$ Upkeep | "
+             "Duration$ Permanent\n"
              "SVar:Upkeep:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ Heal | "
-             "TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+             "TriggerDescription$ At the beginning of your upkeep, you gain 2 life.\nSVar:Heal:DB$ GainLife | Defined$ "
+             "You | LifeAmount$ 2\n"},
     {"odd", "Name:Test Odd\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Effect | Triggers$ Odd | Duration$ EOT\n"
-            "SVar:Odd:Mode$ Exploited | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
+            "SVar:Odd:Mode$ Exploited | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ "
+            "Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     // FX-REPL: an Effect that redirects graveyard moves to exile until end of turn, and one with two statics.
     {"pall", "Name:Test Pall\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Effect | ReplacementEffects$ Void | Duration$ EOT\n"
-             "SVar:Void:Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Exiled | Description$ Cards go to exile instead.\n"
+             "SVar:Void:Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Exiled | Description$ "
+             "Cards go to exile instead.\n"
              "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
     {"twin", "Name:Test Twin\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump,Wings\n"
              "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"
              "SVar:Wings:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Trample\n"},
     // FX-S4: an effect that remembers what it targets, and ends or forgets when that card moves.
-    {"boon", "Name:Test Boon\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ExileOnMoved$ Battlefield | StaticAbilities$ Big\n"
+    {"boon", "Name:Test Boon\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+             "Targeted | ExileOnMoved$ Battlefield | StaticAbilities$ Big\n"
              "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
-    {"gift", "Name:Test Gift\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ForgetOnMoved$ Battlefield | StaticAbilities$ Big\n"
+    {"gift", "Name:Test Gift\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+             "Targeted | ForgetOnMoved$ Battlefield | StaticAbilities$ Big\n"
              "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
     {"hush", "Name:Test Hush\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ReplacementEffects$ Stop | Duration$ EOT\n"
-             "SVar:Stop:Event$ DamageDone | Prevent$ True | ActiveZones$ Command | ValidTarget$ Creature.YouCtrl | Description$ Prevent all damage to your creatures.\n"},
+             "SVar:Stop:Event$ DamageDone | Prevent$ True | ActiveZones$ Command | ValidTarget$ Creature.YouCtrl | "
+             "Description$ Prevent all damage to your creatures.\n"},
     {"spark", "Name:Test Spark\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
     // W13: the targeted player owns the effect, a ThisTargetedCard remember, and a ConditionPresent$ gate.
-    {"lend", "Name:Test Lend\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | StaticAbilities$ Pump\n"
+    {"lend", "Name:Test Lend\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | "
+             "StaticAbilities$ Pump\n"
              "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
-    {"mark", "Name:Test Mark\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ ThisTargetedCard | StaticAbilities$ Big\n"
+    {"mark", "Name:Test Mark\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+             "ThisTargetedCard | StaticAbilities$ Big\n"
              "SVar:Big:Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 2 | AddToughness$ 2\n"},
-    {"pack", "Name:Test Pack\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | ConditionPresent$ Creature.YouCtrl | ConditionCompare$ GE2\n"
+    {"pack", "Name:Test Pack\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump | ConditionPresent$ "
+             "Creature.YouCtrl | ConditionCompare$ GE2\n"
              "SVar:Pump:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -170,7 +188,11 @@ std::string makeDeck()
         deck.addCard(forge[1], "main");
         deck.addCard(forge[1], "main");
     }
-    for (const char *name : {"Test Rally", "Test Rally", "Test Rally", "Test Bond", "Test Bond", "Test Charter", "Test Vow", "Test Seal", "Test Odd", "Test Smoke", "Test Junk", "Test Gust", "Test Boon", "Test Gift", "Test Pall", "Test Twin", "Test Hush", "Test Lend", "Test Mark", "Test Pack", "Test Pack", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark"}) {
+    for (const char *name :
+         {"Test Rally", "Test Rally", "Test Rally", "Test Bond",  "Test Bond",  "Test Charter", "Test Vow",
+          "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",  "Test Gust",  "Test Boon",    "Test Gift",
+          "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",  "Test Mark",  "Test Pack",    "Test Pack",
+          "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -1018,10 +1040,10 @@ TEST_F(EffectStaticTest, EffectOwnerSupportCheck)
     const char *owned = "SP$ Effect | ValidTgts$ Opponent | EffectOwner$ Targeted | StaticAbilities$ Pump";
     EXPECT_TRUE(parse(owned).supported());
     EXPECT_TRUE(parse(owned).ownedByTarget);
-    for (const char *text :
-         {"SP$ Effect | ValidTgts$ Creature | EffectOwner$ Targeted | StaticAbilities$ Pump",
-          "SP$ Effect | EffectOwner$ Targeted | StaticAbilities$ Pump",
-          "SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | Duration$ UntilYourNextTurn | StaticAbilities$ Pump"}) {
+    for (const char *text : {"SP$ Effect | ValidTgts$ Creature | EffectOwner$ Targeted | StaticAbilities$ Pump",
+                             "SP$ Effect | EffectOwner$ Targeted | StaticAbilities$ Pump",
+                             "SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | Duration$ UntilYourNextTurn | "
+                             "StaticAbilities$ Pump"}) {
         EXPECT_TRUE(parse(text).reasons.contains("param:Effect.EffectOwner")) << text;
     }
 }
