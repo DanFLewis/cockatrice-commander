@@ -295,3 +295,19 @@ TEST(PlanPayment, SnowShardIsPaidWithAnyManaAndNoted)
     EXPECT_EQ(plan.notes.size(), 1);
     EXPECT_TRUE(planPayment(cost("R"), pool(0, 0, 0, 1, 0, 0), 0).notes.isEmpty());
 }
+
+TEST(CostPaymentTest, BeholdExileIsTakenOutOfTheModifiers)
+{
+    CostModifier raise;
+    raise.kind = CostModifier::Kind::Raise;
+    raise.extraParts = Cost::parse(QStringLiteral("BeholdExile<1/Elf>")).parts;
+    QList<CostModifier> modifiers{raise};
+    const auto behold = takeBeholdExile(modifiers);
+    ASSERT_TRUE(behold.has_value());
+    EXPECT_EQ(behold->count, 1);
+    EXPECT_TRUE(modifiers.first().extraParts.isEmpty());
+
+    QList<CostModifier> twice{raise, raise};
+    EXPECT_FALSE(takeBeholdExile(twice).has_value());
+    EXPECT_EQ(twice.first().extraParts.size(), 1) << "left in the cost: paid by hand";
+}

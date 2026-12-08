@@ -23,6 +23,7 @@ set(MOVECARD_STANDARD_TESTS
   attacks_triggers_test
   aura_enchant_only_test
   auto_pass_test
+  behold_exile_test
   blocking_selector_test
   branch_test
   cant_change_life_test
