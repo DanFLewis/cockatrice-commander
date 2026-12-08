@@ -184,9 +184,18 @@ public:
     }
     /// The attack the blocker blocks, or nullptr.
     const CombatAttack *findBlockedAttack(int blockerPlayerId, int blockerCardId) const;
-    /// Makes the creature a blocker of the attack, moving it from the attack it blocked before.
+    /// How many attacks the creature is blocking.
+    int blockedAttackCount(int blockerPlayerId, int blockerCardId) const;
+    /// Makes the creature a blocker of the attack, moving it from the attack it blocked before unless
+    /// @p keepOthers (a creature that can block additional creatures).
     /// Returns false when the attack doesn't exist.
-    bool setBlocker(int attackerPlayerId, int attackerCardId, int blockerPlayerId, int blockerCardId);
+    bool setBlocker(int attackerPlayerId,
+                    int attackerCardId,
+                    int blockerPlayerId,
+                    int blockerCardId,
+                    bool keepOthers = false);
+    /// Takes back the block of one attacker only. Returns whether it was blocking it.
+    bool removeBlock(int attackerPlayerId, int attackerCardId, int blockerPlayerId, int blockerCardId);
     /// Returns whether the creature was blocking.
     bool removeBlocker(int blockerPlayerId, int blockerCardId);
     void addTappedByDeclare(int playerId, int cardId)
@@ -259,7 +268,7 @@ void discard(Server_Game *game);
 /// Combat damage (Combat S3 players, S4 creatures): one plan builder used by both the preview and the deal,
 /// the deal itself as one undo unit, and its undo. Blocked attackers divide their damage among their
 /// blockers (by default lethal damage to each in declaration order, the rest to the last or, with trample, to
-/// the player), blockers damage the attacker they block, and creatures with lethal damage die inside the
+/// the player), blockers damage the attacker they block (one blocking several divides its damage), and creatures with lethal damage die inside the
 /// same unit. Damage to planeswalkers and battles is still reported as a manual issue.
 class CombatResolver
 {

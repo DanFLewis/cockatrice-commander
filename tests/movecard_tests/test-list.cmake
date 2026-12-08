@@ -42,6 +42,7 @@ set(MOVECARD_STANDARD_TESTS
   charm_restriction_test
   choose_test
   class_test
+  block_count_test
   combat_damage_test
   combat_restrictions_test
   combat_test
