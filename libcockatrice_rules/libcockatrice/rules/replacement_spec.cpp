@@ -160,6 +160,35 @@ ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility 
     return ReplacementSpec::Unsupported;
 }
 
+/// `Event$ Moved | ValidCard$ <selector> | Destination$ Battlefield | ReplaceWith$ <DB$ Tap | Defined$ ReplacedCard |
+/// ETB$ True>` on a permanent: everything matching enters tapped (Kismet, Orb of Dreams, Thalia). ValidCause$ / Origin$
+/// forms stay unsupported.
+bool parseEntersTappedLine(const CardFace &face, const ScriptAbility &r, ValidSelector &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved")) {
+        return false;
+    }
+    static const QSet<QString> keys = {"ValidCard", "Destination", "ReplacementResult", "ReplaceWith", "ActiveZones"};
+    if (!onlyKeys(r, keys) || r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed() != QLatin1String("Updated") ||
+        r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
+        return false;
+    }
+    const ScriptAbility tap = ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> tapKeys = {"Defined", "ETB"};
+    if (!tap.isValid() || tap.kind != QLatin1String("DB") || tap.api != QLatin1String("Tap") ||
+        !onlyKeys(tap, tapKeys) || tap.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+        tap.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard")) {
+        return false;
+    }
+    const ValidSelector selector = ValidSelector::parse(r.param(QStringLiteral("ValidCard")).trimmed());
+    if (!selector.isSupported()) {
+        return false;
+    }
+    out = selector;
+    return true;
+}
+
 /// Describes `Event$ Moved | Destination$ Graveyard` lines whose ReplaceWith$ SVar is a
 /// `DB$ ChangeZone | Defined$ ReplacedCard` with a fixed destination. Description only.
 ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbility &r)
@@ -338,10 +367,16 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("CreateToken")) {
         return false;
     }
-    static const QSet<QString> lineKeys = {"Event", "ActiveZones", "ValidToken", "EffectOnly", "ReplaceWith",
-                                           "Description", "Secondary"};
+    static const QSet<QString> lineKeys = {"Event",       "ActiveZones", "ValidToken", "EffectOnly",
+                                           "ReplaceWith", "Description", "Secondary",  "ValidPlayer"};
     if (!onlyKeys(r, lineKeys) || r.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield")) {
         return false;
+    }
+    if (r.has(QStringLiteral("ValidPlayer"))) {
+        if (r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
+            return false;
+        }
+        out.playerYou = true;
     }
     const QString effectOnly = r.param(QStringLiteral("EffectOnly")).trimmed();
     if (!effectOnly.isEmpty() && effectOnly != QLatin1String("True")) {
@@ -352,13 +387,28 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
         return false;
     }
     const ScriptAbility replace = ScriptAbility::parse(body);
-    static const QSet<QString> bodyKeys = {"Type", "Amount"};
+    static const QSet<QString> bodyKeys = {"Type", "Amount", "TokenScript"};
     if (!replace.isValid() || replace.kind != QLatin1String("DB") || replace.api != QLatin1String("ReplaceToken") ||
-        !onlyKeys(replace, bodyKeys) || replace.param(QStringLiteral("Type")).trimmed() != QLatin1String("Amount")) {
+        !onlyKeys(replace, bodyKeys)) {
         return false;
     }
     const QString amount = replace.param(QStringLiteral("Amount")).trimmed();
-    if (amount.isEmpty() || amount == QLatin1String("Twice")) {
+    if (replace.param(QStringLiteral("Type")).trimmed() == QLatin1String("AddToken")) {
+        // "those tokens plus an additional <token>": one extra batch per creation. Forge reads an omitted Amount$ as
+        // "that many" (Chatterfang): addAmount 0.
+        const QString script = replace.param(QStringLiteral("TokenScript")).trimmed();
+        bool ok = true;
+        const int n = amount.isEmpty() ? 0 : amount.toInt(&ok);
+        if (script.isEmpty() || script.contains(QLatin1Char(',')) || !ok || n < 0 || (!amount.isEmpty() && n == 0)) {
+            return false;
+        }
+        out.factor = 1;
+        out.addScript = script;
+        out.addAmount = n;
+    } else if (replace.param(QStringLiteral("Type")).trimmed() != QLatin1String("Amount") ||
+               replace.has(QStringLiteral("TokenScript"))) {
+        return false;
+    } else if (amount.isEmpty() || amount == QLatin1String("Twice")) {
         out.factor = 2;
     } else if (amount == QLatin1String("Thrice")) {
         out.factor = 3;
@@ -642,6 +692,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     spec.kind = classifyApplied(face, line, spec.enterTapped);
     if (spec.isApplied()) {
+        return spec;
+    }
+
+    if (parseEntersTappedLine(face, line, spec.entersTappedValid)) {
+        spec.kind = EntersTappedLine;
         return spec;
     }
 
