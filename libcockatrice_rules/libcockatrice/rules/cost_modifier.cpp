@@ -98,6 +98,69 @@ void reduce(ManaCost &mana, const CostModifier &mod)
     }
 }
 
+/// Reads the counts the server takes itself (CostModifier::Tally). False, with @p mod untouched, for anything else.
+bool parseTally(const QString &text, CostModifier &mod)
+{
+    QString head = text.trimmed();
+    int times = 1;
+    const int slash = head.indexOf(QLatin1Char('/'));
+    if (slash >= 0) {
+        const QString suffix = head.mid(slash + 1).trimmed();
+        bool ok = suffix == QLatin1String("Twice");
+        if (ok) {
+            times = 2;
+        } else if (suffix.startsWith(QLatin1String("Times."))) {
+            times = suffix.mid(6).toInt(&ok);
+        }
+        if (!ok || times <= 0) {
+            return false;
+        }
+        head = head.left(slash).trimmed();
+    }
+    if (head == QLatin1String("Count$CommanderCastFromCommandZone")) {
+        mod.tally = CostModifier::Tally::CommanderCasts;
+    } else if (head == QLatin1String("Count$TotalCommanderCastFromCommandZone")) {
+        mod.tally = CostModifier::Tally::TotalCommanderCasts;
+    } else {
+        const int space = head.indexOf(QLatin1Char(' '));
+        if (!head.startsWith(QLatin1String("Count$Valid")) || space < 0) {
+            return false;
+        }
+        const QStringList zones = head.mid(11, space - 11).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        static const QSet<QString> known = {"Battlefield", "Graveyard", "Exile", "Hand"};
+        for (const QString &zone : zones) {
+            if (!known.contains(zone)) {
+                return false; // libraries are hidden
+            }
+        }
+        // Battlefield and graveyard counts are CountExpr's; only the zones it lacks are taken here.
+        if (!zones.contains(QLatin1String("Exile")) && !zones.contains(QLatin1String("Hand"))) {
+            return false;
+        }
+        const QString selector = head.mid(space + 1).trimmed();
+        if (selector.contains(QLatin1Char('$'))) {
+            return false;
+        }
+        // Only your own hand may be counted: an opponent's is hidden.
+        if (zones.contains(QLatin1String("Hand"))) {
+            for (const QString &alternative : selector.split(QLatin1Char(','))) {
+                if (!alternative.contains(QLatin1String("YouOwn")) && !alternative.contains(QLatin1String("YouCtrl"))) {
+                    return false;
+                }
+            }
+        }
+        const ValidSelector parsed = ValidSelector::parse(selector);
+        if (selector.isEmpty() || !parsed.unsupported.isEmpty()) {
+            return false;
+        }
+        mod.tally = CostModifier::Tally::Zones;
+        mod.tallyZones = zones;
+        mod.tallySelector = parsed;
+    }
+    mod.tallyTimes = times;
+    return true;
+}
+
 } // namespace
 
 bool CostModifier::isCostModifier(const ScriptAbility &ability)
@@ -171,7 +234,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             if (expr.isSupported() && !expr.usesTarget()) {
                 mod.counted = true;
                 mod.count = expr;
-            } else {
+            } else if (!parseTally(svars.value(text, text), mod)) {
                 mod.reasons.append(QStringLiteral("amount:") + text);
             }
         }
@@ -197,7 +260,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             mod.amount = 0;
         }
     }
-    if (mod.amount == 0 && !mod.counted && mod.colors.isEmpty() && mod.addMana.isEmpty() && mod.extraParts.isEmpty() &&
+    if (mod.amount == 0 && !mod.counted && mod.tally == Tally::None && mod.colors.isEmpty() && mod.addMana.isEmpty() && mod.extraParts.isEmpty() &&
         mod.reasons.isEmpty()) {
         mod.reasons.append(QStringLiteral("no-amount"));
     }

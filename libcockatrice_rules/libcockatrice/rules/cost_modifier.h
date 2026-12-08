@@ -58,6 +58,19 @@ struct CostModifier
     /// with an amount reason.
     bool counted = false;
     CountExpr count;
+    /// A count a cost static reads that a BoardView doesn't carry; the server takes it when it prices the cost and
+    /// stores `tallyTimes` times the result in `amount`.
+    enum class Tally
+    {
+        None,
+        CommanderCasts,      ///< `Count$CommanderCastFromCommandZone`: earlier casts of the commander being priced
+        TotalCommanderCasts, ///< `Count$TotalCommanderCastFromCommandZone`: casts of all your commanders
+        Zones,               ///< `Count$ValidGraveyard,Exile <sel>`: matching cards across tallyZones
+    };
+    Tally tally = Tally::None;
+    int tallyTimes = 1;        ///< a `/Twice` or `/Times.N` suffix
+    QStringList tallyZones;    ///< `Battlefield`, `Graveyard`, `Exile`, `Hand`; at least one of the last two
+    ValidSelector tallySelector;
     /// `Color$`: shards removed (reduce) or added (raise), amount times. When set, amount does not add generic mana.
     ManaCost colors;
     /// Raise: the mana shards of `Cost$` (`B`), added once.

@@ -70,6 +70,7 @@ struct CountExpr::Node
         HistoryLifeGained,   ///< Count$LifeYouGainedThisTurn
         HistoryOppLifeLost,  ///< Count$LifeOppsLostThisTurn
         HistoryDrew,         ///< Count$YouDrewThisTurn
+        HistoryOppsDrew,     ///< PlayerCountOpponents$CardsDrawn: cards your opponents drew this turn
         HistoryAttackers,    ///< Count$AttackersDeclared
         HistoryAttackersAll, ///< PlayerCountPlayers$AttackersDeclared: creatures declared as attackers by every player
         Party, ///< Count$Party: how many of Cleric, Rogue, Warrior, Wizard your creatures can fill, one creature each
@@ -822,6 +823,15 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->drawn.value(board.viewerId, 0);
             }
             break;
+        case Node::HistoryOppsDrew:
+            if (board.turnHistory) {
+                int total = 0;
+                for (int id : board.opponentIds) {
+                    total += board.turnHistory->drawn.value(id, 0);
+                }
+                value = total;
+            }
+            break;
         case Node::HistoryAttackers:
             if (board.turnHistory) {
                 value = board.turnHistory->attackersDeclared.value(board.viewerId, 0);
@@ -1321,6 +1331,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("PlayerCountPlayers$AttackersDeclared")) {
         node->kind = Node::HistoryAttackersAll;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountOpponents$CardsDrawn")) {
+        node->kind = Node::HistoryOppsDrew;
         return node;
     }
     if (head == QLatin1String("PlayerCountOpponents$Amount")) {
