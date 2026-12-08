@@ -34,8 +34,9 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
 
     for (const auto &[key, rawValue] : ability.params) {
         const QString value = rawValue.trimmed();
-        if (isIgnoredParam(key) || key == QLatin1String("Cost") || key == QLatin1String("SubAbility")) {
-            continue;
+        if (isIgnoredParam(key) || key == QLatin1String("Cost") || key == QLatin1String("SubAbility") ||
+            key == QLatin1String("ConditionCheckSVar") || key == QLatin1String("ConditionSVarCompare")) {
+            continue; // the resolve loop checks the condition before the link runs, as for every other API
         }
         if (key == QLatin1String("LockTokenScript")) {
             // Forge's flag that stops a replacement effect swapping the created token for a different one. This
@@ -77,7 +78,12 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("TokenOwner")) {
-            const PlayerSpec parsed = PlayerSpec::parse(value);
+            // `Targeted` is read only here: PlayerSpec::parse keeps it unsupported so Defined$ and the other
+            // shared callers, which never set the link's target player, still refuse it.
+            PlayerSpec parsed = PlayerSpec::parse(value);
+            if (value.trimmed() == QLatin1String("Targeted")) {
+                parsed.kind = PlayerSpec::Kind::TargetedPlayer;
+            }
             if (parsed.kind == PlayerSpec::Kind::Unsupported) {
                 refuse(QStringLiteral("token-owner:") + value);
             } else {
@@ -207,7 +213,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     if (!sawScript) {
         refuse(QStringLiteral("token-script:"));
     }
-    if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted")) {
+    if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted") &&
+        effect.owner.kind != PlayerSpec::Kind::TargetedPlayer) {
         refuse(QStringLiteral("token-param:ValidTgts"));
     }
     if (!effect.attachedTo.isEmpty() && (effect.rememberTokens || effect.atEot != EndStep::None ||
