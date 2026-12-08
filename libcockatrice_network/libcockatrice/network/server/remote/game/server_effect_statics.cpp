@@ -7,6 +7,7 @@
 #include "server_rules_support.h"
 
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -91,7 +92,7 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
             if (!face || !face->svars.contains(name)) {
                 continue;
             }
-            const rules::ScriptAbility ability = rules::ScriptAbility::parse(face->svars.value(name));
+            const rules::ScriptAbility ability = rules::effectStaticLine(face->svars.value(name));
             if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
                 continue;
             }

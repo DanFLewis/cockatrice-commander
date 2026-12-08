@@ -474,6 +474,19 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                     QSet<QPair<int, int>> declared;
                     for (const CombatAttack &attack : attacks) {
                         declared.insert({attack.attackerPlayerId, attack.attackerCardId});
+                        // "attacks you if able": a matching attacker declared against anything else is reported.
+                        const bool elsewhere = restriction.defenderMask == R::ControllerPlayer &&
+                                               controllerId != activePlayer &&
+                                               (attack.defenderPlayerId != controllerId || attack.defenderCardId >= 0);
+                        const Server_Card *attacker = elsewhere && attack.attackerPlayerId == activePlayer
+                                                          ? cardOf(game, activePlayer, attack.attackerCardId)
+                                                          : nullptr;
+                        if (attacker && matches(ctx, restriction.attacker, attacker, source, activePlayer, controllerId,
+                                                holder.effect)) {
+                            ctx.add(activePlayer, attacker->getId(),
+                                    QStringLiteral("%1 must attack %2's controller if able")
+                                        .arg(nameOf(attacker), nameOf(source)));
+                        }
                     }
                     for (Server_Player *candidatePlayer : serverrules::livePlayers(game)) {
                         if (candidatePlayer->getPlayerId() != activePlayer) {
@@ -610,6 +623,16 @@ bool combatIgnoresDefender(Server_Game *game,
     Context ctx{game, library, {}, 0};
     const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
     std::optional<bool> typesMutable;
+    // "can attack as though it didn't have defender" granted by an Effect.
+    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
+        const rules::CombatRestriction restriction = rules::CombatRestriction::parse(effect.ability);
+        if (restriction.kind == rules::CombatRestriction::IgnoreDefender && restriction.isSupported() &&
+            !restriction.condition.conditional &&
+            matches(ctx, restriction.attacker, attacker, effect.card, attackerPlayerId,
+                    effect.controller->getPlayerId(), &effect)) {
+            return true;
+        }
+    }
     for (Server_Player *controller : livePlayers) {
         for (const Server_Card *source : serverrules::permanentsOf(controller)) {
             const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);

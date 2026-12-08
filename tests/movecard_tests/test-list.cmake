@@ -82,6 +82,7 @@ set(MOVECARD_STANDARD_TESTS
   draw_numcards_test
   durations_pump_test
   effect_handler_test
+  effect_static_combat_test
   effect_static_test
   equip_effect_test
   etb_copy_test
