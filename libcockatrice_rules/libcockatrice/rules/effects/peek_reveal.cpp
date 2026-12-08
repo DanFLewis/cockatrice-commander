@@ -1,10 +1,12 @@
 // PeekAndReveal: the support side. The resolve side is game/effects/peek_reveal_handler.cpp in the network library.
 // Only the plain shapes are automated: the caster looks at the top N cards of their own library (N a number up to
 // kMaxPeek) in private, reveals them to everyone (`NoPeek$ True`), or both, and the cards can be remembered for the
-// links after it. Choosing which cards to reveal (`RevealValid$`, `RevealOptional$`), imprinting, other players'
-// libraries and targets stay manual and report `param:PeekAndReveal.<key>`.
+// links after it. `RevealValid$` reveals (and remembers) only the matching cards, and `RevealOptional$ True` lets the
+// caster keep them hidden. Imprinting, other players' libraries and targets stay manual and report
+// `param:PeekAndReveal.<key>`.
 
 #include "../effect_registry.h"
+#include "../valid_selector.h"
 
 namespace rules
 {
@@ -18,7 +20,7 @@ constexpr int kMaxPeek = 20;
 QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"PeekAmount", "NoPeek", "NoReveal", "RememberPeeked", "RememberRevealed",
-                                          "Defined"};
+                                          "Defined", "RevealValid", "RevealOptional"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("PeekAmount"))) {
         bool ok = false;
@@ -35,13 +37,18 @@ QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen)
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));
     }
-    for (const char *key : {"NoPeek", "NoReveal", "RememberPeeked", "RememberRevealed"}) {
+    for (const char *key : {"NoPeek", "NoReveal", "RememberPeeked", "RememberRevealed", "RevealOptional"}) {
         const QString v = ability.param(QLatin1String(key)).trimmed();
         if (ability.has(QLatin1String(key)) && v != QLatin1String("True") && v != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:PeekAndReveal.%1").arg(QLatin1String(key)));
         }
     }
-    // Forge's RevealValid / RevealOptional / ImprintRevealed fall outside `allowed`, so checkLinkParams reports them.
+    if (ability.has(QStringLiteral("RevealValid"))) {
+        for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("RevealValid"))).unsupported) {
+            reasons.append(QStringLiteral("valid:") + part);
+        }
+    }
+    // Forge's ImprintRevealed falls outside `allowed`, so checkLinkParams reports it.
     reasons.removeDuplicates();
     return reasons;
 }
