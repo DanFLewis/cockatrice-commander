@@ -1,6 +1,6 @@
 /** @file play_exile_test.cpp
- *  @brief PLAY-EXILE: ChooseCard from exile followed by Play Defined$ ChosenCard, and a Play pool in the caster's own
- *         exile, with undo. Made-up scripts only.
+ *  @brief PLAY-EXILE: ChooseCard from exile followed by Play Defined$ ChosenCard, a Play pool in the caster's own
+ *         exile, Play Defined$ Imprinted / ExiledWith and ForgetOtherRemembered$, with undo. Made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -94,6 +94,8 @@ public:
     }
 };
 
+// Play Defined$ Imprinted / ExiledWith pass the support check only after a link that remembers something, so those
+// chains first exile a land.
 const char *const kScripts[][2] = {
     {"exile_choose",
      "Name:Test Exile Choose\nManaCost:U\nTypes:Sorcery\n"
@@ -104,6 +106,29 @@ const char *const kScripts[][2] = {
      "SVar:DBPlay:DB$ Play | Defined$ ChosenCard | ValidSA$ Spell | WithoutManaCost$ True\n"},
     {"exile_pool", "Name:Test Exile Pool\nManaCost:U\nTypes:Sorcery\n"
                    "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Exile | ValidSA$ Spell | WithoutManaCost$ True\n"},
+    {"forget_others",
+     "Name:Test Forget Others\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | ChangeType$ Sorcery.YouOwn | "
+     "ChangeNum$ 2 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBChoose\n"
+     "SVar:DBChoose:DB$ ChooseCard | Choices$ Card.IsRemembered | ChoiceZone$ Exile | Mandatory$ True | "
+     "ForgetOtherRemembered$ True | SubAbility$ DBPlay\n"
+     "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidSA$ Spell | WithoutManaCost$ True\n"},
+    {"vessel",
+     "Name:Test Vessel\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigPlay\n"
+     "SVar:TrigPlay:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | "
+     "ChangeType$ Land.YouOwn | ChangeNum$ 1 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBPlay\n"
+     "SVar:DBPlay:DB$ Play | Defined$ Imprinted | ValidSA$ Spell | WithoutManaCost$ True\n"},
+    {"keeper",
+     "Name:Test Keeper\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
+     "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | "
+     "ChangeType$ Sorcery.YouOwn | ChangeNum$ 2 | Mandatory$ True\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigPlay\n"
+     "SVar:TrigPlay:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | "
+     "ChangeType$ Land.YouOwn | ChangeNum$ 1 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBPlay\n"
+     "SVar:DBPlay:DB$ Play | Defined$ ExiledWith | ValidSA$ Spell | WithoutManaCost$ True\n"},
+    {"two_drop", "Name:Test Two Drop\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"three_drop", "Name:Test Three Drop\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"five_drop", "Name:Test Five Drop\nManaCost:4 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -121,7 +146,8 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Exile Choose", "Test Exile Pool", "Test Three Drop", "Test Five Drop"}) {
+    for (const char *name : {"Test Exile Choose", "Test Exile Pool", "Test Three Drop", "Test Five Drop",
+                             "Test Forget Others", "Test Vessel", "Test Keeper", "Test Two Drop"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -272,6 +298,36 @@ protected:
         return false;
     }
 
+    /// Moves a card from hand onto the battlefield as a client would, so its enter trigger is offered.
+    Server_Card *enter(const QString &name)
+    {
+        Server_Player *me = players[0];
+        Server_Card *card = moveFromDeck(me, name, ZoneNames::HAND);
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(me->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(me->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(me->processGameCommand(command, rc, ges), Response::RespOk);
+        return me->getZones().value(ZoneNames::TABLE)->getCards().last();
+    }
+
+    Server_Card *offeredTrigger() const
+    {
+        for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     /// Empties the hand, then puts @p spell on the stack and both test sorceries in @p zone.
     Server_Card *setUp(const char *spell, const char *zone)
     {
@@ -306,7 +362,7 @@ protected:
 
 TEST(PlayExileSupport, ExileChoiceAndExilePool)
 {
-    for (int i : {0, 1}) {
+    for (int i : {0, 1, 2, 3, 4}) {
         const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[i][1]));
         for (const rules::AbilitySupport &a : rules::checkSupport(script.faces.first()).abilities) {
             EXPECT_TRUE(a.supported) << a.reasons.join(QLatin1Char(',')).toStdString();
@@ -339,6 +395,77 @@ TEST_F(PlayExileTest, CastsFromTheCastersOwnExile)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(inZone(players[0], ZoneNames::EXILE, "Test Three Drop"));
     EXPECT_TRUE(inZone(players[0], ZoneNames::EXILE, "Test Five Drop"));
+}
+
+TEST_F(PlayExileTest, CastsAnImprintedCardOnlyWhileItIsExiled)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    Server_Card *three = moveFromDeck(me, "Test Three Drop", ZoneNames::EXILE);
+    Server_Card *five = moveFromDeck(me, "Test Five Drop", ZoneNames::EXILE);
+    Server_Card *two = moveFromDeck(me, "Test Two Drop", ZoneNames::GRAVE);
+    moveFromDeck(me, "Forest", ZoneNames::GRAVE);
+    Server_Card *vessel = enter("Test Vessel");
+    // Kept by an earlier resolve; the one in the graveyard is no longer a candidate.
+    vessel->setImprintedCards({three, five, two});
+    Server_Card *offer = offeredTrigger();
+    ASSERT_NE(offer, nullptr);
+    resolveAndPick(offer);
+    EXPECT_TRUE(inZone(me, ZoneNames::GRAVE, "Test Two Drop"));
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));
+}
+
+TEST_F(PlayExileTest, CastsACardExiledWithTheSourceAndNoOther)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    moveFromDeck(me, "Test Three Drop", ZoneNames::GRAVE);
+    moveFromDeck(me, "Test Five Drop", ZoneNames::GRAVE);
+    // Already in exile, so not exiled with the Keeper.
+    moveFromDeck(me, "Test Two Drop", ZoneNames::EXILE);
+    Server_Card *keeper = enter("Test Keeper");
+    Server_Card *exileOffer = offeredTrigger();
+    ASSERT_NE(exileOffer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, exileOffer, ges), Response::RespOk);
+    ASSERT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
+    ASSERT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));
+
+    GameCommand command;
+    auto *die = command.MutableExtension(Command_MoveCard::ext);
+    die->set_start_player_id(me->getPlayerId());
+    die->set_start_zone(ZoneNames::TABLE);
+    die->mutable_cards_to_move()->add_card()->set_card_id(keeper->getId());
+    die->set_target_player_id(me->getPlayerId());
+    die->set_target_zone(ZoneNames::GRAVE);
+    die->set_x(0);
+    die->set_y(0);
+    ResponseContainer rc(0);
+    GameEventStorage dieGes;
+    ASSERT_EQ(me->processGameCommand(command, rc, dieGes), Response::RespOk);
+
+    moveFromDeck(me, "Forest", ZoneNames::GRAVE);
+    Server_Card *playOffer = offeredTrigger();
+    ASSERT_NE(playOffer, nullptr);
+    resolveAndPick(playOffer);
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Two Drop"));
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));
+}
+
+TEST_F(PlayExileTest, ForgetOtherRememberedLeavesOnlyTheChosenCardToPlay)
+{
+    startGame(true);
+    Server_Card *spell = setUp("Test Forget Others", ZoneNames::GRAVE);
+    ASSERT_NE(spell, nullptr);
+    // One pick casts it: had both stayed remembered, Play would ask which one before casting.
+    resolveAndPick(spell);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Three Drop"));
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Five Drop"));
 }
 
 TEST_F(PlayExileTest, AutomationOffCastsNothing)
