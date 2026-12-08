@@ -89,9 +89,9 @@ public:
                         int _libraryX = 0,
                         bool _announceEmpty = true,
                         QStringList _alsoFrom = {})
-        : game(_game), player(_player), cardIds(std::move(_cardIds)), destination(std::move(_destination)), tapped(_tapped),
-          reveal(_reveal), source(std::move(_source)), mode(_mode), shuffle(_shuffle), libraryX(_libraryX),
-          announceEmpty(_announceEmpty), alsoFrom(std::move(_alsoFrom))
+        : game(_game), player(_player), cardIds(std::move(_cardIds)), destination(std::move(_destination)),
+          tapped(_tapped), reveal(_reveal), source(std::move(_source)), mode(_mode), shuffle(_shuffle),
+          libraryX(_libraryX), announceEmpty(_announceEmpty), alsoFrom(std::move(_alsoFrom))
     {
     }
 
@@ -131,7 +131,9 @@ public:
                 // hidden zones (library, sideboard) address cards by position, the others by id
                 move.set_card_id(from->getType() == ServerInfo_Zone::HiddenZone ? pos : cardId);
                 const int x = mode == SearchMode::Position ? libraryX : 0;
-                if (mutators::moveCard(player, ges, from, {&move}, to, x, to->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) != Response::RespOk) {
+                if (mutators::moveCard(player, ges, from, {&move}, to, x,
+                                       to->getName() == QLatin1String(ZoneNames::TABLE) ? kAutoTableRow : 0) !=
+                    Response::RespOk) {
                     continue;
                 }
             }
@@ -379,10 +381,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
                               : destination == QLatin1String(ZoneNames::HAND)   ? QStringLiteral("to put into your hand")
                               : destination == QLatin1String(ZoneNames::GRAVE)  ? QStringLiteral("to put into your graveyard")
                                                                                 : QStringLiteral("to put into exile");
-        prompt.text = QStringLiteral("Search your %1: choose %2 %3%4")
-                          .arg(searched, wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted), where,
-                               required > 0 ? QString() : QStringLiteral(", or none")) +
-                      effectsupport::uncheckedNote(int(unchecked.size()));
+        prompt.text =
+            QStringLiteral("Search your %1: choose %2 %3%4")
+                .arg(searched, wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted),
+                     where, required > 0 ? QString() : QStringLiteral(", or none")) +
+            effectsupport::uncheckedNote(int(unchecked.size()));
         for (const Server_Card *card : candidates) {
             PromptOption o;
             o.key = QStringLiteral("c%1").arg(card->getId());
@@ -422,9 +425,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
         if (mode != SearchMode::Move) {
             continue; // the card stays in the library: nothing leaves it
         }
-        if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, chosen,
-                forgeZone(sourceOf(chosen)->getName()), forgeZone(destination))) {
+        if (const Server_Card *replacer =
+                effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, chosen,
+                                                forgeZone(sourceOf(chosen)->getName()), forgeZone(destination))) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
@@ -457,9 +460,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
     } else if (spec.rememberChanged) {
         return manual;
     }
-    out.effects.append(std::make_shared<LibrarySearchEffect>(ctx.game, searcher, chosenIds, destination, spec.tapped, reveal,
-                                                             nameOf(ctx.spell), mode, shuffle,
-                                                             spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom));
+    out.effects.append(std::make_shared<LibrarySearchEffect>(
+        ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
+        spec.libraryPosition == -1 ? -1 : 0, !fromRemembered, alsoFrom));
     return {};
 }
 

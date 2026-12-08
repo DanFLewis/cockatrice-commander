@@ -88,10 +88,10 @@ bool laterLinkShuffles(const ScriptAbility &ability, const QMap<QString, QString
 QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen,
                                        const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> base = {"Origin",      "Destination", "ChangeType",         "ChangeNum",
-                                          "Tapped",      "Reveal",      "Shuffle",            "ShuffleNonMandatory",
-                                          "Hidden",      "Mandatory",   "SelectPrompt",       "ChangeTypeDesc",
-                                          "DefinedPlayer", "RememberChanged", "LibraryPosition", "NoLooking"};
+    static const QSet<QString> base = {"Origin",        "Destination",     "ChangeType",      "ChangeNum",
+                                       "Tapped",        "Reveal",          "Shuffle",         "ShuffleNonMandatory",
+                                       "Hidden",        "Mandatory",       "SelectPrompt",    "ChangeTypeDesc",
+                                       "DefinedPlayer", "RememberChanged", "LibraryPosition", "NoLooking"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
