@@ -3025,6 +3025,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 const int already = milledSoFar.value(p);
                 const int size = deck ? int(deck->getCards().size()) : 0;
                 const int taken = qMax(0, qMin(amount, size - already));
+                // A graveyard replacer on a milled card: the server can't apply it (the mill undo only
+                // returns cards from the graveyard), so Rest in Peace and the like leave the mill to the player.
+                for (int i = 0; i < taken; ++i) {
+                    const effectsupport::MoveVerdict verdict =
+                        moveVerdict(library, players, deck->getCards().at(already + i), p, p, QStringLiteral("Library"),
+                                    QStringLiteral("Graveyard"));
+                    if (const Server_Card *replacer = verdict.blocker ? verdict.blocker : verdict.redirector) {
+                        return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+                    }
+                }
                 if (rememberMilled) {
                     for (int i = 0; i < taken; ++i) {
                         remembered.cards.append(deck->getCards().at(already + i));
@@ -3209,8 +3219,21 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (owner != target.controller) {
                 return QStringLiteral("%1 is owned by another player; resolve it by hand").arg(nameOf(target.card));
             }
-            // TODO(replacement-effects S2): run the destination through the ReplacementLayer once it merges, so
-            // Rest in Peace exiles a countered spell and commander redirects are offered.
+            // A graveyard redirect (Rest in Peace) sends a countered spell to its owner's exile instead; a
+            // replacer the server can't apply, or a redirect into the library (undo can't find the new id), is manual.
+            const effectsupport::MoveVerdict counterVerdict = moveVerdict(
+                library, players, target.card, target.controller, owner, QStringLiteral("Stack"), forgeZone(step.destination));
+            if (const Server_Card *replacer = counterVerdict.blocker ? counterVerdict.blocker
+                                              : counterVerdict.zone == QLatin1String(ZoneNames::DECK)
+                                                  ? counterVerdict.redirector
+                                                  : nullptr) {
+                return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+            }
+            if (counterVerdict.redirector) {
+                step.destination = counterVerdict.zone;
+                step.x = counterVerdict.libraryPosition;
+                step.redirector = counterVerdict.redirector;
+            }
             step.card = target.card;
             step.controller = target.controller;
             steps.append(step);
@@ -4266,6 +4289,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     undoStep.countered.movedCardId = countered->getId();
                 }
                 notices.append(notice);
+                if (step.redirector) {
+                    notices.append(redirectNotice(step.redirector, step.destination, {undoStep.countered}));
+                }
                 record.steps.append(undoStep);
                 break;
             }
