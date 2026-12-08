@@ -522,6 +522,10 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
                 props.removeAll(QStringLiteral("inZoneBattlefield"));
                 alt = props.isEmpty() ? alt.left(dot) : alt.left(dot) + QLatin1Char('.') + props.join(QLatin1Char('+'));
             }
+            // "A red source" (`Card.RedSource`) is a damage source that is red; the selector reads the colour itself.
+            static const QRegularExpression colorSource(
+                QStringLiteral("(?<=[.+])(White|Blue|Black|Red|Green)Source(?=\\+|$)"));
+            alt.replace(colorSource, QStringLiteral("\\1"));
             kept.append(alt);
         }
         if (!kept.isEmpty()) {
