@@ -4,20 +4,18 @@
  *  @ingroup Tests
  */
 
-#include "game/server_effect_statics.h"
 #include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
-#include "game/server_counter.h"
-#include "game/server_game.h"
-#include "game/server_play_permissions.h"
-#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
-#include "game/server_player.h"
 #include "game/server_combat_restrictions.h"
+#include "game/server_counter.h"
+#include "game/server_effect_statics.h"
+#include "game/server_game.h"
 #include "game/server_keyword_statics.h"
+#include "game/server_play_permissions.h"
+#include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -30,10 +28,12 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -98,11 +98,14 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"taunt", "Name:Test Taunt\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | StaticAbilities$ Lure\n"
+    {"taunt", "Name:Test Taunt\nManaCost:1 R\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+              "Targeted | StaticAbilities$ Lure\n"
               "SVar:Lure:Mode$ MustAttack | ValidCreature$ Creature.IsRemembered | MustAttack$ You\n"},
-    {"brace", "Name:Test Brace\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | StaticAbilities$ Stand\n"
+    {"brace", "Name:Test Brace\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+              "Targeted | StaticAbilities$ Stand\n"
               "SVar:Stand:Mode$ CanAttackDefender | ValidCard$ Creature.IsRemembered\n"},
-    {"sled", "Name:Test Sled\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\nA:AB$ Effect | Cost$ 1 | StaticAbilities$ Dodge\n"
+    {"sled", "Name:Test Sled\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\nA:AB$ Effect | Cost$ 1 | "
+             "StaticAbilities$ Dodge\n"
              "SVar:Dodge:Mode$ CantBlockBy | ValidAttacker$ Creature.EffectSource\n"},
     {"wall", "Name:Test Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -239,7 +242,6 @@ protected:
         ResponseContainer rc(0);
         return player->cmdResolveCard(cmd, rc, ges);
     }
-
 };
 
 } // namespace

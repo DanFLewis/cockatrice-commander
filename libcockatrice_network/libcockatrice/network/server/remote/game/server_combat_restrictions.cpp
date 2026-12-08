@@ -475,14 +475,14 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                     for (const CombatAttack &attack : attacks) {
                         declared.insert({attack.attackerPlayerId, attack.attackerCardId});
                         // "attacks you if able": a matching attacker declared against anything else is reported.
-                        const bool elsewhere =
-                            restriction.defenderMask == R::ControllerPlayer && controllerId != activePlayer &&
-                            (attack.defenderPlayerId != controllerId || attack.defenderCardId >= 0);
+                        const bool elsewhere = restriction.defenderMask == R::ControllerPlayer &&
+                                               controllerId != activePlayer &&
+                                               (attack.defenderPlayerId != controllerId || attack.defenderCardId >= 0);
                         const Server_Card *attacker = elsewhere && attack.attackerPlayerId == activePlayer
                                                           ? cardOf(game, activePlayer, attack.attackerCardId)
                                                           : nullptr;
-                        if (attacker && matches(ctx, restriction.attacker, attacker, source, activePlayer,
-                                                controllerId, holder.effect)) {
+                        if (attacker && matches(ctx, restriction.attacker, attacker, source, activePlayer, controllerId,
+                                                holder.effect)) {
                             ctx.add(activePlayer, attacker->getId(),
                                     QStringLiteral("%1 must attack %2's controller if able")
                                         .arg(nameOf(attacker), nameOf(source)));
