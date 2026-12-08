@@ -400,6 +400,12 @@ const char *kScripts[][2] = {
              "A:SP$ Token | TokenScript$ w_1_1_test, c_a_rock_test | TokenAmount$ 2 | TokenTapped$ True\n"},
     {"study", "Name:Test Study\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBMake\n"
               "SVar:DBMake:DB$ Token | TokenScript$ w_1_1_test\n"},
+    {"gift", "Name:Test Gift Spirit\nManaCost:1\nTypes:Sorcery\n"
+             "A:SP$ Token | ValidTgts$ Opponent | TokenScript$ w_1_1_test | TokenOwner$ Targeted\n"},
+    {"condlow", "Name:Test Cond Low\nManaCost:1\nTypes:Sorcery\n"
+                "A:SP$ Token | TokenScript$ w_1_1_test | ConditionCheckSVar$ X | ConditionSVarCompare$ LE2\nSVar:X:Number$1\n"},
+    {"condhigh", "Name:Test Cond High\nManaCost:1\nTypes:Sorcery\n"
+                 "A:SP$ Token | TokenScript$ w_1_1_test | ConditionCheckSVar$ X | ConditionSVarCompare$ LE2\nSVar:X:Number$5\n"},
     {"ghost", "Name:Test Ghost\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBMake\n"
               "SVar:DBMake:DB$ Token | TokenScript$ no_such_script\n"},
     {"census", "Name:Test Census\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenScript$ w_1_1_test | TokenAmount$ X\n"
@@ -476,7 +482,7 @@ std::string makeDeck()
                              "Test Titan", "Test Phoenix", "Test Wisp", "Test Walker", "Test Siege", "Test Leech",
                              "Test Fang", "Test Sweep", "Test Scorch", "Test Pinch", "Test Zap", "Test Bolt",
                              "Test Bolt", "Test Bolt", "Test Zap", "Test Siege", "Test Muster", "Test Census", "Test Pair",
-                             "Test Study", "Test Ghost", "Test Horde", "Test Opt", "Test Draw Scry", "Test Draw Scry Gain",
+                             "Test Study", "Test Gift Spirit", "Test Cond Low", "Test Cond High", "Test Ghost", "Test Horde", "Test Opt", "Test Draw Scry", "Test Draw Scry Gain",
                              "Test Draw Target Tail", "Test Draw Scry Desc", "Test Scry Opt Draw", "Test Evendo",
                              "Test Reanimate Land", "Test Plow", "Test Rollick",
                              "Test Scry Only", "Test Zap Draw", "Test Chime",
@@ -3440,6 +3446,33 @@ TEST_F(TokenEffectsTest, DrawThenTokenChainWorks)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 1);
+    EXPECT_EQ(tokensOn(players[0], "Test Soldier Token").size(), 1);
+}
+
+TEST_F(TokenEffectsTest, TargetedOwnerGivesTheTokenToTheTargetedPlayer)
+{
+    addTokens();
+    startGame();
+    Server_Card *spell = put(players[0], "Test Gift Spirit", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(tokensOn(players[1], "Test Soldier Token").size(), 1);
+    EXPECT_EQ(tokensOn(players[0], "Test Soldier Token").size(), 0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(tokensOn(players[1], "Test Soldier Token").size(), 0);
+}
+
+TEST_F(TokenEffectsTest, ConditionedTokenRunsOnlyWhenTheConditionHolds)
+{
+    addTokens();
+    startGame();
+    GameEventStorage lowGes;
+    ASSERT_EQ(cast("Test Cond Low", lowGes), Response::RespOk) << refusalOf(lowGes).toStdString();
+    EXPECT_EQ(tokensOn(players[0], "Test Soldier Token").size(), 1);
+    GameEventStorage highGes;
+    ASSERT_EQ(cast("Test Cond High", highGes), Response::RespOk) << refusalOf(highGes).toStdString();
     EXPECT_EQ(tokensOn(players[0], "Test Soldier Token").size(), 1);
 }
 
