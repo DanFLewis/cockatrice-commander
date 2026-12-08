@@ -45,6 +45,10 @@ struct PromptSpec
     int step = 0; ///< how many questions were answered before this one
     bool charmMode = false; ///< the question is a Charm spell's mode pick (MODES-AT-CAST asks it at cast time)
     bool declinesOffer = false; ///< a target pick for an offered trigger: cancelling it declines the offer
+    /// A hand shown when the question opens (RevealYouChoose / LookYouChoose): its owner, or -1 for none.
+    int shownHandOf = -1;
+    QList<int> shownCardIds;  ///< the cards shown; empty is the whole hand
+    bool shownToAll = false;  ///< revealed to the table; otherwise only the responder looks
     QList<PromptOption> options;
 };
 

@@ -41,6 +41,28 @@ using serverrules::faceOf;
 namespace effectsupport
 {
 
+void showHand(Server_AbstractPlayer *owner,
+              Server_CardZone *hand,
+              const QList<int> &cardIds,
+              bool toAll,
+              int lookerId,
+              GameEventStorage &ges)
+{
+    QList<Server_Card *> cards;
+    QList<int> shown;
+    for (Server_Card *c : hand->getCards()) {
+        if (cardIds.isEmpty() || cardIds.contains(c->getId())) {
+            cards.append(c);
+            if (!cardIds.isEmpty()) {
+                shown.append(c->getId());
+            }
+        }
+    }
+    if (!cards.isEmpty()) {
+        owner->revealCards(hand, cards, shown, !toAll, lookerId, false, ges);
+    }
+}
+
 static const QMap<QString, QString> *svarsOf(const EffectPlanContext &ctx);
 
 rules::CardFacts plannedTokenFacts(const rules::CardScriptLibrary &library,
