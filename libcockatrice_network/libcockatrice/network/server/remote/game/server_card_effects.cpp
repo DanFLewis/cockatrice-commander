@@ -3221,8 +3221,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             // A graveyard redirect (Rest in Peace) sends a countered spell to its owner's exile instead; a
             // replacer the server can't apply, or a redirect into the library (undo can't find the new id), is manual.
-            const effectsupport::MoveVerdict counterVerdict = moveVerdict(
-                library, players, target.card, target.controller, owner, QStringLiteral("Stack"), forgeZone(step.destination));
+            const effectsupport::MoveVerdict counterVerdict =
+                moveVerdict(library, players, target.card, target.controller, owner, QStringLiteral("Stack"),
+                            forgeZone(step.destination));
             if (const Server_Card *replacer = counterVerdict.blocker ? counterVerdict.blocker
                                               : counterVerdict.zone == QLatin1String(ZoneNames::DECK)
                                                   ? counterVerdict.redirector
