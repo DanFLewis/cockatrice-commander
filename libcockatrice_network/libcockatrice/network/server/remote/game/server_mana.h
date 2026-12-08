@@ -45,6 +45,7 @@ struct ManaRecord
         int slot = 0;
         QString name;
         bool discarded = false; ///< COST-PAID-LKI: discarded to the graveyard (undone from there), not exiled
+        bool fromGrave = false; ///< Escape: exiled from the graveyard (undone back to it), not from the hand
     };
     QList<AltExiled> altExiled;
     QList<ResolveUndoStep> altLeft;
@@ -142,6 +143,7 @@ struct ManaSource
     int cardId = -1;
     QString cardName;
     int abilityIndex = 0;
+    QString abilityKey; ///< set for a granted ability (AddAbility$); it wins over abilityIndex
     QString produces; ///< every letter it adds when !choose, else the letters to choose from
     bool choose = false;
     int amount = 0;
@@ -217,6 +219,7 @@ struct CostPayRequest
     {
         int cardId = -1;
         int abilityIndex = 0;
+        QString abilityKey; ///< a granted mana ability's key; wins over abilityIndex
         QStringList choice;
     };
 

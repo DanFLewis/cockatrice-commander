@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
@@ -32,6 +33,7 @@
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -106,7 +108,7 @@ const char *kScripts[][2] = {
               "SVar:Pain:AB$ Mana | Cost$ T | Produced$ R | SubAbility$ Dr\n"
               "SVar:Dr:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"mule", "Name:Test Mule\nManaCost:2\nTypes:Creature Beast\nPT:1/1\n"
+    {"mule", "Name:Test Mule\nManaCost:2\nTypes:Creature Beast\nPT:1/1\nK:Flash\n"
              "A:AB$ Mana | Cost$ T | Produced$ C\n"},
 };
 
@@ -407,4 +409,78 @@ TEST_F(GrantedManaTest, AGrantWithARiderStaysManual)
     EXPECT_NE(tap(players[0], bear, ges, 0, {}, keyOf(rider, "Pain")).code, Response::RespOk);
     EXPECT_EQ(totalPool(players[0]), 0);
     EXPECT_FALSE(bear->getTapped());
+}
+
+TEST_F(GrantedManaTest, PayCostListsAGrantedSourceByKeyAndTapsItForTheSpell)
+{
+    startGame();
+    Server_Card *lord = put(players[0], "Test Lord");
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(lord && bear);
+    Server_Card *spell = nullptr;
+    for (const Server_Card *candidate : zone(players[0], ZoneNames::DECK)->getCards()) {
+        if (candidate->getName() == "Test Mule") {
+            CardToMove move;
+            move.set_card_id(int(zone(players[0], ZoneNames::DECK)->getCards().indexOf(candidate)));
+            GameEventStorage ges;
+            ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::DECK), {&move}, zone(players[0], ZoneNames::STACK), 0, 0),
+                      Response::RespOk);
+            spell = zone(players[0], ZoneNames::STACK)->getCards().last();
+            break;
+        }
+    }
+    ASSERT_NE(spell, nullptr);
+    for (Server_Counter *c : players[0]->getCounters()) {
+        if (c->getName() == QLatin1String("g")) {
+            (void)c->setCount(1);
+        }
+    }
+    const QString key = keyOf(lord, "Mana");
+
+    Command_PayCost preview;
+    preview.set_card_id(spell->getId());
+    preview.set_preview(true);
+    ResponseContainer rc(0);
+    GameEventStorage previewGes;
+    ASSERT_EQ(players[0]->cmdPayCost(preview, rc, previewGes), Response::RespOk);
+    auto *listed = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
+    ASSERT_NE(listed, nullptr);
+    bool sawGranted = false;
+    for (const auto &source : listed->sources()) {
+        if (source.card_id() == bear->getId()) {
+            sawGranted = sawGranted || QString::fromStdString(source.ability_key()) == key;
+        }
+    }
+    EXPECT_TRUE(sawGranted) << "the creature's granted ability is offered by key";
+
+    // Tapping it for the spell without the key is refused and changes nothing.
+    Command_PayCost bare;
+    bare.set_card_id(spell->getId());
+    auto *bareSource = bare.add_sources();
+    bareSource->set_card_id(bear->getId());
+    bareSource->set_ability_index(0);
+    ResponseContainer rcBare(0);
+    GameEventStorage bareGes;
+    EXPECT_NE(players[0]->cmdPayCost(bare, rcBare, bareGes), Response::RespOk);
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 1);
+
+    Command_PayCost pay;
+    pay.set_card_id(spell->getId());
+    auto *source = pay.add_sources();
+    source->set_card_id(bear->getId());
+    source->set_ability_key(key.toStdString());
+    ResponseContainer rcPay(0);
+    GameEventStorage payGes;
+    ASSERT_EQ(players[0]->cmdPayCost(pay, rcPay, payGes), Response::RespOk);
+    auto *paid = dynamic_cast<Response_PayCost *>(rcPay.getResponseExtension());
+    ASSERT_NE(paid, nullptr);
+    EXPECT_TRUE(paid->paid());
+    EXPECT_TRUE(bear->getTapped());
+    EXPECT_EQ(totalPool(players[0]), 0);
+
+    GameEventStorage undo;
+    EXPECT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_FALSE(bear->getTapped());
+    EXPECT_EQ(pool(players[0], "g"), 1);
 }

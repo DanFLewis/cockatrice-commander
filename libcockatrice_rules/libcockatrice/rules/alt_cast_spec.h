@@ -127,7 +127,8 @@ struct AltCostPick
         Sacrifice,        ///< `Sac<N/valid>`: sacrifice N matching permanents the payer controls
         ReturnToHand,     ///< `Return<N/valid>`: return N matching permanents the payer controls to its owner's hand
         OpponentGainsLife, ///< `GainLife<N/Player.Opponent>`: an opponent of the payer's choice gains N life
-        Discard            ///< COST-PAID-LKI, ability costs only: `Discard<N/valid>`: discard N matching cards from the hand
+        Discard,           ///< COST-PAID-LKI, ability costs only: `Discard<N/valid>`: discard N matching cards from the hand
+        ExileFromGrave     ///< Escape: `ExileFromGrave<N/valid>`: exile N matching other cards from the payer's graveyard
     } kind = ExileFromHand;
     bool self = false;        ///< COST-PAID-LKI, ability costs only: `Sac<N/CARDNAME>`, the ability's own permanent
     int count = 1;
@@ -139,6 +140,10 @@ struct AltCostPick
     /// False (the reasons say why) when it is another part or the server can't read it.
     static bool fromAbilityCostPart(const CostPart &part, AltCostPick &out, QStringList &reasons);
 };
+
+/// Escape: the card pick of a supported `Escape` line (exile its `exileCount` other cards from the graveyard) into
+/// @p out. False when the line is not Escape or its selector can't be read.
+bool escapeExilePick(const AltCastSpec &spec, AltCostPick &out);
 
 struct AlternativeCostStatic
 {

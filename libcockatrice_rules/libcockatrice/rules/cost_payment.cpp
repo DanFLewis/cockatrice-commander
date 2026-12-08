@@ -11,93 +11,129 @@ namespace
 
 const char kTypeLetters[] = "WUBRGC";
 
-/// The mana a cost asks for, split into what is fixed per type, generic, and hybrid groups still to pick.
-struct ManaNeeds
+/// One way to read a cost's mana shards once every choice (hybrid side, twobrid, Phyrexian life) is made.
+struct Alt
 {
-    ManaPool fixed;
-    int generic = 0;
-    struct HybridGroup
-    {
-        int first = 0;
-        int second = 0;
-        int count = 0;
-    };
-    QList<HybridGroup> hybrids;
-    bool valid = true; ///< false when a shard names a type outside `WUBRGC`
+    ManaPool fixed;  ///< mana of an exact type
+    int generic = 0; ///< mana of any type
+    int life = 0;    ///< life paid for Phyrexian shards read as life
 
     [[nodiscard]] int manaCount() const
     {
-        int n = fixed.total() + generic;
-        for (const HybridGroup &h : hybrids) {
-            n += h.count;
-        }
-        return n;
+        return fixed.total() + generic;
+    }
+    bool operator==(const Alt &o) const
+    {
+        return fixed == o.fixed && generic == o.generic && life == o.life;
     }
 };
+
+/// The mana a cost asks for: every distinct reading of its shards.
+struct ManaNeeds
+{
+    QList<Alt> alts{Alt()};
+    bool valid = true; ///< false when a shard names a type outside `WUBRGC`
+    bool snow = false; ///< the cost has `{S}`: any mana pays it here (the pool does not know its source)
+
+    /// Folds one shard's options in: every reading so far crossed with every option.
+    void apply(const QList<Alt> &options)
+    {
+        QList<Alt> next;
+        for (const Alt &base : std::as_const(alts)) {
+            for (const Alt &opt : options) {
+                Alt a = base;
+                for (int i = 0; i < ManaPool::TypeCount; ++i) {
+                    a.fixed.at(i) += opt.fixed.at(i);
+                }
+                a.generic += opt.generic;
+                a.life += opt.life;
+                if (!next.contains(a)) {
+                    next.append(a);
+                }
+            }
+        }
+        alts = next;
+    }
+};
+
+QList<Alt> colorOptions(const QString &colors, bool &valid)
+{
+    QList<Alt> options;
+    for (const QChar c : colors) {
+        const int i = ManaPool::indexOf(c);
+        if (i < 0) {
+            valid = false;
+            continue;
+        }
+        Alt a;
+        a.fixed.at(i) = 1;
+        options.append(a);
+    }
+    return options;
+}
 
 ManaNeeds needsOf(const ManaCost &mana)
 {
     ManaNeeds needs;
-    QMap<QString, int> hybridCounts;
     for (const ManaShard &s : mana.shards) {
         switch (s.kind) {
-            case ManaShard::Generic:
-                needs.generic += s.generic;
+            case ManaShard::Generic: {
+                Alt a;
+                a.generic = s.generic;
+                needs.apply({a});
                 break;
-            case ManaShard::Colored: {
-                const int i = ManaPool::indexOf(s.colors.isEmpty() ? QChar() : s.colors.at(0));
-                if (i < 0) {
+            }
+            case ManaShard::Colored:
+            case ManaShard::Colorless: {
+                const QList<Alt> options = colorOptions(s.colors.left(1), needs.valid);
+                if (options.isEmpty()) {
                     needs.valid = false;
                 } else {
-                    ++needs.fixed.at(i);
+                    needs.apply(options);
                 }
                 break;
             }
-            case ManaShard::Colorless:
-                ++needs.fixed.c;
+            case ManaShard::Hybrid: {
+                // `WU`, `CW`: one mana of either type (a shard of more than two types is not a printed one)
+                QList<Alt> options = colorOptions(s.colors, needs.valid);
+                if (s.colors.size() != 2 || options.isEmpty()) {
+                    needs.valid = false;
+                } else {
+                    needs.apply(options);
+                }
                 break;
-            case ManaShard::Hybrid:
-                ++hybridCounts[s.colors];
+            }
+            case ManaShard::TwoBrid: {
+                // `2W`: two mana of any type, or one of the colour
+                QList<Alt> options = colorOptions(s.colors, needs.valid);
+                Alt two;
+                two.generic = s.generic;
+                options.append(two);
+                needs.apply(options);
                 break;
+            }
+            case ManaShard::Phyrexian: {
+                // `WP`, `WUP`: one mana of the colour (either colour), or 2 life
+                QList<Alt> options = colorOptions(s.colors, needs.valid);
+                Alt life;
+                life.life = 2;
+                options.append(life);
+                needs.apply(options);
+                break;
+            }
+            case ManaShard::Snow: {
+                Alt a;
+                a.generic = 1;
+                needs.snow = true;
+                needs.apply({a});
+                break;
+            }
             default:
-                needs.valid = false; // X, snow, twobrid, Phyrexian: Unsupported before we get here
+                needs.valid = false; // X: Unsupported before we get here
                 break;
         }
-    }
-    for (auto it = hybridCounts.cbegin(); it != hybridCounts.cend(); ++it) {
-        const QString &colors = it.key();
-        ManaNeeds::HybridGroup group;
-        group.first = colors.size() == 2 ? ManaPool::indexOf(colors.at(0)) : -1;
-        group.second = colors.size() == 2 ? ManaPool::indexOf(colors.at(1)) : -1;
-        group.count = it.value();
-        if (group.first < 0 || group.second < 0) {
-            needs.valid = false;
-            continue;
-        }
-        needs.hybrids.append(group);
     }
     return needs;
-}
-
-/// Every distinct fixed requirement once each hybrid shard has picked a side.
-QList<ManaPool> hybridAssignments(const ManaNeeds &needs)
-{
-    QList<ManaPool> result{needs.fixed};
-    for (const ManaNeeds::HybridGroup &group : needs.hybrids) {
-        QList<ManaPool> next;
-        for (const ManaPool &base : result) {
-            for (int firstCount = 0; firstCount <= group.count; ++firstCount) {
-                ManaPool p = base;
-                p.at(group.first) += firstCount;
-                p.at(group.second) += group.count - firstCount;
-                if (!next.contains(p)) {
-                    next.append(p);
-                }
-            }
-        }
-        result = next;
-    }
-    return result;
 }
 
 /// Why v1 can't pay @p cost: `Cost::unsupportedReasons()`, plus `cost:no-cost` and `cost:unknown` for
@@ -108,7 +144,7 @@ QStringList unsupportedOf(const Cost &cost)
         return {QStringLiteral("cost:no-cost")};
     }
     QStringList reasons = cost.unsupportedReasons();
-    // needsOf() is only trusted once the shard kinds are all v1 ones (X, Phyrexian, ... already have a reason).
+    // needsOf() is only trusted once the shard kinds are all v1 ones (X already has a reason).
     if (reasons.isEmpty() && (!cost.mana.valid || !needsOf(cost.mana).valid)) {
         reasons.append(QStringLiteral("cost:unknown"));
     }
@@ -230,12 +266,18 @@ PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax
     plan.payment.life = lifeOf(effective);
 
     const ManaNeeds needs = needsOf(effective.mana);
+    if (needs.snow) {
+        plan.notes.append(QStringLiteral("{S} must be paid with mana from a snow source; the server does not track "
+                                         "where mana came from, so pay it from one"));
+    }
+    const int baseLife = plan.payment.life;
     const ManaPool available = nonNegative(pool);
-    QList<ManaPool> spends;
+    QList<PaymentChoice> spends;
     bool ambiguous = false;
     int bestShortfall = INT_MAX;
     QStringList bestReasons;
-    for (const ManaPool &fixed : hybridAssignments(needs)) {
+    for (const Alt &alt : needs.alts) {
+        const ManaPool &fixed = alt.fixed;
         ManaPool rest;
         int shortfall = 0;
         QStringList missing;
@@ -247,8 +289,8 @@ PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax
             }
             rest.at(i) = qMax(0, available.at(i) - fixed.at(i));
         }
-        if (needs.generic > rest.total()) {
-            shortfall += needs.generic - rest.total();
+        if (alt.generic > rest.total()) {
+            shortfall += alt.generic - rest.total();
             missing.append(QStringLiteral("short:generic"));
         }
         if (shortfall > 0) {
@@ -258,8 +300,10 @@ PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax
             }
             continue;
         }
-        ManaPool spend = fixed;
-        if (needs.generic > 0) {
+        PaymentChoice choice;
+        choice.spend = fixed;
+        choice.life = baseLife + alt.life;
+        if (alt.generic > 0) {
             int typesLeft = 0;
             int onlyType = -1;
             for (int i = 0; i < ManaPool::TypeCount; ++i) {
@@ -268,19 +312,23 @@ PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax
                     onlyType = i;
                 }
             }
-            if (rest.total() == needs.generic) {
+            if (rest.total() == alt.generic) {
                 for (int i = 0; i < ManaPool::TypeCount; ++i) {
-                    spend.at(i) += rest.at(i);
+                    choice.spend.at(i) += rest.at(i);
                 }
             } else if (typesLeft == 1) {
-                spend.at(onlyType) += needs.generic;
+                choice.spend.at(onlyType) += alt.generic;
             } else {
                 ambiguous = true;
                 continue;
             }
         }
-        if (!spends.contains(spend)) {
-            spends.append(spend);
+        bool known = false;
+        for (const PaymentChoice &c : std::as_const(spends)) {
+            known = known || (c.spend == choice.spend && c.life == choice.life);
+        }
+        if (!known) {
+            spends.append(choice);
         }
     }
 
@@ -288,9 +336,10 @@ PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax
         plan.status = PaymentPlan::Insufficient;
         plan.shortfall = bestShortfall;
         plan.reasons = bestReasons;
-    } else if (!ambiguous && spends.size() == 1) {
+    } else if (!ambiguous && spends.size() == 1 && spends.first().life == baseLife) {
+        // Paying life for a Phyrexian shard is never done for the caster: even the only payable way is theirs to pick.
         plan.status = PaymentPlan::Forced;
-        plan.payment.spend = spends.first();
+        plan.payment = spends.first();
     } else {
         plan.status = PaymentPlan::NeedsChoice;
     }
@@ -319,47 +368,57 @@ QString checkPayment(const Cost &effectiveCost, const ManaPool &pool, const Paym
     }
 
     const ManaNeeds needs = needsOf(effectiveCost.mana);
-    const int cost = needs.manaCount();
     const int paid = chosen.spend.total();
-    if (paid > cost) {
-        return QStringLiteral("overpaid: pays %1 mana, cost is %2").arg(paid).arg(cost);
+    // The readings that take exactly the mana paid; if none does, report against the nearest.
+    QList<Alt> sameCount;
+    int nearest = -1;
+    for (const Alt &alt : needs.alts) {
+        if (alt.manaCount() == paid) {
+            sameCount.append(alt);
+        } else if (nearest < 0 || qAbs(alt.manaCount() - paid) < qAbs(nearest - paid)) {
+            nearest = alt.manaCount();
+        }
     }
-    if (paid < cost) {
-        return QStringLiteral("underpaid: pays %1 mana, cost is %2").arg(paid).arg(cost);
+    if (sameCount.isEmpty()) {
+        if (paid > nearest) {
+            return QStringLiteral("overpaid: pays %1 mana, cost is %2").arg(paid).arg(nearest);
+        }
+        return QStringLiteral("underpaid: pays %1 mana, cost is %2").arg(paid).arg(nearest);
     }
 
-    // The total matches, so the colours fit when some hybrid choice has every fixed type covered; the
-    // rest then pays the generic part exactly.
+    // The total matches, so the colours fit when some reading has every fixed type covered; the rest then pays
+    // the generic part exactly.
     int bestMissing = INT_MAX;
     QStringList bestTypes;
-    for (const ManaPool &fixed : hybridAssignments(needs)) {
+    QList<Alt> fitting;
+    for (const Alt &alt : sameCount) {
         int missing = 0;
         QStringList types;
         for (int i = 0; i < ManaPool::TypeCount; ++i) {
-            const int deficit = fixed.at(i) - chosen.spend.at(i);
+            const int deficit = alt.fixed.at(i) - chosen.spend.at(i);
             if (deficit > 0) {
                 missing += deficit;
                 types.append(QString::number(deficit) + ManaPool::letter(i));
             }
         }
         if (missing == 0) {
-            bestMissing = 0;
-            break;
-        }
-        if (missing < bestMissing) {
+            fitting.append(alt);
+        } else if (missing < bestMissing) {
             bestMissing = missing;
             bestTypes = types;
         }
     }
-    if (bestMissing > 0) {
+    if (fitting.isEmpty()) {
         return QStringLiteral("wrong colour: needs %1 more").arg(bestTypes.join(QLatin1Char(' ')));
     }
 
     const int life = lifeOf(effectiveCost);
-    if (chosen.life != life) {
-        return QStringLiteral("wrong life: pays %1 life, cost is %2").arg(chosen.life).arg(life);
+    for (const Alt &alt : fitting) {
+        if (chosen.life == life + alt.life) {
+            return {};
+        }
     }
-    return {};
+    return QStringLiteral("wrong life: pays %1 life, cost is %2").arg(chosen.life).arg(life + fitting.first().life);
 }
 
 } // namespace rules

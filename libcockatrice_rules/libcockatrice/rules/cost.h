@@ -113,8 +113,8 @@ struct Cost
     /// are appended, so what the server can't pay in @p extra shows in unsupportedReasons().
     [[nodiscard]] Cost plus(const Cost &extra, int times = 1) const;
 
-    /// Why the server cannot pay this by itself yet (v1: generic, WUBRG, C, two-colour hybrid, `T`,
-    /// `PayLife<int>`): `cost:X`, `cost:Sac`, `cost:Phyrexian`, `cost:TwoBrid`, `cost:Snow`, `cost:Q`,
+    /// Why the server cannot pay this by itself yet (v1: generic, WUBRG, C, two-colour hybrid, twobrid,
+    /// Phyrexian, snow, `T`, `PayLife<int>`): `cost:X`, `cost:Sac`, `cost:Q`,
     /// `cost:unknown`, ... Empty when v1 can pay it. Never needed to resolve a card.
     [[nodiscard]] QStringList unsupportedReasons() const;
     [[nodiscard]] bool isSupported() const
