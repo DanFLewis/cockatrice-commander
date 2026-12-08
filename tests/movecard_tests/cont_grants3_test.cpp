@@ -372,6 +372,40 @@ TEST_F(ContGrants3Test, AnUndoneAuraReturnsTheCreatureToTheHolderBeforeIt)
     EXPECT_EQ(bear->getZone()->getPlayer(), players[1]);
 }
 
+TEST_F(ContGrants3Test, TwoAurasEndingNewestFirstHandTheCreatureToTheOlderAura)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *first = put(players[0], "Test Mind Aura", ZoneNames::TABLE);
+    attach(players[0], first, bear);
+    Server_Card *second = put(players[2], "Test Mind Aura", ZoneNames::TABLE);
+    attach(players[2], second, bear);
+    EXPECT_EQ(bear->getZone()->getPlayer(), players[2]);
+    // CR 613.7: the newer aura leaves; the older one still applies.
+    moveByHand(players[2], second, players[2], ZoneNames::GRAVE);
+    settle();
+    EXPECT_EQ(bear->getZone()->getPlayer(), players[0]);
+    moveByHand(players[0], first, players[0], ZoneNames::GRAVE);
+    settle();
+    EXPECT_EQ(bear->getZone()->getPlayer(), players[1]);
+}
+
+TEST_F(ContGrants3Test, TwoAurasEndingOldestFirstKeepTheCreatureWithTheNewerAura)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *first = put(players[0], "Test Mind Aura", ZoneNames::TABLE);
+    attach(players[0], first, bear);
+    Server_Card *second = put(players[2], "Test Mind Aura", ZoneNames::TABLE);
+    attach(players[2], second, bear);
+    moveByHand(players[0], first, players[0], ZoneNames::GRAVE);
+    settle();
+    EXPECT_EQ(bear->getZone()->getPlayer(), players[2]);
+    moveByHand(players[2], second, players[2], ZoneNames::GRAVE);
+    settle();
+    EXPECT_EQ(bear->getZone()->getPlayer(), players[1]);
+}
+
 TEST_F(ContGrants3Test, AManualMoveBackIsNotStolenAgain)
 {
     startGame();
