@@ -1510,6 +1510,16 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
                 registeredReasons.removeAll(QStringLiteral("expr:Dig.DigNum"));
             }
         }
+        // A Discover's Num read from the trigger's event: the family can't see the trigger, so it stands only when
+        // this trigger's event fills every value the amount reads.
+        if (ability.api == QLatin1String("Discover") && svars && !registeredReasons.contains(QStringLiteral("expr:Discover.Num"))) {
+            bool integer = false;
+            const QString num = ability.param(QStringLiteral("Num"), QStringLiteral("1")).trimmed();
+            num.toInt(&integer);
+            if (!integer && !triggerValuesAvailable(CountExpr::parseAmount(num, *svars), triggerScope)) {
+                registeredReasons.append(QStringLiteral("expr:Discover.Num"));
+            }
+        }
         // COPY-LKI: the copy family can't see the trigger. Only these events supply the card and its last-known facts.
         if (ability.api == QLatin1String("CopyPermanent")) {
             const QString what = ability.param(QStringLiteral("Defined")).trimmed();
