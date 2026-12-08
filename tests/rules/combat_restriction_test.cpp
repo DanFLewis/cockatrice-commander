@@ -139,7 +139,7 @@ TEST(CombatRestriction, UnlessDefenderParses)
     for (const char *text : {"isMonarch", "IsPoisoned", "hasFewerCreaturesInPlayThanYou", "hasFewerLandsInPlayThanYou"}) {
         EXPECT_TRUE(parse((QByteArray("Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ ") + text).constData()).isSupported()) << text;
     }
-    const CombatRestriction bad = parse("Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ HasCardsInGraveyard_Card_GE7");
+    const CombatRestriction bad = parse("Mode$ CantAttack | ValidCard$ Card.Self | UnlessDefender$ HasCardsInGraveyard_Land_GE7");
     EXPECT_FALSE(bad.isSupported());
 }
 

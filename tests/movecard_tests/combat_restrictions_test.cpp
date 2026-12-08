@@ -962,22 +962,6 @@ TEST_F(RestrictionTest, ConditionalCanAttackDefenderFollowsIsPresent)
     EXPECT_EQ(players[0]->cmdDeclareAttacker(cmd, rc2, ges2), Response::RespOk);
 }
 
-namespace
-{
-/// Puts every card of @p player's hand into the graveyard.
-void emptyHand(Server_Player *player)
-{
-    Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
-    while (!hand->getCards().isEmpty()) {
-        CardToMove move;
-        move.set_card_id(hand->getCards().first()->getId());
-        GameEventStorage ges;
-        ASSERT_EQ(player->moveCard(ges, hand, {&move}, player->getZones().value(ZoneNames::GRAVE), 0, 0),
-                  Response::RespOk);
-    }
-}
-} // namespace
-
 TEST_F(RestrictionTest, NamedSelectorsLimitWhoCantAttackOrBlock)
 {
     startGame();
@@ -1006,10 +990,10 @@ TEST_F(RestrictionTest, PowerAboveTheControllersHandSizeCantAttack)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     put(players[1], "Test Bridge");
-    ASSERT_GE(zone(players[1], ZoneNames::HAND)->getCards().size(), 2);
-    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
-    emptyHand(players[1]);
     EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
+    put(players[1], "Test Bear", ZoneNames::HAND);
+    put(players[1], "Test Glimmer", ZoneNames::HAND);
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
 }
 
 TEST_F(RestrictionTest, MonarchAndHandGatesApplyOnlyWhileTheyHold)
@@ -1018,16 +1002,12 @@ TEST_F(RestrictionTest, MonarchAndHandGatesApplyOnlyWhileTheyHold)
     Server_Card *bear = put(players[0], "Test Bear");
     put(players[1], "Test Queen");
     put(players[1], "Test Mindful");
-    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
-    emptyHand(players[1]);
-    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
-    Command_SetDesignation cmd;
-    cmd.set_designation(Command_SetDesignation::MONARCH);
-    cmd.set_player_id(players[1]->getPlayerId());
-    ResponseContainer rc(0);
+    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1); // empty hand; no monarch yet
     GameEventStorage ges;
-    ASSERT_EQ(players[1]->cmdSetDesignation(cmd, rc, ges), Response::RespOk);
+    game->setDesignationHolder(Command_SetDesignation::MONARCH, players[1]->getPlayerId(), ges);
     EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 2);
+    put(players[1], "Test Glimmer", ZoneNames::HAND);
+    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
 }
 
 TEST_F(RestrictionTest, DefenderGraveyardSizeLetsTheAttackerThrough)
