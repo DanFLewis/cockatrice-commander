@@ -1795,7 +1795,7 @@ bool Server_Game::delayedOfferPending(int effectId) const
 void Server_Game::pruneEffectStatics()
 {
     for (int i = effectStatics.size() - 1; i >= 0; --i) {
-        if (effectStatics[i].exileLink) {
+        if (effectStatics[i].exileLink || effectStatics[i].exiledWith) {
             // CHANGEZONE-DURATION: kept while the exiled card sits in exile, even once its host (or a token's object) is gone;
             // exilelinks::returnOrphaned acts on it.
             if (effectStatics[i].remembered.isEmpty() ||
