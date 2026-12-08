@@ -261,8 +261,8 @@ public:
             return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
         }
         Server_Card *source = ctx.sourcePermanent;
-        const bool sourceOnTable = source && source->getZone() &&
-                                   source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        const bool sourceOnTable =
+            source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
         if (spec.imprintChosen && !sourceOnTable) {
             return QStringLiteral("the permanent to imprint on is not on the battlefield; choose by hand");
         }
@@ -302,8 +302,8 @@ public:
                 return QStringLiteral("a face-down card can't be chosen automatically; choose by hand");
             }
             const bool attachedTo = source && source->getParentCard() == card;
-            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source,
-                                                          attachedTo, source);
+            rules::CardFacts facts =
+                serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source, attachedTo, source);
             if (spec.exile) {
                 facts.ownerKnown = true; // outside the battlefield the zone's player owns the card
                 facts.youOwn = player == ctx.caster;
@@ -334,9 +334,9 @@ public:
             prompt.max = most;
             const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
             prompt.text = !title.isEmpty() ? title
-                          : spec.exile  ? QStringLiteral("Choose from exile (%1)").arg(spec.choices)
-                          : most == 1   ? QStringLiteral("Choose a permanent (%1)").arg(spec.choices)
-                                        : QStringLiteral("Choose up to %1 permanents (%2)").arg(most).arg(spec.choices);
+                          : spec.exile     ? QStringLiteral("Choose from exile (%1)").arg(spec.choices)
+                          : most == 1      ? QStringLiteral("Choose a permanent (%1)").arg(spec.choices)
+                                      : QStringLiteral("Choose up to %1 permanents (%2)").arg(most).arg(spec.choices);
             for (const Server_Card *card : candidates) {
                 auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
                 PromptOption o;

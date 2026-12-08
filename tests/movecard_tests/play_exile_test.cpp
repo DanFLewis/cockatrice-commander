@@ -97,13 +97,13 @@ public:
 const char *const kScripts[][2] = {
     {"exile_choose",
      "Name:Test Exile Choose\nManaCost:U\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | ChangeType$ Sorcery.YouOwn | ChangeNum$ 2 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBChoose\n"
+     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | ChangeType$ Sorcery.YouOwn | "
+     "ChangeNum$ 2 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBChoose\n"
      "SVar:DBChoose:DB$ ChooseCard | Choices$ Card.IsRemembered+nonLand | ChoiceZone$ Exile | Mandatory$ True | "
      "SubAbility$ DBPlay\n"
      "SVar:DBPlay:DB$ Play | Defined$ ChosenCard | ValidSA$ Spell | WithoutManaCost$ True\n"},
-    {"exile_pool",
-     "Name:Test Exile Pool\nManaCost:U\nTypes:Sorcery\n"
-     "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Exile | ValidSA$ Spell | WithoutManaCost$ True\n"},
+    {"exile_pool", "Name:Test Exile Pool\nManaCost:U\nTypes:Sorcery\n"
+                   "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Exile | ValidSA$ Spell | WithoutManaCost$ True\n"},
     {"three_drop", "Name:Test Three Drop\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"five_drop", "Name:Test Five Drop\nManaCost:4 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -313,9 +313,9 @@ TEST(PlayExileSupport, ExileChoiceAndExilePool)
         }
     }
     // A choice mixing remembered and other exiled cards would need two pools.
-    const rules::CardScript mixed = rules::CardScript::parse(
-        "Name:Test Mixed\nManaCost:U\nTypes:Sorcery\n"
-        "A:SP$ ChooseCard | Choices$ Card.IsRemembered,Card.YouOwn | ChoiceZone$ Exile\n");
+    const rules::CardScript mixed =
+        rules::CardScript::parse("Name:Test Mixed\nManaCost:U\nTypes:Sorcery\n"
+                                 "A:SP$ ChooseCard | Choices$ Card.IsRemembered,Card.YouOwn | ChoiceZone$ Exile\n");
     EXPECT_FALSE(rules::checkSupport(mixed.faces.first()).abilities.first().supported);
 }
 

@@ -10,11 +10,11 @@ namespace rules
 
 /**
  * `ChooseType` / `ChooseColor`: what the player may choose between. Only a closed list can go through the prompt
- * protocol, so a `Type$ Creature` choice is offered from the card scripts (CardScriptLibrary::creatureTypes), `Type$ Card` from the card types and
- * `Type$ Basic Land` from the basic land types, each narrowed by `ValidTypes$` / `InvalidTypes$`; a colour choice
- * from the five colours minus `Exclude$`. Anything else (`AtRandom$`, `Secretly$`, a type read from a zone, free
- * text such as `Type$ Letter`) leaves @ref reasons filled and stays manual. Parameter names are not checked here:
- * the registered check does that with checkLinkParams().
+ * protocol, so a `Type$ Creature` choice is offered from the card scripts (CardScriptLibrary::creatureTypes), `Type$
+ * Card` from the card types and `Type$ Basic Land` from the basic land types, each narrowed by `ValidTypes$` /
+ * `InvalidTypes$`; a colour choice from the five colours minus `Exclude$`. Anything else (`AtRandom$`, `Secretly$`, a
+ * type read from a zone, free text such as `Type$ Letter`) leaves @ref reasons filled and stays manual. Parameter names
+ * are not checked here: the registered check does that with checkLinkParams().
  */
 struct ChooseSpec
 {
@@ -42,16 +42,17 @@ struct ChooseSpec
  */
 struct ChooseCardSpec
 {
-    QString choices;     ///< the `Choices$` selector
-    int amount = 1;      ///< most cards chosen
-    int minAmount = -1;  ///< fewest cards chosen; -1 when the script doesn't say (then `Mandatory$` decides)
+    QString choices;    ///< the `Choices$` selector
+    int amount = 1;     ///< most cards chosen
+    int minAmount = -1; ///< fewest cards chosen; -1 when the script doesn't say (then `Mandatory$` decides)
     bool mandatory = false;
     bool rememberChosen = false;
     bool imprintChosen = false;
-    bool exile = false;          ///< `ChoiceZone$ Exile`
-    bool fromRemembered = false; ///< an exile choice among the cards this resolve remembered (every alternative says so)
-    bool forgetOthers = false;   ///< `ForgetOtherRemembered$`: only the chosen cards stay remembered
-    QStringList reasons; ///< why the choice can't be automated; empty when it can
+    bool exile = false; ///< `ChoiceZone$ Exile`
+    bool fromRemembered =
+        false;                 ///< an exile choice among the cards this resolve remembered (every alternative says so)
+    bool forgetOthers = false; ///< `ForgetOtherRemembered$`: only the chosen cards stay remembered
+    QStringList reasons;       ///< why the choice can't be automated; empty when it can
 
     static ChooseCardSpec parse(const ScriptAbility &link);
 };
@@ -66,9 +67,9 @@ QStringList checkChooseLink(const ScriptAbility &link);
  */
 struct EtbChooseSpec
 {
-    bool present = false;   ///< the line is an enters-choose replacement of ChooseType / ChooseColor
+    bool present = false; ///< the line is an enters-choose replacement of ChooseType / ChooseColor
     QString svar;
-    ScriptAbility link;     ///< the SVar's ability
+    ScriptAbility link;      ///< the SVar's ability
     QStringList unsupported; ///< `etbchoose:<why>`; empty when the server can do it
 
     bool isReadable() const

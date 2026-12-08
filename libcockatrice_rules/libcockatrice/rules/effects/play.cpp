@@ -74,8 +74,8 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
         }
         return true;
     }
-    static const QSet<QString> allowed = {"Spell", "Instant", "Sorcery", "Creature", "Enchantment", "Artifact",
-                                          "Planeswalker", "Battle", "Kindred"};
+    static const QSet<QString> allowed = {"Spell",    "Instant",      "Sorcery", "Creature", "Enchantment",
+                                          "Artifact", "Planeswalker", "Battle",  "Kindred"};
     const QStringList parts = text.trimmed().split(QLatin1Char(','), Qt::SkipEmptyParts);
     if (parts.isEmpty()) {
         return false;
@@ -90,9 +90,8 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
 
 QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"WithoutManaCost", "Controller", "CopyCard", "Defined",
-                                          "Valid",           "ValidZone",  "ValidSA",  "Amount",
-                                          "SuspendCast"};
+    static const QSet<QString> allowed = {"WithoutManaCost", "Controller", "CopyCard", "Defined",    "Valid",
+                                          "ValidZone",       "ValidSA",    "Amount",   "SuspendCast"};
     // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // Defined$ Remembered is validated below rather than as a player name.
@@ -187,7 +186,9 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
 void registerPlayChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) { return checkPlay(ability, playerChosen, nullptr); };
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkPlay(ability, playerChosen, nullptr);
+    };
     check.checkWithSvars = checkPlay;
     check.changesHand = true;
     check.changesBoard = true;

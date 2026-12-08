@@ -106,8 +106,7 @@ public:
             return;
         }
         const QString name = card->getName();
-        const QString annotation =
-            QStringLiteral("Copy of %1 (cast without paying its mana cost)").arg(name);
+        const QString annotation = QStringLiteral("Copy of %1 (cast without paying its mana cost)").arg(name);
         Server_Card *copy = caster->createTokenCard(stack, {name, card->getProviderId()}, stack->getCards().size(), 0,
                                                     annotation, true, ges);
         copy->setCopyOf(name);
@@ -209,7 +208,8 @@ public:
         // PLAY-EXILE: `Defined$ ChosenCard` / `Imprinted` / `ExiledWith` name cards kept by an earlier link or resolve.
         const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         const bool chosenCard = defined == QLatin1String("ChosenCard");
-        const bool stored = chosenCard || defined == QLatin1String("Imprinted") || defined == QLatin1String("ExiledWith");
+        const bool stored =
+            chosenCard || defined == QLatin1String("Imprinted") || defined == QLatin1String("ExiledWith");
         if (!playSelf && !zonePool && !stored && (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
         }
@@ -222,12 +222,14 @@ public:
         }
         QStringList allowedSAs;
         if (link.has(QStringLiteral("ValidSA"))) {
-            for (const QString &part : link.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            for (const QString &part :
+                 link.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                 allowedSAs.append(part.trimmed());
             }
         }
-        QStringList allowedZones =
-            link.has(QStringLiteral("ValidZone")) ? parseValidZones(link.param(QStringLiteral("ValidZone"))) : QStringList{};
+        QStringList allowedZones = link.has(QStringLiteral("ValidZone"))
+                                       ? parseValidZones(link.param(QStringLiteral("ValidZone")))
+                                       : QStringList{};
 
         struct Candidate
         {
@@ -364,8 +366,9 @@ public:
         } else {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
-            spec.text = amount == 1 ? QStringLiteral("Choose a card to cast without paying its mana cost")
-                                    : QStringLiteral("Choose %1 cards to cast without paying their mana costs").arg(amount);
+            spec.text = amount == 1
+                            ? QStringLiteral("Choose a card to cast without paying its mana cost")
+                            : QStringLiteral("Choose %1 cards to cast without paying their mana costs").arg(amount);
             spec.min = amount;
             spec.max = amount;
             for (int i = 0; i < candidates.size(); ++i) {
@@ -397,7 +400,8 @@ public:
                 names.append(cand.card->getName());
             }
             spec.text = QStringLiteral("Cast %1 without paying its mana cost?").arg(names.join(QStringLiteral(", ")));
-            spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+            spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                            {QStringLiteral("no"), QStringLiteral("No")}};
             QStringList keys;
             if (!ctx.ask || !ctx.ask(spec, keys)) {
                 return {}; // resolver checks halted / prompt cursor
