@@ -1347,7 +1347,8 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     // the trigger manual, and the final-chapter offer judges its own ActivationLimit$.
     const bool chapter =
         spec.event == TriggerSpec::Event::ChapterResolved || spec.event == TriggerSpec::Event::ChapterTriggered;
-    for (const QString &key : {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed"), QStringLiteral("Exhaust")}) {
+    for (const QString &key :
+         {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed"), QStringLiteral("Exhaust")}) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') + key;
         const bool counted =
             key == QLatin1String("ActivationLimit") && spec.activationLimit > 0; // offers counted per turn
@@ -1745,7 +1746,8 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
         }
     }
     if (ability.has(QStringLiteral("Exhaust"))) {
-        if (ability.param(QStringLiteral("Exhaust")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+        if (ability.param(QStringLiteral("Exhaust")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+            0) {
             r.exhaust = true;
         } else {
             r.reasons.append(QStringLiteral("param:%1.Exhaust").arg(ability.api));

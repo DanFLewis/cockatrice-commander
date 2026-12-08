@@ -136,7 +136,8 @@ bool isIgnoredParam(const QString &key);
 
 /// ACTIVATION-LIMIT: the generic timing params of an activated ability, read the same for every API.
 /// `SorcerySpeed$ True` = own main phase with an empty stack; `ActivationLimit$ N` = at most N activations of this
-/// ability of this card per turn; `Exhaust$ True` = once per object, ever. `reasons` is non-empty when a value cannot be read (the ability stays manual).
+/// ability of this card per turn; `Exhaust$ True` = once per object, ever. `reasons` is non-empty when a value cannot
+/// be read (the ability stays manual).
 struct ActivationRestriction
 {
     bool sorcerySpeed = false;

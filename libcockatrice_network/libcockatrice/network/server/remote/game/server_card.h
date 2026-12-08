@@ -24,14 +24,14 @@
 
 #include <QList>
 #include <QMap>
-#include <QSet>
-#include <QStringList>
 #include <QPointer>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QtGlobal>
-#include <optional>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/card_ref.h>
+#include <optional>
 #include <qtmetamacros.h>
 
 class Server_Card;
