@@ -92,8 +92,9 @@ const char *kScripts[][2] = {
     {"many", "Name:Test Many\nManaCost:U\nTypes:Sorcery\nA:SP$ Proliferate | Amount$ X\n"
              "SVar:X:Count$Valid Planeswalker.YouCtrl$PlaneswalkerType\n"},
     {"jace", "Name:Test Jace\nManaCost:U\nTypes:Legendary Planeswalker Jace\nLoyalty:3\n"},
-    {"gideon", "Name:Test Gideon\nManaCost:W\nTypes:Legendary Planeswalker Creature Gideon Soldier\nPT:2/2\nLoyalty:3\n"},
-    {"bear","Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"gideon",
+     "Name:Test Gideon\nManaCost:W\nTypes:Legendary Planeswalker Creature Gideon Soldier\nPT:2/2\nLoyalty:3\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
@@ -268,6 +269,14 @@ TEST_F(ProliferateTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Proliferate | Amount$ X")).isEmpty()); // no SVar to read
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Proliferate | Bogus$ 1")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Proliferate")), nullptr);
+    // A whole "proliferate once per planeswalker type" activated ability is automated.
+    const rules::CardScript types = rules::CardScript::parse(
+        "Name:Test Types\nManaCost:1 G U\nTypes:Creature Wizard\nPT:2/4\n"
+        "A:AB$ Proliferate | Cost$ W U B R G T | Amount$ X\n"
+        "SVar:X:Count$Valid Planeswalker.YouCtrl$PlaneswalkerType\n");
+    const rules::FaceSupport support = rules::checkSupport(types.faces.at(0));
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_EQ(support.abilities.first().reasons, QStringList{});
 }
 
 TEST_F(ProliferateTest, GivesOneMoreOfEachKindToPickedPermanentsAndPlayersAndUndoes)

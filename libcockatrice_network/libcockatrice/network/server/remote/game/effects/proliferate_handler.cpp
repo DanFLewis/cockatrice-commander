@@ -4,9 +4,11 @@
 // who has a counter that proliferates (poison, energy, experience, rad and similar; never life or commander
 // damage). Each picked permanent gets one more of each kind of counter it has, each picked player one more of each
 // such counter. Amount$ N asks that question N times (a separate choice each time, CR 701.34); the options are the same
-// each time, because proliferating adds no new kind of counter. Nothing is cached: the kinds are read from the live board when the effect runs. The undo step
-// lists every counter actually raised with the value it reached, and refuses when one has changed since.
+// each time, because proliferating adds no new kind of counter. Nothing is cached: the kinds are read from the live
+// board when the effect runs. The undo step lists every counter actually raised with the value it reached, and refuses
+// when one has changed since.
 
+#include "../../server_response_containers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -14,7 +16,6 @@
 #include "../server_counter.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
-#include "../../server_response_containers.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/utility/zone_names.h>
