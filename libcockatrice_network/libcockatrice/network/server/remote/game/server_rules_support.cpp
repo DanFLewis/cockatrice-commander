@@ -4,12 +4,12 @@
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_counter.h"
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include "server_game.h"
 #include "server_player.h"
 
 #include <QHash>
 #include <QSet>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
@@ -531,6 +531,9 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
             controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) == controller->getPlayerId();
     }
     for (const Server_Player *player : players) {
+        if (player->getConceded()) {
+            continue; // out of the game (CR 800.4a)
+        }
         rules::PlayerStats stats;
         stats.you = player == controller;
         const auto size = [player](const char *name) {

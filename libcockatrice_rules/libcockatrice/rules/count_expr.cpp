@@ -444,7 +444,6 @@ std::optional<int> partySize(const BoardView &board)
     return best;
 }
 
-/// The most permanents matching the selector that any one opponent controls, "you" being that opponent.
 /// The highest or lowest of one public number among the players the node names; unknown when no player has it.
 std::optional<int> playerStat(const Node &node, const BoardView &board)
 {
@@ -477,6 +476,7 @@ std::optional<int> playerStat(const Node &node, const BoardView &board)
     return best;
 }
 
+/// The most permanents matching the selector that any one opponent controls, "you" being that opponent.
 std::optional<int> highestOppControlled(const Node &node, const BoardView &board)
 {
     if (board.allOpponentIds.isEmpty() || board.battlefieldControllers.size() != board.battlefield.size()) {
