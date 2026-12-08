@@ -21,12 +21,12 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -90,15 +90,20 @@ public:
 
 const char *kScripts[][2] = {
     {"peek", "Name:Test Peek\nManaCost:U\nTypes:Sorcery\nA:SP$ PeekAndReveal | PeekAmount$ 2 | NoReveal$ True\n"},
-    {"reveal", "Name:Test Reveal\nManaCost:U\nTypes:Sorcery\nA:SP$ PeekAndReveal | NoPeek$ True | RememberRevealed$ True | SubAbility$ DBCleanup\n"
+    {"reveal", "Name:Test Reveal\nManaCost:U\nTypes:Sorcery\nA:SP$ PeekAndReveal | NoPeek$ True | RememberRevealed$ "
+               "True | SubAbility$ DBCleanup\n"
                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"maybe", "Name:Test Maybe\nManaCost:U\nTypes:Sorcery\nA:SP$ PeekAndReveal | RevealValid$ Creature,Sorcery | "
+              "RevealOptional$ True\n"},
+    {"zombie", "Name:Test Zombie Look\nManaCost:U\nTypes:Sorcery\nA:SP$ PeekAndReveal | RevealValid$ Zombie | "
+               "RevealOptional$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Peek", "Test Reveal"}) {
+    for (const char *name : {"Test Peek", "Test Reveal", "Test Maybe", "Test Zombie Look"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -244,10 +249,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -276,17 +279,29 @@ TEST_F(PeekRevealTest, SupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ 3 | NoReveal$ True")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PeekAndReveal | NoPeek$ True | RememberRevealed$ True | SubAbility$ X")),
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ 3 | NoReveal$ True")),
               QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | Defined$ You | PeekAmount$ 6 | NoReveal$ True | RememberPeeked$ True")),
+    EXPECT_EQ(checkAbilityLink(
+                  ScriptAbility::parse("DB$ PeekAndReveal | NoPeek$ True | RememberRevealed$ True | SubAbility$ X")),
               QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ 21")).contains(QStringLiteral("cap:PeekAndReveal.PeekAmount")));
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ X")).contains(QStringLiteral("expr:PeekAndReveal.PeekAmount")));
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ PeekAndReveal | Defined$ You | PeekAmount$ 6 | NoReveal$ True | RememberPeeked$ True")),
+              QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ 21"))
+                    .contains(QStringLiteral("cap:PeekAndReveal.PeekAmount")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ X"))
+                    .contains(QStringLiteral("expr:PeekAndReveal.PeekAmount")));
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | Defined$ Player")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | NoPeek$ True")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealValid$ Creature | RevealOptional$ True")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | NoPeek$ True")).isEmpty());
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealValid$ Creature | RevealOptional$ True")),
+        QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealValid$ Card.sharesCreatureTypeWith"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealOptional$ Maybe")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("PeekAndReveal")), nullptr);
 }
 
@@ -328,6 +343,46 @@ TEST_F(PeekRevealTest, RevealNamesTheTopCardToEveryoneWithoutAPrompt)
     const auto notices = noticesOf(ges, Event_GameLogNotice::LIBRARY_LOOKED);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_NE(notices[0].reason().find("revealed"), std::string::npos);
+}
+
+TEST_F(PeekRevealTest, OptionalRevealAsksAfterThePeekAndRevealsOnlyOnYes)
+{
+    for (const bool yes : {true, false}) {
+        delete game;
+        game = nullptr;
+        startGame();
+        Server_Card *spell = cast(players[0], "Test Maybe");
+        const QList<int> before = library(players[0]);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+        GameEventStorage asked;
+        ASSERT_EQ(answer(players[0], pendingId(), {}, asked), Response::RespOk);
+        const Event_PromptRequest confirm = requestOf(asked);
+        ASSERT_EQ(confirm.prompt().kind(), ServerInfo_Prompt::CONFIRM);
+        ASSERT_EQ(confirm.prompt().options_size(), 2);
+        GameEventStorage done;
+        ASSERT_EQ(answer(players[0], pendingId(), {yes ? 0u : 1u}, done), Response::RespOk);
+        const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
+        ASSERT_EQ(notices.size(), 1);
+        EXPECT_EQ(notices[0].reason().find("revealed Test") != std::string::npos, yes);
+        EXPECT_EQ(library(players[0]), before);
+    }
+}
+
+TEST_F(PeekRevealTest, ACardThatDoesNotMatchCannotBeRevealed)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Zombie Look");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage asked;
+    ASSERT_EQ(answer(players[0], pendingId(), {}, asked), Response::RespOk);
+    ASSERT_EQ(requestOf(asked).prompt().options_size(), 1); // only "don't reveal"
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {0u}, done), Response::RespOk);
+    const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
+    ASSERT_EQ(notices.size(), 1);
+    EXPECT_EQ(notices[0].reason(), "revealed nothing");
 }
 
 } // namespace
