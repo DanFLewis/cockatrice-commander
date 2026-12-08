@@ -68,3 +68,31 @@ TEST(CountPlayerStats, UnfilledStaysUnknown)
     EXPECT_FALSE(eval("Count$Monarch.3.1", empty).has_value());
     EXPECT_FALSE(rules::CountExpr::parse(QStringLiteral("Count$ValidLibrary Land.YouCtrl"), {}).isSupported());
 }
+
+TEST(CountPlayerStats, HighestAnyLifeLost)
+{
+    rules::BoardView view;
+    EXPECT_FALSE(eval("PlayerCountDefinedRegistered$HighestLifeLostThisTurn", view).has_value());
+
+    auto history = std::make_shared<rules::TurnHistory>();
+    view.turnHistory = history;
+    view.viewerId = 0;
+    view.opponentIds = {1, 2};
+    EXPECT_EQ(eval("PlayerCountDefinedRegistered$HighestLifeLostThisTurn", view), 0);
+    EXPECT_EQ(eval("PlayerCountPlayers$HighestLifeLostThisTurn", view), 0);
+    EXPECT_EQ(eval("PlayerCountRegisteredPlayers$HighestLifeLostThisTurn", view), 0);
+
+    // Multiple players losing 2 does not sum to 4.
+    history->lifeLost.insert(0, 2);
+    history->lifeLost.insert(1, 2);
+    EXPECT_EQ(eval("PlayerCountDefinedRegistered$HighestLifeLostThisTurn", view), 2);
+
+    // Controller losing 4 counts for DefinedRegistered, while RegisteredOpponents still sees only opponents.
+    history->lifeLost[0] = 4;
+    EXPECT_EQ(eval("PlayerCountDefinedRegistered$HighestLifeLostThisTurn", view), 4);
+    EXPECT_EQ(eval("PlayerCountRegisteredOpponents$HighestLifeLostThisTurn", view), 2);
+
+    // An eliminated player still recorded in turnHistory (not in opponentIds) also counts.
+    history->lifeLost.insert(99, 5);
+    EXPECT_EQ(eval("PlayerCountDefinedRegistered$HighestLifeLostThisTurn", view), 5);
+}

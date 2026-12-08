@@ -168,6 +168,10 @@ const char *kScripts[][2] = {
               "T:Mode$ Phase | Phase$ End of Turn | TriggerZones$ Battlefield | Execute$ TrigLife | CheckSVar$ X | "
               "SVarCompare$ GE2\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
               "SVar:X:PlayerCountRegisteredOpponents$HighestLifeLostThisTurn\n"},
+    {"anylifelost", "Name:Test AnyLifeLost\nManaCost:1 W U B\nTypes:Creature\nPT:2/4\n"
+                    "T:Mode$ Phase | Phase$ End of Turn | TriggerZones$ Battlefield | Execute$ TrigLife | "
+                    "CheckSVar$ X | SVarCompare$ GE4\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
+                    "SVar:X:PlayerCountDefinedRegistered$HighestLifeLostThisTurn\n"},
     {"leftgrave", "Name:Test Leftgrave\nManaCost:2\nTypes:Artifact\n"
                   "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player | TriggerZones$ Battlefield | CheckSVar$ X | "
                   "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
@@ -182,7 +186,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bell", "Test Bell", "Test Clock", "Test Watchman", "Test Herald", "Test Odd",
-                             "Test Sweeper", "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid", "Test Tax", "Test Quest", "Test Leftgrave", "Test Anvil"}) {
+                             "Test Sweeper", "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid", "Test Tax", "Test Quest", "Test AnyLifeLost", "Test Leftgrave", "Test Anvil"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -679,6 +683,43 @@ TEST_F(PhaseTriggersTest, HighestOpponentLifeLostGatesTheOffer)
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
+TEST_F(PhaseTriggersTest, HighestAnyPlayerLifeLostGatesTheOffer)
+{
+    startGame();
+    put(players[0], "Test AnyLifeLost");
+
+    // Two players each losing 2 life does not reach 4 for any single player.
+    Command_IncCounter lose2;
+    lose2.set_counter_id(Server_Player::LIFE_COUNTER_ID);
+    lose2.set_delta(-2);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdIncCounter(lose2, rc, ges), Response::RespOk);
+    ASSERT_EQ(players[1]->cmdIncCounter(lose2, rc, ges), Response::RespOk);
+    ASSERT_EQ(phase(players[0], 10), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+
+    // Next turn: controller loses 4 life -> offered at end step.
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    Command_IncCounter lose4;
+    lose4.set_counter_id(Server_Player::LIFE_COUNTER_ID);
+    lose4.set_delta(-4);
+    ASSERT_EQ(players[0]->cmdIncCounter(lose4, rc, ges), Response::RespOk);
+    ASSERT_EQ(phase(players[1], 10), Response::RespOk);
+    QList<Server_Card *> offered = offers(players[0]);
+    ASSERT_EQ(offered.size(), 1);
+
+    Command_ResolveCard resolve;
+    resolve.set_card_id(offered[0]->getId());
+    ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
+    EXPECT_TRUE(offers(players[0]).isEmpty());
+
+    // Next turn: an opponent loses 4 life -> offered at end step.
+    ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
+    ASSERT_EQ(players[1]->cmdIncCounter(lose4, rc, ges), Response::RespOk);
+    ASSERT_EQ(phase(players[2], 10), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1);
+}
+
 TEST_F(PhaseTriggersTest, RealCardPhaseGatesAreSupported)
 {
     const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
@@ -686,7 +727,8 @@ TEST_F(PhaseTriggersTest, RealCardPhaseGatesAreSupported)
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
     for (const char *file : {"l/land_tax.txt", "b/bloodchief_ascension.txt", "d/defense_of_the_heart.txt",
-                             "c/candlegrove_witch.txt", "a/axavar_fate_thief.txt", "g/gau_feral_youth.txt"}) {
+                             "c/candlegrove_witch.txt", "a/axavar_fate_thief.txt", "g/gau_feral_youth.txt",
+                             "y/yshtola_nights_blessed.txt", "k/knight_of_the_ebon_legion.txt"}) {
         QFile f(folder + "/" + file);
         ASSERT_TRUE(f.open(QIODevice::ReadOnly)) << file;
         server.library.addScript(file, QString::fromUtf8(f.readAll()));
@@ -698,6 +740,14 @@ TEST_F(PhaseTriggersTest, RealCardPhaseGatesAreSupported)
         const rules::FaceSupport support = rules::checkSupport(found.script->faces[found.face]);
         for (const rules::AbilitySupport &a : support.abilities) {
             EXPECT_FALSE(a.reasons.contains(QStringLiteral("trigger-param:Phase.CheckSVar"))) << name;
+        }
+    }
+    for (const char *name : {"Y'shtola, Night's Blessed", "Knight of the Ebon Legion"}) {
+        const auto found = server.library.find(name);
+        ASSERT_TRUE(found) << name;
+        const rules::FaceSupport support = rules::checkSupport(found.script->faces[found.face]);
+        for (const rules::AbilitySupport &a : support.abilities) {
+            EXPECT_TRUE(a.reasons.isEmpty()) << name << ": " << a.reasons.join(", ").toStdString();
         }
     }
 }
