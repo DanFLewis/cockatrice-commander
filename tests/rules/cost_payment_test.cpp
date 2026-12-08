@@ -244,8 +244,8 @@ TEST(PlanPayment, PhyrexianShardIsPaidWithColourOrTwoLifeAndNeverForcesLife)
 
     const Cost c = cost("1 BP");
     const ManaPool p = pool(0, 0, 1, 0, 1, 0);
-    EXPECT_TRUE(checkPayment(c, p, pay(pool(0, 0, 1, 0, 1, 0))).isEmpty());   // 1 + B, no life
-    EXPECT_TRUE(checkPayment(c, p, pay(pool(0, 0, 0, 0, 1, 0), 2)).isEmpty()); // 1, 2 life
+    EXPECT_TRUE(checkPayment(c, p, pay(pool(0, 0, 1, 0, 1, 0))).isEmpty());     // 1 + B, no life
+    EXPECT_TRUE(checkPayment(c, p, pay(pool(0, 0, 0, 0, 1, 0), 2)).isEmpty());  // 1, 2 life
     EXPECT_FALSE(checkPayment(c, p, pay(pool(0, 0, 0, 0, 1, 0), 0)).isEmpty()); // life owed
     EXPECT_FALSE(checkPayment(c, p, pay(pool(0, 0, 1, 0, 1, 0), 2)).isEmpty()); // life not owed
 }

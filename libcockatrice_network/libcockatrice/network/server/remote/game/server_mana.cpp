@@ -1231,7 +1231,8 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
             if (fromZone && backTo) {
                 CardToMove back;
                 back.set_card_id(it->cardId);
-                mutators::moveCard(player, ges, fromZone, {&back}, backTo, qMin(it->slot, int(backTo->getCards().size())), 0);
+                mutators::moveCard(player, ges, fromZone, {&back}, backTo,
+                                   qMin(it->slot, int(backTo->getCards().size())), 0);
             }
         }
     }
@@ -1785,10 +1786,11 @@ QString resolveCardPick(Server_Player *player,
     }
     needed.needed = true;
     needed.count = pick.count;
-    const bool exile = pick.kind == rules::AltCostPick::ExileFromHand || pick.kind == rules::AltCostPick::ExileFromGrave;
-    const QString verb = exile                                           ? QStringLiteral("exile")
-                         : pick.kind == rules::AltCostPick::Sacrifice    ? QStringLiteral("sacrifice")
-                                                                         : QStringLiteral("return to your hand");
+    const bool exile =
+        pick.kind == rules::AltCostPick::ExileFromHand || pick.kind == rules::AltCostPick::ExileFromGrave;
+    const QString verb = exile                                        ? QStringLiteral("exile")
+                         : pick.kind == rules::AltCostPick::Sacrifice ? QStringLiteral("sacrifice")
+                                                                      : QStringLiteral("return to your hand");
     needed.text = QStringLiteral("Choose %1 card(s) to %2 for %3").arg(pick.count).arg(verb, cardName);
     const QString zoneName = pick.kind == rules::AltCostPick::ExileFromHand    ? QString(ZoneNames::HAND)
                              : pick.kind == rules::AltCostPick::ExileFromGrave ? QString(ZoneNames::GRAVE)
@@ -1938,9 +1940,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             escapePick = exile;
                             result.issues << QStringLiteral("priced with its Escape cost");
                         } else {
-                            result.issues << (alt.kind == rules::AltCastSpec::Escape
-                                                  ? QStringLiteral("priced with its Escape cost; exile the other cards by hand")
-                                                  : QStringLiteral("priced with its Flashback cost"));
+                            result.issues
+                                << (alt.kind == rules::AltCastSpec::Escape
+                                        ? QStringLiteral("priced with its Escape cost; exile the other cards by hand")
+                                        : QStringLiteral("priced with its Flashback cost"));
                         }
                     }
                 }
@@ -2092,7 +2095,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // stays as it was (priced, the exile left to the player).
         const QList<Server_Card *> candidates = altPickCards(game, player, *library, *escapePick);
         if (candidates.size() < escapePick->count) {
-            result.issues << QStringLiteral("Escape: %1 isn't there to exile; exile the cards by hand").arg(escapePick->raw);
+            result.issues
+                << QStringLiteral("Escape: %1 isn't there to exile; exile the cards by hand").arg(escapePick->raw);
         } else {
             altPickSpec = escapePick;
             const QString pickProblem =

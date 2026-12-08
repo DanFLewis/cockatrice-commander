@@ -98,13 +98,16 @@ public:
 
 const char *kScripts[][2] = {
     {"lord", "Name:Test Lord\nManaCost:2 G\nTypes:Enchantment\n"
-             "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Mana | Description$ Creatures you control have T: Add G.\n"
+             "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Mana | Description$ Creatures you control "
+             "have T: Add G.\n"
              "SVar:Mana:AB$ Mana | Cost$ T | Produced$ G | Amount$ 1\n"},
     {"patron", "Name:Test Patron\nManaCost:2 U\nTypes:Enchantment\n"
-               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Any | Description$ Creatures you control have T: Add one mana of any colour.\n"
+               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Any | Description$ Creatures you control "
+               "have T: Add one mana of any colour.\n"
                "SVar:Any:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"},
     {"rider", "Name:Test Rider\nManaCost:2 R\nTypes:Enchantment\n"
-              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Pain | Description$ Creatures you control have T: Add R and draw.\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Pain | Description$ Creatures you control "
+              "have T: Add R and draw.\n"
               "SVar:Pain:AB$ Mana | Cost$ T | Produced$ R | SubAbility$ Dr\n"
               "SVar:Dr:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -423,7 +426,8 @@ TEST_F(GrantedManaTest, PayCostListsAGrantedSourceByKeyAndTapsItForTheSpell)
             CardToMove move;
             move.set_card_id(int(zone(players[0], ZoneNames::DECK)->getCards().indexOf(candidate)));
             GameEventStorage ges;
-            ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::DECK), {&move}, zone(players[0], ZoneNames::STACK), 0, 0),
+            ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::DECK), {&move},
+                                           zone(players[0], ZoneNames::STACK), 0, 0),
                       Response::RespOk);
             spell = zone(players[0], ZoneNames::STACK)->getCards().last();
             break;

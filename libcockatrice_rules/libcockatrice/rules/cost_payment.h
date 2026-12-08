@@ -89,9 +89,9 @@ struct PaymentPlan
  * Plans paying @p cost from @p pool. @p commanderTax is added as generic mana, then @p modifiers are
  * applied (applyCostModifiers; the caller picks which apply). v1 pays generic, WUBRG, C, two-colour hybrid,
  * twobrid (`2W`: two mana or one coloured), Phyrexian (`WP`: one coloured or 2 life), snow (`S`, any mana), `T`
- * and `PayLife<n>`; anything else is Unsupported. A plan that would pay Phyrexian life is never Forced. `C` shards need colourless mana, generic takes any.
- * Forced only when the coloured shards are fixed and the generic part can be paid one way (one mana type
- * left, or the pool total equals the cost); otherwise NeedsChoice with nothing chosen.
+ * and `PayLife<n>`; anything else is Unsupported. A plan that would pay Phyrexian life is never Forced. `C` shards need
+ * colourless mana, generic takes any. Forced only when the coloured shards are fixed and the generic part can be paid
+ * one way (one mana type left, or the pool total equals the cost); otherwise NeedsChoice with nothing chosen.
  */
 PaymentPlan planPayment(const Cost &cost, const ManaPool &pool, int commanderTax, const QList<CostModifier> &modifiers = {});
 
