@@ -118,12 +118,12 @@ struct LinkGate
                link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone"));
     }
 
-    /// Effects that read these keys themselves (RAMP-SEARCH Untap/ChangeZone from the library, the Effect's
+    /// Effects that read these keys themselves (RAMP-SEARCH Untap/ChangeZone from the library, DelayedTrigger's
     /// remembered objects, ImmediateTrigger, Tap/Untap), so the generic gate stays out of their way.
     static bool readsItself(const ScriptAbility &link)
     {
         const QString &api = link.api;
-        if (api == QLatin1String("ImmediateTrigger") || api == QLatin1String("Effect") || api == QLatin1String("Tap") ||
+        if (api == QLatin1String("ImmediateTrigger") || api == QLatin1String("Tap") ||
             api == QLatin1String("Untap") || api == QLatin1String("DelayedTrigger")) {
             return true;
         }

@@ -77,6 +77,7 @@ ScriptAbility effectStaticLine(const QString &svarValue);
 /// of turn or (with triggers, `Duration$ Permanent`: an emblem) for the rest of the game.
 struct EffectStaticSpec
 {
+    bool ownedByTarget = false; ///< `EffectOwner$ Targeted`: the targeted player controls the effect
     QStringList statics;   ///< the SVars `StaticAbilities$` names (one or several), empty for an effect with only triggers
     QList<ScriptAbility> abilities; ///< those SVars' static lines, parsed, in the same order
     QStringList replacements; ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
