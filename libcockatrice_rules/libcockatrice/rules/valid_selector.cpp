@@ -366,6 +366,13 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
     for (const QString &alternative : text.trimmed().split(QLatin1Char(','))) {
         const QString part = alternative.trimmed();
         Term term;
+        if (parsePlayerWord(part) != PlayerWord::None) {
+            term.base = part;
+            term.player = true;
+            selector.playerWords.append(part);
+            selector.alternatives.append(term);
+            continue;
+        }
         const int dot = part.indexOf(QLatin1Char('.'));
         term.base = dot < 0 ? part : part.left(dot);
         if (dot >= 0) {
@@ -399,6 +406,11 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
             }
         }
         selector.alternatives.append(term);
+    }
+    if (selector.playerWords.size() == selector.alternatives.size()) {
+        // Only player words: not a card selector (a mixed one reads the card alternatives).
+        selector.unsupported.append(selector.playerWords);
+        selector.playerWords.clear();
     }
     return selector;
 }
@@ -596,6 +608,9 @@ Match ValidSelector::matches(const CardFacts &card) const
 {
     Match result = Match::No;
     for (const Term &term : alternatives) {
+        if (term.player) {
+            continue;
+        }
         const Match m = matchTerm(term, card, boundX);
         if (m == Match::Yes) {
             return Match::Yes;

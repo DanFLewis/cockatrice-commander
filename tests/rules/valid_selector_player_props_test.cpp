@@ -44,3 +44,26 @@ TEST(ValidSelectorPlayerProps, Modified)
     EXPECT_EQ(test("Creature.modified+YouCtrl", c), Match::Yes);
     EXPECT_EQ(test("Creature.!modified", c), Match::No);
 }
+
+TEST(ValidSelectorPlayerProps, MixedPlayerAlternativeParsesAndNeverMatchesACard)
+{
+    const ValidSelector s = ValidSelector::parse("Creature,Player");
+    EXPECT_TRUE(s.isSupported());
+    EXPECT_TRUE(s.hasPlayerAlternative());
+    EXPECT_EQ(s.matches(creature()), Match::Yes);
+    CardFacts land;
+    land.typesKnown = true;
+    land.types = {"Land"};
+    land.tokenKnown = true;
+    EXPECT_EQ(s.matches(land), Match::No);
+    EXPECT_TRUE(ValidSelector::parse("Permanent.YouCtrl,You").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Permanent,Opponent").hasPlayerAlternative());
+}
+
+TEST(ValidSelectorPlayerProps, PlayerWordsAloneStayUnsupportedAsCardSelectors)
+{
+    EXPECT_FALSE(ValidSelector::parse("Player").isSupported());
+    EXPECT_FALSE(ValidSelector::parse("You").isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Player.Other").isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature").hasPlayerAlternative());
+}

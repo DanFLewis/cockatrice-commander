@@ -184,6 +184,15 @@ public:
         return source.contains(QLatin1String("DefenderCtrl"));
     }
 
+    /// VALID-PLAYER: a mixed selector (`Permanent,Player`, `Creature,Opponent`) names players beside cards. The player
+    /// alternatives never match a card; callers that can also target players read playerWords(). A selector of player
+    /// words alone stays unsupported here (PlayerWord / TargetSpec read those).
+    [[nodiscard]] bool hasPlayerAlternative() const
+    {
+        return !playerWords.isEmpty();
+    }
+    QStringList playerWords; ///< the player alternatives of a mixed selector, as written
+
     [[nodiscard]] Match matches(const CardFacts &card) const;
 
     /// VALID-TAIL: the value of `X` for `cmcLEX` style tests, worked out by the resolver from the ability's SVar. Used
@@ -198,6 +207,7 @@ private:
     {
         QString base;
         QStringList props;
+        bool player = false; ///< a bare `Player` / `You` / `Opponent` alternative: never matches a card
     };
     QList<Term> alternatives;
     bool hasX = false;
