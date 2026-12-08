@@ -6,6 +6,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QPair>
 #include <QString>
 #include <optional>
 
@@ -68,6 +69,9 @@ struct TurnHistory
     /// did not enter its zone this turn. Being part of the history it is cleared when a turn begins and put back with
     /// it when a resolve is undone.
     QHash<quintptr, QString> entered;
+    /// DAMAGED-BY: for each creature damaged this turn, the sources that damaged it (`Creature.DamagedBy`). Both are keyed
+    /// by card identity and zone-change count, so a card that left and came back is a new object.
+    QHash<QPair<quintptr, int>, QList<QPair<quintptr, int>>> damagedBy;
     bool movesTruncated = false;
     bool castsTruncated = false;
     bool sacrificesTruncated = false;

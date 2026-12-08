@@ -1303,6 +1303,23 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
         }
         return;
     }
+    if (spec.staticCleanup) {
+        // `Static$ True` resolves without the stack. Only Cleanup chains are covered: they clear state the server does
+        // not keep, so there is nothing to run. Any other effect stays manual.
+        ScriptAbility link = ScriptAbility::parse(face.svars.value(execute));
+        for (int depth = 0; depth < 8; ++depth) {
+            const QString next = link.param(QStringLiteral("SubAbility")).trimmed();
+            if (link.api != QLatin1String("Cleanup")) {
+                break;
+            }
+            if (next.isEmpty()) {
+                return;
+            }
+            link = ScriptAbility::parse(face.svars.value(next));
+        }
+        reasons.append(QStringLiteral("trigger-param:ChangesZone.Static"));
+        return;
+    }
     int targeted = 0;
     bool playerChosen = false;
     ChainFlow flow;

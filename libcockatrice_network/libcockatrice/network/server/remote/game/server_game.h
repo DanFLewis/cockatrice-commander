@@ -469,6 +469,9 @@ public:
     {
         pendingTriggerEvents.append(event);
         captureEventCardFacts(pendingTriggerEvents.last());
+        TriggerEvent &noted = pendingTriggerEvents.last();
+        noted.subjectKey = quintptr(noted.subject.data());
+        noted.damagedBy = turnHistory->damagedBy.value({noted.subjectKey, noted.subjectZoneChanges});
         recordTurnHistory(event);
     }
     /// What happened this turn (rules/turn_history.h): kept only while card effects are automated, cleared when a turn
@@ -486,6 +489,13 @@ public:
     int noteLandPlayed(int playerId)
     {
         return automateCardEffects ? ++editTurnHistory().landPlays[playerId] : 0;
+    }
+    /// DAMAGED-BY: remembers for the rest of the turn that @p source damaged @p victim.
+    void noteDamagedBy(QPair<quintptr, int> victim, QPair<quintptr, int> source)
+    {
+        if (!turnHistory->damagedBy.value(victim).contains(source)) {
+            editTurnHistory().damagedBy[victim].append(source);
+        }
     }
     int getTurnHistoryEpoch() const
     {

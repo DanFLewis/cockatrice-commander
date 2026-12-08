@@ -118,6 +118,8 @@ struct TriggerSpec
     bool selfOnly = false; ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
     ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
+    bool damagedBySource = false; ///< ChangesZone (dies): `DamagedBy` lifted out of `ValidCard$`; this turn's damage from the watcher
+    bool staticCleanup = false; ///< ChangesZone: `Static$ True` bookkeeping (a Cleanup-only chain, checked by checkTrigger); never offered
     ValidSelector validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
     ValidSelector validBlocked; ///< Blocks: `ValidBlocked$`, judged against the attacker the creature blocks
     bool staticMana = false; ///< TapsForMana: `Static$ True`, a triggered mana ability the mana path resolves at once (never offered)

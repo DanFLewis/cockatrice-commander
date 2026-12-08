@@ -23,9 +23,26 @@ QString leaveZone(const QString &forge)
     return zones.value(forge);
 }
 
+/// Removes `DamagedBy` from a one-alternative selector (`Creature.DamagedBy`, `Creature.DamagedBy+Other`); any other
+/// shape is returned unchanged, so ValidSelector refuses it.
+QString stripDamagedBy(const QString &valid, bool &found)
+{
+    found = false;
+    const qsizetype dot = valid.indexOf(QLatin1Char('.'));
+    if (dot < 0 || valid.contains(QLatin1Char(','))) {
+        return valid;
+    }
+    QStringList props = valid.mid(dot + 1).split(QLatin1Char('+'));
+    found = props.removeAll(QStringLiteral("DamagedBy")) > 0;
+    if (!found) {
+        return valid;
+    }
+    return props.isEmpty() ? valid.left(dot) : valid.left(dot + 1) + props.join(QLatin1Char('+'));
+}
+
 void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    static const QSet<QString> known = {"Destination", "ValidCard", "Origin", "Execute", "OptionalDecider", "TriggerZones"};
+    static const QSet<QString> known = {"Destination", "ValidCard", "Origin", "Execute", "OptionalDecider", "TriggerZones", "Static"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -59,7 +76,20 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         eventparams::parseZones(origin, QStringLiteral("Origin"), spec.originZones, spec);
         eventparams::parseZones(destination, QStringLiteral("Destination"), spec.destinationZones, spec);
     }
-    const QString valid = TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState);
+    const QString valid =
+        stripDamagedBy(TriggerSelfState::strip(trigger.param(QStringLiteral("ValidCard")).trimmed(), spec.selfState),
+                       spec.damagedBySource);
+    // Damage is only remembered for permanents, so DamagedBy is judged as a card leaves the battlefield.
+    if (spec.damagedBySource && spec.event != TriggerSpec::Event::Dies) {
+        spec.unsupported.append(QStringLiteral("trigger-valid:") + trigger.param(QStringLiteral("ValidCard")).trimmed());
+    }
+    if (trigger.has(QStringLiteral("Static"))) {
+        if (trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True")) {
+            spec.staticCleanup = true;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.Static"));
+        }
+    }
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard = ValidSelector::parse(valid);
     // EquippedBy / EnchantedBy / AttachedBy: the watcher is attached to the card that moved (CardFacts::attachedBy).
@@ -84,6 +114,9 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 /// Only a clear yes offers; an unknown type or a selector the facts can't answer does not.
 bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
+    if (spec.staticCleanup || (spec.damagedBySource && !context.damagedBySource)) {
+        return false;
+    }
     if (!spec.destinationZones.isEmpty() && !context.destinationZone.isEmpty() &&
         !spec.destinationZones.contains(context.destinationZone)) {
         return false;
@@ -93,6 +126,9 @@ bool movedCardMatches(const TriggerSpec &spec, const TriggerContext &context)
 
 bool zoneChangedMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
+    if (spec.staticCleanup) {
+        return false;
+    }
     if ((!spec.originZones.isEmpty() && !spec.originZones.contains(context.originZone)) ||
         (!spec.destinationZones.isEmpty() && !spec.destinationZones.contains(context.destinationZone))) {
         return false;
