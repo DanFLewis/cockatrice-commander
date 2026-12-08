@@ -1,9 +1,11 @@
 // Debuff: the support side. The resolve side is game/effects/debuff_handler.cpp in the network library.
 //
-// "Target creature loses flying until end of turn." One permanent (the ability's own, or one target) loses combat
-// keywords until end of turn or until the controller's next turn. Only keywords the server reads through its combat
+// "Target creature loses flying until end of turn." A permanent (the ability's own when `Defined$` is Self or absent,
+// one target, an earlier link's target, or the attacker of a trigger) loses combat keywords until end of turn or until
+// the controller's next turn. Only keywords the server reads through its combat
 // keyword list are supported; keywords it reads from the printed face alone (Indestructible, Hexproof) stay manual.
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -42,8 +44,11 @@ QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
         } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
         }
-    } else if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
-        reasons.append(QStringLiteral("defined:Debuff"));
+    } else if (ability.has(QStringLiteral("Defined"))) {
+        const DefinedSpec::Kind kind = DefinedSpec::parse(ability.param(QStringLiteral("Defined")).trimmed()).kind;
+        if (kind != DefinedSpec::Self && kind != DefinedSpec::Targeted && kind != DefinedSpec::TriggeredAttacker) {
+            reasons.append(QStringLiteral("defined:Debuff"));
+        }
     }
     const QStringList keywords = debuffKeywords(ability.param(QStringLiteral("Keywords")));
     if (keywords.isEmpty()) {
