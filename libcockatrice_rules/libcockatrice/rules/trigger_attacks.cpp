@@ -103,7 +103,8 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.attackers = ValidSelector::parse(valid);
     if (valid.isEmpty() || !spec.attackers.isSupported()) {
-        spec.unsupported.append(QStringLiteral("trigger-valid:") + (valid.isEmpty() ? QStringLiteral("(none)") : valid));
+        spec.unsupported.append(QStringLiteral("trigger-valid:") +
+                                (valid.isEmpty() ? QStringLiteral("(none)") : valid));
     }
 
     if (!parseTargets(trigger.param(targetKey), spec.attacked)) {

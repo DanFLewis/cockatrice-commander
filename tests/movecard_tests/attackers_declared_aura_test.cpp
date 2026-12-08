@@ -117,10 +117,9 @@ public:
     }
 };
 const char *kScripts[][2] = {
-    {"mentor",
-     "Name:Test Mentor\nManaCost:W B\nTypes:Creature Warlock\nPT:2/3\n"
-     "T:Mode$ AttackersDeclared | ValidAttackers$ Creature.EnchantedBy Aura.YouCtrl | Execute$ TrigDraw | "
-     "TriggerZones$ Battlefield\nSVar:TrigDraw:DB$ Draw\n"},
+    {"mentor", "Name:Test Mentor\nManaCost:W B\nTypes:Creature Warlock\nPT:2/3\n"
+               "T:Mode$ AttackersDeclared | ValidAttackers$ Creature.EnchantedBy Aura.YouCtrl | Execute$ TrigDraw | "
+               "TriggerZones$ Battlefield\nSVar:TrigDraw:DB$ Draw\n"},
     {"aura", "Name:Test Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"},
     {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -336,8 +335,8 @@ protected:
         ASSERT_EQ(card->getParentCard(), host);
     }
 
-    /// Player 0 attacks with two Bears; @p enchanter's @p name goes on the first @p hosts of them. The Mentor belongs to
-    /// player @p mentor. Returns how many triggers that player was offered.
+    /// Player 0 attacks with two Bears; @p enchanter's @p name goes on the first @p hosts of them. The Mentor belongs
+    /// to player @p mentor. Returns how many triggers that player was offered.
     int offered(int mentor, int enchanter, int hosts, const QString &name = QStringLiteral("Test Aura"))
     {
         startGame();
