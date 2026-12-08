@@ -426,6 +426,36 @@ TEST(TriggerModeTable, ChangesZoneAllReadsZonesAndKeepsLimitsManual)
     EXPECT_TRUE(ante.unsupported.contains("trigger-zone:Destination.Ante"));
 }
 
+TEST(TriggerModeTable, ChangesZoneAllReadsTurnFilter)
+{
+    const TriggerSpec mine = specOf("Mode$ ChangesZoneAll | ValidCards$ Card.YouOwn | Destination$ Graveyard | "
+                                    "PlayerTurn$ True | Execute$ X");
+    EXPECT_TRUE(mine.supported());
+    EXPECT_EQ(mine.turn, TriggerSpec::TurnFilter::YourTurn);
+    const TriggerSpec theirs = specOf("Mode$ ChangesZoneAll | ValidCards$ Card.YouOwn | Destination$ Graveyard | "
+                                      "OpponentTurn$ True | Execute$ X");
+    EXPECT_TRUE(theirs.supported());
+    EXPECT_EQ(theirs.turn, TriggerSpec::TurnFilter::OpponentTurn);
+    const TriggerSpec both = specOf("Mode$ ChangesZoneAll | ValidCards$ Card | PlayerTurn$ True | "
+                                    "OpponentTurn$ True | Execute$ X");
+    EXPECT_FALSE(both.supported());
+
+    const auto *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ChangesZoneAll);
+    ASSERT_NE(rule, nullptr);
+    CardFacts facts = creature(true, false);
+    facts.youOwn = true;
+    facts.ownerKnown = true;
+    TriggerContext context;
+    context.destinationZone = QStringLiteral("grave");
+    context.batch.append(facts);
+    context.controllerIsTurnPlayer = true;
+    EXPECT_TRUE(rule->matches(mine, context));
+    EXPECT_FALSE(rule->matches(theirs, context));
+    context.controllerIsTurnPlayer = false;
+    EXPECT_FALSE(rule->matches(mine, context));
+    EXPECT_TRUE(rule->matches(theirs, context));
+}
+
 TEST(TriggerModeTable, UntapsLifeLostSpellCastOrCopyAndZoneChangedParse)
 {
     const TriggerSpec untaps = specOf("Mode$ Untaps | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ X");

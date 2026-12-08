@@ -88,7 +88,8 @@ public:
 
 const char *kScripts[][2] = {
     {"d20", "Name:Test D20 Spell\nManaCost:2 U\nTypes:Sorcery\n"
-            "A:SP$ RollDice | Sides$ 20 | ResultSubAbilities$ 1-9:DBLose,10-19:DBGain,20:DBBig | SpellDescription$ Roll a d20.\n"
+            "A:SP$ RollDice | Sides$ 20 | ResultSubAbilities$ 1-9:DBLose,10-19:DBGain,20:DBBig | SpellDescription$ "
+            "Roll a d20.\n"
             "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 3\n"
             "SVar:DBGain:DB$ GainLife | LifeAmount$ 4\n"
             "SVar:DBBig:DB$ GainLife | LifeAmount$ 10\n"},
@@ -96,6 +97,14 @@ const char *kScripts[][2] = {
              "A:SP$ FlipCoin | WinSubAbility$ DBWin | LoseSubAbility$ DBLose | SpellDescription$ Flip a coin.\n"
              "SVar:DBWin:DB$ GainLife | LifeAmount$ 5\n"
              "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 2\n"},
+    {"result", "Name:Test Result Spell\nManaCost:G\nTypes:Sorcery\n"
+               "A:SP$ RollDice | ResultSVar$ Result | SubAbility$ DBLife\n"
+               "SVar:DBLife:DB$ GainLife | LifeAmount$ Result | SubAbility$ DBDraw\n"
+               "SVar:DBDraw:DB$ Draw | NumCards$ Result | SubAbility$ RollAgain\n"
+               "SVar:RollAgain:DB$ RollDice | Sides$ 4 | ResultSVar$ X | ResultSubAbilities$ 1-4:DBLose\n"
+               "SVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ Y | SubAbility$ DBIf\n"
+               "SVar:Y:SVar$X/Plus.Result\n"
+               "SVar:DBIf:DB$ GainLife | LifeAmount$ 100 | ConditionCheckSVar$ Result | ConditionSVarCompare$ GE6\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -104,6 +113,7 @@ std::string makeDeck()
     DeckList deck;
     deck.addCard("Test D20 Spell", "main");
     deck.addCard("Test Coin Spell", "main");
+    deck.addCard("Test Result Spell", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -245,7 +255,7 @@ TEST_F(DiceCoinsTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ FlipCoin | NoCall$ True | HeadsSubAbility$ A | TailsSubAbility$ B")),
               QStringList{});
     // The shapes that stay manual, each with a reason code.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | ResultSVar$ Result | SubAbility$ A")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | ResultSVar$ | SubAbility$ A")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | Amount$ 2 | Sides$ 6")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | Modifier$ Y | ResultSubAbilities$ 1-14:A")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ RollDice | ResultSubAbilities$ x-y:A")).isEmpty());
@@ -278,6 +288,35 @@ TEST_F(DiceCoinsTest, DieHighResultRunsItsRange)
     EXPECT_EQ(players[0]->getLifeTotal(), 50); // 20: gain 10
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(DiceCoinsTest, LaterLinksReadTheStoredResult)
+{
+    for (const auto &ability : rules::checkSupport(rules::CardScript::parse(kScripts[2][1]).faces.first()).abilities) {
+        EXPECT_EQ(ability.reasons, QStringList{});
+    }
+    startGame();
+    testRng.high = false;
+    Server_Card *spell = put(players[0], "Test Result Spell", ZoneNames::STACK);
+    const int hand = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(rollsIn(ges), (QStringList{"6:1", "4:1"}));
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 1 - 2); // gain Result, lose X + Result; the condition fails
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), hand + 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), hand);
+}
+
+TEST_F(DiceCoinsTest, HighStoredResult)
+{
+    startGame();
+    testRng.high = true;
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Result Spell", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(rollsIn(ges), (QStringList{"6:6", "4:4"}));
+    EXPECT_EQ(players[0]->getLifeTotal(), 40 + 6 - 10 + 100);
 }
 
 TEST_F(DiceCoinsTest, CoinWinAndLoseAndUndo)

@@ -28,8 +28,8 @@ struct AnimateSpec
 {
     enum Duration
     {
-        EndOfTurn,          ///< no `Duration$`, or `UntilEndOfTurn`
-        Permanent,          ///< `Permanent`
+        EndOfTurn,           ///< no `Duration$`, or `UntilEndOfTurn`
+        Permanent,           ///< `Permanent`
         UntilHostLeavesPlay, ///< `UntilHostLeavesPlay`
         UntilYourNextTurn    ///< `UntilYourNextTurn`: lapses when the controller's next turn begins
     };
@@ -40,7 +40,7 @@ struct AnimateSpec
     /// Animate: the animated permanent. `Defined$ Self`.
     bool defineSelf = false;
     bool defineTargeted = false; ///< `Defined$ Targeted`: the target chosen earlier in the chain
-    TargetSpec targets;     ///< `ValidTgts$`
+    TargetSpec targets;          ///< `ValidTgts$`
     bool hasTargets = false;
     ValidSelector validCards; ///< AnimateAll's `ValidCards$`
 
@@ -56,14 +56,14 @@ struct AnimateSpec
     QStringList types;    ///< card types and supertypes added, e.g. "Artifact", "Creature"
     QStringList subTypes; ///< subtypes added, e.g. "Elemental"
     bool removeCardTypes = false;
-    bool removeSubTypes = false; ///< `RemoveSubTypes$ True`: every subtype goes
+    bool removeSubTypes = false;      ///< `RemoveSubTypes$ True`: every subtype goes
     bool removeCreatureTypes = false; ///< `RemoveCreatureTypes$ True`: the creature subtypes go
     bool removeLandTypes = false;     ///< `RemoveLandTypes$ True`: the land subtypes go
     bool addAllCreatureTypes = false; ///< `AddAllCreatureTypes$ True`: the permanent is every creature type
     /// `Types$ ChosenType`: the type the source permanent chose (ChooseType, Server_Card::chosenType) is added. The
     /// server reads it when the Animate resolves, after the Choose link has stored it.
     bool chosenType = false;
-    QStringList colors;          ///< "White", "Blue", "Black", "Red", "Green" or "Colorless"
+    QStringList colors; ///< "White", "Blue", "Black", "Red", "Green" or "Colorless"
     bool overwriteColors = false;
     QStringList keywords; ///< plain keywords as written, via KeywordGrant
     /// `RemoveKeywords$ A & B`: combat keywords the permanent loses for the duration (EndOfTurnBuff::removeKeywords,
@@ -87,6 +87,17 @@ struct AnimateSpec
     {
         return removeCardTypes || removeSubTypes || removeCreatureTypes || removeLandTypes || chosenType ||
                !types.isEmpty() || !subTypes.isEmpty();
+    }
+
+    /// True when `Power$`/`Toughness$` reads a target (`Targeted$CardManaCost`) the line can't be sure to have: it
+    /// needs its own `ValidTgts$` target or `Defined$ Targeted`. `ParentTargeted$` needs the latter, as a link with
+    /// its own targets may have no earlier one. Such a line stays manual.
+    [[nodiscard]] bool targetPtUnavailable() const
+    {
+        const auto unavailable = [this](bool isExpr, const CountExpr &expr) {
+            return isExpr && expr.usesTarget() && !defineTargeted && (!hasTargets || expr.usesParentTarget());
+        };
+        return unavailable(powerIsExpr, powerExpr) || unavailable(toughnessIsExpr, toughnessExpr);
     }
 
     [[nodiscard]] bool isSupported() const

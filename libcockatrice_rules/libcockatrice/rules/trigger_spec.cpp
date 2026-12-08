@@ -53,6 +53,17 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.noResolvingCheck = true;
         removeUnsupported(spec, {QStringLiteral("NoResolvingCheck")});
     }
+    if (trigger.has(QStringLiteral("ResolvedLimit"))) {
+        bool ok = false;
+        const int limit = trigger.param(QStringLiteral("ResolvedLimit")).trimmed().toInt(&ok);
+        const QString reason = QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".ResolvedLimit");
+        if (ok && limit > 0) {
+            spec.resolvedLimit = limit;
+            removeUnsupported(spec, {QStringLiteral("ResolvedLimit")});
+        } else if (!spec.unsupported.contains(reason)) {
+            spec.unsupported.append(reason);
+        }
+    }
     // A Saga chapter judges its own ActivationLimit$ (the final-chapter offer); every other mode counts its offers.
     const bool chapter =
         spec.event == TriggerSpec::Event::ChapterResolved || spec.event == TriggerSpec::Event::ChapterTriggered;

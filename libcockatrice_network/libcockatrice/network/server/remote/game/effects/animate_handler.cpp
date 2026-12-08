@@ -11,6 +11,7 @@
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -22,7 +23,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <optional>
 
 namespace effecthandlers
 {
@@ -97,8 +97,7 @@ public:
         static const QMap<QString, QString> none;
         const rules::AnimateSpec spec = rules::AnimateSpec::parse(link, svars ? *svars : none);
         if (!spec.isSupported() || spec.duration == rules::AnimateSpec::UntilHostLeavesPlay ||
-            (spec.powerIsExpr && spec.powerExpr.usesTarget()) ||
-            (spec.toughnessIsExpr && spec.toughnessExpr.usesTarget()) || spec.hasPower != spec.hasToughness) {
+            spec.targetPtUnavailable() || spec.hasPower != spec.hasToughness) {
             return QStringLiteral("this Animate is applied by hand");
         }
         // The permanents to animate: (controller, card).
@@ -207,24 +206,17 @@ public:
             buff.grantProviderId = ctx.spell->getProviderId();
         }
         if (spec.hasPower) {
-            std::optional<int> power = spec.powerIsExpr ? std::nullopt : std::optional<int>(spec.power);
-            std::optional<int> toughness = spec.toughnessIsExpr ? std::nullopt : std::optional<int>(spec.toughness);
-            if ((spec.powerIsExpr || spec.toughnessIsExpr) && ctx.library) {
-                const rules::BoardView board =
-                    serverrules::buildBoard(ctx.players, *ctx.library, ctx.caster, ctx.sourcePermanent, false);
-                if (spec.powerIsExpr) {
-                    power = spec.powerExpr.evaluate(board);
-                }
-                if (spec.toughnessIsExpr) {
-                    toughness = spec.toughnessExpr.evaluate(board);
-                }
-            }
-            if (!power || !toughness) {
+            // Worked out once, as the effect resolves (CR 608.2h), from the board and the link's target.
+            int power = spec.power;
+            int toughness = spec.toughness;
+            if ((spec.powerIsExpr && !effectsupport::evalAmount(link.param(QStringLiteral("Power")), ctx, &power)) ||
+                (spec.toughnessIsExpr &&
+                 !effectsupport::evalAmount(link.param(QStringLiteral("Toughness")), ctx, &toughness))) {
                 return QStringLiteral("this animation's power or toughness can't be worked out; apply it by hand");
             }
             buff.setsPT = true;
-            buff.setPower = *power;
-            buff.setToughness = *toughness;
+            buff.setPower = power;
+            buff.setToughness = toughness;
         }
         QList<EndOfTurnBuff> buffs;
         for (const auto &entry : chosen) {

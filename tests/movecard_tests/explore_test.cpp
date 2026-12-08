@@ -94,6 +94,10 @@ const char *kScripts[][2] = {
     {"explorer", "Name:Test Explorer\nManaCost:2 G\nTypes:Creature Scout\nPT:1/1\n"
                  "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigExplore\n"
                  "SVar:TrigExplore:DB$ Explore\n"},
+    {"lord", "Name:Test Merfolk Lord\nManaCost:2 U\nTypes:Creature Merfolk\nPT:1/1\n"
+                "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigExplore\n"
+                "SVar:TrigExplore:DB$ Explore | Defined$ Valid Creature.Merfolk+YouCtrl\n"},
+    {"merfolk", "Name:Test Merfolk\nManaCost:U\nTypes:Creature Merfolk\nPT:1/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -102,6 +106,8 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Explorer", "main");
+    deck.addCard("Test Merfolk Lord", "main");
+    deck.addCard("Test Merfolk", "main");
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Forest", "main");
@@ -297,7 +303,9 @@ TEST_F(ExploreTest, SupportCheck)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Explore")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Defined$ Self")).isEmpty()); // an explicit Defined$ stays manual
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Defined$ Self")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Defined$ Valid Creature.Merfolk+YouCtrl")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Defined$ Valid Creature.NoSuchSelector!")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Explore | Num$ 2")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Explore | ValidTgts$ Creature.YouCtrl")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Explore")), nullptr);
@@ -391,4 +399,48 @@ TEST_F(ExploreTest, EmptyLibraryStillGetsTheCounter)
     ASSERT_EQ(resolve(players[0], offerOf(players[0]), ges), Response::RespOk);
     EXPECT_EQ(requestOf(ges).prompt().options_size(), 0);
     EXPECT_EQ(plusCounters(explorer), 1);
+}
+
+TEST_F(ExploreTest, ValidDefinedExploresEachMatchingCreatureInTurn)
+{
+    startGame();
+    Server_Card *lord = put(players[0], "Test Merfolk Lord", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Merfolk", ZoneNames::TABLE);
+    Server_Card *bystander = put(players[0], "Test Bear", ZoneNames::TABLE);
+    toTop(players[0], "Test Bear");
+    TAP_AND_OFFER(lord);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offerOf(players[0]), ges), Response::RespOk);
+    Event_PromptRequest first = requestOf(ges);
+    ASSERT_EQ(first.prompt().options_size(), 2);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], first.prompt().prompt_id(), {0}, second), Response::RespOk); // leave it on top
+    Event_PromptRequest next = requestOf(second);
+    ASSERT_EQ(next.prompt().options_size(), 2) << "the card left on top is revealed again";
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], next.prompt().prompt_id(), {1}, done), Response::RespOk); // graveyard
+    EXPECT_EQ(plusCounters(lord) + plusCounters(other), 2);
+    EXPECT_EQ(plusCounters(bystander), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(plusCounters(lord) + plusCounters(other), 0);
+}
+
+TEST_F(ExploreTest, ValidDefinedLandLeavesTheLibraryForTheNextExplorer)
+{
+    startGame();
+    Server_Card *lord = put(players[0], "Test Merfolk Lord", ZoneNames::TABLE);
+    Server_Card *other = put(players[0], "Test Merfolk", ZoneNames::TABLE);
+    toTop(players[0], "Test Bear");
+    toTop(players[0], "Forest");
+    TAP_AND_OFFER(lord);
+    const int handBefore = players[0]->getZones().value(ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offerOf(players[0]), ges), Response::RespOk);
+    const Event_PromptRequest request = requestOf(ges);
+    ASSERT_EQ(request.prompt().options_size(), 2) << "the first explorer took the land; the second sees the bear";
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], request.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size(), handBefore + 1);
+    EXPECT_EQ(plusCounters(lord) + plusCounters(other), 1);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().first()->getName(), "Test Bear");
 }

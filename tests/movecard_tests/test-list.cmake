@@ -52,6 +52,7 @@ set(MOVECARD_STANDARD_TESTS
   commander_pairing_notice_test
   commander_rules_test
   condition_gate_test
+  condition_x_gate_test
   cont_addability_test
   cont_addtrigger_test
   cont_grants2_test
@@ -82,6 +83,7 @@ set(MOVECARD_STANDARD_TESTS
   dig_until_test
   discard_trigger_test
   discard_unless_type_test
+  discover_computed_test
   discover_test
   divided_damage_test
   double_token_test
@@ -150,6 +152,7 @@ set(MOVECARD_STANDARD_TESTS
   phase_present_gate_test
   phase_triggers_test
   phasing_test
+  play_exile_test
   play_permission_test
   player_order_test
   player_protection_test
@@ -169,6 +172,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
+  resolved_limit_test
   reveal_look_test
   reveal_random_test
   reverse_card_move_test

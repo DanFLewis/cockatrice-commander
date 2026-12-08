@@ -1,9 +1,10 @@
 // Discover N: the support side. The resolve side is game/effects/discover_handler.cpp in the network library.
 // The caster exiles cards from the top of their own library until they exile a nonland card with mana value N or
 // less, then casts it without paying its mana cost or puts it into their hand; the other exiled cards go to the bottom
-// of the library in a random order. N is a plain integer; a computed N (`X`, a spell's mana value) stays manual, as does
-// any other player's library.
+// of the library in a random order. N is an integer or a computed amount (`X`, `TriggeredCard$CardToughness`; trigger values
+// are checked in script_support.cpp against the trigger's event); any other player's library stays manual.
 
+#include "../count_expr.h"
 #include "../effect_registry.h"
 
 #include <QSet>
@@ -14,13 +15,15 @@ namespace rules
 namespace
 {
 
-QStringList checkDiscover(const ScriptAbility &ability, bool playerChosen)
+QStringList checkDiscover(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Num", "Defined"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     bool ok = false;
-    const int n = ability.param(QStringLiteral("Num"), QStringLiteral("1")).trimmed().toInt(&ok);
-    if (!ok || n < 0) {
+    const QString num = ability.param(QStringLiteral("Num"), QStringLiteral("1")).trimmed();
+    const int n = num.toInt(&ok);
+    if (ok ? n < 0 : !(svars && CountExpr::parseAmount(num, *svars).isSupported() &&
+                       !CountExpr::parseAmount(num, *svars).usesTarget())) {
         reasons.append(QStringLiteral("expr:Discover.Num"));
     }
     if (ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
@@ -34,7 +37,10 @@ QStringList checkDiscover(const ScriptAbility &ability, bool playerChosen)
 void registerDiscoverChecks(EffectRegistry &registry)
 {
     EffectCheck discover;
-    discover.check = checkDiscover;
+    discover.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkDiscover(ability, playerChosen, nullptr);
+    };
+    discover.checkWithSvars = checkDiscover;
     discover.changesHand = true;
     discover.changesBoard = true;
     registry.add(QStringLiteral("Discover"), discover);

@@ -6,14 +6,13 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
+#include <QSet>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
-
-#include <QSet>
 
 namespace linkgate
 {
@@ -24,10 +23,8 @@ namespace
 const QString manual = QStringLiteral("this effect's condition can't be checked; resolve it by hand");
 
 /// The cards ConditionDefined$ names, wherever they are. Returns a refusal reason or an empty string.
-QString definedCards(const rules::LinkGate &gate,
-                     const EffectPlanContext &ctx,
-                     QList<Server_Card *> &out,
-                     bool &remembered)
+QString
+definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Server_Card *> &out, bool &remembered)
 {
     using Kind = rules::DefinedSpec::Kind;
     remembered = false;
@@ -116,12 +113,17 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
     const rules::ScriptAbility &link = links.at(index);
     bool boardChangedEarlier = false;
     bool effectEarlier = false;
+    bool nonMoveEarlier = false;
     for (int i = 0; i < index && i < links.size(); ++i) {
         const QString &api = links.at(i).api;
         const rules::EffectCheck *registered = rules::EffectRegistry::instance().find(api);
         effectEarlier = effectEarlier || (api != QLatin1String("TargetOnly") && api != QLatin1String("ChoosePlayer") &&
                                           api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve"));
-        static const QSet<QString> boardApis = {"ChangeZone", "Destroy",  "DestroyAll", "Token",
+        nonMoveEarlier =
+            nonMoveEarlier || (effectEarlier && api != QLatin1String("ChangeZone") &&
+                               api != QLatin1String("TargetOnly") && api != QLatin1String("ChoosePlayer") &&
+                               api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve"));
+        static const QSet<QString> boardApis = {"ChangeZone", "Destroy",   "DestroyAll", "Token",
                                                 "DealDamage", "DamageAll", "Sacrifice"};
         boardChangedEarlier =
             boardChangedEarlier || boardApis.contains(api) || (registered && registered->changesBoard);
@@ -134,8 +136,19 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
         return manual;
     }
     if (((gate.onBattlefield || gate.controlDependent) && boardChangedEarlier) ||
-        (gate.stateDependent && effectEarlier)) {
+        (gate.stateDependent && effectEarlier) ||
+        (gate.selector.usesX() && effectEarlier &&
+         !(ctx.svars && rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier)))) {
         return QStringLiteral("this effect's condition depends on what an earlier part of it does; resolve it by hand");
+    }
+    // `Card.cmcLEX`: SVar X, counted now like the compare's operand.
+    rules::ValidSelector selector = gate.selector;
+    if (selector.usesX()) {
+        int x = 0;
+        if (!effectsupport::evalAmount(selector.xVar, ctx, &x)) {
+            return manual;
+        }
+        selector.bindX(x);
     }
     int count = 0;
     auto tally = [&](const Server_Card *card, bool isRemembered) -> bool {
@@ -153,7 +166,7 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
             facts.rememberedKnown = true;
             facts.isRemembered = true;
         }
-        const rules::Match m = gate.selector.matches(facts);
+        const rules::Match m = selector.matches(facts);
         if (m == rules::Match::Unknown) {
             return false;
         }
