@@ -871,7 +871,7 @@ TEST(ManaAbilityTest, PainAndConditionalManaAbilitiesParse)
     EXPECT_TRUE(verge[0].condition.conditional);
 
     const auto badCond = parse("Name:V\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ U | "
-                               "IsPresent$ Card.Self+ThisTurnEntered\n");
+                               "IsPresent$ Card.Self+Paired\n");
     ASSERT_EQ(badCond.size(), 1);
     EXPECT_FALSE(badCond[0].isSupported());
 }
