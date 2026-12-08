@@ -58,6 +58,7 @@
 #include "server_cardzone.h"
 #include "server_etb_counters.h"
 #include "server_gap_recorder.h"
+#include "server_life_statics.h"
 #include "server_mutators.h"
 #include "server_phasing.h"
 #include "server_player.h"
@@ -1552,7 +1553,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         if (tap && !card->getTapped()) {
             tapCard(controller, table, card);
         } else if (tapUnlessLife > 0 && !card->getTapped()) {
-            if (!controller->hasLifeCounter() || controller->getLifeTotal() < tapUnlessLife) {
+            if (!controller->hasLifeCounter() || serverrules::payableLife(controller) < tapUnlessLife) {
                 tapCard(controller, table, card); // cannot pay the life cost (rule 119.4)
             } else if (pendingResolve) {
                 gaplog::recordGap(this, QStringLiteral("pick:enter-pay-life-busy"), card->getName(), {}, {}, {},
@@ -1673,7 +1674,8 @@ Response::ResponseCode Server_Game::answerEnterTapUnlessLife(const PendingResolv
         return Response::RespOk;
     }
     const bool wantsPay = !keys.isEmpty() && keys.first() == QLatin1String("pay");
-    if (wantsPay && controller->hasLifeCounter() && controller->getLifeTotal() >= pending.enterTapUnlessLife) {
+    if (wantsPay && controller->hasLifeCounter() &&
+        serverrules::payableLife(controller) >= pending.enterTapUnlessLife) {
         ResolveRecord record;
         record.noSpell = true;
         record.spellName = card->getName();

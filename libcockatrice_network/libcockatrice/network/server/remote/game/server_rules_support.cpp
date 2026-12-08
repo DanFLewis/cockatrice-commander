@@ -164,7 +164,15 @@ QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server
                 if (grant.affected.matches(facts) != rules::Match::Yes) {
                     continue;
                 }
-                for (const QString &type : grant.types) {
+                QStringList types = grant.types;
+                // CHOSEN-TYPE: only a subtype is added; a chosen card type would change what the card-type tests see.
+                static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                                      "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
+                if (grant.chosenType && !source->getChosenType().isEmpty() &&
+                    !cardTypes.contains(source->getChosenType())) {
+                    types.append(source->getChosenType());
+                }
+                for (const QString &type : types) {
                     if (!granted.contains(type)) {
                         granted.append(type);
                     }

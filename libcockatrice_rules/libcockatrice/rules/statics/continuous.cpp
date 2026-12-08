@@ -114,6 +114,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (abilityGrantRuns &&
                    (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
             continue; // AbilityGrant has read the affected set (continuousAffectedSelector) and the zone
+        } else if (pt.kind == PtStatic::None && !grant.present && typeGrant.supported() &&
+                   (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone"))) {
+            continue; // TypeGrant has read the affected set and the zone
         } else if (key == QLatin1String("AffectedDefined")) {
             // Self, Enchanted, Equipped or AttachedBy Self (PtStatic reads them) on a static that adds to P/T.
             if (!ptOnOthers) {

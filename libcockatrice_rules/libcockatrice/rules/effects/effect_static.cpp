@@ -10,6 +10,7 @@
 #include "../combat_restriction.h"
 #include "../effect_registry.h"
 #include "../keyword_grant.h"
+#include "../life_static.h"
 #include "../play_permission_static.h"
 #include "../pt_static.h"
 #include "../replacement_spec.h"
@@ -411,6 +412,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 spec.reasons.append(QStringLiteral("static:combat"));
                 anyReason = true;
             }
+        }
+        if (LifeStatic::parse(ability).supported()) {
+            usable = true; // CANT-CHANGE-LIFE: read by serverrules::canGainLife / canLoseLife
         }
         if (!usable && !anyReason) {
             spec.reasons.append(QStringLiteral("static:mode.") + ability.api);
