@@ -1416,9 +1416,12 @@ bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope)
     return triggerValuesAvailable(expr, scope);
 }
 
-QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen, const QMap<QString, QString> *svars,
-                             const TriggerScope &triggerScope, bool hasTarget)
+QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
+                             const QMap<QString, QString> *faceSvars, const TriggerScope &triggerScope, bool hasTarget)
 {
+    // ROLL-RESULT: amounts naming a `RollDice | ResultSVar$` are judged as the numbers the roll will store.
+    const QMap<QString, QString> rolledSvars = faceSvars ? withRollResults(*faceSvars) : QMap<QString, QString>();
+    const QMap<QString, QString> *svars = faceSvars ? &rolledSvars : nullptr;
     QStringList reasons;
     if (!withUnless.isValid()) {
         reasons.append(QStringLiteral("unparsed"));

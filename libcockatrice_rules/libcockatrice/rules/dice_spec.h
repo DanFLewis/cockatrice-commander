@@ -24,6 +24,7 @@ struct DiceSpec
     };
 
     bool isCoin = false;
+    QString resultSVar; ///< `ResultSVar$`: the name later links of the same resolve read the roll by
     int sides = 6; ///< a coin has two: 1 is heads (and a win), 2 is tails (and a loss)
     QList<Range> ranges;
     QString elseName;
@@ -42,6 +43,20 @@ inline QString rolledParam()
 {
     return QStringLiteral("RolledValue");
 }
+
+/// ResultSVar$: the parser adds a face SVar under this key for each name some roll of the face stores into. A script
+/// SVar name can't hold a ':', so it never collides.
+inline QString rollResultKey(const QString &name)
+{
+    return QStringLiteral("RollResult:") + name;
+}
+
+/// Notes on @p face every name a `RollDice | ResultSVar$` of its abilities or SVars stores into.
+void declareRollResults(CardFace &face);
+
+/// @p svars as the support check reads them: a declared roll result counts as a number. The server fills in the value
+/// only once the roll is planned, so a link that reads it without an earlier roll is still refused at resolve.
+QMap<QString, QString> withRollResults(const QMap<QString, QString> &svars);
 
 } // namespace rules
 
