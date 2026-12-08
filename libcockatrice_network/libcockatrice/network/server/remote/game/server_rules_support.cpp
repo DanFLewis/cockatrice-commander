@@ -665,6 +665,18 @@ rules::Match phaseGateHolds(Server_Game *game,
     if (!controller) {
         return rules::Match::Unknown;
     }
+    if (!spec.selfZone.isEmpty() && source && source->getZone() && source->getZone()->getName() != spec.selfZone) {
+        return rules::Match::No;
+    }
+    if (spec.designation != rules::TriggerSpec::DesignationCondition::None) {
+        const bool initiative = spec.designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
+        const int holder = game->getDesignationHolder(initiative ? Command_SetDesignation::INITIATIVE
+                                                                 : Command_SetDesignation::MONARCH);
+        const bool opponents = spec.designation == rules::TriggerSpec::DesignationCondition::OpponentIsMonarch;
+        if (holder < 0 || (holder == controller->getPlayerId()) == opponents) {
+            return rules::Match::No;
+        }
+    }
     const QList<Server_Player *> players = livePlayers(game);
     rules::BoardView board = buildBoard(players, library, controller, source, anyTypeChangingStatic(players, library));
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
