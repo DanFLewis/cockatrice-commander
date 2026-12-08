@@ -13,9 +13,9 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "exiled_with.h"
 
 #include <QMap>
-#include "exiled_with.h"
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>

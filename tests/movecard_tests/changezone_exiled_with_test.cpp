@@ -406,3 +406,28 @@ TEST_F(ChangeZoneExiledWithTest, UndoOfASpellsExileAllDropsTheRecords)
     EXPECT_EQ(game->getEffectStatics().size(), 0);
     EXPECT_EQ(count(1, ZoneNames::TABLE), 1);
 }
+
+TEST_F(ChangeZoneExiledWithTest, DestroyedTokenSpellCopyStillReturnsExiledCards)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *blink = put(players[0], "Test Blink", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], blink), Response::RespOk);
+    ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
+    ASSERT_EQ(count(2, ZoneNames::EXILE), 1);
+
+    game->setActivePhase(10); // the end step
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+
+    // Destroy the source object before the delayed offer resolves so EffectStatic::sourceCard dangles.
+    Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
+    ASSERT_NE(grave, nullptr);
+    ASSERT_GE(grave->removeCard(blink), 0);
+    delete blink;
+
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::TABLE), 1);
+    EXPECT_EQ(count(2, ZoneNames::TABLE), 1);
+}
