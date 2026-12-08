@@ -25,19 +25,19 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -99,11 +99,27 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"fork", "Name:Test Fork\nManaCost:B\nTypes:Sorcery\nA:SP$ Branch | BranchConditionSVar$ Crits | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain | SubAbility$ DBTail\nSVar:Crits:Count$Valid Creature.YouCtrl\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3 | SubAbility$ DBHit2\nSVar:DBHit2:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 2\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\nSVar:DBTail:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
-    {"fork2", "Name:Test Fork Two\nManaCost:B\nTypes:Sorcery\nA:SP$ Branch | BranchConditionSVar$ Crits | BranchConditionSVarCompare$ GE2 | TrueSubAbility$ DBHit\nSVar:Crits:Count$Valid Creature.YouCtrl\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 5\n"},
-    {"late", "Name:Test Late\nManaCost:B\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBFork\nSVar:DBFork:DB$ Branch | BranchConditionSVar$ Crits | TrueSubAbility$ DBHit\nSVar:Crits:Count$Valid Creature.YouCtrl\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 5\n"},
-    {"nested", "Name:Test Nested\nManaCost:B\nTypes:Sorcery\nA:SP$ Branch | BranchConditionSVar$ Crits | TrueSubAbility$ DBIn\nSVar:Crits:Count$Valid Creature.YouCtrl\nSVar:DBIn:DB$ Branch | BranchConditionSVar$ Crits | TrueSubAbility$ DBHit\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 5\n"},
-    {"aim", "Name:Test Aim\nManaCost:B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBFork\nSVar:DBFork:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ EQ1 | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain\nSVar:X:Targeted$Valid Creature.Legendary\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
+    {"fork", "Name:Test Fork\nManaCost:B\nTypes:Sorcery\nA:SP$ Branch | BranchConditionSVar$ Crits | TrueSubAbility$ "
+             "DBHit | FalseSubAbility$ DBGain | SubAbility$ DBTail\nSVar:Crits:Count$Valid "
+             "Creature.YouCtrl\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3 | SubAbility$ "
+             "DBHit2\nSVar:DBHit2:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 2\nSVar:DBGain:DB$ GainLife | "
+             "Defined$ You | LifeAmount$ 4\nSVar:DBTail:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"fork2", "Name:Test Fork Two\nManaCost:B\nTypes:Sorcery\nA:SP$ Branch | BranchConditionSVar$ Crits | "
+              "BranchConditionSVarCompare$ GE2 | TrueSubAbility$ DBHit\nSVar:Crits:Count$Valid "
+              "Creature.YouCtrl\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 5\n"},
+    {"late",
+     "Name:Test Late\nManaCost:B\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ "
+     "DBFork\nSVar:DBFork:DB$ Branch | BranchConditionSVar$ Crits | TrueSubAbility$ DBHit\nSVar:Crits:Count$Valid "
+     "Creature.YouCtrl\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 5\n"},
+    {"nested",
+     "Name:Test Nested\nManaCost:B\nTypes:Sorcery\nA:SP$ Branch | BranchConditionSVar$ Crits | TrueSubAbility$ "
+     "DBIn\nSVar:Crits:Count$Valid Creature.YouCtrl\nSVar:DBIn:DB$ Branch | BranchConditionSVar$ Crits | "
+     "TrueSubAbility$ DBHit\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 5\n"},
+    {"aim",
+     "Name:Test Aim\nManaCost:B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ "
+     "DBFork\nSVar:DBFork:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ EQ1 | TrueSubAbility$ "
+     "DBHit | FalseSubAbility$ DBGain\nSVar:X:Targeted$Valid Creature.Legendary\nSVar:DBHit:DB$ LoseLife | Defined$ "
+     "Player.Opponent | LifeAmount$ 3\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
     {"legend", "Name:Test Legend\nManaCost:1 G\nTypes:Legendary Creature Bear\nPT:2/2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -123,7 +139,8 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fork", "Test Fork Two", "Test Fork Two", "Test Late", "Test Nested", "Test Aim", "Test Aim", "Test Legend"}) {
+    for (const char *name : {"Test Fork", "Test Fork Two", "Test Fork Two", "Test Late", "Test Nested", "Test Aim",
+                             "Test Aim", "Test Legend"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {

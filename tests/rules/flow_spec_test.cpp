@@ -184,10 +184,12 @@ TEST(FlowSpecBranch, ConditionReadsTargetAndTriggerValues)
     event.hasTriggeredCard = true;
     // An earlier link's target is readable; without one the Branch stays manual.
     EXPECT_TRUE(BranchPlan::check(viaTarget, false, &face.svars, none, true).isEmpty());
-    EXPECT_TRUE(BranchPlan::check(viaTarget, false, &face.svars, none, false).contains("param:Branch.BranchConditionSVar"));
+    EXPECT_TRUE(
+        BranchPlan::check(viaTarget, false, &face.svars, none, false).contains("param:Branch.BranchConditionSVar"));
     // The triggering permanent is readable inside a trigger's chain, not on a spell.
     EXPECT_TRUE(BranchPlan::check(viaTrigger, false, &face.svars, event, false).isEmpty());
-    EXPECT_TRUE(BranchPlan::check(viaTrigger, false, &face.svars, none, false).contains("param:Branch.BranchConditionSVar"));
+    EXPECT_TRUE(
+        BranchPlan::check(viaTrigger, false, &face.svars, none, false).contains("param:Branch.BranchConditionSVar"));
 }
 
 TEST(FlowSpecBranch, MissingPieces)
