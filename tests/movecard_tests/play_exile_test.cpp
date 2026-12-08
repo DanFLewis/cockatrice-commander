@@ -94,8 +94,6 @@ public:
     }
 };
 
-// Play Defined$ Imprinted / ExiledWith pass the support check only after a link that remembers something, so those
-// chains first exile a land.
 const char *const kScripts[][2] = {
     {"exile_choose",
      "Name:Test Exile Choose\nManaCost:U\nTypes:Sorcery\n"
@@ -116,18 +114,14 @@ const char *const kScripts[][2] = {
     {"vessel",
      "Name:Test Vessel\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigPlay\n"
-     "SVar:TrigPlay:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | "
-     "ChangeType$ Land.YouOwn | ChangeNum$ 1 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBPlay\n"
-     "SVar:DBPlay:DB$ Play | Defined$ Imprinted | ValidSA$ Spell | WithoutManaCost$ True\n"},
+     "SVar:TrigPlay:DB$ Play | Defined$ Imprinted | ValidSA$ Spell | WithoutManaCost$ True\n"},
     {"keeper",
      "Name:Test Keeper\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
      "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | "
      "ChangeType$ Sorcery.YouOwn | ChangeNum$ 2 | Mandatory$ True\n"
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigPlay\n"
-     "SVar:TrigPlay:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | "
-     "ChangeType$ Land.YouOwn | ChangeNum$ 1 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBPlay\n"
-     "SVar:DBPlay:DB$ Play | Defined$ ExiledWith | ValidSA$ Spell | WithoutManaCost$ True\n"},
+     "SVar:TrigPlay:DB$ Play | Defined$ ExiledWith | ValidSA$ Spell | WithoutManaCost$ True\n"},
     {"two_drop", "Name:Test Two Drop\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"three_drop", "Name:Test Three Drop\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"five_drop", "Name:Test Five Drop\nManaCost:4 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
@@ -368,6 +362,10 @@ TEST(PlayExileSupport, ExileChoiceAndExilePool)
             EXPECT_TRUE(a.supported) << a.reasons.join(QLatin1Char(',')).toStdString();
         }
     }
+    // A card chosen by an earlier resolve needs no remembering in this chain.
+    const rules::CardScript kept = rules::CardScript::parse(
+        "Name:Test Kept\nManaCost:U\nTypes:Sorcery\nA:SP$ Play | Defined$ ChosenCard | WithoutManaCost$ True\n");
+    EXPECT_TRUE(rules::checkSupport(kept.faces.first()).abilities.first().supported);
     // A choice mixing remembered and other exiled cards would need two pools.
     const rules::CardScript mixed =
         rules::CardScript::parse("Name:Test Mixed\nManaCost:U\nTypes:Sorcery\n"
@@ -404,7 +402,6 @@ TEST_F(PlayExileTest, CastsAnImprintedCardOnlyWhileItIsExiled)
     Server_Card *three = moveFromDeck(me, "Test Three Drop", ZoneNames::EXILE);
     Server_Card *five = moveFromDeck(me, "Test Five Drop", ZoneNames::EXILE);
     Server_Card *two = moveFromDeck(me, "Test Two Drop", ZoneNames::GRAVE);
-    moveFromDeck(me, "Forest", ZoneNames::GRAVE);
     Server_Card *vessel = enter("Test Vessel");
     // Kept by an earlier resolve; the one in the graveyard is no longer a candidate.
     vessel->setImprintedCards({three, five, two});
@@ -415,6 +412,19 @@ TEST_F(PlayExileTest, CastsAnImprintedCardOnlyWhileItIsExiled)
     ASSERT_EQ(undoResolve(me), Response::RespOk);
     EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
     EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));
+}
+
+TEST_F(PlayExileTest, WithNothingImprintedPlayDoesNothing)
+{
+    startGame(true);
+    moveFromDeck(players[0], "Test Three Drop", ZoneNames::EXILE);
+    enter("Test Vessel");
+    Server_Card *offer = offeredTrigger();
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(players[0], offer, ges), Response::RespOk);
+    EXPECT_FALSE(promptRequestOf(ges).has_prompt());
+    EXPECT_TRUE(inZone(players[0], ZoneNames::EXILE, "Test Three Drop"));
 }
 
 TEST_F(PlayExileTest, CastsACardExiledWithTheSourceAndNoOther)
@@ -446,7 +456,6 @@ TEST_F(PlayExileTest, CastsACardExiledWithTheSourceAndNoOther)
     GameEventStorage dieGes;
     ASSERT_EQ(me->processGameCommand(command, rc, dieGes), Response::RespOk);
 
-    moveFromDeck(me, "Forest", ZoneNames::GRAVE);
     Server_Card *playOffer = offeredTrigger();
     ASSERT_NE(playOffer, nullptr);
     resolveAndPick(playOffer);

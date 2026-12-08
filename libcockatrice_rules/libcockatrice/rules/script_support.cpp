@@ -1143,8 +1143,10 @@ void checkChain(const CardFace &face,
     // reads no remembering.
     const bool playZonePool = ability.has(QStringLiteral("Valid")) && ability.has(QStringLiteral("ValidZone")) &&
                               !ability.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered"));
+    // PLAY-SELF / PLAY-EXILE: these name the source card or cards kept on it, not a remembering of this chain.
+    static const QStringList playKept = {"Self", "ChosenCard", "Imprinted", "ExiledWith"};
     if (ability.api == QLatin1String("Play") && !flow.remembers && !playZonePool &&
-        ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
