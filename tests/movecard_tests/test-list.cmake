@@ -152,6 +152,7 @@ set(MOVECARD_STANDARD_TESTS
   phase_present_gate_test
   phase_triggers_test
   phasing_test
+  play_exile_test
   play_permission_test
   player_order_test
   player_protection_test

@@ -7,6 +7,7 @@
 #include "../valid_selector.h"
 
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -73,8 +74,8 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
         }
         return true;
     }
-    static const QSet<QString> allowed = {"Spell", "Instant", "Sorcery", "Creature", "Enchantment", "Artifact",
-                                          "Planeswalker", "Battle", "Kindred"};
+    static const QSet<QString> allowed = {"Spell",    "Instant",      "Sorcery", "Creature", "Enchantment",
+                                          "Artifact", "Planeswalker", "Battle",  "Kindred"};
     const QStringList parts = text.trimmed().split(QLatin1Char(','), Qt::SkipEmptyParts);
     if (parts.isEmpty()) {
         return false;
@@ -89,9 +90,8 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
 
 QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"WithoutManaCost", "Controller", "CopyCard", "Defined",
-                                          "Valid",           "ValidZone",  "ValidSA",  "Amount",
-                                          "SuspendCast"};
+    static const QSet<QString> allowed = {"WithoutManaCost", "Controller", "CopyCard", "Defined",    "Valid",
+                                          "ValidZone",       "ValidSA",    "Amount",   "SuspendCast"};
     // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // Defined$ Remembered is validated below rather than as a player name.
@@ -126,8 +126,10 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.append(QStringLiteral("param:Play.source"));
     } else if (hasDefined) {
         const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-        if (defined == QLatin1String("Self")) {
-            reasons.removeAll(QStringLiteral("defined:Play.Self")); // PLAY-SELF: the source card, wherever it sits
+        // PLAY-SELF: the source card, wherever it sits. PLAY-EXILE: the cards kept on the source or chosen earlier.
+        static const QSet<QString> stored = {"Self", "ChosenCard", "Imprinted", "ExiledWith"};
+        if (stored.contains(defined)) {
+            reasons.removeAll(QStringLiteral("defined:Play.") + defined);
         } else if (defined != QLatin1String("Remembered")) {
             reasons.append(QStringLiteral("defined:Play.") + ability.param(QStringLiteral("Defined")).trimmed());
         }
@@ -137,10 +139,13 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         if (!sel.isSupported()) {
             reasons.append(QStringLiteral("param:Play.Valid"));
         } else if (!valid.contains(QLatin1String("IsRemembered"))) {
-            // REMEMBERED-PLAY: a zone pool (Baral's Expertise). Only the caster's own hand or graveyard is searched, so
-            // the selector (or every ValidSA$ alternative) has to say the card is theirs. Library and exile pools stay
-            // manual (hidden order; face-down exiled cards).
-            const QString zone = ability.param(QStringLiteral("ValidZone")).trimmed();
+            // REMEMBERED-PLAY: a zone pool (Baral's Expertise). Only the caster's own hand, graveyard or face-up exile
+            // is searched, so the selector (or every ValidSA$ alternative) has to say the card is theirs. Library pools
+            // stay manual (hidden order).
+            const QStringList zones = ability.param(QStringLiteral("ValidZone")).split(QLatin1Char(','));
+            static const QSet<QString> poolZones = {"Hand", "Graveyard", "Exile"};
+            const bool zonesOk = std::all_of(zones.begin(), zones.end(),
+                                             [](const QString &z) { return poolZones.contains(z.trimmed()); });
             const QString sa = ability.param(QStringLiteral("ValidSA"));
             bool own = valid.contains(QLatin1String("YouOwn")) || valid.contains(QLatin1String("YouCtrl"));
             if (!own && !sa.isEmpty()) {
@@ -149,7 +154,7 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
                     own = own && (part.contains(QLatin1String("YouOwn")) || part.contains(QLatin1String("YouCtrl")));
                 }
             }
-            if (!own || (zone != QLatin1String("Hand") && zone != QLatin1String("Graveyard"))) {
+            if (!own || !zonesOk) {
                 reasons.append(QStringLiteral("param:Play.Valid"));
             }
         }
@@ -181,7 +186,9 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
 void registerPlayChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) { return checkPlay(ability, playerChosen, nullptr); };
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkPlay(ability, playerChosen, nullptr);
+    };
     check.checkWithSvars = checkPlay;
     check.changesHand = true;
     check.changesBoard = true;

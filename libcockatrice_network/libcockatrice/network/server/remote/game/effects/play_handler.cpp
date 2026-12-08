@@ -2,6 +2,7 @@
 // Casts (or copies and casts) cards remembered earlier in the same resolve without paying their mana costs by
 // placing them (or token copies) on the controller's stack for normal resolution.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
@@ -13,6 +14,7 @@
 #include <QPointer>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -104,8 +106,7 @@ public:
             return;
         }
         const QString name = card->getName();
-        const QString annotation =
-            QStringLiteral("Copy of %1 (cast without paying its mana cost)").arg(name);
+        const QString annotation = QStringLiteral("Copy of %1 (cast without paying its mana cost)").arg(name);
         Server_Card *copy = caster->createTokenCard(stack, {name, card->getProviderId()}, stack->getCards().size(), 0,
                                                     annotation, true, ges);
         copy->setCopyOf(name);
@@ -204,7 +205,12 @@ public:
         // "cast a spell with mana value 4 or less from your hand"); it reads no remembering.
         const bool zonePool = !playSelf && link.has(QStringLiteral("Valid")) && link.has(QStringLiteral("ValidZone")) &&
                               !link.param(QStringLiteral("Valid")).contains(QLatin1String("IsRemembered"));
-        if (!playSelf && !zonePool && (!ctx.remembered || !ctx.remembered->produced)) {
+        // PLAY-EXILE: `Defined$ ChosenCard` / `Imprinted` / `ExiledWith` name cards kept by an earlier link or resolve.
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        const bool chosenCard = defined == QLatin1String("ChosenCard");
+        const bool stored =
+            chosenCard || defined == QLatin1String("Imprinted") || defined == QLatin1String("ExiledWith");
+        if (!playSelf && !zonePool && !stored && (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
         }
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
@@ -216,12 +222,14 @@ public:
         }
         QStringList allowedSAs;
         if (link.has(QStringLiteral("ValidSA"))) {
-            for (const QString &part : link.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            for (const QString &part :
+                 link.param(QStringLiteral("ValidSA")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                 allowedSAs.append(part.trimmed());
             }
         }
-        const QStringList allowedZones =
-            link.has(QStringLiteral("ValidZone")) ? parseValidZones(link.param(QStringLiteral("ValidZone"))) : QStringList{};
+        QStringList allowedZones = link.has(QStringLiteral("ValidZone"))
+                                       ? parseValidZones(link.param(QStringLiteral("ValidZone")))
+                                       : QStringList{};
 
         struct Candidate
         {
@@ -237,6 +245,37 @@ public:
                 return QStringLiteral("the card to cast is no longer there; resolve it by hand");
             }
             sources.append(ctx.sourcePermanent);
+        } else if (stored) {
+            QList<EffectTarget> named;
+            const bool thisResolve = chosenCard && ctx.remembered && ctx.remembered->chosenProduced;
+            if (thisResolve) {
+                sources = ctx.remembered->chosen;
+            } else if (defined == QLatin1String("ExiledWith")) {
+                const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
+                                                                     QString::fromLatin1(ZoneNames::EXILE), named);
+                if (!reason.isEmpty()) {
+                    return reason;
+                }
+                for (const EffectTarget &each : named) {
+                    sources.append(each.card);
+                }
+            } else if (ctx.sourcePermanent) {
+                sources = chosenCard ? ctx.sourcePermanent->getChosenCards() : ctx.sourcePermanent->getImprintedCards();
+                if (!chosenCard && ctx.remembered) {
+                    sources.append(ctx.remembered->imprinted);
+                }
+            } else {
+                return QStringLiteral("the permanent that kept the card to cast has left; resolve it by hand");
+            }
+            // A battlefield card is never cast. A card kept from an earlier resolve counts only while it is in exile;
+            // one named in this resolve may still be where an earlier link is about to exile it from.
+            if (allowedZones.isEmpty()) {
+                allowedZones = {QString::fromLatin1(ZoneNames::EXILE)};
+                if (thisResolve || (ctx.remembered && !ctx.remembered->imprinted.isEmpty())) {
+                    allowedZones << QString::fromLatin1(ZoneNames::DECK) << QString::fromLatin1(ZoneNames::GRAVE)
+                                 << QString::fromLatin1(ZoneNames::HAND);
+                }
+            }
         } else if (zonePool) {
             // Only the caster's own zones: Valid$ Card with ValidSA$ ...YouOwn never reaches another player's hand.
             for (const QString &zoneName : allowedZones) {
@@ -266,6 +305,9 @@ public:
                 return QStringLiteral("a face-down card can't be cast automatically; resolve it by hand");
             }
             Server_CardZone *zone = card->getZone();
+            if (stored && (!zone || !allowedZones.contains(zone->getName()))) {
+                continue;
+            }
             auto *zoneOwner = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
             Server_Player *owner = zoneOwner;
             if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && zoneOwner) {
@@ -277,8 +319,8 @@ public:
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine, false);
             facts.ownerKnown = true;
             facts.youOwn = mine;
-            facts.rememberedKnown = !zonePool;
-            facts.isRemembered = !zonePool;
+            facts.rememberedKnown = stored ? ctx.remembered && ctx.remembered->produced : !zonePool;
+            facts.isRemembered = stored ? facts.rememberedKnown && ctx.remembered->cards.contains(card) : !zonePool;
             facts.xValue = xValue;
             if (hasValid) {
                 const rules::Match m = validSel.matches(facts);
@@ -324,8 +366,9 @@ public:
         } else {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
-            spec.text = amount == 1 ? QStringLiteral("Choose a card to cast without paying its mana cost")
-                                    : QStringLiteral("Choose %1 cards to cast without paying their mana costs").arg(amount);
+            spec.text = amount == 1
+                            ? QStringLiteral("Choose a card to cast without paying its mana cost")
+                            : QStringLiteral("Choose %1 cards to cast without paying their mana costs").arg(amount);
             spec.min = amount;
             spec.max = amount;
             for (int i = 0; i < candidates.size(); ++i) {
@@ -357,7 +400,8 @@ public:
                 names.append(cand.card->getName());
             }
             spec.text = QStringLiteral("Cast %1 without paying its mana cost?").arg(names.join(QStringLiteral(", ")));
-            spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+            spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
+                            {QStringLiteral("no"), QStringLiteral("No")}};
             QStringList keys;
             if (!ctx.ask || !ctx.ask(spec, keys)) {
                 return {}; // resolver checks halted / prompt cursor
