@@ -54,6 +54,10 @@ struct TokenEffect
     /// given together or the effect stays manual.
     QString powerExpr;
     QString toughnessExpr;
+    /// W11-TOKEN-PUMP: `PumpKeywords$` the new tokens gain, normalised as `pumpKeywords` names them. Without a
+    /// `PumpDuration$` (or with `Permanent`) they keep them; `EOT` / `EndOfTurn` ends them with the turn.
+    QStringList pumpKeywords;
+    bool pumpUntilEndOfTurn = false;
     /// TOKEN-ATTACHED: `AttachedTo$` as DefinedSpec reads it (`Self`, `Targeted`, `TriggeredCard...`, `ChosenCard`; the
     /// `ThisTargetedCard` spelling is stored as `Targeted`). Empty when the token is not made attached.
     QString attachedTo;

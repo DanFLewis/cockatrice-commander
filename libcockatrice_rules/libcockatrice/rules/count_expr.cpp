@@ -522,7 +522,8 @@ std::optional<int> countHandCards(const Node &node, const BoardView &board)
     return total;
 }
 
-/// CHANGEZONE-NUM: the number of opponents who control at least `number` more lands than the caster does.
+/// CHANGEZONE-NUM: the number of opponents who control at least `number` more permanents matching the selector (lands,
+/// creatures) than the caster does.
 std::optional<int> playersWithMoreLands(const Node &node, const BoardView &board)
 {
     if (board.allOpponentIds.isEmpty() || board.battlefieldControllers.size() != board.battlefield.size()) {
@@ -1079,6 +1080,7 @@ bool parseStateCondition(const QString &keyword,
         {"Delirium", "Count$ValidGraveyard Card.YouOwn$CardTypes", "GE", 4},
         {"Hellbent", "Count$ValidHand Card.YouOwn", "EQ", 0},
         {"Landfall", "Count$ThisTurnEntered_Battlefield_Land.YouCtrl", "GE", 1},
+        {"FatefulHour", "Count$YourLifeTotal", "LE", 5},
     };
     for (const State &state : states) {
         const QString prefix = QLatin1String(state.name) + QLatin1Char('.');
@@ -1282,6 +1284,16 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->selector = ValidSelector::parse(QStringLiteral("Land"));
             return node;
         }
+        // `PlayerCountOpponents$HasPropertywithMoreLandsThanYou` / `...MoreCreaturesThanYou`.
+        static const QRegularExpression moreThanYou{
+            QStringLiteral("^PlayerCountOpponents\\$HasPropertywithMore(Land|Creature)sThanYou$")};
+        const QRegularExpressionMatch more = moreThanYou.match(head);
+        if (more.hasMatch()) {
+            node->kind = Node::PlayersMoreLands;
+            node->number = 1;
+            node->selector = ValidSelector::parse(more.captured(1));
+            return node;
+        }
     }
     if (head == QLatin1String("PlayerCountPlayers$Amount")) {
         node->kind = Node::PlayerCount;
@@ -1332,11 +1344,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     const int space = body.indexOf(QLatin1Char(' '));
     const QString keyword = (space < 0 ? body : body.left(space)).trimmed();
     const QString arg = space < 0 ? QString() : body.mid(space + 1).trimmed();
-    if (keyword.startsWith(QLatin1String("Devotion")) && arg.isEmpty()) {
-        // `Count$Devotion.Blue`, `Count$DevotionDual.White.Black`.
+    if ((keyword.startsWith(QLatin1String("Devotion")) || keyword.startsWith(QLatin1String("Chroma."))) &&
+        arg.isEmpty()) {
+        // `Count$Devotion.Blue`, `Count$DevotionDual.White.Black`; `Count$Chroma.White` counts the same symbols.
         const QStringList words = keyword.split(QLatin1Char('.'));
         const bool dual = words[0] == QLatin1String("DevotionDual");
-        if ((words[0] != QLatin1String("Devotion") && !dual) || words.size() != (dual ? 3 : 2)) {
+        if ((words[0] != QLatin1String("Devotion") && words[0] != QLatin1String("Chroma") && !dual) || words.size() != (dual ? 3 : 2)) {
             reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
             return nullptr;
         }

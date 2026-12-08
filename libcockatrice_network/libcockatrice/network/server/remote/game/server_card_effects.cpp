@@ -3773,6 +3773,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 step.tokens = perOwnerPlan.tokens;
                 step.tokenPt = perOwnerPlan.pt;
+                if (!perOwnerPlan.pumpKeywords.isEmpty()) {
+                    // W11-TOKEN-PUMP: a template buff; the CreateTokens step gives each new token a copy.
+                    EndOfTurnBuff grant;
+                    grant.addKeywords = perOwnerPlan.pumpKeywords;
+                    grant.permanent = !perOwnerPlan.pumpUntilEndOfTurn;
+                    grant.sourceName = nameOf(card);
+                    step.buffs.append(grant);
+                }
                 steps.append(step);
             }
             tokensPlanned = runningTotal;
@@ -4289,6 +4297,16 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 if (!undoStep.createdTokenIds.isEmpty()) {
                     record.steps.append(undoStep);
+                    if (!step.buffs.isEmpty()) {
+                        Step grant{Step::Pump, {}, 0};
+                        for (int tokenId : undoStep.createdTokenIds) {
+                            EndOfTurnBuff buff = step.buffs.first();
+                            buff.targetPlayerId = owner->getPlayerId();
+                            buff.targetCardId = tokenId;
+                            grant.buffs.append(buff);
+                        }
+                        resolvearms::executePumpStep(game, grant, record.steps, ges);
+                    }
                 }
                 break;
             }

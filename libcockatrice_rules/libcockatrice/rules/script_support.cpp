@@ -425,9 +425,13 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
                 reasons.append(QStringLiteral("token-param:AttachedTo"));
             }
         }
-        if (!token.amountExpr.isEmpty() && svars &&
-            !triggerValuesAvailable(CountExpr::parseAmount(token.amountExpr, *svars), triggerScope)) {
-            reasons.append(QStringLiteral("expr:Token.TokenAmount"));
+        if (!token.amountExpr.isEmpty() && svars) {
+            const CountExpr amount = CountExpr::parseAmount(token.amountExpr, *svars);
+            // W11-TOKEN-EXPR: "that creature's mana value" reads the target an earlier link of the chain took.
+            const bool noTarget = amount.usesTarget() && (!hasTarget || ability.has(QStringLiteral("ValidTgts")));
+            if (noTarget || !triggerValuesAvailable(amount, triggerScope)) {
+                reasons.append(QStringLiteral("expr:Token.TokenAmount"));
+            }
         }
         for (const auto &[expr, reason] : {std::pair{token.powerExpr, "token-param:TokenPower"},
                                            std::pair{token.toughnessExpr, "token-param:TokenToughness"}}) {
