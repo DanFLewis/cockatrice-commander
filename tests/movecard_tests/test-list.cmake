@@ -14,6 +14,7 @@ set(MOVECARD_STANDARD_TESTS
   animate_abilities_test
   api_small_1_test
   api_small_2_test
+  api_small_3_test
   attach_effect_test
   attach_nonspell_test
   attached_by_static_test
