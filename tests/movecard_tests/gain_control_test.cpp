@@ -726,6 +726,45 @@ TEST_F(GainControlDurationTest, ALaterPermanentStealWinsAndItsUndoBringsTheEffec
     EXPECT_EQ(tableSize(players[0]), 0);
 }
 
+TEST_F(GainControlDurationTest, StackedEffectsEndingOldestFirstReturnTheCardToItsOwner)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *first = put(players[0], "Test Aladdin", ZoneNames::TABLE);
+    Server_Card *second = put(players[2], "Test Aladdin", ZoneNames::TABLE);
+    ASSERT_EQ(activateAt(players[0], first, bear), Response::RespOk);
+    ASSERT_EQ(activateAt(players[2], second, bear), Response::RespOk);
+    ASSERT_EQ(tableSize(players[2]), 2);
+    // CR 613.7: the earlier effect ends; the later one still holds the card.
+    moveByCommand(players[0], first, ZoneNames::GRAVE);
+    EXPECT_EQ(tableSize(players[2]), 2);
+    // The later one ends: nothing is left, so the card goes home, not to the first taker.
+    moveByCommand(players[2], second, ZoneNames::GRAVE);
+    EXPECT_EQ(tableSize(players[0]), 0);
+    EXPECT_EQ(tableSize(players[2]), 0);
+    ASSERT_EQ(tableSize(players[1]), 1);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
+}
+
+TEST_F(GainControlDurationTest, StackedEffectsEndingNewestFirstHandTheCardBackToTheOlderEffect)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *first = put(players[0], "Test Aladdin", ZoneNames::TABLE);
+    Server_Card *second = put(players[2], "Test Aladdin", ZoneNames::TABLE);
+    ASSERT_EQ(activateAt(players[0], first, bear), Response::RespOk);
+    ASSERT_EQ(activateAt(players[2], second, bear), Response::RespOk);
+    moveByCommand(players[2], second, ZoneNames::GRAVE);
+    // The older effect is still running, so it controls the card again.
+    EXPECT_EQ(tableSize(players[2]), 0);
+    EXPECT_EQ(tableSize(players[0]), 2);
+    EXPECT_EQ(tableSize(players[1]), 0);
+    // And it still ends with its source.
+    moveByCommand(players[0], first, ZoneNames::GRAVE);
+    EXPECT_EQ(tableSize(players[0]), 0);
+    EXPECT_EQ(tableSize(players[1]), 1);
+}
+
 TEST_F(GainControlDurationTest, ATemporaryStealOfATakenPermanentStaysManual)
 {
     startGame();
