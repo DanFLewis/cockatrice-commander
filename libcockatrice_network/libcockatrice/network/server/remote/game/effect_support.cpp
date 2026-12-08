@@ -1361,6 +1361,10 @@ void applyTriggeredTargetFacts(rules::CardFacts &facts, const Server_Card *offer
         facts.triggeredTargetKnown = true;
         facts.controlledByTriggeredTarget = offer->getOfferedEvent().damagedPlayer == controllerId;
     }
+    if (offer && offer->isOfferedTrigger() && offer->getOfferedEvent().defendingPlayer >= 0) {
+        facts.triggeredDefenderKnown = true;
+        facts.controlledByTriggeredDefender = offer->getOfferedEvent().defendingPlayer == controllerId;
+    }
 }
 
 QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events, GameEventStorage &ges)
