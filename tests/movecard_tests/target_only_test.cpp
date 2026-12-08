@@ -278,6 +278,18 @@ TEST_F(TargetOnlyTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(
                      ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | RememberObjects$ TargetedController"))
                      .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Opponent | RememberObjects$ Targeted"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Player | RememberObjects$ Targeted"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ You | RememberObjects$ Targeted"))
+            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature,Opponent | RememberObjects$ Targeted"))
+                     .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | Origin$ Graveyard")).isEmpty());
 }
 

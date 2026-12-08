@@ -8,10 +8,23 @@ namespace rules
 namespace
 {
 
+bool targetsAnyPlayer(const QString &validTgts)
+{
+    for (const QString &alternative : validTgts.trimmed().split(QLatin1Char(','))) {
+        const QString part = alternative.trimmed();
+        if (part == QLatin1String("Player") || part == QLatin1String("Opponent") || part == QLatin1String("You") ||
+            part == QLatin1String("Any") || part.startsWith(QLatin1String("Player.")) ||
+            part.startsWith(QLatin1String("Opponent.")) || part.startsWith(QLatin1String("You."))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// `TargetOnly` chooses targets and does nothing else: the links after it read them as `Defined$ Targeted` /
 /// `ParentTarget` or act on their own arrows. It is automated when it is a plain targeted link; a target in the graveyard
 /// (`TgtZone$ Graveyard`) is listed and checked in that zone; other zones and `Origin$` stay manual.
-/// `RememberObjects$ Targeted` / `ThisTargetedCard` remember this link's own targets, like `RememberTargets$`.
+/// `RememberObjects$ Targeted` / `ThisTargetedCard` remember this link's own card targets, like `RememberTargets$`.
 QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "TargetUnique",
@@ -38,10 +51,11 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
         remember != QLatin1String("False")) {
         reasons.append(QStringLiteral("param:TargetOnly.RememberTargets"));
     }
-    // Other values (`TargetedController`, ...) remember players or other objects, which are not kept.
+    // Other values (`TargetedController`, ...) or player targets remember players or other objects, which are not kept.
     const QString objects = ability.param(QStringLiteral("RememberObjects")).trimmed();
-    if (ability.has(QStringLiteral("RememberObjects")) && objects != QLatin1String("Targeted") &&
-        objects != QLatin1String("ThisTargetedCard")) {
+    if (ability.has(QStringLiteral("RememberObjects")) &&
+        ((objects != QLatin1String("Targeted") && objects != QLatin1String("ThisTargetedCard")) ||
+         targetsAnyPlayer(ability.param(QStringLiteral("ValidTgts"))))) {
         reasons.append(QStringLiteral("param:TargetOnly.RememberObjects"));
     }
     return reasons;
