@@ -33,6 +33,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -347,6 +348,8 @@ TEST_F(CopyTest, TokenCopyAppliesItsExceptionsAndIsNotCheckedByTheLegendRule)
     EXPECT_TRUE(token->getAnnotation().contains("not legendary"));
     const rules::CardFacts facts = serverrules::factsOf(server.library, token, true);
     EXPECT_TRUE(facts.types.contains("Artifact"));
+    EXPECT_FALSE(facts.types.contains("Legendary"));
+    EXPECT_EQ(rules::ValidSelector::parse("Creature.Legendary").matches(facts), rules::Match::No);
     EXPECT_TRUE(facts.keywords.contains("Haste"));
     game->recomputeStatics(ges);
     EXPECT_EQ(token->getPT(), QString("7/6"));
