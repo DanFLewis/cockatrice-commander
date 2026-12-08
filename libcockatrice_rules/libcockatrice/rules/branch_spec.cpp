@@ -144,8 +144,7 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
     const CountExpr expr = CountExpr::parseAmount(check, svars);
     // The condition is read once, before any link runs: an earlier link's target and the trigger event's values are
     // there to read; the Branch's own arrow is not (ValidTgts is refused above).
-    if (!expr.isSupported() ||
-        (scope && (!triggerValuesReadable(expr, *scope) || (expr.usesTarget() && !hasTarget)))) {
+    if (!expr.isSupported() || (scope && (!triggerValuesReadable(expr, *scope) || (expr.usesTarget() && !hasTarget)))) {
         r << QStringLiteral("param:Branch.BranchConditionSVar");
         return plan;
     }
