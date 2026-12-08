@@ -243,7 +243,6 @@ TEST_F(PumpCountTermsTest, PumpReadsAnOpponentsHandAndTheMonarch)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    bear->setPT("2/2");
     Server_Card *spell = put(players[0], "Test Hand", ZoneNames::STACK);
     put(players[1], "Test Bear", ZoneNames::HAND);
     const int hand = players[1]->getZones().value(ZoneNames::HAND)->getCards().size();
@@ -251,6 +250,7 @@ TEST_F(PumpCountTermsTest, PumpReadsAnOpponentsHandAndTheMonarch)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
     // Not the monarch: +hand/+1.
     EXPECT_EQ(bear->getPT(), QString("%1/3").arg(2 + hand));
 }
