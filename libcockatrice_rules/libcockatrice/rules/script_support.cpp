@@ -212,6 +212,7 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
     return (!expr.usesTriggerLifeAmount() || scope.hasLifeAmount) &&
            (!expr.usesTriggerDamageAmount() || scope.hasDamageAmount) &&
            (!expr.usesTriggerStormCount() || scope.hasStormCount) &&
+           (!expr.usesTriggerAttackerCount() || scope.hasAttackerCount) &&
            (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
            (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell);
 }
@@ -257,7 +258,11 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredAttackerController = true;
             scope.hasTriggeredCardController = true;
             break;
+        case TriggerSpec::Event::AttackersDeclared:
+            scope.hasAttackerCount = true;
+            break;
         case TriggerSpec::Event::AttackersDeclaredOneTarget:
+            scope.hasAttackerCount = true;
             // One offer per attacked target: it names the target and the attacking player, but no single attacker.
             scope.hasTriggeredDefendingPlayer = true;
             scope.hasTriggeredAttackerController = true;
@@ -1516,6 +1521,14 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker) ||
             (named.usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard)) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
+        }
+    }
+    // The matched-attacker count exists only in an AttackersDeclared trigger's chain, whichever parameter reads it.
+    if (svars && !triggerScope.hasAttackerCount) {
+        for (const auto &[key, value] : ability.params) {
+            if (!isInteger(value) && CountExpr::parseAmount(value, *svars).usesTriggerAttackerCount()) {
+                triggeredReasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
+            }
         }
     }
     const EffectCheck *registered = EffectRegistry::instance().find(ability.api);

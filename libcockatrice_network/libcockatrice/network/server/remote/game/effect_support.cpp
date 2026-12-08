@@ -294,6 +294,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         board.triggerLifeAmount = ctx.spell->getOfferedEventAmount();
         board.triggerDamageAmount = ctx.spell->getOfferedEventAmount(); // gated by the trigger's TriggerScope
         board.triggerStormCount = ctx.spell->getOfferedEventAmount();   // SpellCast: spells cast before it (KW-STORM)
+        board.triggerAttackerCount = ctx.spell->getOfferedEventAmount(); // AttackersDeclared: matched attackers
     }
     // TRIG-CTX-b: the permanent that set an Entered trigger off, read live while it is still face-up on a battlefield.
     if (ctx.spell) {
