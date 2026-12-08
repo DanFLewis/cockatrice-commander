@@ -5,9 +5,10 @@
 // decks running it. Needs FORGE_CARDSFOLDER (skips otherwise). Writes the report to DECK_AUDIT_REPORT and the
 // per-card table to DECK_AUDIT_TSV when set (otherwise to the test's temp dir).
 //
-// Ranking is lexicographic: first the votes-weighted count from submitted decks, then (only to break ties) the count
-// from seed decks (`# tier: seed`, the maintainer's own decks). Any blocker found in a submitted deck outranks every
-// blocker found only in seed decks. Reports show the two counts in separate columns.
+// Ranking is lexicographic: (submitted commanders, submitted total, seed commanders, seed total). Any blocker on a
+// submitted commander outranks submitted 99-only blockers; any blocker in a submitted deck outranks every blocker found
+// only in seed decks (`# tier: seed`, the maintainer's own decks); and within seed decks, seed commanders outrank seed
+// 99-only cards. Reports show commander and total counts in separate columns.
 //
 //   FORGE_CARDSFOLDER=<cardsfolder> DECK_AUDIT_REPORT=deck-audit.md DECK_AUDIT_TSV=deck-audit-cards.tsv \
 //     deck_audit_driver --extra-decks-dir <dir of .cod files>
@@ -288,22 +289,39 @@ QString pct(int a, int b)
     return QString::number(b ? 100.0 * a / b : 0.0, 'f', 1) + "%";
 }
 
-/// Votes-weighted deck count, split by source. Compared lexicographically: submitted first, seed only on a tie.
+/// Votes-weighted deck count, split by commander/total and submitted/seed.
+/// Compared lexicographically: (subCmd, sub, seedCmd, seed).
 struct Weight
 {
     int sub = 0, seed = 0;
+    int subCmd = 0, seedCmd = 0;
     int total() const { return sub + seed; }
+    int cmdTotal() const
+    {
+        return subCmd + seedCmd;
+    }
     Weight &operator+=(const Weight &o)
     {
         sub += o.sub;
         seed += o.seed;
+        subCmd += o.subCmd;
+        seedCmd += o.seedCmd;
         return *this;
     }
 };
 
 bool outranks(const Weight &a, const Weight &b)
 {
-    return a.sub != b.sub ? a.sub > b.sub : a.seed > b.seed;
+    if (a.subCmd != b.subCmd) {
+        return a.subCmd > b.subCmd;
+    }
+    if (a.sub != b.sub) {
+        return a.sub > b.sub;
+    }
+    if (a.seedCmd != b.seedCmd) {
+        return a.seedCmd > b.seedCmd;
+    }
+    return a.seed > b.seed;
 }
 
 /// Weight of one deck per card it runs: a seed file counts 1 as seed weight and any votes above 1 (people who
@@ -318,6 +336,41 @@ Weight deckWeight(const Deck &d)
         w.sub = d.votes;
     }
     return w;
+}
+
+/// Tallies per-card weights across decks, marking each deck's commander(s) in `subCmd` / `seedCmd` without double
+/// counting `sub` / `seed`. Commanders omitted from `d.cards` are still tallied so they are audited.
+QMap<QString, Weight> tallyDeckCards(const QList<Deck> &decks)
+{
+    QMap<QString, Weight> counts;
+    for (const Deck &d : decks) {
+        const Weight dw = deckWeight(d);
+        QSet<QString> cmdFolded;
+        for (const QString &cmd : d.commanders) {
+            cmdFolded.insert(CardScriptLibrary::foldName(cmd));
+        }
+        QSet<QString> seenFolded;
+        for (auto it = d.cards.cbegin(); it != d.cards.cend(); ++it) {
+            const QString folded = CardScriptLibrary::foldName(it.key());
+            seenFolded.insert(folded);
+            Weight w = dw;
+            if (cmdFolded.contains(folded)) {
+                w.subCmd = dw.sub;
+                w.seedCmd = dw.seed;
+            }
+            counts[it.key()] += w;
+        }
+        for (const QString &cmd : d.commanders) {
+            if (seenFolded.contains(CardScriptLibrary::foldName(cmd))) {
+                continue;
+            }
+            Weight w = dw;
+            w.subCmd = dw.sub;
+            w.seedCmd = dw.seed;
+            counts[cmd] += w;
+        }
+    }
+    return counts;
 }
 
 struct CardResult
@@ -369,8 +422,9 @@ RankedReasons rankReasons(const QMap<QString, CardResult> &results, const QList<
                 s.soleExamples << c;
             }
             for (int i = 0; i < decks.size(); ++i)
-                if (decks[i].cards.contains(c))
+                if (decks[i].cards.contains(c) || decks[i].commanders.contains(c)) {
                     s.decks.insert(i);
+                }
         }
     }
     for (auto it = out.stats.cbegin(); it != out.stats.cend(); ++it) {
@@ -378,8 +432,12 @@ RankedReasons rankReasons(const QMap<QString, CardResult> &results, const QList<
         if (it->soleCards)
             out.bySole << qMakePair(it.key(), it.value());
     }
-    std::stable_sort(out.byReason.begin(), out.byReason.end(),
-                     [](const auto &a, const auto &b) { return outranks(a.second.weight, b.second.weight); });
+    std::stable_sort(out.byReason.begin(), out.byReason.end(), [](const auto &a, const auto &b) {
+        if (outranks(a.second.weight, b.second.weight) || outranks(b.second.weight, a.second.weight)) {
+            return outranks(a.second.weight, b.second.weight);
+        }
+        return outranks(a.second.soleWeight, b.second.soleWeight);
+    });
     std::stable_sort(out.bySole.begin(), out.bySole.end(),
                      [](const auto &a, const auto &b) { return outranks(a.second.soleWeight, b.second.soleWeight); });
     return out;
@@ -519,6 +577,67 @@ TEST(DeckAuditRank, SubmittedOutranksSeedLexicographically)
     EXPECT_EQ(rankCards(results), (QList<QString>{"Tie B", "Tie A", "Rare Card", "Common Card"}));
 }
 
+TEST(DeckAuditRank, CommanderOutranksNonCommanderWithinTier)
+{
+    QMap<QString, CardResult> results;
+    results["Sub Commander"] = {"manual", {"cmd_sub"}, {1, 0, 1, 0}};
+    results["Sub Staple"] = {"manual", {"staple_sub"}, {10, 0, 0, 0}};
+    results["Seed Commander"] = {"manual", {"cmd_seed"}, {0, 1, 0, 1}};
+    results["Seed Staple"] = {"manual", {"staple_seed"}, {0, 50, 0, 0}};
+    results["Tie Multi"] = {"manual", {"tie_multi", "other"}, {1, 0, 0, 0}};
+    results["Tie Sole"] = {"manual", {"tie_sole"}, {1, 0, 0, 0}};
+    results["Tie Multi B"] = {"manual", {"tie_multi"}, {0, 0, 0, 0}};
+
+    const QList<QString> rankedCards = rankCards(results);
+    ASSERT_EQ(rankedCards.size(), 7);
+    // 1 submitted commander > 10 submitted 99-cards > 1 submitted 99-card > 1 seed commander > 50 seed 99-cards.
+    EXPECT_EQ(rankedCards[0], "Sub Commander");
+    EXPECT_EQ(rankedCards[1], "Sub Staple");
+    EXPECT_EQ(rankedCards[2], "Tie Multi");
+    EXPECT_EQ(rankedCards[3], "Tie Sole");
+    EXPECT_EQ(rankedCards[4], "Seed Commander");
+    EXPECT_EQ(rankedCards[5], "Seed Staple");
+
+    const RankedReasons r = rankReasons(results, {});
+    const auto idx = [&](const QString &reason) {
+        for (int i = 0; i < r.byReason.size(); ++i) {
+            if (r.byReason[i].first == reason) {
+                return i;
+            }
+        }
+        return -1;
+    };
+    EXPECT_LT(idx("cmd_sub"), idx("staple_sub"));
+    EXPECT_LT(idx("staple_sub"), idx("cmd_seed"));
+    EXPECT_LT(idx("cmd_seed"), idx("staple_seed"));
+    EXPECT_LT(idx("tie_sole"), idx("tie_multi")); // equal total weight breaks tie by soleWeight
+    EXPECT_EQ(r.bySole[0].first, "cmd_sub");
+}
+
+TEST(DeckAuditRank, TallyMarksCommandersFolded)
+{
+    Deck sub = parsePriorityDeck("# commander: pantlaza, sun-favored\n1 Pantlaza, Sun-Favored\n1 Sol Ring\n", "s.txt");
+    Deck seed = parsePriorityDeck("# commander: Missing Commander\n# tier: seed\n# votes: 3\n1 Sol Ring\n", "d.txt");
+    const QMap<QString, Weight> counts = tallyDeckCards({sub, seed});
+
+    ASSERT_TRUE(counts.contains("Pantlaza, Sun-Favored"));
+    EXPECT_EQ(counts["Pantlaza, Sun-Favored"].sub, 1);
+    EXPECT_EQ(counts["Pantlaza, Sun-Favored"].subCmd, 1);
+    EXPECT_EQ(counts["Pantlaza, Sun-Favored"].seedCmd, 0);
+
+    ASSERT_TRUE(counts.contains("Sol Ring"));
+    EXPECT_EQ(counts["Sol Ring"].sub, 3); // 1 from sub + 2 extra votes from seed
+    EXPECT_EQ(counts["Sol Ring"].seed, 1);
+    EXPECT_EQ(counts["Sol Ring"].subCmd, 0);
+    EXPECT_EQ(counts["Sol Ring"].seedCmd, 0);
+
+    ASSERT_TRUE(counts.contains("Missing Commander"));
+    EXPECT_EQ(counts["Missing Commander"].sub, 2);
+    EXPECT_EQ(counts["Missing Commander"].seed, 1);
+    EXPECT_EQ(counts["Missing Commander"].subCmd, 2);
+    EXPECT_EQ(counts["Missing Commander"].seedCmd, 1);
+}
+
 TEST(DeckAudit, Report)
 {
     const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
@@ -550,10 +669,7 @@ TEST(DeckAudit, Report)
     CardScriptLibrary library;
     library.index(folder);
 
-    QMap<QString, Weight> deckCount;
-    for (const Deck &d : decks)
-        for (auto it = d.cards.cbegin(); it != d.cards.cend(); ++it)
-            deckCount[it.key()] += deckWeight(d);
+    const QMap<QString, Weight> deckCount = tallyDeckCards(decks);
 
     QMap<QString, CardResult> results;
     QStringList unresolved;
@@ -600,45 +716,149 @@ TEST(DeckAudit, Report)
         seedDecks += d.seed;
     auto ex = [](const QStringList &l) { return l.mid(0, 3).join(", "); };
 
+    QStringList blockedCommanders;
+    int cmdUnique = 0, cmdFull = 0, cmdPartial = 0, cmdManual = 0;
+    int subCmdUnique = 0, subCmdFull = 0;
+    QMap<QString, QString> foldedTier;
+    for (const QString &c : byWeight) {
+        const CardResult &r = results[c];
+        foldedTier.insert(CardScriptLibrary::foldName(c), r.tier);
+        if (r.weight.cmdTotal() > 0) {
+            ++cmdUnique;
+            if (r.tier == "full") {
+                ++cmdFull;
+            } else if (r.tier == "partial") {
+                ++cmdPartial;
+            } else {
+                ++cmdManual;
+            }
+            if (r.weight.subCmd > 0) {
+                ++subCmdUnique;
+                if (r.tier == "full") {
+                    ++subCmdFull;
+                }
+            }
+            if (r.tier != "full") {
+                blockedCommanders << c;
+            }
+        }
+    }
+    std::stable_sort(blockedCommanders.begin(), blockedCommanders.end(), [&](const QString &a, const QString &b) {
+        const CardResult &ra = results[a], &rb = results[b];
+        const bool aSub = ra.weight.subCmd > 0, bSub = rb.weight.subCmd > 0;
+        if (aSub != bSub) {
+            return aSub;
+        }
+        if (aSub) {
+            if (ra.weight.subCmd != rb.weight.subCmd) {
+                return ra.weight.subCmd > rb.weight.subCmd;
+            }
+            if (ra.reasons.size() != rb.reasons.size()) {
+                return ra.reasons.size() < rb.reasons.size();
+            }
+            if (ra.weight.seedCmd != rb.weight.seedCmd) {
+                return ra.weight.seedCmd > rb.weight.seedCmd;
+            }
+            return a < b;
+        }
+        if (ra.weight.seedCmd != rb.weight.seedCmd) {
+            return ra.weight.seedCmd > rb.weight.seedCmd;
+        }
+        if (ra.reasons.size() != rb.reasons.size()) {
+            return ra.reasons.size() < rb.reasons.size();
+        }
+        return a < b;
+    });
+
     QStringList o;
     o << QString("# Deck audit: automation of %1 priority decks (%2 submitted, %3 seed)\n")
              .arg(decks.size()).arg(decks.size() - seedDecks).arg(seedDecks);
     o << QString("Generated by `tests/rules/deck_audit_driver.cpp` (`checkSupport`) against the Forge cardsfolder. "
                  "Decks: `docs/priority-decks/*.txt`%1. Duplicate decks (same commander and card multiset) count "
-                 "once; basic lands skipped. Each card is weighted by the number of decks running it (a deck's `# votes:` counts that many times), "
-                 "counted separately for submitted decks and seed decks (`# tier: seed`). Everything is ranked "
-                 "lexicographically: submitted weight first, seed weight only breaks ties, so a blocker in any submitted "
-                 "deck outranks every blocker found only in seeds. Tier "
+                 "once; basic lands skipped. Each card is weighted by the number of decks running it (a deck's `# "
+                 "votes:` counts that many times), "
+                 "counted separately for commanders vs. the 99 and for submitted decks vs. seed decks (`# tier: "
+                 "seed`). Everything is ranked "
+                 "lexicographically: `(submitted commander, submitted total, seed commander, seed total)`, with "
+                 "sole-blocker weight breaking "
+                 "reason ties, so blockers that unblock players' commanders rank at the top. Tier "
                  "definitions as in docs/forge-coverage.md (full = no blocking reason on any face; manual = nothing "
                  "automated and something blocked; partial otherwise).\n")
-                 .arg(extraDecksDir().isEmpty() ? QString() : QString(" plus `%1`").arg(extraDecksDir()));
+             .arg(extraDecksDir().isEmpty() ? QString() : QString(" plus `%1`").arg(extraDecksDir()));
     o << "## a. Totals\n";
     o << QString("- Decks: %1; non-basic card slots across decks: %2").arg(decks.size()).arg(slotTotal);
     o << QString("- Unique non-basic cards: **%1** (%2 not found in the cardsfolder)").arg(n).arg(unresolved.size());
+    o << QString("- Unique commanders: **%1** (%2 full, %3 partial, %4 manual; submitted: %5 full / %6 total)")
+             .arg(cmdUnique)
+             .arg(cmdFull)
+             .arg(cmdPartial)
+             .arg(cmdManual)
+             .arg(subCmdFull)
+             .arg(subCmdUnique);
     for (const char *t : {"full", "partial", "manual"})
         o << QString("- %1: **%2** (%3)").arg(QString(t), QString::number(tierCount[t]), pct(tierCount[t], n));
     o << QString("- Weighted by deck-slots (%1): full %2 (%3), partial %4 (%5), manual %6 (%7)\n")
              .arg(slotTotal).arg(tierWeight["full"]).arg(pct(tierWeight["full"], slotTotal)).arg(tierWeight["partial"])
              .arg(pct(tierWeight["partial"], slotTotal)).arg(tierWeight["manual"]).arg(pct(tierWeight["manual"], slotTotal));
-    o << "## c. Top 40 blocking reasons weighted by decks (submitted, then seed)\n";
-    o << "| # | Reason | Submitted | Seed | Cards | Decks | Sole cards | Sole submitted | Sole seed | Example cards |\n"
+    o << "## b. Blocked commanders\n";
+    if (blockedCommanders.isEmpty()) {
+        o << "None — all commanders are fully automated.\n";
+    } else {
+        o << "| # | Commander | Sub | Seed | Tier | Blockers | Blocking reasons |\n"
+             "|--:|---|--:|--:|---|--:|---|";
+        for (int i = 0; i < blockedCommanders.size(); ++i) {
+            const QString &c = blockedCommanders[i];
+            const CardResult &r = results[c];
+            QStringList formattedReasons;
+            for (const QString &reason : r.reasons) {
+                formattedReasons << "`" + reason + "`";
+            }
+            o << QString("| %1 | %2 | %3 | %4 | %5 | %6 | %7 |")
+                     .arg(i + 1)
+                     .arg(c)
+                     .arg(r.weight.subCmd)
+                     .arg(r.weight.seedCmd)
+                     .arg(r.tier)
+                     .arg(r.reasons.size())
+                     .arg(formattedReasons.join(", "));
+        }
+        o << "";
+    }
+    o << "## c. Top 40 blocking reasons weighted by decks (commanders first, submitted then seed)\n";
+    o << "| # | Reason | Sub cmd | Sub | Seed cmd | Seed | Cards | Decks | Sole cards | Example cards |\n"
          "|--:|---|--:|--:|--:|--:|--:|--:|--:|---|";
     for (int i = 0; i < std::min<int>(40, byReason.size()); ++i) {
         const auto &[r, s] = byReason[i];
         o << QString("| %1 | `%2` | %3 | %4 | %5 | %6 | %7 | %8 | %9 | %10 |")
-                 .arg(i + 1).arg(r).arg(s.weight.sub).arg(s.weight.seed).arg(s.cards).arg(s.decks.size())
-                 .arg(s.soleCards).arg(s.soleWeight.sub).arg(s.soleWeight.seed).arg(ex(s.examples));
+                 .arg(i + 1)
+                 .arg(r)
+                 .arg(s.weight.subCmd)
+                 .arg(s.weight.sub)
+                 .arg(s.weight.seedCmd)
+                 .arg(s.weight.seed)
+                 .arg(s.cards)
+                 .arg(s.decks.size())
+                 .arg(s.soleCards)
+                 .arg(ex(s.examples));
     }
-    o << "\n### Top 15 by sole-blocker weight (submitted, then seed)\n";
-    o << "| # | Reason | Sole cards | Sole submitted | Sole seed | Example sole cards |\n|--:|---|--:|--:|--:|---|";
+    o << "\n### Top 15 by sole-blocker weight (commanders first, submitted then seed)\n";
+    o << "| # | Reason | Sole sub cmd | Sole sub | Sole seed cmd | Sole seed | Sole cards | Example sole cards |\n"
+         "|--:|---|--:|--:|--:|--:|--:|---|";
     for (int i = 0; i < std::min<int>(15, bySole.size()); ++i) {
         const auto &[r, s] = bySole[i];
-        o << QString("| %1 | `%2` | %3 | %4 | %5 | %6 |").arg(i + 1).arg(r).arg(s.soleCards).arg(s.soleWeight.sub)
-                 .arg(s.soleWeight.seed).arg(ex(s.soleExamples));
+        o << QString("| %1 | `%2` | %3 | %4 | %5 | %6 | %7 | %8 |")
+                 .arg(i + 1)
+                 .arg(r)
+                 .arg(s.soleWeight.subCmd)
+                 .arg(s.soleWeight.sub)
+                 .arg(s.soleWeight.seedCmd)
+                 .arg(s.soleWeight.seed)
+                 .arg(s.soleCards)
+                 .arg(ex(s.soleExamples));
     }
     o << QString("\nDistinct blocking reasons across the %1 cards: %2.\n").arg(n).arg(reasonStats.size());
-    o << "## d. Per-deck automation\n\n| Deck | Commander(s) | Cards | Full | Partial | Manual | Full % |\n"
-         "|---|---|--:|--:|--:|--:|--:|";
+    o << "## d. Per-deck automation\n\n| Deck | Commander(s) | Cmd tier | Cards | Full | Partial | Manual | Full % |\n"
+         "|---|---|---|--:|--:|--:|--:|--:|";
     QList<QPair<double, QString>> rows;
     for (const Deck &d : decks) {
         QMap<QString, int> cc;
@@ -648,10 +868,23 @@ TEST(DeckAudit, Report)
                 ++cc[results[it.key()].tier];
                 ++total;
             }
-        rows << qMakePair(total ? double(cc["full"]) / total : 0.0,
-                          QString("| %1 | %2 | %3 | %4 | %5 | %6 | %7 |")
-                              .arg(d.name, d.commanders.join(", ")).arg(total).arg(cc["full"]).arg(cc["partial"])
-                              .arg(cc["manual"]).arg(pct(cc["full"], total)));
+        QStringList cmdTiers;
+        for (const QString &cmd : d.commanders) {
+            if (results.contains(cmd)) {
+                cmdTiers << results[cmd].tier;
+            } else {
+                cmdTiers << foldedTier.value(CardScriptLibrary::foldName(cmd), QStringLiteral("?"));
+            }
+        }
+        rows << qMakePair(
+            total ? double(cc["full"]) / total : 0.0,
+            QString("| %1 | %2 | %3 | %4 | %5 | %6 | %7 | %8 |")
+                .arg(d.name, d.commanders.join(", "), cmdTiers.isEmpty() ? QStringLiteral("?") : cmdTiers.join(", "))
+                .arg(total)
+                .arg(cc["full"])
+                .arg(cc["partial"])
+                .arg(cc["manual"])
+                .arg(pct(cc["full"], total)));
     }
     std::stable_sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
     for (const auto &r : rows)
@@ -660,10 +893,19 @@ TEST(DeckAudit, Report)
         o << "\n## Not found in the cardsfolder\n\n" + unresolved.join(", ");
 
     QStringList tsv;
-    tsv << "name\tdecks\ttier\talt_mode\tkeywords\tblocking_reasons\tsubmitted\tseed"; // decks = submitted + seed
-    for (const QString &c : byWeight) // already ranked: submitted weight, then seed weight, then name
-        tsv << QString("%1\t%2\t%3\t\t\t%4\t%5\t%6").arg(c).arg(results[c].weight.total()).arg(results[c].tier)
-                   .arg(results[c].reasons.join(" ; ")).arg(results[c].weight.sub).arg(results[c].weight.seed);
+    tsv << "name\tdecks\ttier\talt_mode\tkeywords\tblocking_reasons\tsubmitted\tseed\tsubmitted_commander\tseed_"
+           "commander";                 // decks = submitted + seed
+    for (const QString &c : byWeight) { // already ranked: commander-first lexicographic weight, then name
+        tsv << QString("%1\t%2\t%3\t\t\t%4\t%5\t%6\t%7\t%8")
+                   .arg(c)
+                   .arg(results[c].weight.total())
+                   .arg(results[c].tier)
+                   .arg(results[c].reasons.join(" ; "))
+                   .arg(results[c].weight.sub)
+                   .arg(results[c].weight.seed)
+                   .arg(results[c].weight.subCmd)
+                   .arg(results[c].weight.seedCmd);
+    }
 
     auto write = [](const QString &envName, const QString &fallback, const QStringList &lines) {
         QString path = qEnvironmentVariable(envName.toUtf8().constData());
