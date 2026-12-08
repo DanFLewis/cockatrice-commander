@@ -47,8 +47,8 @@ struct PromptSpec
     bool declinesOffer = false; ///< a target pick for an offered trigger: cancelling it declines the offer
     /// A hand shown when the question opens (RevealYouChoose / LookYouChoose): its owner, or -1 for none.
     int shownHandOf = -1;
-    QList<int> shownCardIds;  ///< the cards shown; empty is the whole hand
-    bool shownToAll = false;  ///< revealed to the table; otherwise only the responder looks
+    QList<int> shownCardIds; ///< the cards shown; empty is the whole hand
+    bool shownToAll = false; ///< revealed to the table; otherwise only the responder looks
     QList<PromptOption> options;
 };
 

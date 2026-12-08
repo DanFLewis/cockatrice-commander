@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -17,47 +18,46 @@
 #include "server_test_helpers.h"
 
 #include <QList>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_reveal_cards.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -125,10 +125,14 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"rand", "Name:Test Rand\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ Random\n"},
-    {"brain", "Name:Test Brain\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ RevealYouChoose | DiscardValid$ Card.Creature\n"},
-    {"look", "Name:Test Look\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ LookYouChoose | DiscardValid$ Card.Creature\n"},
-    {"peek", "Name:Test Peek\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ RevealYouChoose | RevealNumber$ 2\n"},
+    {"rand", "Name:Test Rand\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | "
+             "Mode$ Random\n"},
+    {"brain", "Name:Test Brain\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | "
+              "Mode$ RevealYouChoose | DiscardValid$ Card.Creature\n"},
+    {"look", "Name:Test Look\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | "
+             "Mode$ LookYouChoose | DiscardValid$ Card.Creature\n"},
+    {"peek", "Name:Test Peek\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | "
+             "Mode$ RevealYouChoose | RevealNumber$ 2\n"},
     {"fuse", "Name:Test Fuse\nManaCost:1\nTypes:Creature Human\nPT:1/1\nA:AB$ Sacrifice | Cost$ T\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -377,9 +381,12 @@ TEST(SacDiscardModeSupportTest, TheNewShapesAreSupported)
                   QStringList{})
             << mode;
     }
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ RevealYouChoose | RevealNumber$ 3 | Defined$ You")),
-              QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ TgtChoose | RevealNumber$ 3 | Defined$ You")).isEmpty());
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ RevealYouChoose | RevealNumber$ 3 | Defined$ You")),
+        QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ TgtChoose | RevealNumber$ 3 | Defined$ You"))
+            .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ RevealDiscardAll | Defined$ You")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Sacrifice | Defined$ Self")), QStringList{});
