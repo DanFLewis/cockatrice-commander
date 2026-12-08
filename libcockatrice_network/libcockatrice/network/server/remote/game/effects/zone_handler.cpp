@@ -858,8 +858,19 @@ public:
                 unsupported.removeAll(QStringLiteral("zone-param:") + key);
             }
         }
+        // W13-CHOOSER: a link that targets a player picks cards from that player's zone; the cards are not targets.
+        bool playerPick = false;
+        if (ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 1 &&
+            !effecthandlers::targetedPlayers(ctx).isEmpty()) {
+            const rules::TargetSpec aimed = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")), true);
+            const rules::ZoneMoveSpec::Zone from = spec.origins.first();
+            playerPick = aimed.players != rules::TargetSpec::None && !aimed.hasCards &&
+                         (from == rules::ZoneMoveSpec::Zone::Hand || from == rules::ZoneMoveSpec::Zone::Graveyard ||
+                          (from == rules::ZoneMoveSpec::Zone::Battlefield && !spec.changeType.isEmpty()));
+        }
+        const bool picking = !ctx.targeted || playerPick;
         // ZONE-S3: a pick from the caster's hand, graveyard or library reads ChangeNum$ as an X / Count$ amount itself.
-        if (!ctx.targeted && spec.defined.isEmpty() && spec.origins.size() == 1 &&
+        if (picking && spec.defined.isEmpty() && spec.origins.size() == 1 &&
             (spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Graveyard ||
              spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield ||
@@ -877,6 +888,17 @@ public:
         }
         const QString origin = zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
+        // W13-CHOOSER: only the picks read Chooser$; a library search only when the searcher is the chooser.
+        const bool pickLink = picking && spec.defined.isEmpty() && origin != QLatin1String(ZoneNames::DECK) &&
+                              (origin != QLatin1String(ZoneNames::TABLE) || !spec.changeType.isEmpty());
+        const bool ownSearch = !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::DECK) &&
+                               (spec.chooser == link.param(QStringLiteral("DefinedPlayer")).trimmed() ||
+                                (spec.chooser == QLatin1String("You") && !link.has(QStringLiteral("DefinedPlayer"))));
+        if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch) ||
+            (playerPick && (spec.imprint || spec.rememberChanged)) ||
+            (pickLink && (spec.untilHostLeaves || (playerPick && (spec.gainControl || spec.transformed))))) {
+            return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
         // ORIGIN-ALT: only the caster's own library search reads the extra zones.
         if (!spec.originAlternatives.isEmpty() &&
             (ctx.targeted || !spec.defined.isEmpty() || origin != QLatin1String(ZoneNames::DECK) ||
@@ -1000,8 +1022,8 @@ public:
                 return reason;
             }
         }
-        if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::TABLE) && !spec.changeType.isEmpty()) {
-            if (link.has(QStringLiteral("DefinedPlayer"))) {
+        if (!useDefined && picking && origin == QLatin1String(ZoneNames::TABLE) && !spec.changeType.isEmpty()) {
+            if (link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Chooser")) || playerPick) {
                 return effecthandlers::planForChoosers(
                     link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
                         return planPickFromBattlefield(link, spec, inner, destination, libraryX(spec), out, who);
@@ -1009,7 +1031,7 @@ public:
             }
             return planPickFromBattlefield(link, spec, ctx, destination, libraryX(spec), out);
         }
-        if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::HAND)) {
+        if (!useDefined && picking && origin == QLatin1String(ZoneNames::HAND)) {
             QList<Server_Card *> moved;
             const QString reason =
                 effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
@@ -1023,7 +1045,7 @@ public:
         if (imprintOn && !useDefined && !ctx.targeted) {
             return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
         }
-        if (!useDefined && !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE)) {
+        if (!useDefined && picking && origin == QLatin1String(ZoneNames::GRAVE)) {
             return effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
                 return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, nullptr, who);
             });
@@ -1498,10 +1520,10 @@ private:
     {
         const QString manual = QStringLiteral("this ChangeZone is not resolved by the server yet");
         const bool fromHand = origin == QLatin1String(ZoneNames::HAND);
-        const bool destinationOk =
-            destination == QLatin1String(ZoneNames::TABLE) || destination == QLatin1String(ZoneNames::DECK) ||
-            (spec.imprint && destination == QLatin1String(ZoneNames::EXILE)) ||
-            (!fromHand && (destination == QLatin1String(ZoneNames::HAND) || destination == QLatin1String(ZoneNames::EXILE)));
+        const bool destinationOk = destination == QLatin1String(ZoneNames::TABLE) ||
+                                   destination == QLatin1String(ZoneNames::DECK) ||
+                                   destination == QLatin1String(ZoneNames::EXILE) ||
+                                   (!fromHand && destination == QLatin1String(ZoneNames::HAND));
         if (!destinationOk) {
             return manual;
         }
@@ -1559,22 +1581,30 @@ private:
         if (mustChoose && candidates.size() <= wanted) {
             chosen = candidates;
         } else {
+            Server_Player *decider = nullptr;
+            if (const QString reason = effecthandlers::chooserFor(link, ctx, caster, decider); !reason.isEmpty()) {
+                return reason;
+            }
+            const bool own = decider == caster;
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
-            prompt.responderId = caster->getPlayerId(); // only the owner gets the options
+            prompt.responderId = decider->getPlayerId(); // only the chooser gets the options
             prompt.min = mustChoose ? most : 0;
             prompt.max = most;
             const QString what = wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted);
-            const QString where = fromHand ? QStringLiteral("your hand") : QStringLiteral("your graveyard");
+            const QString whose = own ? QStringLiteral("your") : QStringLiteral("that player's");
+            const QString where = whose + (fromHand ? QStringLiteral(" hand") : QStringLiteral(" graveyard"));
             prompt.text =
                 destination == QLatin1String(ZoneNames::TABLE)
                     ? QStringLiteral("Choose %1 from %2 to put onto the battlefield").arg(what, where)
                 : destination == QLatin1String(ZoneNames::HAND)
-                    ? QStringLiteral("Choose %1 from %2 to return to your hand").arg(what, where)
+                    ? QStringLiteral("Choose %1 from %2 to return to %3 hand")
+                          .arg(what, where, own ? QStringLiteral("your") : QStringLiteral("their"))
                 : destination == QLatin1String(ZoneNames::EXILE)
                     ? QStringLiteral("Choose %1 from %2 to exile").arg(what, where)
-                    : QStringLiteral("Choose %1 from %2 to put %3 your library")
-                          .arg(what, where, x == -1 ? QStringLiteral("on the bottom of") : QStringLiteral("on top of"));
+                    : QStringLiteral("Choose %1 from %2 to put %3 %4 library")
+                          .arg(what, where, x == -1 ? QStringLiteral("on the bottom of") : QStringLiteral("on top of"),
+                               own ? QStringLiteral("your") : QStringLiteral("their"));
             for (const Server_Card *card : candidates) {
                 PromptOption o;
                 o.key = QStringLiteral("c%1").arg(card->getId());
@@ -1702,7 +1732,11 @@ private:
         } else {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
-            prompt.responderId = chooser->getPlayerId();
+            Server_Player *decider = nullptr;
+            if (const QString reason = effecthandlers::chooserFor(link, ctx, chooser, decider); !reason.isEmpty()) {
+                return reason;
+            }
+            prompt.responderId = decider->getPlayerId();
             prompt.min = mustChoose ? most : 0;
             prompt.max = most;
             const QString what = wanted == 1 ? QStringLiteral("a permanent") : QStringLiteral("up to %1 permanents").arg(wanted);
