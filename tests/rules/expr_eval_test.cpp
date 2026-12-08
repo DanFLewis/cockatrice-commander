@@ -687,10 +687,14 @@ TEST(ExprEval, DevotionCountsColouredSymbolsOfYourPermanents)
                                           {"W", "Count$Devotion.White"}};
     EXPECT_EQ(eval("B", svars, board), 4); // BB, hybrid B/R, X B; the opponent's permanent doesn't count
     EXPECT_EQ(eval("R", svars, board), 2); // hybrid B/R and Phyrexian R
-    EXPECT_EQ(eval("D", svars, board), 6); // a hybrid symbol counts once per asked colour
+    EXPECT_EQ(eval("D", svars, board), 5); // a B/R hybrid symbol counts once (CR 700.5a)
     EXPECT_EQ(eval("W", svars, board), 0);
     board.battlefield[0].manaCostKnown = false;
     EXPECT_EQ(eval("B", svars, board), std::nullopt);
+    BoardView athreos;
+    athreos.battlefield = {perm("W/B")};
+    const QMap<QString, QString> dual = {{"A", "Count$DevotionDual.White.Black"}};
+    EXPECT_EQ(eval("A", dual, athreos), 1); // a W/B symbol is white or black: one symbol, counted once
 }
 
 TEST(ExprEval, DifferentCardNamesCountsDistinctNames)

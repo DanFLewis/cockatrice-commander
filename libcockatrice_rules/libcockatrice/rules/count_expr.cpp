@@ -344,8 +344,9 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     return node.colors ? static_cast<int>(colorsSeen.size()) : total;
 }
 
-/// The coloured symbols of @p manaCost whose colour is among @p colors (WUBRG letters), a symbol counting once for each
-/// asked colour it has; -1 when the cost can't be read. Generic, X, snow and colourless symbols never count.
+/// The coloured symbols of @p manaCost whose colour is among @p colors (WUBRG letters), each symbol counting once even
+/// when it has several asked colours (CR 700.5a); -1 when the cost can't be read. Generic, X, snow and colourless
+/// symbols never count.
 int devotionSymbols(const QString &manaCost, const QString &colors)
 {
     const QString trimmed = manaCost.trimmed();
@@ -365,15 +366,16 @@ int devotionSymbols(const QString &manaCost, const QString &colors)
         for (const QChar letter : colors) {
             if (shard.colors.contains(letter)) {
                 ++total;
+                break;
             }
         }
     }
     return total;
 }
 
-/// `Count$Devotion.<Color>`: the symbols of the asked colours among the mana costs of the permanents you control. A hybrid
-/// or Phyrexian symbol counts once for each asked colour it has; generic, X, snow and colourless symbols never count.
-/// Unknown when a permanent's mana cost isn't known.
+/// `Count$Devotion.<Color>`: the symbols of the asked colours among the mana costs of the permanents you control. A
+/// hybrid or Phyrexian symbol counts once if it has any asked colour (CR 700.5a); generic, X, snow and colourless
+/// symbols never count. Unknown when a permanent's mana cost isn't known.
 std::optional<int> countDevotion(const Node &node, const BoardView &board)
 {
     int total = 0;

@@ -71,7 +71,7 @@ TEST(CopyPermanent, SelfWithTokenFlags)
 
 TEST(CopyPermanent, NumCopiesThroughCountExpr)
 {
-    const QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$Devotion.Red"}};
+    const QMap<QString, QString> svars{{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$Chroma.Red"}};
     const CopySpec x = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ X", svars);
     EXPECT_TRUE(x.numCopiesIsExpr);
     EXPECT_TRUE(x.isSupported()) << x.unsupported.join(",").toStdString();
