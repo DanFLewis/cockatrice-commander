@@ -68,6 +68,9 @@ struct ZoneMoveSpec
     /// CHANGEZONE-STATIC `StaticEffect$ <SVar>`: the continuous effect the moved cards get for as long as they stay
     /// on the battlefield (the Enduring cycle's "it's an enchantment").
     QString staticEffect;
+    /// ORIGIN-ALT `OriginAlternative$` (`Graveyard`, `Hand`, `Sideboard`): zones a library search also looks in
+    /// ("search your library and/or graveyard").
+    QStringList originAlternatives;
     QStringList unsupported;
 
     /// CHANGEZONE-STATIC: reads the SVar a `StaticEffect$` names (`Mode$ Continuous | Affected$ Card.IsRemembered |
