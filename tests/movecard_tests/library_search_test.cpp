@@ -411,7 +411,8 @@ TEST_F(LibrarySearchTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ ChangeZone | Origin$ Library | Destination$ Hand | DefinedPlayer$ Player.Other")),
               QStringList{});
-    EXPECT_FALSE(
+    // CHANGEZONE-V6: a Triggered* form passes the link check; checkChain keeps it to chains that have a trigger.
+    EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse(
                              "SP$ ChangeZone | Origin$ Library | Destination$ Hand | DefinedPlayer$ TriggeredPlayer"))
             .isEmpty());
