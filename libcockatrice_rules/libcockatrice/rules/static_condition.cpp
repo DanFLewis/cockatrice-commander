@@ -55,9 +55,9 @@ bool parseCompare(const QString &text, ConditionCompare &out)
 // Parameters that gate a static in ways this type doesn't express.
 bool isOtherConditionKey(const QString &key)
 {
-    static const QStringList keys = {"CheckThirdSVar",  "ThirdSVarCompare",   "IsPresent3",      "PresentCompare3",
-                                     "PresentZone3",    "ConditionDefined",   "ConditionPresent", "ConditionCompare",
-                                     "ConditionZone",   "ConditionCheckSVar", "ConditionSVarCompare"};
+    static const QStringList keys = {"CheckThirdSVar", "ThirdSVarCompare",   "IsPresent3",          "PresentCompare3",
+                                     "PresentZone3",   "ConditionDefined",   "ConditionPresent",    "ConditionCompare",
+                                     "ConditionZone",  "ConditionCheckSVar", "ConditionSVarCompare"};
     return keys.contains(key);
 }
 
@@ -503,7 +503,10 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
     }
     if (secondPresence) {
         if (!counts.secondPresence || *counts.secondPresence == Match::Unknown) {
-            { reportGap(QStringLiteral("static:unknown"), QString()); return Match::Unknown; } // GAP-LOG-2
+            {
+                reportGap(QStringLiteral("static:unknown"), QString());
+                return Match::Unknown;
+            } // GAP-LOG-2
         }
         if (*counts.secondPresence == Match::No) {
             return Match::No;

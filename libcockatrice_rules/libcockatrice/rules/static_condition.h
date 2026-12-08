@@ -51,8 +51,8 @@ struct StaticConditionCounts
  * The condition on a `Mode$ Continuous` static: `CheckSVar$` with `SVarCompare$` (an SVar or count
  * expression against a number) and `IsPresent$` with `PresentCompare$` and `PresentZone$` (how many
  * matching objects exist; `IsPresent2$` adds a second such count, `PresentPlayer$` narrows whose zone, and
- * `PresentDefined$ Self` looks at the source only). When both are present, both must hold. Pure: the parser only records what to
- * measure; the caller measures it and passes the numbers to evaluate().
+ * `PresentDefined$ Self` looks at the source only). When both are present, both must hold. Pure: the parser only
+ * records what to measure; the caller measures it and passes the numbers to evaluate().
  *
  * Anything else that gates a static (any other `Condition$`, `IsPresent3$`, `CheckThirdSVar$`,
  * an unparseable compare, an unsupported selector or zone) makes the condition unsupported: evaluate()

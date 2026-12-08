@@ -14,11 +14,11 @@ namespace
 /// Continuous statics use, so a mode's own known-key list needs no entry for them.
 const QStringList &gateKeys()
 {
-    static const QStringList keys = {"CheckSVar",     "SVarCompare",   "IsPresent",        "PresentCompare",
-                                     "PresentZone",   "Condition",     "IsPresent2",       "PresentCompare2",
-                                     "PresentZone2",  "PresentPlayer", "PresentDefined",   "CheckSecondSVar",
+    static const QStringList keys = {"CheckSVar",         "SVarCompare",    "IsPresent",        "PresentCompare",
+                                     "PresentZone",       "Condition",      "IsPresent2",       "PresentCompare2",
+                                     "PresentZone2",      "PresentPlayer",  "PresentDefined",   "CheckSecondSVar",
                                      "SecondSVarCompare", "CheckThirdSVar", "ThirdSVarCompare", "IsPresent3",
-                                     "PresentCompare3", "PresentZone3",    "PresentPlayer2"};
+                                     "PresentCompare3",   "PresentZone3",   "PresentPlayer2"};
     return keys;
 }
 

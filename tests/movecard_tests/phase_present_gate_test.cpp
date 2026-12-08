@@ -127,21 +127,21 @@ public:
 
 const char *kScripts[][2] = {
     {"tapped", "Name:Test Tapped Gate\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
-           "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-           "PresentDefined$ Self | IsPresent$ Card.tapped | Execute$ TrigLife\n"
-           "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+               "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+               "PresentDefined$ Self | IsPresent$ Card.tapped | Execute$ TrigLife\n"
+               "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"grave", "Name:Test Grave Gate\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
-           "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Graveyard | "
-           "IsPresent$ Card.StrictlySelf | PresentZone$ Graveyard | PresentPlayer$ You | Execute$ TrigLife\n"
-           "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+              "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Graveyard | "
+              "IsPresent$ Card.StrictlySelf | PresentZone$ Graveyard | PresentPlayer$ You | Execute$ TrigLife\n"
+              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"hand", "Name:Test Hand Gate\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
-           "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-           "IsPresent$ Card.YouOwn | PresentZone$ Hand | PresentCompare$ EQ0 | Execute$ TrigLife\n"
-           "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+             "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+             "IsPresent$ Card.YouOwn | PresentZone$ Hand | PresentCompare$ EQ0 | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"pair", "Name:Test Pair Gate\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
-           "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
-           "IsPresent$ Card.Self | IsPresent2$ Creature.YouCtrl+Other | Execute$ TrigLife\n"
-           "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+             "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+             "IsPresent$ Card.Self | IsPresent2$ Creature.YouCtrl+Other | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -328,9 +328,9 @@ TEST_F(PhasePresentGateTest, StrictlySelfInYourGraveyard)
     CardToMove move;
     move.set_card_id(card->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::GRAVE),
-                                   0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+        Response::RespOk);
     EXPECT_EQ(offersAtUpkeep(), 1);
 }
 
@@ -361,4 +361,3 @@ TEST_F(PhasePresentGateTest, SecondPresenceMustAlsoHold)
 }
 
 } // namespace
-
