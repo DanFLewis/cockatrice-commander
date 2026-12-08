@@ -181,6 +181,15 @@ void offerTriggers(Server_Game *game,
     }
 
     gaplog::GapScope gapScope(game, QString(), QStringLiteral("trigger-offers")); // GAP-LOG
+    // DAMAGED-BY: damage to a permanent is remembered before state-based actions see it die.
+    for (const TriggerEvent &event : events) {
+        const auto *source = qobject_cast<const Server_Card *>(event.subject.data());
+        const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
+        if (event.kind == rules::TriggerSpec::Event::DamageDone && source && victim && event.eventAmount > 0) {
+            game->noteDamagedBy({quintptr(victim), victim->getZoneChanges()},
+                                {quintptr(source), source->getZoneChanges()});
+        }
+    }
     const QList<int> &seats = game->getSeatOrder();
     const int active = seats.indexOf(game->getActivePlayer());
     auto rankOf = [&](int playerId) -> int {
@@ -569,6 +578,13 @@ void offerTriggers(Server_Game *game,
                                       : watcher.card ? (subject && watcher.card.data() == subject)
                                                      : watcher.leaverEvent == e;
                 context.destinationZone = event.destinationZone;
+                // DAMAGED-BY: the watcher as it is now, or as it left in this command.
+                context.damagedBySource =
+                    watcher.effectId < 0 &&
+                    event.damagedBy.contains(
+                        watcher.card ? qMakePair(quintptr(watcher.card.data()), watcher.card->getZoneChanges())
+                                     : qMakePair(events[watcher.leaverEvent].subjectKey,
+                                                 events[watcher.leaverEvent].subjectZoneChanges));
                 context.facts = subjectFacts;
                 context.facts.youControl = subjectController == watcher.controller->getPlayerId();
                 context.facts.isSource = isSource;
