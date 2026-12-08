@@ -28,8 +28,8 @@ struct AnimateSpec
 {
     enum Duration
     {
-        EndOfTurn,          ///< no `Duration$`, or `UntilEndOfTurn`
-        Permanent,          ///< `Permanent`
+        EndOfTurn,           ///< no `Duration$`, or `UntilEndOfTurn`
+        Permanent,           ///< `Permanent`
         UntilHostLeavesPlay, ///< `UntilHostLeavesPlay`
         UntilYourNextTurn    ///< `UntilYourNextTurn`: lapses when the controller's next turn begins
     };
@@ -40,7 +40,7 @@ struct AnimateSpec
     /// Animate: the animated permanent. `Defined$ Self`.
     bool defineSelf = false;
     bool defineTargeted = false; ///< `Defined$ Targeted`: the target chosen earlier in the chain
-    TargetSpec targets;     ///< `ValidTgts$`
+    TargetSpec targets;          ///< `ValidTgts$`
     bool hasTargets = false;
     ValidSelector validCards; ///< AnimateAll's `ValidCards$`
 
@@ -56,14 +56,14 @@ struct AnimateSpec
     QStringList types;    ///< card types and supertypes added, e.g. "Artifact", "Creature"
     QStringList subTypes; ///< subtypes added, e.g. "Elemental"
     bool removeCardTypes = false;
-    bool removeSubTypes = false; ///< `RemoveSubTypes$ True`: every subtype goes
+    bool removeSubTypes = false;      ///< `RemoveSubTypes$ True`: every subtype goes
     bool removeCreatureTypes = false; ///< `RemoveCreatureTypes$ True`: the creature subtypes go
     bool removeLandTypes = false;     ///< `RemoveLandTypes$ True`: the land subtypes go
     bool addAllCreatureTypes = false; ///< `AddAllCreatureTypes$ True`: the permanent is every creature type
     /// `Types$ ChosenType`: the type the source permanent chose (ChooseType, Server_Card::chosenType) is added. The
     /// server reads it when the Animate resolves, after the Choose link has stored it.
     bool chosenType = false;
-    QStringList colors;          ///< "White", "Blue", "Black", "Red", "Green" or "Colorless"
+    QStringList colors; ///< "White", "Blue", "Black", "Red", "Green" or "Colorless"
     bool overwriteColors = false;
     QStringList keywords; ///< plain keywords as written, via KeywordGrant
     /// `RemoveKeywords$ A & B`: combat keywords the permanent loses for the duration (EndOfTurnBuff::removeKeywords,

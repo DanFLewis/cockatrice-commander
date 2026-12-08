@@ -18,17 +18,17 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <gtest/gtest.h>
-#include <libcockatrice/deck_list/deck_list.h>
 #include <QFile>
 #include <QProcessEnvironment>
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/animate_spec.h>
@@ -299,7 +299,8 @@ protected:
     }
 
     /// Activates ability @p index of @p card and resolves the token it puts on the stack.
-    Response::ResponseCode activateAndResolve(Server_Player *player, Server_Card *card, int index, GameEventStorage &ges)
+    Response::ResponseCode
+    activateAndResolve(Server_Player *player, Server_Card *card, int index, GameEventStorage &ges)
     {
         Command_ActivateAbility cmd;
         cmd.set_card_id(card->getId());
@@ -328,9 +329,12 @@ TEST_F(AnimateTest, SupportCheck)
         return rules::checkAbilityLink(ScriptAbility::parse(line), false, nullptr);
     };
     EXPECT_TRUE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Types$ Creature").isEmpty());
-    EXPECT_TRUE(reasons("AB$ Animate | Defined$ Self | Power$ 2 | Toughness$ 2 | Types$ Creature,Golem | Keywords$ Flying").isEmpty());
+    EXPECT_TRUE(
+        reasons("AB$ Animate | Defined$ Self | Power$ 2 | Toughness$ 2 | Types$ Creature,Golem | Keywords$ Flying")
+            .isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ Permanent").isEmpty());
-    EXPECT_FALSE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilHostLeavesPlay").isEmpty());
+    EXPECT_FALSE(
+        reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilHostLeavesPlay").isEmpty());
     EXPECT_TRUE(reasons("SP$ AnimateAll | ValidCards$ Land | Power$ 3 | Toughness$ 3").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ Red").isEmpty());
     EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Colors$ ChosenColor").isEmpty());
@@ -414,7 +418,11 @@ TEST_F(AnimateTest, PermanentDurationSurvivesTheTurnAndLeavesWithThePermanent)
 
 TEST_F(AnimateTest, UntilYourNextTurnSurvivesTheTurnAndLapsesAtYourNextTurn)
 {
-    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilYourNextTurn"), false, nullptr).isEmpty());
+    EXPECT_TRUE(rules::checkAbilityLink(
+                    rules::ScriptAbility::parse(
+                        "SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilYourNextTurn"),
+                    false, nullptr)
+                    .isEmpty());
     startGame();
     Server_Card *land = put(players[0], "Test Meadow", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Stay", ZoneNames::STACK);
@@ -697,7 +705,12 @@ TEST_F(AnimateTest, RealCardTurnsAnArtifactIntoAColouredCreatureUntilTheTurnEnds
     facts = serverrules::factsOf(server.library, pit, true);
     EXPECT_FALSE(facts.types.contains("Creature"));
     EXPECT_TRUE(facts.colors.isEmpty());
-    EXPECT_TRUE(QString::fromStdString([&] { ServerInfo_Card i; pit->getInfo(&i); return i.eot_buffs(); }()).isEmpty());
+    EXPECT_TRUE(QString::fromStdString([&] {
+                    ServerInfo_Card i;
+                    pit->getInfo(&i);
+                    return i.eot_buffs();
+                }())
+                    .isEmpty());
 
     // Undo takes a fresh resolve back.
     game->setActivePlayer(0);
@@ -766,7 +779,8 @@ TEST_F(AnimateTest, RealCardTargetCreatureLosesItsCreatureTypesUntilTheTurnEnds)
     CardToMove move;
     move.set_card_id(bear->getId());
     GameEventStorage ges4;
-    ASSERT_EQ(players[1]->moveCard(ges4, table, {&move}, players[1]->getZones().value(ZoneNames::HAND), 0, 0), Response::RespOk);
+    ASSERT_EQ(players[1]->moveCard(ges4, table, {&move}, players[1]->getZones().value(ZoneNames::HAND), 0, 0),
+              Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
