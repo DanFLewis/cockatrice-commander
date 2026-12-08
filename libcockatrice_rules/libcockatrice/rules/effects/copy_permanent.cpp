@@ -4,7 +4,8 @@
 // Supported: `CopyPermanent` of the ability's own permanent (`Defined$ Self`) or of one targeted permanent, making a
 // plain integer number of token copies (optionally tapped), or populating (`Populate$ True`: a copy of a creature token
 // the caster controls); `Clone` that makes the ability's own permanent a copy of
-// one permanent, targeted or picked from `Choices$`. Copies with exceptions (`AddTypes$`, `PumpKeywords$`, `SetPower$`,
+// one permanent, targeted or picked from `Choices$`. A Clone with exceptions (`AddTypes$`, `AddKeywords$`, `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods.
+// CopyPermanent copies with exceptions (`AddTypes$`, `PumpKeywords$`, `SetPower$`,
 // attacking tokens, other durations), computed counts, `CloneTarget$`, triggered-card sources and CopySpellAbility stay
 // manual. The handler also refuses, per resolve, sources that are face down, tokens, copies or not on the battlefield.
 
@@ -53,9 +54,6 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     } else {
         if (!spec.cloneTarget.isEmpty()) {
             reasons.append(QStringLiteral("param:Clone.CloneTarget"));
-        }
-        if (!spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() || spec.setsPower || spec.setsToughness) {
-            reasons.append(QStringLiteral("copy:exceptions"));
         }
         if (!targeted && spec.choices.isEmpty()) {
             reasons.append(QStringLiteral("source:Clone"));
