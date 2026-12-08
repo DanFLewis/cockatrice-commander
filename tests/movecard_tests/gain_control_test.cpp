@@ -16,12 +16,17 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -99,14 +104,38 @@ const char *kScripts[][2] = {
                    "SVar:DBSteal:DB$ GainControl | Defined$ Targeted\n"},
     {"swap", "Name:Test Swap\nManaCost:3 U\nTypes:Sorcery\n"
              "A:SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
+    // GAINCONTROL-DURATION: `for as long as you control CARDNAME` (Aladdin), `...and it remains tapped` (Old Man of the
+    // Sea) and a player-given gain (Wrong Turn).
+    {"aladdin", "Name:Test Aladdin\nManaCost:2 R R\nTypes:Creature Human\nPT:1/1\n"
+                "A:AB$ GainControl | Cost$ T | ValidTgts$ Creature | LoseControl$ LeavesPlay,LoseControl\n"},
+    {"oldman", "Name:Test Old Man\nManaCost:2 U U\nTypes:Creature Elemental\nPT:2/2\n"
+               "A:AB$ GainControl | Cost$ T | ValidTgts$ Creature | LoseControl$ Untap,LeavesPlay,LoseControl\n"},
+    {"wrongturn", "Name:Test Wrong Turn\nManaCost:2 U\nTypes:Sorcery\n"
+                  "A:SP$ TargetOnly | ValidTgts$ Opponent | SubAbility$ DBGive\n"
+                  "SVar:DBGive:DB$ GainControl | ValidTgts$ Creature | NewController$ ParentTarget\n"},
+    {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+};
+
+/// The real script of @p file ("a/aladdin.txt"), or an empty string when FORGE_CARDSFOLDER is unset.
+QString realScript(const QString &file)
+{
+    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+    QFile f(folder + "/" + file);
+    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+const char *kRealScripts[][2] = {
+    {"a/aladdin.txt", "realaladdin"},
+    {"w/wrong_turn.txt", "realwrongturn"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Threaten", "Test Steal", "Test Borrow", "Test Aura Steal", "Test Giver",
-                             "Test Chain Steal", "Test Swap", "Test Bear"}) {
+                             "Test Chain Steal", "Test Swap", "Test Aladdin", "Test Old Man", "Test Wrong Turn",
+                             "Aladdin", "Wrong Turn", "Test Rock", "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -133,6 +162,11 @@ protected:
         rng = &testRng;
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
+        }
+        for (const auto &real : kRealScripts) {
+            if (const QString text = realScript(real[0]); !text.isEmpty()) {
+                server.library.addScript(real[1], text);
+            }
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -285,7 +319,6 @@ protected:
     }
 };
 
-
 TEST_F(GainControlTest, SupportCheck)
 {
     using rules::checkAbilityLink;
@@ -294,9 +327,23 @@ TEST_F(GainControlTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ GainControl | ValidTgts$ Creature | LoseControl$ EOT | Untap$ True | AddKWs$ Haste")),
               QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent | Defined$ Self")).isEmpty());
+    // GAINCONTROL-DURATION: until-source durations and a controller named by an earlier link are read; the rest is not.
+    for (const char *line : {"AB$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay",
+                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ Untap,LeavesPlay,LoseControl",
+                             "DB$ GainControl | ValidTgts$ Creature | NewController$ ParentTarget",
+                             "DB$ GainControl | Defined$ Self | NewController$ TargetedPlayer"}) {
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
+    }
+    for (const char *line : {"AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn",
+                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay,StaticCommandCheck",
+                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ EOT,LeavesPlay",
+                             "DB$ GainControl | Defined$ Self | NewController$ TriggeredPlayer"}) {
+        EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(line)).isEmpty()) << line;
+    }
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent | Defined$ Self")).isEmpty());
     // TARGETS-NONE-2: the card comes from Defined$ when the link has no ValidTgts.
     for (const char *form : {"Self", "Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ GainControl | Defined$ %1").arg(form))),
@@ -305,7 +352,9 @@ TEST_F(GainControlTest, SupportCheck)
     }
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ TriggeredCard")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent"))
+            .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | Bogus$ 1")).isEmpty());
     EXPECT_EQ(checkAbilityLink(
                   ScriptAbility::parse("SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2")),
@@ -468,3 +517,299 @@ TEST_F(GainControlTest, AnExchangeWithATargetThatLeftDoesNothing)
 }
 
 } // namespace
+
+/// GAINCONTROL-DURATION: an activated GainControl that lasts while its source stays.
+class GainControlDurationTest : public GainControlTest
+{
+protected:
+    /// Activates ability 0 of @p source aimed at @p target and resolves it.
+    Response::ResponseCode activateAt(Server_Player *player, Server_Card *source, Server_Card *target)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(source->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = player->cmdActivateAbility(cmd, rc, ges);
+        if (code != Response::RespOk) {
+            return code;
+        }
+        Server_Card *token = player->getZones().value(ZoneNames::STACK)->getCards().last();
+        (void)arrow(player, token, target);
+        return resolve(player, token);
+    }
+
+    /// A client's Command_MoveCard of one card, so the statics recompute that follows every command runs.
+    static void moveByCommand(Server_Player *player, Server_Card *card, const char *to)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(card->getZone()->getName().toStdString());
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(to);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
+    static void setTappedByCommand(Server_Player *player, Server_Card *card, bool tapped)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_SetCardAttr::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(card->getId());
+        cmd->set_attribute(AttrTapped);
+        cmd->set_attr_value(tapped ? "1" : "0");
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+
+    static int tableSize(Server_Player *player)
+    {
+        return player->getZones().value(ZoneNames::TABLE)->getCards().size();
+    }
+};
+
+TEST_F(GainControlDurationTest, TheCardGoesBackWhenTheSourceLeavesTheBattlefield)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aladdin = put(players[0], "Test Aladdin", ZoneNames::TABLE);
+    ASSERT_EQ(activateAt(players[0], aladdin, bear), Response::RespOk);
+    ASSERT_EQ(tableSize(players[0]), 2);
+    EXPECT_EQ(tableSize(players[1]), 0);
+    // Not tied to the turn: two turn ends later it is still taken.
+    game->setActivePlayer(1);
+    game->setActivePlayer(2);
+    EXPECT_EQ(tableSize(players[1]), 0);
+    // A reconnecting client changes nothing server side.
+    ResponseContainer joined(1);
+    game->createGameJoinedEvent(players[0], joined, true);
+    EXPECT_EQ(tableSize(players[1]), 0);
+    moveByCommand(players[0], aladdin, ZoneNames::GRAVE);
+    EXPECT_EQ(tableSize(players[0]), 0);
+    ASSERT_EQ(tableSize(players[1]), 1);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
+    // It does not come back twice, and the finished effect is gone for good.
+    moveByCommand(players[1], bear, ZoneNames::HAND);
+    EXPECT_EQ(tableSize(players[1]), 0);
+}
+
+TEST_F(GainControlDurationTest, UndoDropsTheEffectAndASecondUndoStepKeepsItWorking)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aladdin = put(players[0], "Test Aladdin", ZoneNames::TABLE);
+    ASSERT_EQ(activateAt(players[0], aladdin, bear), Response::RespOk);
+    ResponseContainer joined(1);
+    game->createGameJoinedEvent(players[0], joined, true);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(tableSize(players[1]), 1);
+    // The undone effect must not fire later.
+    moveByCommand(players[0], aladdin, ZoneNames::GRAVE);
+    EXPECT_EQ(tableSize(players[1]), 1);
+    EXPECT_EQ(tableSize(players[0]), 0);
+}
+
+TEST_F(GainControlDurationTest, TheSourceChangingControllerEndsALoseControlEffect)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aladdin = put(players[0], "Test Aladdin", ZoneNames::TABLE);
+    ASSERT_EQ(activateAt(players[0], aladdin, bear), Response::RespOk);
+    // Another player takes Aladdin for good: the effect ends, the bear goes back, Aladdin stays stolen.
+    ASSERT_EQ(castAt(players[2], "Test Steal", aladdin), Response::RespOk);
+    GameEventStorage after; // the statics recompute a client's resolve command ends with
+    game->recomputeStatics(after);
+    EXPECT_EQ(tableSize(players[1]), 1);
+    EXPECT_EQ(tableSize(players[0]), 0);
+    EXPECT_EQ(tableSize(players[2]), 1);
+}
+
+TEST_F(GainControlDurationTest, AnUntapConditionEndsTheEffectWhenTheSourceUntaps)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *oldman = put(players[0], "Test Old Man", ZoneNames::TABLE);
+    oldman->setTapped(true); // the ability's {T} cost, which the player pays
+    ASSERT_EQ(activateAt(players[0], oldman, bear), Response::RespOk);
+    ASSERT_EQ(tableSize(players[0]), 2);
+    EXPECT_EQ(tableSize(players[1]), 0);
+    setTappedByCommand(players[0], oldman, false);
+    EXPECT_EQ(tableSize(players[0]), 1);
+    ASSERT_EQ(tableSize(players[1]), 1);
+}
+
+TEST_F(GainControlDurationTest, AnUntapConditionAlreadyUnmetAtResolutionDoesNothing)
+{
+    // CR 611.2b: "for as long as ... remains tapped" with the source untapped when the effect would begin.
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *oldman = put(players[0], "Test Old Man", ZoneNames::TABLE);
+    ASSERT_FALSE(oldman->getTapped());
+    ASSERT_EQ(activateAt(players[0], oldman, bear), Response::RespOk);
+    EXPECT_EQ(tableSize(players[0]), 1);
+    ASSERT_EQ(tableSize(players[1]), 1);
+    // Nothing lingers: tapping and untapping the source later moves nothing.
+    setTappedByCommand(players[0], oldman, true);
+    setTappedByCommand(players[0], oldman, false);
+    EXPECT_EQ(tableSize(players[0]), 1);
+    EXPECT_EQ(tableSize(players[1]), 1);
+}
+
+TEST_F(GainControlDurationTest, ASourceThatChangedHandsBeforeResolutionDoesNothing)
+{
+    // CR 611.2b: "for as long as you control" when the ability's controller no longer controls the source.
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aladdin = put(players[0], "Test Aladdin", ZoneNames::TABLE);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(aladdin->getId());
+    cmd.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    Server_Card *token = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    (void)arrow(players[0], token, bear);
+    // In response another player takes Aladdin for good.
+    ASSERT_EQ(castAt(players[2], "Test Steal", aladdin), Response::RespOk);
+    ASSERT_EQ(tableSize(players[2]), 1);
+    ASSERT_EQ(resolve(players[0], token), Response::RespOk);
+    EXPECT_EQ(tableSize(players[1]), 1);
+    EXPECT_EQ(tableSize(players[0]), 0);
+    // Nothing lingers: Aladdin leaving later moves nothing.
+    moveByCommand(players[2], aladdin, ZoneNames::GRAVE);
+    EXPECT_EQ(tableSize(players[1]), 1);
+}
+
+TEST_F(GainControlDurationTest, TheReentryGuardBelongsToOneGame)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aladdin = put(players[0], "Test Aladdin", ZoneNames::TABLE);
+    ASSERT_EQ(activateAt(players[0], aladdin, bear), Response::RespOk);
+    // Another game that is mid-check does not stop this game's check.
+    GameConfig config{.creatorInfo = users[0], .gameId = 2, .maxPlayers = 2, .automateCardEffects = true};
+    Server_Game other(config, &room);
+    other.setProperty("gainControlWhileSourceRunning", true);
+    // This game mid-check skips a nested check; the outer check runs again once the guard is cleared.
+    game->setProperty("gainControlWhileSourceRunning", true);
+    moveByCommand(players[0], aladdin, ZoneNames::GRAVE);
+    ASSERT_EQ(tableSize(players[0]), 1);
+    EXPECT_EQ(tableSize(players[1]), 0);
+    game->setProperty("gainControlWhileSourceRunning", QVariant());
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    EXPECT_EQ(tableSize(players[0]), 0);
+    ASSERT_EQ(tableSize(players[1]), 1);
+    EXPECT_FALSE(game->property("gainControlWhileSourceRunning").toBool());
+}
+
+TEST_F(GainControlDurationTest, ALaterPermanentStealWinsAndItsUndoBringsTheEffectBack)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aladdin = put(players[0], "Test Aladdin", ZoneNames::TABLE);
+    ASSERT_EQ(activateAt(players[0], aladdin, bear), Response::RespOk);
+    ASSERT_EQ(castAt(players[2], "Test Steal", bear), Response::RespOk);
+    ASSERT_EQ(tableSize(players[2]), 1);
+    // Aladdin leaving no longer matters: the permanent steal came later.
+    ASSERT_EQ(undoResolve(players[2]), Response::RespOk);
+    ASSERT_EQ(tableSize(players[0]), 2);
+    moveByCommand(players[0], aladdin, ZoneNames::GRAVE);
+    EXPECT_EQ(tableSize(players[1]), 1);
+    EXPECT_EQ(tableSize(players[0]), 0);
+}
+
+TEST_F(GainControlDurationTest, ATemporaryStealOfATakenPermanentStaysManual)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *aladdin = put(players[0], "Test Aladdin", ZoneNames::TABLE);
+    ASSERT_EQ(activateAt(players[0], aladdin, bear), Response::RespOk);
+    EXPECT_EQ(castAt(players[2], "Test Borrow", bear), Response::RespContextError);
+    EXPECT_EQ(tableSize(players[0]), 2);
+}
+
+TEST_F(GainControlDurationTest, AControlSpellWithNoSourcePermanentStaysManual)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(castAt(players[0], "Test Aura Steal", bear), Response::RespContextError);
+    EXPECT_EQ(tableSize(players[1]), 1);
+}
+
+TEST_F(GainControlDurationTest, TheNewControllerIsThePlayerAnEarlierLinkTargeted)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Wrong Turn", ZoneNames::STACK);
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(players[0]->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(players[1]->getPlayerId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    }
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(tableSize(players[0]), 0);
+    ASSERT_EQ(tableSize(players[1]), 1);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(tableSize(players[0]), 1);
+    EXPECT_EQ(tableSize(players[1]), 0);
+}
+
+TEST_F(GainControlDurationTest, RealAladdinTakesAnArtifactUntilItLeavesAndUndoGivesItBack)
+{
+    if (realScript("a/aladdin.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *rock = put(players[1], "Test Rock", ZoneNames::TABLE);
+    Server_Card *aladdin = put(players[0], "Aladdin", ZoneNames::TABLE);
+    ASSERT_NE(aladdin, nullptr);
+    ASSERT_EQ(activateAt(players[0], aladdin, rock), Response::RespOk);
+    ASSERT_EQ(tableSize(players[0]), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(tableSize(players[1]), 1);
+    ASSERT_EQ(activateAt(players[0], aladdin, rock), Response::RespOk);
+    ASSERT_EQ(tableSize(players[0]), 2);
+    moveByCommand(players[0], aladdin, ZoneNames::GRAVE);
+    EXPECT_EQ(tableSize(players[0]), 0);
+    ASSERT_EQ(tableSize(players[1]), 1);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().first(), rock);
+}
+
+TEST_F(GainControlDurationTest, RealWrongTurnGivesTheCreatureToTheTargetedOpponent)
+{
+    if (realScript("w/wrong_turn.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Wrong Turn", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    Command_CreateArrow cmd;
+    cmd.set_start_player_id(players[0]->getPlayerId());
+    cmd.set_start_zone(ZoneNames::STACK);
+    cmd.set_start_card_id(spell->getId());
+    cmd.set_target_player_id(players[2]->getPlayerId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(tableSize(players[0]), 0);
+    ASSERT_EQ(tableSize(players[2]), 1);
+    EXPECT_EQ(players[2]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
+}
