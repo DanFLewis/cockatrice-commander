@@ -648,6 +648,34 @@ TEST_F(ManaTest, ALandTypeStaticGivesTheLandTheIntrinsicAbility)
     EXPECT_TRUE(forest->getTapped());
 }
 
+// CONT-GRANTS-4: an Animate that makes a land "a Swamp" (Types$ Swamp | RemoveLandTypes$ True) changes its intrinsic
+// mana ability with its land type (CR 305.7); once the Animate is gone the old one is back.
+TEST_F(ManaTest, AnAnimateLandTypeChangeReplacesTheIntrinsicAbility)
+{
+    startGame();
+    Server_Card *forest = put(players[0], "Forest");
+    EndOfTurnBuff buff;
+    buff.targetPlayerId = players[0]->getPlayerId();
+    buff.targetCardId = forest->getId();
+    buff.removeLandTypes = true;
+    buff.addTypes = {QStringLiteral("Swamp")};
+    game->addEotBuffs({buff});
+    GameEventStorage bad;
+    EXPECT_EQ(tap(players[0], forest, bad, 1).code, Response::RespContextError); // only one intrinsic ability now
+    GameEventStorage g1;
+    EXPECT_EQ(tap(players[0], forest, g1, 0).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 1);
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    GameEventStorage u1;
+    ASSERT_EQ(undoMana(players[0], u1), Response::RespOk);
+
+    game->removeEotBuffs({buff});
+    GameEventStorage g2;
+    EXPECT_EQ(tap(players[0], forest, g2, 0).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_EQ(pool(players[0], "b"), 0);
+}
+
 TEST_F(ManaTest, AReflectingPermanentOffersWhatTheMatchingLandsCouldProduce)
 {
     startGame();
