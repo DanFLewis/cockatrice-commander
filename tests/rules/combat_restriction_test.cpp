@@ -4,6 +4,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/combat_restriction.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/script_support.h>
 
 using namespace rules;
 
@@ -350,4 +351,17 @@ TEST(CombatRestriction, CantBlockByPowerLessThanVariableIsSupportedWhenItReadsOw
     EXPECT_TRUE(r.unreadableX({{"X", "Count$CardPower"}}).isEmpty());
     EXPECT_FALSE(r.unreadableX({{"X", "Count$Valid Island.YouCtrl"}}).isEmpty());
     EXPECT_FALSE(r.unreadableX({}).isEmpty());
+}
+
+// COMBAT-STATICS: a Pump grants evasion keywords (Fear, Intimidate, ...); unknown keywords stay unsupported.
+TEST(CombatStatics, PumpGrantsEvasionKeywords)
+{
+    QStringList bad;
+    EXPECT_EQ(pumpKeywords(QStringLiteral("Fear"), &bad), QStringList{QStringLiteral("Fear")});
+    EXPECT_TRUE(bad.isEmpty());
+    EXPECT_EQ(pumpKeywords(QStringLiteral("Intimidate & Skulk"), &bad),
+              (QStringList{QStringLiteral("Intimidate"), QStringLiteral("Skulk")}));
+    EXPECT_TRUE(bad.isEmpty());
+    pumpKeywords(QStringLiteral("Annihilator"), &bad);
+    EXPECT_FALSE(bad.isEmpty());
 }
