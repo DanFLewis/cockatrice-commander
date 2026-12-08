@@ -131,6 +131,16 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
                     refuse(QStringLiteral("zone-zone:") + part.trimmed());
                 }
             }
+        } else if (key == QLatin1String("OriginAlternative") && !spec.all) {
+            static const QSet<QString> searchable = {QStringLiteral("Graveyard"), QStringLiteral("Hand"),
+                                                     QStringLiteral("Sideboard")};
+            for (const QString &part : value.split(QLatin1Char(','))) {
+                if (searchable.contains(part.trimmed())) {
+                    spec.originAlternatives.append(part.trimmed());
+                } else {
+                    refuse(QStringLiteral("zone-param:OriginAlternative"));
+                }
+            }
         } else if (key == QLatin1String("Destination")) {
             if (zoneFromName(value, spec.destination) && spec.destination != Zone::Any) {
                 spec.hasDestination = true;

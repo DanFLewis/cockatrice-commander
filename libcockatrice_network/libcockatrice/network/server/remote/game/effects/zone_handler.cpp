@@ -769,6 +769,14 @@ public:
         }
         const QString origin = zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
+        // ORIGIN-ALT: only the caster's own library search reads the extra zones.
+        if (!spec.originAlternatives.isEmpty() &&
+            (ctx.targeted || !spec.defined.isEmpty() || origin != QLatin1String(ZoneNames::DECK) ||
+             (destination != QLatin1String(ZoneNames::HAND) && destination != QLatin1String(ZoneNames::TABLE)) ||
+             link.has(QStringLiteral("DefinedPlayer")) ||
+             link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("False"))) {
+            return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
         // ZONE-COUNTERS: counters on the moved card are read only for the caster's own card named by Defined$ Self
         // leaving the hand; any other shape stays manual rather than moving the card without them.
         const bool handSelf = !ctx.targeted && spec.defined == QLatin1String("Self") && origin == QLatin1String(ZoneNames::HAND);
