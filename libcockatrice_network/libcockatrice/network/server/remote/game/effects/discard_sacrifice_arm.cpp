@@ -186,8 +186,53 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             }
         }
         QList<Server_Card *> chosen = candidates;
-        if (wholeHand) {
-            chosen = candidates;
+        // UnlessType$: one card of that type may be discarded instead of the full amount. Asked first, as "pick up to
+        // one"; picking none leaves the ordinary discard. With one card or an amount of one there is nothing to save.
+        bool unlessTaken = false;
+        const QString unlessType = discard ? link.param(QStringLiteral("UnlessType")).trimmed() : QString();
+        if (!unlessType.isEmpty() && amount > 1 && candidates.size() > 1) {
+            const rules::ValidSelector unlessSelector = rules::ValidSelector::parse(unlessType);
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickCards;
+            spec.responderId = p->getPlayerId();
+            spec.min = 0;
+            spec.max = 1;
+            spec.text = QStringLiteral("Discard one %1 card instead of %2 cards? Pick none to discard %2")
+                            .arg(unlessType)
+                            .arg(amount);
+            bool revealsDrawn = false;
+            for (Server_Card *c : candidates) {
+                const rules::Match m = unlessSelector.matches(
+                    factsOf(library, c, p == caster, sourcePermanent && c == sourcePermanent));
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
+                        .arg(p->getPlayerName(), unlessType);
+                }
+                if (m == rules::Match::Yes) {
+                    spec.options.append(handOption(p, c));
+                }
+                revealsDrawn = revealsDrawn || plannedDrawn.value(p).contains(c);
+            }
+            if (!spec.options.isEmpty()) {
+                if (revealsDrawn && prompts.truncateAtReveal && prompts.wouldAsk()) {
+                    prompts.truncated = true;
+                    break;
+                }
+                QStringList keys;
+                if (!ask(spec, keys)) {
+                    prompts.revealsDraw = revealsDrawn && prompts.needed.valid;
+                    return prompts.refusal;
+                }
+                for (Server_Card *c : candidates) {
+                    if (keys.contains(QStringLiteral("c%1").arg(c->getId()))) {
+                        chosen = {c};
+                        unlessTaken = true;
+                    }
+                }
+            }
+        }
+        if (wholeHand || unlessTaken) {
+            // nothing more to pick
         } else if (amount == 0) {
             chosen.clear();
         } else if (candidates.size() > amount && randomPick) {

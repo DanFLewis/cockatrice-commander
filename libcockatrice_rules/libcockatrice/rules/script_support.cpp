@@ -50,7 +50,7 @@ namespace
 const QHash<QString, QSet<QString>> &supportedApis()
 {
     static const QHash<QString, QSet<QString>> apis = {
-        {"Draw", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
+        {"Draw", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberDrawn"}},
         {"GainLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         {"LoseLife", {"LifeAmount", "Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // NoRegen ("can't be regenerated") is honoured by the resolver: such a creature is destroyed through a shield.
@@ -466,7 +466,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
         }
         if (ability.kind == QLatin1String("AB") &&
             (key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
-             key == QLatin1String("PresentZone"))) {
+             key == QLatin1String("PresentZone") ||
+             (svars && (key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare"))))) {
             // KW-CLASS: an activation condition the server measures and enforces when the ability is activated.
             const StaticCondition gate = StaticCondition::parseParams(ability);
             if (gate.conditional && gate.isSupported() && (!svars || gate.unmeasurable(*svars).isEmpty())) {
@@ -926,6 +927,43 @@ struct ChainFlow
     QString earlierNotToken;       ///< as `earlier`, passing over Token links (board counts see the planned tokens)
 };
 
+/// DRAW-REMEMBER: the drawn cards are still in the library while the rest of the chain is planned, and the later
+/// library predictions don't see this draw. So only links that read how many (or the mana values) may follow.
+static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility &draw)
+{
+    const QString how = draw.param(QStringLiteral("RememberDrawn")).trimmed();
+    if (how != QLatin1String("True") && how != QLatin1String("AllReplaced")) {
+        return false;
+    }
+    static const QSet<QString> followers = {"Cleanup",  "PutCounter", "PutCounterAll", "RemoveCounter", "GainLife",
+                                            "LoseLife", "DealDamage", "Pump",          "Draw"};
+    static const QSet<QString> reads = {"Remembered$Amount", "Remembered$CardManaCost"};
+    QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
+    for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
+        const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
+        if (!link.isValid() || !followers.contains(link.api) || link.has(QStringLiteral("RememberDrawn"))) {
+            return false;
+        }
+        for (const auto &[key, value] : link.params) {
+            const QString text = value.trimmed();
+            if (key == QLatin1String("ClearRemembered") || key == QLatin1String("SubAbility") ||
+                key.endsWith(QLatin1String("Description"))) {
+                continue;
+            }
+            if (key == QLatin1String("ConditionDefined") && text == QLatin1String("Remembered") &&
+                link.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card")) {
+                continue;
+            }
+            const QString body = face.svars.value(text, text).trimmed();
+            if (body.contains(QLatin1String("Remember")) && !reads.contains(body)) {
+                return false;
+            }
+        }
+        next = link.param(QStringLiteral("SubAbility")).trimmed();
+    }
+    return true;
+}
+
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
 /// links with targets; arrows can only supply one.
 void checkChain(const CardFace &face,
@@ -946,6 +984,10 @@ void checkChain(const CardFace &face,
         return;
     }
     reasons.append(checkAbilityLink(ability, playerChosen, &face.svars, triggerScope, targeted > 0));
+    if (ability.api == QLatin1String("Draw") && ability.has(QStringLiteral("RememberDrawn")) &&
+        (!flow.earlier.isEmpty() || !drawRememberChainSupported(face, ability))) {
+        reasons.append(QStringLiteral("param:Draw.RememberDrawn"));
+    }
     {
         // CONDITION-GATE: the gate is measured when the link is planned, before the earlier links have run.
         const ScriptAbility ungifted = giftGateOf(ability) != GiftGate::None ? withoutGiftGate(ability) : ability;

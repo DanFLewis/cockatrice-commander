@@ -67,6 +67,7 @@ EffectRegistry::EffectRegistry()
     registerRepeatChecks(*this);
     registerBranchChecks(*this);
     registerShuffleChecks(*this);
+    registerDiscardUnlessChecks(*this);
     registerPeekAndRevealChecks(*this);
     registerRearrangeTopChecks(*this);
     registerLifeEndChecks(*this);

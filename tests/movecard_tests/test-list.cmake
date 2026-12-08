@@ -81,10 +81,12 @@ set(MOVECARD_STANDARD_TESTS
   dice_coins_test
   dig_until_test
   discard_trigger_test
+  discard_unless_type_test
   discover_test
   divided_damage_test
   double_token_test
   draw_numcards_test
+  draw_params_test
   durations_pump_test
   earthbend_permanent_creature_test
   effect_handler_test

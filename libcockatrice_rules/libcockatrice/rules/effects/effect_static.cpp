@@ -208,8 +208,10 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QM
 EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<QString, QString> &svars)
 {
     EffectStaticSpec spec;
-    static const QSet<QString> allowed = {"StaticAbilities", "Triggers", "ReplacementEffects", "IsCurse", "Duration", "Name", "Defined", "Image",
-                                         "RememberObjects", "ExileOnMoved", "ForgetOnMoved", "ValidTgts", "TargetMin", "TargetMax"};
+    static const QSet<QString> allowed = {
+        "StaticAbilities", "Triggers",  "ReplacementEffects", "IsCurse",      "Duration",      "Name",
+        "Defined",         "Image",     "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
+        "TargetMin",       "TargetMax", "EffectOwner"};
     spec.reasons = checkLinkParams(link, allowed, false);
     if (link.has(QStringLiteral("Defined")) && link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
         spec.reasons.append(QStringLiteral("param:Effect.Defined"));
@@ -219,6 +221,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     spec.rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
     spec.exileOnMoved = link.param(QStringLiteral("ExileOnMoved")).trimmed();
     spec.forgetOnMoved = link.param(QStringLiteral("ForgetOnMoved")).trimmed();
+    // `ThisTargetedCard` is this link's own target, which is what `Targeted` means on a link with ValidTgts.
+    if (spec.rememberObjects == QLatin1String("ThisTargetedCard")) {
+        spec.rememberObjects = QStringLiteral("Targeted");
+    }
     static const QSet<QString> rememberForms = {"Targeted", "Self", "Remembered", "RememberedCard"};
     static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard"};
     if (link.has(QStringLiteral("RememberObjects")) && !rememberForms.contains(spec.rememberObjects)) {
@@ -230,8 +236,23 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         } else if (TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
             spec.reasons.append(QStringLiteral("valid:Player"));
         }
-    } else if (link.has(QStringLiteral("ValidTgts"))) {
+    } else if (link.has(QStringLiteral("ValidTgts")) && !link.has(QStringLiteral("EffectOwner"))) {
         spec.reasons.append(QStringLiteral("param:Effect.ValidTgts")); // a target nothing reads
+    }
+    // `EffectOwner$ Targeted`: the one targeted player is the effect's "you". Only durations that mean the same for
+    // either player are run: "until your next turn" would have to pick between the activator and the owner.
+    if (link.has(QStringLiteral("EffectOwner"))) {
+        const QString length = link.param(QStringLiteral("Duration")).trimmed();
+        const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
+        spec.ownedByTarget = link.param(QStringLiteral("EffectOwner")).trimmed() == QLatin1String("Targeted") &&
+                             link.has(QStringLiteral("ValidTgts")) && target.players != TargetSpec::None &&
+                             !target.hasCards && target.unsupported.isEmpty() &&
+                             !link.has(QStringLiteral("TargetMin")) && !link.has(QStringLiteral("TargetMax")) &&
+                             !link.has(QStringLiteral("RememberObjects")) &&
+                             (length == QLatin1String("Permanent") || endOfTurnDuration(length));
+        if (!spec.ownedByTarget) {
+            spec.reasons.append(QStringLiteral("param:Effect.EffectOwner"));
+        }
     }
     for (const auto &[key, zone] : {std::pair<QString, QString>{QStringLiteral("ExileOnMoved"), spec.exileOnMoved},
                                     std::pair<QString, QString>{QStringLiteral("ForgetOnMoved"), spec.forgetOnMoved}}) {
