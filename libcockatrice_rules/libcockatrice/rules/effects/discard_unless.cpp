@@ -18,7 +18,8 @@ QStringList checkDiscardUnless(const ScriptAbility &ability, bool playerChosen, 
     if (ability.param(QStringLiteral("Mode")).trimmed() != QLatin1String("TgtChoose")) {
         reasons.append(QStringLiteral("param:Discard.UnlessType"));
     }
-    for (const QString &part : ValidSelector::parse(ability.param(QStringLiteral("UnlessType")).trimmed()).unsupported) {
+    for (const QString &part :
+         ValidSelector::parse(ability.param(QStringLiteral("UnlessType")).trimmed()).unsupported) {
         reasons.append(QStringLiteral("valid:") + part);
     }
     return reasons;
