@@ -2,6 +2,8 @@
 // The parsing is rules::ControlSpec (CTRL-S1a). Only a targeted permanent that the caster gains, for good or until
 // end of turn, is resolved (`Untap$` and, for until-end-of-turn, `AddKWs$` included). Player targets, `Defined$`
 // cards, other new controllers, other durations, ExchangeControl, ControlPlayer and control statics stay manual.
+// GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the source leaves, changes
+// controller or untaps) and a new controller named by an earlier link (`NewController$ ParentTarget`).
 
 #include "../control_spec.h"
 #include "../count_expr.h"
@@ -33,10 +35,19 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
             reasons.append(DefinedSpec::parse(spec.defined).reasons(QStringLiteral("GainControl"), false));
         }
     }
-    if (spec.newController != QLatin1String("You")) {
+    // GAINCONTROL-DURATION: a new controller named by an earlier link's player target or a ChoosePlayer is read at
+    // resolve; every other player form (Triggered*, TargetedController, ...) stays manual.
+    static const QStringList kControllers = {QStringLiteral("You"), QStringLiteral("ParentTarget"),
+                                             QStringLiteral("TargetedPlayer"), QStringLiteral("ChosenPlayer"),
+                                             QStringLiteral("Player.Chosen")};
+    if (!kControllers.contains(spec.newController)) {
         reasons.append(QStringLiteral("newController:") + spec.newController);
     }
-    if (spec.duration != ControlSpec::Duration::Indefinite && spec.duration != ControlSpec::Duration::UntilEndOfTurn) {
+    // GAINCONTROL-DURATION: `LoseControl$ LeavesPlay / LoseControl / Untap` ends with the source (the permanent that
+    // made the effect). Other durations (until the end of your next turn, end of combat, a static's check) stay manual.
+    if (spec.staticCommandCheck) {
+        reasons.append(QStringLiteral("loseControl:StaticCommandCheck"));
+    } else if (spec.duration == ControlSpec::Duration::NextTurn) {
         reasons.append(QStringLiteral("duration:GainControl"));
     }
     if (spec.endOfTurn && spec.loseControl.size() > 1) {
