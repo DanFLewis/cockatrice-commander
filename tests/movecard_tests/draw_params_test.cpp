@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -18,46 +19,45 @@
 
 #include <QFile>
 #include <QList>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -120,10 +120,16 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"remember", "Name:Test Remember Draw\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2 | RememberDrawn$ True | SubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ Y | SubAbility$ DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:Y:Remembered$Amount\n"},
-    {"loot", "Name:Test Remember Loot\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2 | RememberDrawn$ True | SubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ You | Mode$ TgtChoose | NumCards$ 1\n"},
-    {"zone", "Name:Test Remember Zone\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | RememberDrawn$ True | SubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1 | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0\nSVar:X:Remembered$Valid Card.YouOwn+inZoneHand\n"},
-    {"tome", "Name:Test Gated Tome\nManaCost:1\nTypes:Artifact\nA:AB$ Draw | Cost$ T | CheckSVar$ X | SVarCompare$ GE2 | SpellDescription$ Draw a card.\nSVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"remember", "Name:Test Remember Draw\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2 | RememberDrawn$ True | "
+                 "SubAbility$ DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ Y | SubAbility$ "
+                 "DBClean\nSVar:DBClean:DB$ Cleanup | ClearRemembered$ True\nSVar:Y:Remembered$Amount\n"},
+    {"loot", "Name:Test Remember Loot\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 2 | RememberDrawn$ True | "
+             "SubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ You | Mode$ TgtChoose | NumCards$ 1\n"},
+    {"zone", "Name:Test Remember Zone\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | RememberDrawn$ True | SubAbility$ "
+             "DBLose\nSVar:DBLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1 | ConditionCheckSVar$ X | "
+             "ConditionSVarCompare$ EQ0\nSVar:X:Remembered$Valid Card.YouOwn+inZoneHand\n"},
+    {"tome", "Name:Test Gated Tome\nManaCost:1\nTypes:Artifact\nA:AB$ Draw | Cost$ T | CheckSVar$ X | SVarCompare$ GE2 "
+             "| SpellDescription$ Draw a card.\nSVar:X:Count$Valid Creature.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:3/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -253,8 +259,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -277,7 +283,6 @@ protected:
         cmd->set_card_id(card->getId());
         return send(player, command);
     }
-
 };
 
 int handSize(Server_Player *p)
@@ -288,7 +293,8 @@ int handSize(Server_Player *p)
 QStringList reasonsFor(const rules::CardScriptLibrary &library, const char *name)
 {
     QStringList all;
-    for (const rules::AbilitySupport &ab : rules::checkSupport(library.find(QString::fromLatin1(name)).script->faces.first()).abilities) {
+    for (const rules::AbilitySupport &ab :
+         rules::checkSupport(library.find(QString::fromLatin1(name)).script->faces.first()).abilities) {
         all += ab.reasons;
     }
     return all;

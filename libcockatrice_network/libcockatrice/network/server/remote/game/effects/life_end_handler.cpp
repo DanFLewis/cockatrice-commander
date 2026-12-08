@@ -1,4 +1,5 @@
-// LosesGame, WinsGame, SetLife and Poison: the resolve side. The support side is libcockatrice/rules/effects/life_end.cpp.
+// LosesGame, WinsGame, SetLife and Poison: the resolve side. The support side is
+// libcockatrice/rules/effects/life_end.cpp.
 //
 // LosesGame and WinsGame never end the game and never concede anyone by themselves. They post a GAME_END_EFFECT notice
 // and offer a concede: each player who loses (LosesGame: the named players; WinsGame: everyone else still in the game)
@@ -6,27 +7,26 @@
 // it is. Nothing here can be undone, since a concede is the player's own act (they can unconcede).
 // SetLife and Poison change the player's life or poison counter and undo exactly that change.
 //
-// A Draw with RememberDrawn$ is taken here too (other draws stay with the resolver): it remembers the library's top cards
-// for the later links and draws them like any draw, undone by the resolver's own draw step.
+// A Draw with RememberDrawn$ is taken here too (other draws stay with the resolver): it remembers the library's top
+// cards for the later links and draws them like any draw, undone by the resolver's own draw step.
 
+#include "../../server_response_containers.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_counter.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_prompt.h"
-#include "../../server_response_containers.h"
-#include "../server_mutators.h"
 
+#include <QMutexLocker>
+#include <QTimer>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
-
-#include <QMutexLocker>
-#include <QTimer>
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -283,8 +283,8 @@ private:
                             EffectPlan &out,
                             const QList<Server_Player *> &drawers)
     {
-        if (const Server_Card *replacer = effectsupport::blockingReplacer(*ctx.library, ctx.players,
-                                                                          rules::ReplacementSpec::DrawEvent)) {
+        if (const Server_Card *replacer =
+                effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::DrawEvent)) {
             return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
         }
         int amount = 0;

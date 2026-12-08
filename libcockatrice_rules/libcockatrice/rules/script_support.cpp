@@ -923,8 +923,8 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
     if (how != QLatin1String("True") && how != QLatin1String("AllReplaced")) {
         return false;
     }
-    static const QSet<QString> followers = {"Cleanup",    "PutCounter",    "PutCounterAll", "RemoveCounter", "GainLife",
-                                            "LoseLife",   "DealDamage",    "Pump",          "Draw"};
+    static const QSet<QString> followers = {"Cleanup",  "PutCounter", "PutCounterAll", "RemoveCounter", "GainLife",
+                                            "LoseLife", "DealDamage", "Pump",          "Draw"};
     static const QSet<QString> reads = {"Remembered$Amount", "Remembered$CardManaCost"};
     QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
