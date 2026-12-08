@@ -1861,7 +1861,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // is known to hold (the suspend cast is offered only when the last time counter was removed).
             if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
                 !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) &&
-                !(link.api == QLatin1String("Play") && link.has(QStringLiteral("ConditionCheckSVar")))) {
+                !(link.api == QLatin1String("Play") && link.has(QStringLiteral("ConditionCheckSVar"))) &&
+                // An Optional$ Dig's "may" is its pick, which can take none; declining must not drop the rest.
+                !(link.api == QLatin1String("Dig") &&
+                  link.param(QStringLiteral("ChangeNum")) != QLatin1String("All"))) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::Confirm;
                 const bool forTargetCtrl =

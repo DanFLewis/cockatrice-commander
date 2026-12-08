@@ -55,7 +55,8 @@ struct CountExpr::Node
         TriggerRememberedCmc,
         TriggerLifeAmount,
         TriggerDamageAmount,
-        TriggerStormCount, ///< TriggerCount$CurrentStormCount
+        TriggerStormCount,    ///< TriggerCount$CurrentStormCount
+        TriggerAttackerCount, ///< TriggerObjectsAttackers$Amount
         Compare,
         ListProp,
         SourceCounters,
@@ -931,6 +932,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TriggerStormCount:
             value = board.triggerStormCount;
             break;
+        case Node::TriggerAttackerCount:
+            value = board.triggerAttackerCount;
+            break;
         case Node::Compare: {
             const std::optional<int> tested = evaluateNode(*node.ref, board);
             if (!tested) {
@@ -1165,6 +1169,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("TriggerCount$CurrentStormCount")) {
         node->kind = Node::TriggerStormCount;
+        return node;
+    }
+    if (head == QLatin1String("TriggerObjectsAttackers$Amount")) {
+        node->kind = Node::TriggerAttackerCount;
         return node;
     }
     if (head.startsWith(QLatin1String("TriggeredCard$"))) {
@@ -1871,16 +1879,16 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         negate = trimmed.startsWith(QLatin1Char('-'));
         trimmed = trimmed.mid(1).trimmed();
     }
-    const bool inlineExpr = trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
-                            trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
-                            trimmed.startsWith(QLatin1String("TriggerRemembered$")) ||
-                            trimmed.startsWith(QLatin1String("TriggerCount$")) ||
-                            trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
-                            trimmed.startsWith(QLatin1String("TriggeredSpellAbility$")) ||
-                            trimmed.startsWith(QLatin1String("Number$")) || trimmed.startsWith(QLatin1String("SVar$")) ||
-                            trimmed.startsWith(QLatin1String("Remembered$")) || trimmed.startsWith(QLatin1String("PlayerCount")) ||
-                            trimmed.startsWith(QLatin1String("Sacrificed$")) || trimmed.startsWith(QLatin1String("Discarded$")) ||
-                            trimmed.startsWith(QLatin1String("TargetedPlayer$"));
+    const bool inlineExpr =
+        trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
+        trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
+        trimmed.startsWith(QLatin1String("TriggerRemembered$")) || trimmed.startsWith(QLatin1String("TriggerCount$")) ||
+        trimmed.startsWith(QLatin1String("TriggerObjectsAttackers$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredSpellAbility$")) || trimmed.startsWith(QLatin1String("Number$")) ||
+        trimmed.startsWith(QLatin1String("SVar$")) || trimmed.startsWith(QLatin1String("Remembered$")) ||
+        trimmed.startsWith(QLatin1String("PlayerCount")) || trimmed.startsWith(QLatin1String("Sacrificed$")) ||
+        trimmed.startsWith(QLatin1String("Discarded$")) || trimmed.startsWith(QLatin1String("TargetedPlayer$"));
     CountExpr expr = parse(inlineExpr ? trimmed : QStringLiteral("SVar$") + trimmed, svars);
     if (negate && expr.root) {
         auto wrap = std::make_shared<Node>();
@@ -1947,6 +1955,10 @@ bool nodeUsesTriggerStormCount(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerStormCount; });
 }
+bool nodeUsesTriggerAttackerCount(const Node &root)
+{
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerAttackerCount; });
+}
 bool nodeUsesTriggeredCard(const Node &root)
 {
     return anyNode(root, [](const Node &node) {
@@ -1991,6 +2003,11 @@ bool CountExpr::usesTriggerDamageAmount() const
 bool CountExpr::usesTriggerStormCount() const
 {
     return root && nodeUsesTriggerStormCount(*root);
+}
+
+bool CountExpr::usesTriggerAttackerCount() const
+{
+    return root && nodeUsesTriggerAttackerCount(*root);
 }
 
 bool CountExpr::usesTriggeredCard() const

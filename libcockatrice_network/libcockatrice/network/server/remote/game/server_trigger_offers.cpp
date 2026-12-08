@@ -70,7 +70,7 @@ struct Candidate
     int trigger;
     int rank; ///< seat distance from the active player
     int ward = -1; ///< a Ward trigger (TARGET-KW): the ordinal of the Ward keyword; trigger is unused
-    int amount = -1; ///< DamageDealtOnce: the damage of every matching event of the batch added up; -1 keeps the event's own
+    int amount = -1; ///< DamageDealtOnce total or AttackersDeclared matched attackers; -1 keeps the event's own
 };
 
 QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, rules::TriggerSpec::Event kind)
@@ -639,6 +639,7 @@ void offerTriggers(Server_Game *game,
                         rules::CardFacts seen = other.facts;
                         seen.youControl = other.controllerId == watcher.controller->getPlayerId();
                         seen.isSource = watcher.card && watcher.card.data() == other.card.data();
+                        seen.attacking = true;
                         context.declared.append(seen);
                     }
                 }
@@ -671,7 +672,7 @@ void offerTriggers(Server_Game *game,
                                                     watcher.card.data()) == rules::Match::No) {
                         continue;
                     }
-                    int dealtAmount = -1;
+                    int dealtAmount = -1; // the offer's own event amount, when it is not the event's
                     QString dealtKey;
                     if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.once) {
                         const QString key = QStringLiteral("%1/%2/%3/%4/%5")
@@ -699,6 +700,16 @@ void offerTriggers(Server_Game *game,
                         }
                         dealtKey = key; // recorded only once the candidate is appended below
                         dealtAmount = event.eventAmount;
+                    }
+                    // TriggerObjectsAttackers$Amount: the declaration's attackers this trigger's ValidAttackers$
+                    // matches.
+                    if (event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
+                        event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
+                        dealtAmount = static_cast<int>(std::count_if(context.declared.cbegin(), context.declared.cend(),
+                                                                     [&spec](const rules::CardFacts &attacker) {
+                                                                         return spec.validCard.matches(attacker) ==
+                                                                                rules::Match::Yes;
+                                                                     }));
                     }
                     if (rule->once != rules::TriggerEventRule::Once::Never) {
                         const QString key =
