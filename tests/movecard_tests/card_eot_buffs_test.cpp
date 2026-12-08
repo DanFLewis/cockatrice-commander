@@ -119,7 +119,7 @@ const char *kScripts[][2] = {
     {"shrivel", "Name:Test Shrivel\nManaCost:B\nTypes:Instant\n"
                 "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ -2 | NumDef$ -2 | IsCurse$ True\n"},
     {"crown", "Name:Test Crown\nManaCost:X G\nTypes:Instant\n"
-              "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ X | NumDef$ X\nSVar:X:Count$Chroma.Red\n"},
+              "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ X | NumDef$ X\nSVar:X:Count$ChromaInGrave.Black\n"},
     {"vigil", "Name:Test Vigil\nManaCost:G\nTypes:Instant\n"
               "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilHostLeavesPlay\n"},
     {"ward", "Name:Test Warding\nManaCost:W\nTypes:Instant\n"
@@ -552,7 +552,7 @@ TEST_F(EotBuffsTest, SimpleCasesAreSupportedAndVariableOnesAreNot)
     EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n").isEmpty());
     EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ -1 | NumDef$ -1 | KW$ Flying & Lifelink\n").isEmpty());
     EXPECT_TRUE(reasons("A:SP$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ 2 | KW$ Trample\n").isEmpty());
-    EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ X\nSVar:X:Count$Chroma.Red\n")
+    EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ X\nSVar:X:Count$ChromaInGrave.Black\n")
                     .contains("expr:Pump.NumAtt"));
     EXPECT_TRUE(reasons("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilHostLeavesPlay\n")
                     .contains("param:Pump.Duration"));

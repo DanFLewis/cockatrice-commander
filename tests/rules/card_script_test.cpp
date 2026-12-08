@@ -1434,7 +1434,7 @@ TEST(CountExpr, AmountsNameAnSvarOrAreInline)
 TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
 {
     const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"P", "Targeted$CardPower"},
-                                          {"Q", "Count$Chroma.Red"}};
+                                          {"Q", "Count$ChromaInGrave.Black"}};
     const auto check = [&](const char *text) { return checkAbilityLink(ScriptAbility::parse(text), false, &svars); };
     EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X").isEmpty());
     EXPECT_TRUE(check("SP$ GainLife | LifeAmount$ X").isEmpty());
@@ -1554,7 +1554,7 @@ TEST(CountExpr, ReportsWhatItCannotCount)
 {
     EXPECT_TRUE(reasonsFor("Count$CardCounters.TEST").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$CardCounters.").contains("count:CardCounters"));
-    EXPECT_TRUE(reasonsFor("Count$Chroma.Red").contains("count:Chroma"));
+    EXPECT_TRUE(reasonsFor("Count$ChromaInGrave.Black").contains("count:ChromaInGrave"));
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").contains("count:ValidExile"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.Paired").contains("valid:Paired"));
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardManaCost").isEmpty());
@@ -1568,7 +1568,7 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("SVar$Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("Count$Valid Land.YouCtrl/Plus.Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "SVar$B"}, {"B", "SVar$A"}}).contains("count:svar-depth"));
-    EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "Count$Chroma.Red"}}).contains("count:Chroma"));
+    EXPECT_TRUE(reasonsFor("SVar$A", {{"A", "Count$ChromaInGrave.Black"}}).contains("count:ChromaInGrave"));
     EXPECT_FALSE(CountExpr::parse("", {}).isSupported());
 }
 
@@ -1627,7 +1627,7 @@ TEST(PtStaticParse, CharacteristicDefiningStaticsAreCda)
 
 TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Chroma.Red"}, {"Y", "Count$Valid Land.YouCtrl"}};
+    const QMap<QString, QString> svars = {{"X", "Count$ChromaInGrave.Black"}, {"Y", "Count$Valid Land.YouCtrl"}};
     for (const char *line :
          {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Missing",
@@ -1648,7 +1648,7 @@ TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself
 
 TEST(PtStaticParse, AdditiveAmountsMayBeCounts)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl/Twice"}, {"Y", "Count$Chroma.Red"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl/Twice"}, {"Y", "Count$ChromaInGrave.Black"}};
     const PtStatic grow = PtStatic::parse(
         ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"), svars);
     ASSERT_EQ(grow.kind, PtStatic::Additive);
@@ -1665,7 +1665,7 @@ TEST(PtStaticParse, AdditiveAmountsMayBeCounts)
     const PtStatic counters = PtStatic::parse(
         ScriptAbility::parse("Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"), svars);
     EXPECT_EQ(counters.kind, PtStatic::Unsupported);
-    EXPECT_TRUE(counters.reasons.contains("count:Chroma"));
+    EXPECT_TRUE(counters.reasons.contains("count:ChromaInGrave"));
     EXPECT_EQ(PtStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Creature | AddPower$ X"), {}).kind,
               PtStatic::Unsupported);
 }
@@ -1704,7 +1704,7 @@ CardFace cdaFace(const QString &pt, const QStringList &statics, const QMap<QStri
 
 TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$Chroma.Red"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"Y", "Count$ChromaInGrave.Black"}};
     const QString cda = "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X | SetToughness$ X";
     EXPECT_FALSE(checkSupport(cdaFace("*/*", {cda}, svars)).vetoed);
     EXPECT_FALSE(checkSupport(cdaFace("*/3", {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X"}, svars))
@@ -1721,7 +1721,7 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
     EXPECT_TRUE(reasons("*/*", cda + " | Condition$ PlayerTurn").contains("cda:param.Condition"));
     EXPECT_TRUE(reasons("*/*", cda + " | EffectZone$ Graveyard").contains("zone:Continuous.EffectZone.Graveyard"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | SetToughness$ Y")
-                    .contains("count:Chroma"));
+                    .contains("count:ChromaInGrave"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Nope | SetToughness$ 1")
                     .contains("svar-missing:Nope"));
     // not characteristic-defining: setting P/T is layer 7b (SET-PT-STATION); beside a color change it stays unsupported
@@ -1732,10 +1732,10 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
 
 TEST(ScriptSupport, AdditiveStaticsWithCountsAreSupported)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"}, {"Y", "Count$Chroma.Red"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Land.YouCtrl"}, {"Y", "Count$ChromaInGrave.Black"}};
     EXPECT_FALSE(checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X"}, svars)).vetoed);
     const auto bad = checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Y"}, svars));
-    EXPECT_TRUE(bad.vetoReasons.contains("count:Chroma"));
+    EXPECT_TRUE(bad.vetoReasons.contains("count:ChromaInGrave"));
     EXPECT_TRUE(checkSupport(cdaFace("", {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ Q"}, svars))
                     .vetoReasons.contains("svar-missing:Q"));
 }
