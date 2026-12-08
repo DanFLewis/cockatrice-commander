@@ -14,6 +14,17 @@
 namespace rules
 {
 
+/// The public numbers of one player, for counts that compare players (`PlayerCountOpponents$HighestCardsInHand`).
+struct PlayerStats
+{
+    bool you = false;        ///< the source's controller
+    std::optional<int> life; ///< unset when the player has no life total
+    int hand = 0;
+    int graveyard = 0;
+    int library = 0;
+    QMap<QString, int> counters; ///< player counters by lower-case kind (poison, energy, experience, ticket)
+};
+
 /**
  * What a count can see, seen from one source (docs/forge-rules.md, step 6). "You" is the source's
  * controller. The server fills it per source, because CardFacts::isSource differs for each.
@@ -88,6 +99,11 @@ struct BoardView
     /// `PlayerCountOpponents$Amount`); unset when the server didn't fill them.
     std::optional<int> playerCount;
     std::optional<int> opponentCount;
+    /// Every player's public numbers (`Count$YourCountersEnergy`, `PlayerCountOpponents$LowestLifeTotal`, ...); empty
+    /// when the server didn't fill them.
+    QList<PlayerStats> playerStats;
+    /// Whether you are the monarch (`Count$Monarch.A.B`); unset when the game does not track it.
+    std::optional<bool> youAreMonarch;
     /// The most cards any one player discarded in an earlier `RememberDiscarded$ True` Discard of this resolve
     /// (`PlayerCountPlayers$HighestValid... Card.IsRemembered+YouOwn`); unset when none ran, so the amount stays manual.
     std::optional<int> highestDiscarded;
@@ -123,7 +139,9 @@ struct BoardView
  * only), `Count$CardPower`, `Count$CardToughness`, `Count$YourLifeTotal`, `Count$xPaid`, `Count$Converge`,
  * `Count$CastTotalManaSpent`, `Count$Compare <SVar> GE1.5.3` (if the SVar compares true to the first number, the first
  * result, else the second; EQ NE GE GT LE LT), `Count$NumInAllHands`, `Count$Domain`, `Targeted$CardPower`, `Number$3`
- * and `SVar$Name`, each followed by any of the suffixes `/Plus.N`, `/Minus.N`, `/Times.N`, `/NMinus.N`, `/LimitMax.N`,
+ * and `SVar$Name`, `Count$YourCounters<Kind>`, `Count$Monarch.A.B`, `Count$ValidLibrary Card.YouOwn`,
+ * `PlayerCount{Players,Opponents}${Highest,Lowest}{LifeTotal,CardsInHand,CardsInGraveyard,CardsInLibrary,Counters.<Kind>}`,
+ * each followed by any of the suffixes `/Plus.N`, `/Minus.N`, `/Times.N`, `/NMinus.N`, `/LimitMax.N`,
  * `/LimitMin.N`, `/Twice`,
  * `/Thrice`, `/HalfUp`, `/HalfDown` (N an integer or the name of another SVar).
  *

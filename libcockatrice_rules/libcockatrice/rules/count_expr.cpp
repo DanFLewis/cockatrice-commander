@@ -88,6 +88,8 @@ struct CountExpr::Node
         HandCards,            ///< Count$ValidHand <sel>: the cards of your hand matching the selector
         PlayersMoreLands, ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than
                           ///< you
+        PlayerStat, ///< the highest or lowest of one public number (`listProp`) among `listName` players
+        Monarch,    ///< Count$Monarch.A.B
     };
     struct Op
     {
@@ -443,6 +445,38 @@ std::optional<int> partySize(const BoardView &board)
 }
 
 /// The most permanents matching the selector that any one opponent controls, "you" being that opponent.
+/// The highest or lowest of one public number among the players the node names; unknown when no player has it.
+std::optional<int> playerStat(const Node &node, const BoardView &board)
+{
+    std::optional<int> best;
+    for (const PlayerStats &player : board.playerStats) {
+        if ((node.listName == QLatin1String("You") && !player.you) ||
+            (node.listName.endsWith(QLatin1String("Opponents")) && player.you)) {
+            continue;
+        }
+        std::optional<int> value;
+        if (node.listProp == QLatin1String("LifeTotal")) {
+            value = player.life;
+        } else if (node.listProp == QLatin1String("CardsInHand")) {
+            value = player.hand;
+        } else if (node.listProp == QLatin1String("CardsInGraveyard")) {
+            value = player.graveyard;
+        } else if (node.listProp == QLatin1String("CardsInLibrary")) {
+            value = player.library;
+        } else {
+            value = player.counters.value(node.listProp.section(QLatin1Char('.'), 1).toLower(), 0);
+        }
+        if (!value) {
+            return std::nullopt; // one unknown number makes the comparison unknown
+        }
+        const bool better = !best || (node.cmpOp == QLatin1String("Lowest") ? *value < *best : *value > *best);
+        if (better) {
+            best = value;
+        }
+    }
+    return best;
+}
+
 std::optional<int> highestOppControlled(const Node &node, const BoardView &board)
 {
     if (board.allOpponentIds.isEmpty() || board.battlefieldControllers.size() != board.battlefield.size()) {
@@ -656,6 +690,14 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::PlayerCount:
             value = board.playerCount;
+            break;
+        case Node::PlayerStat:
+            value = playerStat(node, board);
+            break;
+        case Node::Monarch:
+            if (board.youAreMonarch) {
+                value = *board.youAreMonarch ? node.number : node.number2;
+            }
             break;
         case Node::HighestOppControlled:
             value = highestOppControlled(node, board);
@@ -1144,6 +1186,16 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::HighestOppLifeLost;
         return node;
     }
+    static const QRegularExpression playerStatForm{
+        QStringLiteral("^PlayerCount(Players|Opponents|RegisteredOpponents)\\$(Highest|Lowest)"
+                       "(LifeTotal|CardsInHand|CardsInGraveyard|CardsInLibrary|Counters\\.(?:Poison|Energy|Experience|Ticket))$")};
+    if (const auto stat = playerStatForm.match(head); stat.hasMatch()) {
+        node->kind = Node::PlayerStat;
+        node->listName = stat.captured(1);
+        node->cmpOp = stat.captured(2);
+        node->listProp = stat.captured(3);
+        return node;
+    }
     if (head == QLatin1String("PlayerCountPlayers$AttackersDeclared")) {
         node->kind = Node::HistoryAttackersAll;
         return node;
@@ -1337,6 +1389,29 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (!parseCountSelector(arg, true, *node, reasons)) {
             return nullptr;
         }
+        return node;
+    }
+    static const QRegularExpression ownCounters{QStringLiteral("^YourCounters(Poison|Energy|Experience|Ticket)$")};
+    if (const auto own = ownCounters.match(keyword); own.hasMatch() && arg.isEmpty()) {
+        node->kind = Node::PlayerStat;
+        node->listName = QStringLiteral("You");
+        node->cmpOp = QStringLiteral("Highest");
+        node->listProp = QStringLiteral("Counters.") + own.captured(1);
+        return node;
+    }
+    // Only the size of a library is known.
+    if (keyword == QLatin1String("ValidLibrary") && arg == QLatin1String("Card.YouOwn")) {
+        node->kind = Node::PlayerStat;
+        node->listName = QStringLiteral("You");
+        node->cmpOp = QStringLiteral("Highest");
+        node->listProp = QStringLiteral("CardsInLibrary");
+        return node;
+    }
+    static const QRegularExpression monarchForm{QStringLiteral("^Monarch\\.(\\d+)\\.(\\d+)$")};
+    if (const auto crown = monarchForm.match(keyword); crown.hasMatch() && arg.isEmpty()) {
+        node->kind = Node::Monarch;
+        node->number = crown.captured(1).toInt();
+        node->number2 = crown.captured(2).toInt();
         return node;
     }
     if (keyword.startsWith(QLatin1String("Void.")) && arg.isEmpty()) {

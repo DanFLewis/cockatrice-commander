@@ -216,6 +216,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.oppHandSizes.append(handSize);
         }
     }
+    serverrules::fillPlayerNumbers(board, ctx.players, ctx.caster);
     if (source && !source->getFaceDown()) {
         const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
         if (own.powerKnown) {
