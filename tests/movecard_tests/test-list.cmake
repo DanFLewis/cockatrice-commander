@@ -81,6 +81,7 @@ set(MOVECARD_STANDARD_TESTS
   dice_coins_test
   dig_until_test
   discard_trigger_test
+  discard_unless_type_test
   discover_test
   divided_damage_test
   double_token_test
