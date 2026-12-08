@@ -82,6 +82,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_static_test
   equip_effect_test
   etb_copy_test
+  effect_etb_test
   etb_counters_test
   event_triggers_test
   evoke_test
