@@ -133,6 +133,16 @@ const char *kScripts[][2] = {
                   "A:SP$ PutCounter | Defined$ You | CounterType$ ENERGY | CounterNum$ 2\n"},
     {"venom", "Name:Test Venom\nManaCost:B\nTypes:Sorcery\n"
               "A:SP$ PutCounter | Defined$ Player.Opponent | CounterType$ POISON | CounterNum$ 3\n"},
+    {"kindset", "Name:Test Kindset\nManaCost:W\nTypes:Sorcery\n"
+                "A:SP$ PutCounter | Choices$ Creature.YouCtrl | ChoiceTitle$ Pick one | CounterTypes$ P1P1,P1P1,Flying\n"},
+    {"sharer", "Name:Test Sharer\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+               "A:AB$ PutCounter | Cost$ 0 | Choices$ Creature.Other+YouCtrl | CounterType$ EachFromSource | "
+               "EachFromSource$ Self\n"},
+    {"bequeather", "Name:Test Bequeather\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+                   "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+                   "Execute$ TrigPass\n"
+                   "SVar:TrigPass:DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ EachFromSource | "
+                   "EachFromSource$ TriggeredCardLKICopy\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bolsterer", "Name:Test Bolsterer\nManaCost:1 W\nTypes:Instant\nA:SP$ PutCounter | Bolster$ 2\n"},
     {"rallier", "Name:Test Rallier\nManaCost:1 W\nTypes:Instant\nA:SP$ PutCounter | Bolster$ X\n"
@@ -155,7 +165,7 @@ std::string makeDeck(const QStringList &extra = {})
         deck.addCard("Test Bear", "main");
     }
     for (const char *name : {"Test Bolsterer", "Test Bolsterer", "Test Rallier", "Test Rallier", "Test Supporter",
-                             "Test Squire", "Test Wall"}) {
+                             "Test Squire", "Test Wall", "Test Kindset", "Test Sharer", "Test Bequeather"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -969,4 +979,74 @@ TEST_F(CounterDefinedTest, RealSupportCardsAreSupportedWhenTheCardsFolderIsSet)
     const rules::CardFace &face = aerie->faces.first();
     const rules::ScriptAbility link = rules::ScriptAbility::parse(face.svars.value(QStringLiteral("TrigPut")));
     EXPECT_EQ(rules::checkAbilityLink(link, false, &face.svars), QStringList{});
+}
+
+TEST_F(CounterDefinedTest, SupportCheckKindSetsAndEachFromSource)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterTypes$ P1P1,Trample")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ EachFromSource | EachFromSource$ Self")),
+              QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterTypes$ P1P1,ChosenFromList"))
+                    .contains(QStringLiteral("counter:PutCounter.type")));
+    // No triggering card outside a trigger that hands one over.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ EachFromSource | "
+                                                      "EachFromSource$ TriggeredCardLKICopy"))
+                    .contains(QStringLiteral("param:PutCounter.EachFromSource")));
+}
+
+TEST_F(CounterDefinedTest, CounterTypesPutsEveryKindAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = cast(players[0], "Test Kindset");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "P1P1"), 2);
+    EXPECT_EQ(countOf(bear, "Flying"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "P1P1"), 0);
+    EXPECT_EQ(countOf(bear, "Flying"), 0);
+}
+
+TEST_F(CounterDefinedTest, EachFromSourceCopiesTheSourcesCounters)
+{
+    startGame();
+    Server_Card *sharer = put(players[0], "Test Sharer", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[0], sharer, "P1P1", 3);
+    setCounter(players[0], sharer, "charge", 2);
+    Server_Card *ability = activate(players[0], sharer, 0);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "P1P1"), 3);
+    EXPECT_EQ(countOf(bear, "charge"), 2);
+    EXPECT_EQ(countOf(sharer, "P1P1"), 3);
+}
+
+TEST_F(CounterDefinedTest, EachFromSourceReadsTheLastKnownCountersOfADeadCreature)
+{
+    startGame();
+    Server_Card *dying = put(players[0], "Test Bequeather", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    setCounter(players[0], dying, "P1P1", 2);
+    setCounter(players[0], dying, "charge", 1);
+    // Through the full command path, which is what offers triggers after the command.
+    GameCommand command;
+    Command_MoveCard *move = command.MutableExtension(Command_MoveCard::ext);
+    move->set_start_zone(ZoneNames::TABLE);
+    move->mutable_cards_to_move()->add_card()->set_card_id(dying->getId());
+    move->set_target_player_id(players[0]->getPlayerId());
+    move->set_target_zone(ZoneNames::GRAVE);
+    ResponseContainer rc(0);
+    GameEventStorage moved;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, moved), Response::RespOk);
+    ASSERT_EQ(offeredTriggers(players[0]).size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offeredTriggers(players[0]).first(), ges), Response::RespOk);
+    EXPECT_EQ(countOf(bear, "P1P1"), 2) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(bear, "charge"), 1);
 }
