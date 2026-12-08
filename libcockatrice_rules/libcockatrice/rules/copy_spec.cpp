@@ -69,10 +69,9 @@ struct Parser
     bool allowed(const QString &key) const
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
-        static const QSet<QString> permanent = {"NumCopies",    "TokenTapped",  "TokenAttacking",
-                                                "PumpKeywords", "AddTypes",     "SetPower",
-                                                "SetToughness", "PumpDuration", "Populate",
-                                                "AddKeywords",  "NonLegendary", "AtEOT"};
+        static const QSet<QString> permanent = {"NumCopies", "TokenTapped", "TokenAttacking", "PumpKeywords",
+                                                "AddTypes",  "SetPower",    "SetToughness",   "PumpDuration",
+                                                "Populate",  "AddKeywords", "NonLegendary",   "AtEOT"};
         static const QSet<QString> clone = {"Choices",  "CloneTarget", "Duration", "AddTypes",
                                             "SetPower", "SetToughness", "AddKeywords"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};

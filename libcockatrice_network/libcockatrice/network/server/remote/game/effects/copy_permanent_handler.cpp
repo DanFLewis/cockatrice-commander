@@ -425,16 +425,18 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     const rules::CardFace *face = serverrules::faceOf(*ctx.library, copied);
     if (!copied->getTokenScript().isEmpty()) {
         const rules::TokenAppearance look = rules::tokenAppearance(*face);
-        appendTokens(spec, ctx, out, std::make_shared<CopyTokensEffect>(
-            ctx.caster, copied->getName(), QString(), copied->getColor(), look.pt, numCopies, spec.tapped, look.row,
-            copied->getTokenScript(), QString(), look.annotation));
+        appendTokens(spec, ctx, out,
+                     std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), QString(), copied->getColor(),
+                                                        look.pt, numCopies, spec.tapped, look.row,
+                                                        copied->getTokenScript(), QString(), look.annotation));
     } else {
         int p = 0;
         int t = 0;
         const QString pt = rules::parsePT(face->pt, p, t) ? face->pt : QString();
-        appendTokens(spec, ctx, out, std::make_shared<CopyTokensEffect>(
-            ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies, spec.tapped,
-            rules::tableGridRow(copyFacts.types), QString(), copied->getCopyOf()));
+        appendTokens(spec, ctx, out,
+                     std::make_shared<CopyTokensEffect>(
+                         ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies,
+                         spec.tapped, rules::tableGridRow(copyFacts.types), QString(), copied->getCopyOf()));
     }
     return {};
 }
@@ -547,9 +549,10 @@ public:
                                               : QString();
             const QString note =
                 mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(copied->getName(), mods));
-            appendTokens(spec, ctx, out, std::make_shared<CopyTokensEffect>(
-                ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies, spec.tapped,
-                rules::tableGridRow(copiedFacts.types), QString(), QString(), note, mods));
+            appendTokens(spec, ctx, out,
+                         std::make_shared<CopyTokensEffect>(
+                             ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies,
+                             spec.tapped, rules::tableGridRow(copiedFacts.types), QString(), QString(), note, mods));
             return {};
         }
 
