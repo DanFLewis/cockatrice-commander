@@ -122,6 +122,42 @@ public:
             for (int i = 0; i < amount; ++i) {
                 letters += colour;
             }
+        } else if (tokens.size() >= 2 && tokens.first() == QLatin1String("Combo")) {
+            // `Combo Any` / `Combo B G`: the caster splits the amount among the colours (one mana: just picks one).
+            const QString colours = tokens.mid(1) == QStringList{QStringLiteral("Any")} ? QStringLiteral("WUBRG")
+                                                                                        : tokens.mid(1).join(QString());
+            static const QMap<QChar, QString> names = {{'W', "White"}, {'U', "Blue"},  {'B', "Black"},
+                                                       {'R', "Red"},   {'G', "Green"}, {'C', "Colorless"}};
+            if (amount > 0 && !ctx.ask) {
+                return QStringLiteral("the colours of this mana can't be asked here; add it by hand");
+            }
+            if (amount > 0) {
+                PromptSpec prompt;
+                prompt.kind = amount == 1 ? PromptSpec::PickMode : PromptSpec::Divide;
+                prompt.min = amount == 1 ? 1 : 0;
+                prompt.max = amount == 1 ? 1 : amount;
+                prompt.total = amount;
+                prompt.text = amount == 1 ? QStringLiteral("Choose a color of mana to add")
+                                          : QStringLiteral("Divide %1 mana among the colors").arg(amount);
+                for (const QChar c : colours) {
+                    PromptOption o;
+                    o.key = QString(c);
+                    o.label = names.value(c);
+                    o.suggested = prompt.options.isEmpty() ? amount : 0;
+                    prompt.options.append(o);
+                }
+                QStringList keys;
+                if (!ctx.ask(prompt, keys)) {
+                    return {};
+                }
+                if (amount == 1) {
+                    letters = keys.value(0);
+                } else {
+                    for (int i = 0; i < colours.size() && i < keys.size(); ++i) {
+                        letters += QString(keys[i].toInt(), colours[i]);
+                    }
+                }
+            }
         } else {
             for (int i = 0; i < qMax(0, amount); ++i) {
                 letters += tokens.join(QString());

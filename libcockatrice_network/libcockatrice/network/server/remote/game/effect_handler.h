@@ -26,6 +26,7 @@ namespace rules
 {
 class CardScriptLibrary;
 struct ScriptAbility;
+struct CardFace;
 struct ZoneMoveSpec;
 struct CopySpec;
 } // namespace rules
@@ -307,6 +308,11 @@ bool enterPermanentSpell(Server_Game *game,
                          Server_Card *spell,
                          GameEventStorage &ges,
                          QList<ResolveUndoStep> &undoSteps);
+
+/// W10-AURA-ATTACH: the `SP$ Attach | ValidTgts$ <Enchant>` link an Aura spell with only `K:Enchant:` resolves as
+/// (303.4a). False, leaving @p link alone, when @p face isn't an Aura, enchants a player, has several Enchant
+/// keywords, or the restriction isn't one the server reads (effects/permanent_handler.cpp).
+bool auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link);
 
 /// Built-in families, one file each under effects/.
 std::shared_ptr<const EffectHandler> makeTapUntapHandler();

@@ -1,13 +1,14 @@
 #include "animate_spec.h"
 
-#include <QRegularExpression>
-#include <QSet>
-
+#include "ability_grant.h"
 #include "effect_registry.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
 #include "script_support.h"
 #include "trigger_mode.h"
+
+#include <QRegularExpression>
+#include <QSet>
 
 namespace rules
 {
@@ -130,6 +131,56 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
     }
 }
 
+/// CONT-GRANTS-5: `Abilities$ A, B`. Each name is an SVar holding an `AB$` line the activate path can run for the
+/// permanent (the shapes a static's AddAbility$ grants, AbilityGrant::activatedAbilities): not mana, no activation
+/// zone or per-turn limit, a cost the server pays, a chain that passes. Anything else stays manual.
+void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString, QString> &svars)
+{
+    const QStringList names = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (names.isEmpty() || names.size() > 8) {
+        refuse(spec, QStringLiteral("grants:Abilities.count"));
+        return;
+    }
+    CardFace scratch; // the chain check reads only the SVars of the face the line came from
+    scratch.svars = svars;
+    for (const QString &raw : names) {
+        const QString name = raw.trimmed();
+        if (name.isEmpty() || name.contains(QLatin1Char(' ')) || spec.abilities.contains(name)) {
+            refuse(spec, QStringLiteral("grants:Abilities.count"));
+            continue;
+        }
+        if (!svars.contains(name)) {
+            refuse(spec, QStringLiteral("svar-missing:") + name);
+            continue;
+        }
+        const ScriptAbility line = ScriptAbility::parse(svars.value(name));
+        if (!line.isValid() || line.kind != QLatin1String("AB")) {
+            refuse(spec, QStringLiteral("grants:Abilities.unparsed"));
+            continue;
+        }
+        if (line.api == QLatin1String("Mana") || line.api == QLatin1String("ManaReflected")) {
+            refuse(spec, QStringLiteral("grants:Abilities.mana"));
+            continue;
+        }
+        if (line.has(QStringLiteral("ActivationZone")) || line.has(QStringLiteral("Planeswalker")) ||
+            ActivationRestriction::parse(line).limit != 0) {
+            refuse(spec, QStringLiteral("grants:Abilities.restricted"));
+            continue;
+        }
+        if (!grantedCostPayable(line.param(QStringLiteral("Cost")))) {
+            refuse(spec, QStringLiteral("grants:Abilities.cost"));
+            continue;
+        }
+        const QStringList why = checkAbilityChain(scratch, line);
+        for (const QString &reason : why) {
+            refuse(spec, reason);
+        }
+        if (why.isEmpty()) {
+            spec.abilities.append(name);
+        }
+    }
+}
+
 } // namespace
 
 QString subtypeOwner(const QString &subtype)
@@ -161,8 +212,12 @@ bool isCardTypeWord(const QString &word)
     return isCardTypeOrSupertype(word);
 }
 
-void applyTypeChange(QStringList &types, bool removeCardTypes, bool removeSubTypes, bool removeCreatureTypes,
-                     const QStringList &add)
+void applyTypeChange(QStringList &types,
+                     bool removeCardTypes,
+                     bool removeSubTypes,
+                     bool removeCreatureTypes,
+                     const QStringList &add,
+                     bool removeLandTypes)
 {
     static const QSet<QString> supertypes = {"Legendary", "Snow", "Basic", "World"};
     QStringList kept;
@@ -175,7 +230,8 @@ void applyTypeChange(QStringList &types, bool removeCardTypes, bool removeSubTyp
             }
         } else if (isSuper) {
             kept.append(type);
-        } else if (!removeSubTypes && !(removeCreatureTypes && subtypeOwner(type) == QLatin1String("Creature"))) {
+        } else if (!removeSubTypes && !(removeCreatureTypes && subtypeOwner(type) == QLatin1String("Creature")) &&
+                   !(removeLandTypes && subtypeOwner(type) == QLatin1String("Land"))) {
             kept.append(type);
         }
     }
@@ -223,7 +279,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     static const QSet<QString> colorNames = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
     // Parsed by other code (the cost and the chain), or only for the AI and the text.
     static const QSet<QString> passive = {"Cost", "SubAbility", "TgtPrompt", "SpellDescription", "StackDescription"};
-    static const QSet<QString> grants = {"Abilities", "staticAbilities", "Replacements", "sVars"};
+    static const QSet<QString> grants = {"staticAbilities", "Replacements", "sVars"};
 
     bool hasDefined = false;
     bool hasValidTgts = false;
@@ -243,6 +299,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             continue;
         } else if (key == QLatin1String("Triggers")) {
             parseTriggers(spec, value, svars);
+        } else if (key == QLatin1String("Abilities")) {
+            parseAbilities(spec, value, svars);
         } else if (grants.contains(key)) {
             // The animation would hand the permanent abilities, triggers or statics; the server has no
             // per-object grants of those yet.
@@ -280,8 +338,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("Types")) {
             for (const QString &raw : value.split(QLatin1Char(','))) {
                 const QString name = raw.trimmed();
-                if (!typeRegex.match(name).hasMatch() || name.startsWith(QLatin1String("Chosen")) ||
-                    name.startsWith(QLatin1String("Imprint")) || name.startsWith(QLatin1String("Remembered"))) {
+                if (name == QLatin1String("ChosenType")) {
+                    spec.chosenType = true; // CONT-GRANTS-4: the server reads the source's chosen type at resolve
+                } else if (!typeRegex.match(name).hasMatch() || name.startsWith(QLatin1String("Chosen")) ||
+                           name.startsWith(QLatin1String("Imprint")) || name.startsWith(QLatin1String("Remembered"))) {
                     refuse(spec, QStringLiteral("types:") + name);
                 } else if (isCardTypeOrSupertype(name)) {
                     spec.types.append(name);
@@ -298,6 +358,12 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("RemoveCreatureTypes") || key == QLatin1String("RemoveSubTypes")) {
             if (isTrue(value)) {
                 (key == QLatin1String("RemoveSubTypes") ? spec.removeSubTypes : spec.removeCreatureTypes) = true;
+            } else {
+                refuse(spec, QStringLiteral("param:") + key);
+            }
+        } else if (key == QLatin1String("RemoveLandTypes") || key == QLatin1String("AddAllCreatureTypes")) {
+            if (isTrue(value)) {
+                (key == QLatin1String("RemoveLandTypes") ? spec.removeLandTypes : spec.addAllCreatureTypes) = true;
             } else {
                 refuse(spec, QStringLiteral("param:") + key);
             }

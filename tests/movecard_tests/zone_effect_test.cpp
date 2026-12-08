@@ -914,9 +914,10 @@ TEST_F(ZoneEffectTest, HiddenGraveyardPickSupportCheck)
     // What stays manual, and why.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | ChangeNum$ X"))
                     .contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | "
-                                                       "Destination$ Hand | DefinedPlayer$ TriggeredPlayer"))
-                     .isEmpty()); // CHANGEZONE-V5: Player is read now
+    // CHANGEZONE-V6: a Triggered* form passes the link check; checkChain keeps it to chains that have a trigger.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | "
+                                                      "Destination$ Hand | DefinedPlayer$ TriggeredPlayer"))
+                    .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | Chooser$ Opponent")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Graveyard")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature")).isEmpty());

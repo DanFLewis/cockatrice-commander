@@ -1898,6 +1898,15 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
             }
         }
     }
+    // TRIGGER-MODES-5: the face a permanent showed before the player turned it over by hand.
+    QString faceBefore;
+    if (cmd.attribute() == AttrActiveFace && zoneName == ZoneNames::TABLE) {
+        if (Server_CardZone *table = zones.value(zoneName)) {
+            if (const Server_Card *shown = table->getCard(cmd.card_id())) {
+                faceBefore = shown->getActiveFace();
+            }
+        }
+    }
     const Response::ResponseCode response =
         setCardAttrHelper(ges, playerId, zoneName, cmd.card_id(), cmd.attribute(), value);
     if (response == Response::RespOk) {
@@ -1914,6 +1923,7 @@ Server_AbstractPlayer::cmdSetCardAttr(const Command_SetCardAttr &cmd, ResponseCo
     if (response == Response::RespOk && cmd.attribute() == AttrActiveFace && zoneName == ZoneNames::TABLE) {
         if (Server_CardZone *table = zones.value(zoneName)) {
             game->noteDoorUnlocked(table->getCard(cmd.card_id()));
+            game->noteTransformed(table->getCard(cmd.card_id()), faceBefore);
         }
     }
     return response;

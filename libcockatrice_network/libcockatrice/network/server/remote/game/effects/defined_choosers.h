@@ -20,6 +20,18 @@
 namespace effecthandlers
 {
 
+/// CHANGEZONE-V6: the players the parent link targeted (a player target itself, or whose zone a card target is in),
+/// conceded ones dropped.
+inline void parentTargetPlayers(const EffectPlanContext &ctx, QList<Server_Player *> &out)
+{
+    for (const EffectTarget &each : ctx.parentTargets) {
+        Server_Player *who = each.card ? each.controller : each.player;
+        if (who && !who->getConceded() && !out.contains(who)) {
+            out.append(who);
+        }
+    }
+}
+
 /// The players who act for @p link, conceded ones dropped. Returns a refusal reason (with @p out empty) for a form the
 /// server does not read; an empty @p out with an empty return means nobody is left to act.
 inline QString
@@ -33,8 +45,10 @@ definedChoosers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, 
         return {};
     }
     QList<Server_Player *> named;
-    if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
-        !reason.isEmpty()) {
+    if (who == QLatin1String("ParentTarget")) {
+        parentTargetPlayers(ctx, named); // CHANGEZONE-V6
+    } else if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
+               !reason.isEmpty()) {
         return reason;
     }
     // ctx.players is player-id order; walk seat order from the active player instead (the caster if that one is gone).

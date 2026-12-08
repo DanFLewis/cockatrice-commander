@@ -1,38 +1,37 @@
-#include "class_spec.h"
 #include "script_support.h"
-
-#include "statics/static_checks.h"
-
-#include "mana_ability.h"
 
 #include "alt_cast_spec.h"
 #include "attach_spec.h"
+#include "branch_spec.h"
 #include "choose_spec.h"
+#include "class_spec.h"
+#include "combat_restriction.h"
 #include "copy_spec.h"
 #include "cost_modifier.h"
 #include "count_expr.h"
-#include "combat_restriction.h"
 #include "defined_spec.h"
 #include "dice_spec.h"
 #include "effect_registry.h"
 #include "etb_counter.h"
 #include "hand_size_static.h"
-#include "untap_other_static.h"
-#include "panharmonicon_static.h"
 #include "keyword_grant.h"
 #include "link_condition.h"
-#include "protection_spec.h"
+#include "mana_ability.h"
 #include "optional_attack_cost.h"
+#include "panharmonicon_static.h"
 #include "player_spec.h"
+#include "protection_spec.h"
 #include "pt_static.h"
 #include "repeat_each.h"
 #include "replacement_spec.h"
 #include "static_condition.h"
+#include "statics/static_checks.h"
 #include "target_spec.h"
 #include "token_effect.h"
 #include "trigger_mode.h"
 #include "trigger_spec.h"
 #include "unless_spec.h"
+#include "untap_other_static.h"
 #include "valid_selector.h"
 
 #include <QHash>
@@ -276,6 +275,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         case TriggerSpec::Event::Untaps:
         case TriggerSpec::Event::TurnFaceUp:
         case TriggerSpec::Event::DoorUnlocked:
+        case TriggerSpec::Event::Transformed:
             scope.hasTriggeredCard = true; // the subject is the permanent itself (noteCardEvent), still checked as the same object
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredCardController = true;
@@ -286,6 +286,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::LandPlayed:
         case TriggerSpec::Event::CounterAddedOnce:
+        case TriggerSpec::Event::CounterAdded:
         case TriggerSpec::Event::BecomeMonstrous:
         case TriggerSpec::Event::RingTempts:
             scope.hasTriggeredCardFacts = true;
@@ -1165,6 +1166,18 @@ void checkChain(const CardFace &face,
         targeted == 0) {
         reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
+    if (ability.api == QLatin1String("ChangeZone")) {
+        // CHANGEZONE-V6: the players a move names by trigger record or by the parent link's target must exist in the
+        // chain.
+        for (const QString &key : {QStringLiteral("DefinedPlayer"), QStringLiteral("TargetsWithDefinedController")}) {
+            const QString who = ability.param(key).trimmed();
+            const PlayerSpec spec = PlayerSpec::parse(who);
+            if ((who == QLatin1String("ParentTarget") && targeted == 0) ||
+                (spec.usesTriggered() && !definedPlayerSupported(who, triggerScope))) {
+                reasons.append(QStringLiteral("param:ChangeZone.") + key);
+            }
+        }
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         ++targeted; // TGT-LINKS: each targeted link gets its own arrows (split by order or by a pick)
     }
@@ -1307,6 +1320,11 @@ TriggerScope triggerScopeFor(const ScriptAbility &trigger)
     return triggerScopeForSpec(TriggerSpec::parse(trigger));
 }
 
+bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope)
+{
+    return triggerValuesAvailable(expr, scope);
+}
+
 QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen, const QMap<QString, QString> *svars,
                              const TriggerScope &triggerScope, bool hasTarget)
 {
@@ -1383,8 +1401,13 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
         registered = nullptr; // the family covers only part of this API; the built-in table has the rest
     }
     if (registered) {
-        QStringList registeredReasons = registered->checkWithSvars ? registered->checkWithSvars(ability, playerChosen, svars)
-                                                                   : registered->check(ability, playerChosen);
+        QStringList registeredReasons;
+        if (ability.api == QLatin1String("Branch")) { // the sides read the trigger and target
+            registeredReasons = BranchPlan::check(ability, playerChosen, svars, triggerScope, hasTarget);
+        } else {
+            registeredReasons = registered->checkWithSvars ? registered->checkWithSvars(ability, playerChosen, svars)
+                                                           : registered->check(ability, playerChosen);
+        }
         // A Dig's DigNum read from the trigger's event (`TriggeredCard$CardPower`, `TriggerCount$DamageAmount`): the
         // family can't see the trigger, so it refuses the amount; it stands when this trigger's event fills the value.
         if (ability.api == QLatin1String("Dig") && svars && registeredReasons.contains(QStringLiteral("expr:Dig.DigNum"))) {

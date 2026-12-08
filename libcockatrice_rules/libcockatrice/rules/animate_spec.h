@@ -58,6 +58,11 @@ struct AnimateSpec
     bool removeCardTypes = false;
     bool removeSubTypes = false; ///< `RemoveSubTypes$ True`: every subtype goes
     bool removeCreatureTypes = false; ///< `RemoveCreatureTypes$ True`: the creature subtypes go
+    bool removeLandTypes = false;     ///< `RemoveLandTypes$ True`: the land subtypes go
+    bool addAllCreatureTypes = false; ///< `AddAllCreatureTypes$ True`: the permanent is every creature type
+    /// `Types$ ChosenType`: the type the source permanent chose (ChooseType, Server_Card::chosenType) is added. The
+    /// server reads it when the Animate resolves, after the Choose link has stored it.
+    bool chosenType = false;
     QStringList colors;          ///< "White", "Blue", "Black", "Red", "Green" or "Colorless"
     bool overwriteColors = false;
     QStringList keywords; ///< plain keywords as written, via KeywordGrant
@@ -68,6 +73,9 @@ struct AnimateSpec
     Duration duration = EndOfTurn;
     /// `Triggers$`: the SVars of the trigger lines the permanent gets for the duration (offered like printed ones).
     QStringList triggers;
+    /// CONT-GRANTS-5, `Abilities$`: the SVars of the activated `AB$` lines the permanent gets for the duration (the
+    /// server derives them like a static's AddAbility$: each must be one the activate path pays and runs).
+    QStringList abilities;
 
     /// Stable reasons: `param:<key>`, `grants:<key>`, `defined:<value>`, `duration:<value>`,
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,
@@ -77,7 +85,8 @@ struct AnimateSpec
     /// True when the line changes the permanent's card types or subtypes (layer 4).
     [[nodiscard]] bool changesTypes() const
     {
-        return removeCardTypes || removeSubTypes || removeCreatureTypes || !types.isEmpty() || !subTypes.isEmpty();
+        return removeCardTypes || removeSubTypes || removeCreatureTypes || removeLandTypes || chosenType ||
+               !types.isEmpty() || !subTypes.isEmpty();
     }
 
     [[nodiscard]] bool isSupported() const
@@ -98,8 +107,12 @@ bool isCardTypeWord(const QString &word);
 /// Applies one type-changing step (layer 4) to a flat list of types, supertypes and subtypes: `removeCardTypes` drops
 /// every card type (supertypes stay), `removeSubTypes` every subtype, `removeCreatureTypes` the creature subtypes; then
 /// @p add is added; then a subtype whose card type is no longer present goes (CR 205.1b) unless @p add named it.
-void applyTypeChange(QStringList &types, bool removeCardTypes, bool removeSubTypes, bool removeCreatureTypes,
-                     const QStringList &add);
+void applyTypeChange(QStringList &types,
+                     bool removeCardTypes,
+                     bool removeSubTypes,
+                     bool removeCreatureTypes,
+                     const QStringList &add,
+                     bool removeLandTypes = false);
 
 } // namespace rules
 

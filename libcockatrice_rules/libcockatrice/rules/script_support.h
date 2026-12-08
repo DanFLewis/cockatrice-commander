@@ -96,6 +96,10 @@ TriggerScope triggerScopeFor(const ScriptAbility &trigger);
 /// The same for a parsed trigger event kind (the server fills the TriggerEventRecord fields this says exist).
 TriggerScope triggerScopeFor(TriggerSpec::Event event);
 
+class CountExpr;
+/// TRIG-CTX-b: every trigger value @p expr reads is one the trigger's event fills (@p scope).
+bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope);
+
 /// Checks one ability link in isolation (without following SubAbility$). Returns the unsupported
 /// reasons for this link, or an empty list when the link can be automated.
 /// @p svars (the face's SVars) lets amount parameters such as `NumDmg$ X` be judged as computed amounts; without

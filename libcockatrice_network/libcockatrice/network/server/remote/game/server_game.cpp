@@ -18,40 +18,24 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 #include "server_game.h"
-#include "server_gap_recorder.h"
-#include "server_etb_counters.h"
-#include <libcockatrice/rules/effects/effect_static.h>
-
-#include <algorithm>
-#include <optional>
-
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/animate_spec.h>
-#include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/hand_size_static.h>
-#include <libcockatrice/rules/untap_other_static.h>
-#include <libcockatrice/utility/zone_names.h>
 
 #include "../server.h"
 #include "../server_database_interface.h"
 #include "../server_protocolhandler.h"
 #include "../server_room.h"
 #include "game/effect_handler.h"
+#include "game/effect_support.h"
+#include "game/effects/gain_control_duration.h"
 #include "game/game_config.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
 #include "game/server_deck_validation_strategy.h"
 #include "game/server_game_lifecycle_strategy.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
-#include "game/server_keyword_statics.h"
-#include "game/server_rules_support.h"
-#include "game/effect_support.h"
 #include "game/server_rules_capabilities.h"
+#include "game/server_rules_support.h"
 #include "game/server_trigger_offers.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/command_move_card.pb.h"
@@ -70,14 +54,15 @@
 #include "server_abstractuserinterface.h"
 #include "server_arrow.h"
 #include "server_card.h"
-#include "server_phasing.h"
-#include "server_cardzone.h"
 #include "server_card_effects.h"
+#include "server_cardzone.h"
+#include "server_etb_counters.h"
+#include "server_gap_recorder.h"
 #include "server_mutators.h"
+#include "server_phasing.h"
 #include "server_player.h"
-#include "server_saga.h"
-#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include "server_response_containers.h"
+#include "server_saga.h"
 #include "server_spectator.h"
 
 #include <QDebug>
@@ -89,36 +74,48 @@
 #include <QSharedPointer>
 #include <QStringList>
 #include <QTimer>
+#include <algorithm>
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/message.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/context_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/context_ping_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_host_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_stack_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_join.pb.h>
 #include <libcockatrice/protocol/pb/event_kicked.pb.h>
 #include <libcockatrice/protocol/pb/event_leave.pb.h>
 #include <libcockatrice/protocol/pb/event_player_order_changed.pb.h>
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_replay_added.pb.h>
+#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/event_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/event_set_active_player.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/event_stack_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_replay.pb.h>
-#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/animate_spec.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/hand_size_static.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/set_state_spec.h>
+#include <libcockatrice/rules/untap_other_static.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 #include <qlogging.h>
 #include <qnamespace.h>
 #include <string>
@@ -1067,15 +1064,42 @@ void Server_Game::noteDoorUnlocked(QObject *cardObject)
     noteCardEvent(rules::TriggerSpec::Event::DoorUnlocked, card);
 }
 
+void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace)
+{
+    auto *card = qobject_cast<Server_Card *>(cardObject);
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!automateCardEffects || !library || !zone || zone->getName() != ZoneNames::TABLE || card->getFaceDown() ||
+        card->isOfferedTrigger() || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() ||
+        card->getDestroyOnZoneChange()) {
+        return;
+    }
+    const auto lookup = library->find(card->getName());
+    if (!lookup) {
+        return;
+    }
+    const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
+    if (!layout.doubleFaced) {
+        return;
+    }
+    const auto faceOf = [&](const QString &face) { return face.isEmpty() ? layout.faceNames.value(0) : face; };
+    if (faceOf(oldFace) == faceOf(card->getActiveFace())) {
+        return;
+    }
+    noteCardEvent(rules::TriggerSpec::Event::Transformed, card);
+}
+
 void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind,
                                 QObject *card,
                                 int sourceControllerId,
                                 QObject *sourceCard,
                                 const QString &originZone,
-                                const QString &counterType)
+                                const QString &counterType,
+                                int amount)
 {
     TriggerEvent event;
     event.kind = kind;
+    event.eventAmount = amount;
     event.originZone = originZone;
     event.counterType = counterType;
     event.sourceCard = sourceCard;
@@ -1332,6 +1356,40 @@ void Server_Game::dropEnteredEvent(const QObject *card)
     }
 }
 
+/// EntersTappedLine: does a permanent on the battlefield carry an `X enter tapped` line whose selector matches @p card?
+/// MTG 614.12: a line covering a general set of permanents doesn't apply to its own card or to cards entering with it,
+/// so holders in @p entering are skipped.
+static bool entersTappedByLine(const rules::CardScriptLibrary &library,
+                               const QList<Server_Player *> &live,
+                               const Server_Card *card,
+                               const Server_Player *controller,
+                               const QSet<const Server_Card *> &entering)
+{
+    for (Server_Player *holderPlayer : live) {
+        Server_CardZone *holderTable = holderPlayer->getZones().value(ZoneNames::TABLE);
+        for (const Server_Card *holder : holderTable ? holderTable->getCards() : QList<Server_Card *>()) {
+            if (holder == card || entering.contains(holder)) {
+                continue;
+            }
+            const rules::CardFace *holderFace =
+                holder->getFaceDown() || holder->isOfferedTrigger() ? nullptr : serverrules::faceOf(library, holder);
+            for (const rules::ScriptAbility &r :
+                 holderFace ? holderFace->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
+                if (spec.kind != rules::ReplacementSpec::EntersTappedLine) {
+                    continue;
+                }
+                // The line's `OppCtrl` / `YouCtrl` is its holder's controller, not the entering card's.
+                if (spec.entersTappedValid.matches(serverrules::factsOf(library, card, controller == holderPlayer,
+                                                                        card == holder)) == rules::Match::Yes) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 void Server_Game::applyEnterReplacements(GameEventStorage &ges)
 {
     const rules::CardScriptLibrary *library = automateCardEffects ? room->getServer()->getCardScriptLibrary() : nullptr;
@@ -1372,6 +1430,11 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             continue;
         }
         card->resetOnEnterBattlefield(); // a new permanent: no loyalty ability used, no activations counted
+        // Another permanent's "X enter tapped" line (Kismet, Orb of Dreams, Thalia), read against that permanent's
+        // controller.
+        if (!card->getTapped() && entersTappedByLine(*library, live, card, controller, enteringSet)) {
+            tapCard(controller, table, card);
+        }
         // PW-LOYALTY: a planeswalker enters with counters equal to its printed loyalty (an integer `Loyalty:` line).
         if (!face->loyalty.isEmpty() && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Planeswalker"))) {
             bool loyaltyOk = false;
@@ -1676,8 +1739,9 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::Taps || event.kind == rules::TriggerSpec::Event::Untaps ||
             event.kind == rules::TriggerSpec::Event::BecomeMonstrous ||
             event.kind == rules::TriggerSpec::Event::CounterAddedOnce || // counters an effect or an ability put on
-            event.kind == rules::TriggerSpec::Event::Scry || event.kind == rules::TriggerSpec::Event::Surveil ||
-            event.kind == rules::TriggerSpec::Event::RingTempts ||
+            event.kind == rules::TriggerSpec::Event::CounterAdded ||
+            event.kind == rules::TriggerSpec::Event::Transformed || event.kind == rules::TriggerSpec::Event::Scry ||
+            event.kind == rules::TriggerSpec::Event::Surveil || event.kind == rules::TriggerSpec::Event::RingTempts ||
             event.kind == rules::TriggerSpec::Event::RingTemptsPlayer ||
             // TOKEN-ETB: a token an effect created entered the battlefield; a card an effect moved there does not
             // offer enters triggers yet.
@@ -1852,8 +1916,12 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
     for (const EndOfTurnBuff &buff : eotBuffs) {
         if (buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
             removesCardTypes = removesCardTypes || buff.removeCardTypes;
-            removesSubTypes = removesSubTypes || buff.removeSubTypes || buff.removeCreatureTypes;
+            removesSubTypes =
+                removesSubTypes || buff.removeSubTypes || buff.removeCreatureTypes || buff.removeLandTypes;
         }
+    }
+    if (eotAllCreatureTypesOf(playerId, cardId)) {
+        parts.append(QStringLiteral("is every creature type"));
     }
     if (removesCardTypes) {
         parts.append(QStringLiteral("loses its card types"));
@@ -1887,13 +1955,34 @@ bool Server_Game::eotApplyTypes(int playerId, int cardId, QStringList &types) co
         if (buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
             continue;
         }
-        if (!buff.removeCardTypes && !buff.removeSubTypes && !buff.removeCreatureTypes && buff.addTypes.isEmpty()) {
+        if (!buff.removeCardTypes && !buff.removeSubTypes && !buff.removeCreatureTypes && !buff.removeLandTypes &&
+            buff.addTypes.isEmpty()) {
             continue;
         }
-        rules::applyTypeChange(types, buff.removeCardTypes, buff.removeSubTypes, buff.removeCreatureTypes, buff.addTypes);
+        rules::applyTypeChange(types, buff.removeCardTypes, buff.removeSubTypes, buff.removeCreatureTypes,
+                               buff.addTypes, buff.removeLandTypes);
         changed = true;
     }
     return changed;
+}
+
+bool Server_Game::eotAllCreatureTypesOf(int playerId, int cardId) const
+{
+    // Timestamp order (CR 613.7): a later Animate that removes the creature types (or every subtype or card type)
+    // undoes an earlier "is every creature type"; within one buff the removals come first.
+    bool all = false;
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        if (buff.targetPlayerId != playerId || buff.targetCardId != cardId) {
+            continue;
+        }
+        if (buff.removeCreatureTypes || buff.removeSubTypes || buff.removeCardTypes) {
+            all = false;
+        }
+        if (buff.allCreatureTypes) {
+            all = true;
+        }
+    }
+    return all;
 }
 
 bool Server_Game::eotApplyColors(int playerId, int cardId, QStringList &colors, bool *overwrote) const
@@ -1956,6 +2045,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
             eotBuffs.removeAt(i);
         }
     }
+    effecthandlers::endGainedControlWhileSource(*this, ges);
     pruneEffectStatics();
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
         recomputePtStatics(this, *library, ges, &sbaState.ptUncertain);

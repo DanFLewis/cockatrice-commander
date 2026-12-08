@@ -63,6 +63,8 @@ struct TriggerSpec
                           ///< (triggers/ring_tempts.cpp)
         RingTemptsPlayer, ///< the Ring tempted a player, whether or not they chose a Ring-bearer (no ValidCard$;
                           ///< triggers/ring_tempts.cpp)
+        Transformed,  ///< a double-faced permanent on a battlefield turned to its other face (triggers/transformed.cpp)
+        CounterAdded, ///< one counter was put on a permanent, noted once per counter (triggers/counter_added.cpp)
     };
     enum class PlayerFilter
     {
@@ -151,6 +153,9 @@ struct TriggerSpec
     QStringList destinationZones;
     /// CounterAddedOnce: `CounterType$` as the server names it ("+1/+1", "loyalty"); empty for any kind.
     QString counterType;
+    /// CounterAdded: `CounterAmount$`, tested against the counters of that kind on the permanent once this one is on.
+    bool hasCounterAmount = false;
+    ConditionCompare counterAmount;
 
     [[nodiscard]] bool supported() const
     {

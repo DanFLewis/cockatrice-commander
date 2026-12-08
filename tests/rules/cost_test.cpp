@@ -132,9 +132,10 @@ TEST(CostParse, CounterAndXParts)
 TEST(CostParse, UnsupportedMarkers)
 {
     EXPECT_EQ(Cost::parse("Q").unsupportedReasons(), QStringList{"cost:Q"});
-    EXPECT_EQ(Cost::parse("2 S").unsupportedReasons(), QStringList{"cost:Snow"});
-    EXPECT_EQ(Cost::parse("1 BP").unsupportedReasons(), QStringList{"cost:Phyrexian"});
-    EXPECT_EQ(Cost::parse("2W 2W").unsupportedReasons(), QStringList{"cost:TwoBrid"});
+    // Snow, Phyrexian and twobrid shards are payable (W10-MANA-PAYCOST-BUNDLE): no longer unsupported.
+    EXPECT_TRUE(Cost::parse("2 S").unsupportedReasons().isEmpty());
+    EXPECT_TRUE(Cost::parse("1 BP").unsupportedReasons().isEmpty());
+    EXPECT_TRUE(Cost::parse("2W 2W").unsupportedReasons().isEmpty());
     const Cost mandatory = Cost::parse("Mandatory");
     EXPECT_EQ(mandatory.unknownTokens, QStringList{"Mandatory"});
     EXPECT_EQ(mandatory.unsupportedReasons(), QStringList{"cost:unknown"});

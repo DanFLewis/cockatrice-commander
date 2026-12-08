@@ -118,9 +118,10 @@ const char *kScripts[][2] = {
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ AttackersDeclared | AttackingPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"counting", "Name:Test Tally\nManaCost:2\nTypes:Artifact\n"
-                 "T:Mode$ AttackersDeclared | AttackingPlayer$ You | ValidAttackersAmount$ GE2 | TriggerZones$ Battlefield | "
-                 "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"counting",
+     "Name:Test Tally\nManaCost:2\nTypes:Artifact\n"
+     "T:Mode$ AttackersDeclared | AttackingPlayer$ You | ValidAttackersAmount$ X | TriggerZones$ Battlefield | "
+     "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"snarler", "Name:Test Snarler\nManaCost:G\nTypes:Creature Wolf\nPT:2/2\n"
                 "T:Mode$ AttackerBlocked | ValidCard$ Card.Self | Execute$ TrigLife\n"
                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},

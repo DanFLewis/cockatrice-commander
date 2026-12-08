@@ -7,12 +7,13 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
-#include "../server_player.h"
-
-#include "server_response_containers.h"
 #include "../server_mutators.h"
+#include "../server_player.h"
+#include "server_response_containers.h"
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/rules/attach_spec.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -105,4 +106,18 @@ bool effecthandlers::enterPermanentSpell(Server_Game *game,
     undoSteps.append(step);
     game->noteResolveEntered(); // processGameCommand then applies the enters replacements and offers its triggers
     return true;
+}
+
+bool effecthandlers::auraSpellLink(const rules::CardFace &face, rules::ScriptAbility &link)
+{
+    if (!face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura"))) {
+        return false;
+    }
+    const rules::AttachSpec spec = rules::AttachSpec::parse(face);
+    if (spec.enchants.size() != 1 || spec.enchants.first().playerTarget || !spec.enchants.first().isSupported() ||
+        spec.enchants.first().valid.isEmpty() || spec.enchants.first().valid.contains(QLatin1Char('|'))) {
+        return false;
+    }
+    link = rules::ScriptAbility::parse(QStringLiteral("SP$ Attach | ValidTgts$ %1").arg(spec.enchants.first().valid));
+    return link.isValid();
 }

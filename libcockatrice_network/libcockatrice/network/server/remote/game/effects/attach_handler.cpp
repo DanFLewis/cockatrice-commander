@@ -108,6 +108,32 @@ private:
     Server_Player *hostController;
 };
 
+/// An Aura spell whose target can't be enchanted when it resolves: nothing moves (the resolver binns the spell); it
+/// only says why.
+class AuraFizzleEffect : public PlannedEffect
+{
+public:
+    AuraFizzleEffect(Server_Player *_caster, Server_Card *_aura, const QString &_reason)
+        : caster(_caster), aura(_aura), reason(_reason)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+        notice.set_card_name(nameOf(aura).toStdString());
+        notice.set_value(1);
+        notice.set_reason(QStringLiteral("fizzled, its target is illegal: %1").arg(reason).toStdString());
+        ges.enqueueGameEvent(notice, caster->getPlayerId());
+    }
+
+private:
+    Server_Player *caster;
+    Server_Card *aura;
+    QString reason;
+};
+
 /// An activated `AB$ Attach` (Equip included): attaches the source permanent to the chosen permanent. Undo puts it
 /// back on the host it had (or detaches it) and is refused once either card has left the battlefield.
 class EquipEffect : public PlannedEffect
@@ -314,6 +340,66 @@ QString cantAttachRefusal(Server_Game *game,
     }
     return {};
 }
+
+/// TOKEN-TAIL: `DB$ Attach` after a `RememberTokens$` Token link. The token does not exist while the chain is planned,
+/// so the step finds it when it runs: the one token the nearest earlier CreateTokens step of this resolve made. Either
+/// the fixed permanent goes onto the token (`Defined$ Remembered`, the Equipment or Aura is `Object$`) or the token
+/// goes onto the fixed permanent (`Object$ Remembered`). Anything but exactly one token on the battlefield, or an
+/// attach the rules forbid, does nothing. The attach itself is an EquipEffect, so its undo is the equip undo.
+class TokenLaterAttachEffect : public PlannedEffect
+{
+public:
+    TokenLaterAttachEffect(Server_Game *_game,
+                           const rules::CardScriptLibrary *_library,
+                           Server_Card *_fixed,
+                           Server_Player *_fixedController,
+                           bool _fixedIsHost)
+        : game(_game), library(_library), fixed(_fixed), fixedController(_fixedController), fixedIsHost(_fixedIsHost)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        const ResolveUndoStep *made = nullptr;
+        for (int i = undoSteps.size() - 1; i >= 0 && !made; --i) {
+            if (undoSteps.at(i).kind == ResolveUndoStep::CreateTokens) {
+                made = &undoSteps.at(i);
+            }
+        }
+        if (!made || made->createdTokenIds.size() != 1) {
+            return;
+        }
+        Server_Player *tokenOwner = findLivePlayer(game, made->playerId);
+        Server_CardZone *tokenTable = tokenOwner ? tokenOwner->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *token = tokenTable ? tokenTable->getCard(made->createdTokenIds.first()) : nullptr;
+        Server_CardZone *fixedZone = fixed->getZone();
+        if (!token || !fixedZone || fixedZone->getName() != QLatin1String(ZoneNames::TABLE) || !fixedController ||
+            fixedZone != fixedController->getZones().value(ZoneNames::TABLE) || token == fixed) {
+            return;
+        }
+        Server_Card *host = fixedIsHost ? fixed : token;
+        Server_Card *attacher = fixedIsHost ? token : fixed;
+        if (host->getParentCard() || attacher->getFaceDown() || host->getFaceDown()) {
+            return;
+        }
+        const bool hostYours = fixedController == tokenOwner;
+        if (!attachRefusal(*library, attacher, host, hostYours).isEmpty() ||
+            !protectionRefusal(*library, host, attacher).isEmpty() ||
+            !cantAttachRefusal(game, *library, attacher, host).isEmpty()) {
+            return;
+        }
+        EquipEffect(fixedIsHost ? tokenOwner : fixedController, attacher, host,
+                    fixedIsHost ? fixedController : tokenOwner)
+            .execute(ges, undoSteps);
+    }
+
+private:
+    Server_Game *game;
+    const rules::CardScriptLibrary *library;
+    Server_Card *fixed;
+    Server_Player *fixedController;
+    bool fixedIsHost;
+};
 
 class AttachHandler : public EffectHandler
 {
@@ -552,6 +638,37 @@ public:
     /// ATTACH-NONSPELL: a `DB$ Attach` step. Plans one attach per object; changes nothing.
     QString planStep(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
+        // TOKEN-TAIL: attaches the token an earlier `RememberTokens$` Token link of this resolve makes.
+        const bool tokenIsHost = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered");
+        const bool tokenIsObject = link.param(QStringLiteral("Object")).trimmed() == QLatin1String("Remembered");
+        if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty() && (tokenIsHost || tokenIsObject)) {
+            if (ctx.remembered->pendingTokenGroups.size() != 1 || !ctx.remembered->cards.isEmpty() ||
+                tokenIsHost == tokenIsObject || link.has(QStringLiteral("ValidTgts")) ||
+                link.has(QStringLiteral("Choices"))) {
+                return QStringLiteral("this attaches tokens made earlier in this resolve; attach by hand");
+            }
+            QList<EffectTarget> fixedCards;
+            if (tokenIsHost) {
+                if (const QString reason = resolveObjects(link, ctx, false, fixedCards); !reason.isEmpty()) {
+                    return reason;
+                }
+            } else {
+                Server_Card *host = nullptr;
+                Server_Player *hostController = nullptr;
+                bool none = false;
+                if (const QString reason = resolveDefinedHost(link, ctx, host, hostController, none);
+                    !reason.isEmpty() || none) {
+                    return reason;
+                }
+                fixedCards.append({nullptr, host, hostController});
+            }
+            if (fixedCards.size() != 1 || !fixedCards.first().card || !fixedCards.first().controller) {
+                return QStringLiteral("this attaches several permanents; attach by hand");
+            }
+            out.effects.append(std::make_shared<TokenLaterAttachEffect>(ctx.game, ctx.library, fixedCards.first().card,
+                                                                        fixedCards.first().controller, !tokenIsHost));
+            return {};
+        }
         // ATTACH-PARAMS: `TargetMin$ 0` is "up to one target": with none chosen the step does nothing. `Object$
         // Targeted` makes the target the attached card and `Defined$` names the host.
         const bool hasTargetClause = link.has(QStringLiteral("ValidTgts"));
@@ -676,11 +793,19 @@ public:
         if (ctx.targetCard == aura || ctx.targetCard->getParentCard()) {
             return QStringLiteral("%1 can't be enchanted by the server; attach it by hand").arg(nameOf(ctx.targetCard));
         }
-        if (const QString protection = protectionRefusal(*ctx.library, ctx.targetCard, aura); !protection.isEmpty()) {
-            return protection;
+        // 608.3b / 303.4: an Aura that can't legally enchant its target (protection, a CantAttach static) doesn't
+        // resolve: it goes to the graveyard. A refusal the server can't judge stays with the players.
+        bool unsure = false;
+        QString illegal = protectionRefusal(*ctx.library, ctx.targetCard, aura, &unsure);
+        if (illegal.isEmpty() && !unsure) {
+            illegal = cantAttachRefusal(ctx.game, *ctx.library, aura, ctx.targetCard, &unsure);
         }
-        if (const QString rule = cantAttachRefusal(ctx.game, *ctx.library, aura, ctx.targetCard); !rule.isEmpty()) {
-            return rule;
+        if (unsure) {
+            return illegal;
+        }
+        if (!illegal.isEmpty()) {
+            out.effects.append(std::make_shared<AuraFizzleEffect>(ctx.caster, aura, illegal));
+            return {}; // the resolver sends the spell to the graveyard, as for any spell that does nothing
         }
         out.effects.append(std::make_shared<AttachEffect>(ctx.game, ctx.caster, aura, ctx.targetCard, ctx.targetController));
         out.placesSpell = true;
@@ -761,6 +886,54 @@ public:
         mutators::moveCard(p, ges, table, {&back}, stack, stackPos, 0, false);
         game->setStackSlot(step.playerId, step.cardId, step.data.value(QStringLiteral("globalIndex")).toInt());
     }
+};
+
+/// TOKEN-TAIL (rule 303.7): a Role token that stops being the newest Role one player controls on a permanent goes to
+/// the graveyard (a token ceases to exist). Undone by the resolver's LeaveBattlefield undo, which makes the token again
+/// and attaches it back.
+class OlderRoleLeavesEffect : public PlannedEffect
+{
+public:
+    OlderRoleLeavesEffect(const rules::CardScriptLibrary *_library,
+                          Server_Card *_host,
+                          Server_Card *_role,
+                          Server_Player *_controller)
+        : library(_library), host(_host), role(_role), controller(_controller)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
+        Server_CardZone *grave = controller->getZones().value(ZoneNames::GRAVE);
+        if (!table || !grave || table->getCard(role->getId()) != role || role->getParentCard() != host) {
+            return;
+        }
+        // 303.7 only applies once the new Role is on the host too; a new Role left unattached changes nothing.
+        bool newerRole = false;
+        for (Server_Card *attached : host->getAttachedCards()) {
+            const rules::CardFace *face = attached != role ? serverrules::faceOf(*library, attached) : nullptr;
+            if (face && face->types.contains(QLatin1String("Role")) && attached->getZone() == table) {
+                newerRole = true;
+            }
+        }
+        if (!newerRole) {
+            return;
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::LeaveBattlefield;
+        undoStep.leftBattlefield.append(effectsupport::snapshotCard(role, controller->getPlayerId(),
+                                                                    controller->getPlayerId(), ZoneNames::GRAVE, 0));
+        undoStep.leftBattlefield.last().damage = role->getDamage();
+        effectsupport::moveCards(ges, controller, table, {role}, grave, 0);
+        undoSteps.append(undoStep);
+    }
+
+private:
+    const rules::CardScriptLibrary *library;
+    Server_Card *host;
+    Server_Card *role;
+    Server_Player *controller;
 };
 
 /// TOKEN-ATTACHED: makes the planned Aura or Equipment tokens and attaches each to the host at once (no separate attach
@@ -909,6 +1082,7 @@ public:
             *ctx.tokensPlanned = tokenPlan.total;
         }
         QList<TokenAttachedEffect::Batch> batches;
+        QList<std::pair<Server_Card *, Server_Player *>> oldRoles;
         int planned = 0;
         for (const auto &[script, count] : tokenPlan.tokens) {
             const rules::CardFace &face = ctx.library->findToken(script)->faces[0];
@@ -917,19 +1091,27 @@ public:
                 return QStringLiteral("a token that is not an Aura or Equipment can't be attached by the server");
             }
             // A Role: only one per controller may enchant a permanent (303.7), the older one going to the graveyard.
+            // Generic over the Role subtype (every Role type line). A Role the server can't read stays manual.
             if (role) {
                 if (count > 1 || planned > 0) {
                     return QStringLiteral("more than one Role for one permanent is made by hand");
                 }
-                for (const Server_Card *attached : host->getAttachedCards()) {
+                for (Server_Card *attached : host->getAttachedCards()) {
                     const rules::CardFace *other = serverrules::faceOf(*ctx.library, attached);
                     auto *zone = attached->getZone();
-                    if ((!other && attached->getTokenScript().isEmpty()) ||
-                        (other && other->types.contains(QLatin1String("Role")) && zone && zone->getPlayer() == owner)) {
-                        return QStringLiteral(
-                                   "%1 already has a Role from this player; the old one goes to the graveyard "
-                                   "by hand")
+                    const bool isRole = other && other->types.contains(QLatin1String("Role"));
+                    if (!other && attached->getTokenScript().isEmpty()) {
+                        return QStringLiteral("%1 has an attachment the server can't read; the Role is made by hand")
                             .arg(nameOf(host));
+                    }
+                    if (isRole && zone && zone->getPlayer() == owner) {
+                        auto *oldController = qobject_cast<Server_Player *>(zone->getPlayer());
+                        if (!oldController || attached->getTokenScript().isEmpty()) {
+                            return QStringLiteral("%1 already has a Role card from this player; the old one goes to "
+                                                  "the graveyard by hand")
+                                .arg(nameOf(host));
+                        }
+                        oldRoles.append({attached, oldController});
                     }
                 }
             }
@@ -945,6 +1127,9 @@ public:
         if (!batches.isEmpty()) {
             out.effects.append(std::make_shared<TokenAttachedEffect>(ctx.game, ctx.library, owner, host, hostController,
                                                                      batches, tokenPlan.pt));
+            for (const auto &[old, oldController] : oldRoles) {
+                out.effects.append(std::make_shared<OlderRoleLeavesEffect>(ctx.library, host, old, oldController));
+            }
         }
         return {};
     }

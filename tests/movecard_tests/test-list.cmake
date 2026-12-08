@@ -11,6 +11,7 @@ set(MOVECARD_STANDARD_TESTS
   amass_protect_test
   animate_test
   animate_triggers_test
+  animate_abilities_test
   api_small_1_test
   api_small_2_test
   api_small_3_test
@@ -20,7 +21,9 @@ set(MOVECARD_STANDARD_TESTS
   attached_by_static_test
   attached_by_trigger_test
   attacks_triggers_test
+  aura_enchant_only_test
   auto_pass_test
+  blocking_selector_test
   branch_test
   cant_target_test
   card_effects_test
@@ -31,6 +34,7 @@ set(MOVECARD_STANDARD_TESTS
   change_targets_test
   changezone_duration_test
   changezone_v4_test
+  changezone_v6_test
   charm_num_test
   charm_restriction_test
   choose_test
@@ -143,6 +147,7 @@ set(MOVECARD_STANDARD_TESTS
   regenerate_test
   remembered_play_test
   repeat_each_test
+  repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
   reveal_look_test
@@ -182,6 +187,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_gates_test
   trigger_modes_3_test
   trigger_modes_4_test
+  trigger_modes_5_test
   trigger_zones_test
   turn_history_test
   turn_hooks_test

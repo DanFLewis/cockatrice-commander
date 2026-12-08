@@ -92,13 +92,22 @@ const char *kScripts[][2] = {
     {"gen", "Name:Test Gen\nManaCost:2\nTypes:Artifact\n"
             "A:AB$ PutCounter | Cost$ T | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBMana\n"
             "SVar:DBMana:DB$ Mana | Produced$ R | Amount$ X\nSVar:X:Count$CardCounters.CHARGE\n"},
+    {"combo", "Name:Test Combo\nManaCost:R\nTypes:Sorcery\nA:SP$ Mana | Produced$ Combo Any | Amount$ 3\n"},
+    {"combo1", "Name:Test Combo One\nManaCost:R\nTypes:Sorcery\nA:SP$ Mana | Produced$ Combo R G\n"},
+    {"cull",
+     "Name:Test Cull\nManaCost:2 B G\nTypes:Sorcery\n"
+     "A:SP$ DestroyAll | ValidCards$ Permanent.nonLand+cmcLE2 | RememberDestroyed$ True | SubAbility$ DBAddMana\n"
+     "SVar:DBAddMana:DB$ Mana | Produced$ Combo B G | Amount$ X | SubAbility$ DBCleanup\n"
+     "SVar:X:Remembered$Amount\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"bauble", "Name:Test Bauble\nManaCost:1\nTypes:Artifact\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ritual", "Test Mixed", "Test Any", "Test Gen"}) {
+    for (const char *name : {"Test Ritual", "Test Mixed", "Test Any", "Test Gen", "Test Combo", "Test Combo One",
+                             "Test Cull", "Test Bauble", "Test Bauble"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -233,6 +242,10 @@ TEST_F(ManaEffectTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ W U")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ Any")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Any | Amount$ 1")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ Combo Any | Amount$ 2")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Combo B R")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ Combo B Bogus")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Mana | Produced$ W U | Amount$ 2")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ Any | PersistentMana$ True")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Bogus$ 1")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Mana")), nullptr);
@@ -279,6 +292,73 @@ TEST_F(ManaEffectTest, AnyColourAsksOnceAndAddsAllOfIt)
     EXPECT_EQ(pool(players[0], "g"), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 0);
+}
+
+TEST_F(ManaEffectTest, ComboAnySplitsTheAmountAndUndoTakesItBack)
+{
+    startGame();
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Combo", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(pool(players[0], "r"), 0);
+    Command_PromptResponse bad;
+    bad.set_prompt_id(game->getPendingResolve()->promptId);
+    for (int a : {1, 1, 1, 1, 1}) { // five instead of three
+        bad.add_amount(a);
+    }
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_EQ(players[0]->cmdPromptResponse(bad, rc, ges), Response::RespContextError);
+    Command_PromptResponse cmd;
+    cmd.set_prompt_id(game->getPendingResolve()->promptId);
+    for (int a : {1, 0, 0, 2, 0}) { // W U B R G: one white, two red
+        cmd.add_amount(a);
+    }
+    ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 1);
+    EXPECT_EQ(pool(players[0], "r"), 2);
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "w"), 0);
+    EXPECT_EQ(pool(players[0], "r"), 0);
+}
+
+TEST_F(ManaEffectTest, ComboOfTwoColoursOneManaPicksOne)
+{
+    startGame();
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Combo One", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    Command_PromptResponse cmd;
+    cmd.set_prompt_id(game->getPendingResolve()->promptId);
+    cmd.add_option(1); // R G: green
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_EQ(pool(players[0], "r"), 0);
+}
+
+TEST_F(ManaEffectTest, ComboAmountCountedByWhatTheSpellJustDestroyed)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bauble", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(put(players[1], "Test Bauble", ZoneNames::TABLE), nullptr);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Cull", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    Command_PromptResponse cmd;
+    cmd.set_prompt_id(game->getPendingResolve()->promptId);
+    for (int a : {1, 1}) { // B G: two permanents destroyed, so two mana
+        cmd.add_amount(a);
+    }
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 1);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 0);
+    EXPECT_EQ(pool(players[0], "g"), 0);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
 
 TEST_F(ManaEffectTest, CounterPlannedEarlierIsCountedByTheManaAmount)

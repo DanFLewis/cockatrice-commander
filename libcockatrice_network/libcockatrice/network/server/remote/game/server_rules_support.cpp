@@ -206,6 +206,19 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             facts.unblocked = !attack->blocked && attack->blockers.isEmpty() && combatState.getBlockersConfirmed();
         }
     }
+    if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
+        // W10-SELECTOR-BLOCKING: a blocker is listed on the attack it blocks; outside combat nothing blocks. A creature
+        // becomes a blocking creature once the block declaration is made (CR 509.1), not while blocks are being chosen.
+        const int controllerId = card->getZone()->getPlayer()->getPlayerId();
+        const CombatState &combat = card->getZone()->getPlayer()->getGame()->getCombat();
+        facts.blockingKnown = true;
+        for (const CombatAttack &attack : combat.getBlockersConfirmed() ? combat.getAttacks() : QList<CombatAttack>()) {
+            if (attack.blockers.contains(qMakePair(controllerId, card->getId()))) {
+                facts.blocking = true;
+                break;
+            }
+        }
+    }
     facts.kickedKnown = card->getTimesKicked() >= 0; // recorded by CostPayer when the kicker was paid or declined
     facts.kicked = card->getTimesKicked() > 0;
     facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
@@ -381,6 +394,12 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             const int playerId = zone->getPlayer()->getPlayerId();
             if (game->eotApplyTypes(playerId, card->getId(), facts.types)) {
                 facts.typesKnown = facts.typesKnown || !card->getFaceDown();
+            }
+            const bool creatureNow = facts.types.contains(QStringLiteral("Creature")) ||
+                                     facts.types.contains(QStringLiteral("Kindred")) ||
+                                     facts.types.contains(QStringLiteral("Tribal"));
+            if (!card->getFaceDown() && creatureNow && game->eotAllCreatureTypesOf(playerId, card->getId())) {
+                facts.changeling = true; // CONT-GRANTS-4: AddAllCreatureTypes$ (is every creature type)
             }
             bool overwrote = false;
             if (!card->getFaceDown() && game->eotApplyColors(playerId, card->getId(), facts.colors, &overwrote)) {

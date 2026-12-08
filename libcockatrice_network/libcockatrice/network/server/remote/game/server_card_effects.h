@@ -125,6 +125,12 @@ struct EndOfTurnBuff
     bool removeCardTypes = false;
     bool removeSubTypes = false;
     bool removeCreatureTypes = false;
+    /// CONT-GRANTS-4: `RemoveLandTypes$` (land subtypes go, layer 4) and `AddAllCreatureTypes$` (the permanent is every
+    /// creature type, read as a changeling by the selectors). `chosenType` is a transient plan-time flag: the source's
+    /// chosen type is appended to `addTypes` when the Animate resolves (the buff that is stored never carries it).
+    bool removeLandTypes = false;
+    bool allCreatureTypes = false;
+    bool chosenType = false;
     bool changesColors = false;
     bool overwriteColors = false;
     QStringList colors;
@@ -136,6 +142,9 @@ struct EndOfTurnBuff
     /// ANIM-TRIG: an Animate with `Triggers$`: the SVars of the trigger lines (held by the face named `sourceName`, the
     /// card that granted them) the permanent has until the buff ends. Offered like its printed triggers.
     QStringList addTriggers;
+    /// CONT-GRANTS-5: an Animate with `Abilities$`: the SVars of the activated lines (held by the face named
+    /// `sourceName`) the permanent has until the buff ends; grantedAbilitiesOf reads them while the buff stands.
+    QStringList addAbilities;
     QString grantProviderId;
     bool operator==(const EndOfTurnBuff &o) const
     {
@@ -148,9 +157,11 @@ struct EndOfTurnBuff
                preventAmount == o.preventAmount && setsPT == o.setsPT && setPower == o.setPower &&
                setToughness == o.setToughness && addTypes == o.addTypes && permanent == o.permanent &&
                untilControllerId == o.untilControllerId && addTriggers == o.addTriggers &&
-               grantProviderId == o.grantProviderId && removeCardTypes == o.removeCardTypes &&
-               removeSubTypes == o.removeSubTypes && removeCreatureTypes == o.removeCreatureTypes &&
-               changesColors == o.changesColors && overwriteColors == o.overwriteColors && colors == o.colors;
+               addAbilities == o.addAbilities && grantProviderId == o.grantProviderId &&
+               removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
+               removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
+               allCreatureTypes == o.allCreatureTypes && changesColors == o.changesColors &&
+               overwriteColors == o.overwriteColors && colors == o.colors;
     }
 };
 

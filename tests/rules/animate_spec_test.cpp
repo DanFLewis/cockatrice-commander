@@ -96,7 +96,10 @@ TEST(AnimateSpec, AnimateAll)
 
 TEST(AnimateSpec, GrantedAbilitiesAreUnsupported)
 {
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Abilities$ ABDraw | Types$ Creature").unsupported.contains("grants:Abilities"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Abilities$ ABDraw | Types$ Creature")
+                    .unsupported.contains("svar-missing:ABDraw"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | staticAbilities$ Foo | Types$ Creature")
+                    .unsupported.contains("grants:staticAbilities"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Triggers$ TrigDmg | Types$ Creature").unsupported.contains("svar-missing:TrigDmg"));
     const AnimateSpec granted = parse("AB$ Animate | Defined$ Self | Triggers$ TrigDmg", {{"TrigDmg", "Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | TriggerZones$ Battlefield | Execute$ TrigDraw"}, {"TrigDraw", "DB$ Draw"}});
     EXPECT_TRUE(granted.isSupported()) << granted.unsupported.join(",").toStdString();
@@ -108,7 +111,8 @@ TEST(AnimateSpec, UnsupportedShapes)
 {
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Duration$ Perpetual | Types$ Creature").unsupported.contains("duration:Perpetual"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Remembered | Types$ Creature").unsupported.contains("defined:Remembered"));
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Types$ ChosenType").unsupported.contains("types:ChosenType"));
+    EXPECT_TRUE(
+        parse("AB$ Animate | Defined$ Self | Types$ RememberedType").unsupported.contains("types:RememberedType"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColor").unsupported.contains("colors:ChosenColor"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:2").isSupported());
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Keywords$ Ward:PayLife<2>").unsupported.contains("keyword:Ward:PayLife<2>"));

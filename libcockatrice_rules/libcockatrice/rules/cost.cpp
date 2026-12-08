@@ -327,15 +327,6 @@ QStringList Cost::unsupportedReasons() const
             case ManaShard::X:
                 add(QStringLiteral("cost:X"));
                 break;
-            case ManaShard::Snow:
-                add(QStringLiteral("cost:Snow"));
-                break;
-            case ManaShard::Phyrexian:
-                add(QStringLiteral("cost:Phyrexian"));
-                break;
-            case ManaShard::TwoBrid:
-                add(QStringLiteral("cost:TwoBrid"));
-                break;
             case ManaShard::Hybrid:
                 if (s.colors.size() != 2) {
                     add(QStringLiteral("cost:Hybrid")); // more than two colours: not a printed shard
