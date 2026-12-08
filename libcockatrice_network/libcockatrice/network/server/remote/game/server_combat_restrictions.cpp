@@ -2,20 +2,19 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
-#include "server_counter.h"
-
 #include <QSet>
-#include <optional>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/combat_restriction.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 namespace
 {
@@ -81,8 +80,8 @@ bool matches(Context &ctx,
              int sourcePlayerId,
              const serverrules::EffectStaticSource *effect = nullptr)
 {
-    rules::CardFacts facts = serverrules::factsOf(ctx.library, card, cardPlayerId == sourcePlayerId,
-                                                  card == source, source->getParentCard() == card, source);
+    rules::CardFacts facts = serverrules::factsOf(ctx.library, card, cardPlayerId == sourcePlayerId, card == source,
+                                                  source->getParentCard() == card, source);
     if (effect) {
         serverrules::markRemembered(facts, *effect, card);
     }
@@ -124,6 +123,11 @@ bool passesCardTests(Context &ctx,
                     }
                 }
                 break;
+            case T::ToughnessAbovePower: {
+                const rules::CardFacts facts = serverrules::factsOf(ctx.library, card, true, false);
+                holds = facts.powerKnown && facts.power < facts.toughness;
+                break;
+            }
         }
         if (holds == test.negate) {
             return false;
@@ -227,7 +231,8 @@ bool defenderTestHolds(Context &ctx,
             break;
         }
         case T::FewerCreatures:
-            holds = countOn(ctx, defender, QStringLiteral("Creature")) < countOn(ctx, controller, QStringLiteral("Creature"));
+            holds = countOn(ctx, defender, QStringLiteral("Creature")) <
+                    countOn(ctx, controller, QStringLiteral("Creature"));
             break;
         case T::GraveyardAtLeast:
             holds = zoneSize(defender, ZoneNames::GRAVE) >= test.count;
@@ -293,7 +298,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
         combatKeywordsOf(library, card, &unknown);
         if (unknown) {
             ctx.add(playerId, cardId,
-                    QStringLiteral("a static that grants keywords to %1 can't be evaluated; check its combat abilities by hand")
+                    QStringLiteral(
+                        "a static that grants keywords to %1 can't be evaluated; check its combat abilities by hand")
                         .arg(nameOf(card)));
         }
     };
@@ -351,7 +357,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                     }
                     continue;
                 }
-                if (!restriction.isSupported()) {
+                // CombatDamageToughness restricts no declaration: the damage plan reads it.
+                if (!restriction.isSupported() || restriction.kind == rules::CombatRestriction::ToughnessDamage) {
                     continue;
                 }
                 if (!extraGatesHold(ctx, restriction, controller)) {
@@ -368,12 +375,13 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                     }
                     const rules::BoardView board =
                         serverrules::buildBoard(livePlayers, library, controller, source, *typesMutable);
-                    const rules::Match gate = restriction.condition.evaluate(
-                        restriction.condition.measure(board, sourceFace ? sourceFace->svars : QMap<QString, QString>()));
+                    const rules::Match gate = restriction.condition.evaluate(restriction.condition.measure(
+                        board, sourceFace ? sourceFace->svars : QMap<QString, QString>()));
                     if (gate == rules::Match::Unknown) {
                         if (!holder.fromEffect && !attacks.isEmpty()) {
                             ctx.add(controllerId, source->getId(),
-                                    QStringLiteral("%1 has a %2 static whose condition can't be evaluated now; apply it by hand")
+                                    QStringLiteral(
+                                        "%1 has a %2 static whose condition can't be evaluated now; apply it by hand")
                                         .arg(nameOf(source), ability.api));
                         }
                         continue;
@@ -465,8 +473,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                             if (attackerMatches) {
                                 for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
                                     const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
-                                    if (blocker && matches(ctx, restriction.blocker, blocker, source,
-                                                           blockerPlayerId, controllerId, holder.effect)) {
+                                    if (blocker && matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
+                                                           controllerId, holder.effect)) {
                                         ctx.add(blockerPlayerId, blockerCardId,
                                                 QStringLiteral("%1 can't block %2 because of %3")
                                                     .arg(nameOf(blocker), nameOf(attacker), nameOf(source)));
@@ -580,7 +588,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                         for (const Server_Card *candidate : candidateTable->getCards()) {
                             if (candidate->getTapped() || candidate->getFaceDown() ||
                                 declared.contains({activePlayer, candidate->getId()}) ||
-                                !matches(ctx, restriction.attacker, candidate, source, activePlayer, controllerId, holder.effect)) {
+                                !matches(ctx, restriction.attacker, candidate, source, activePlayer, controllerId,
+                                         holder.effect)) {
                                 continue;
                             }
                             ctx.add(activePlayer, candidate->getId(),
@@ -688,15 +697,21 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
     }
 
     if (ctx.total > ctx.issues.size()) {
-        ctx.issues.append({-1, -1, QStringLiteral("%1 more combat restrictions not shown").arg(ctx.total - ctx.issues.size())});
+        ctx.issues.append(
+            {-1, -1, QStringLiteral("%1 more combat restrictions not shown").arg(ctx.total - ctx.issues.size())});
     }
     return ctx.issues;
 }
 
-bool combatIgnoresDefender(Server_Game *game,
-                           const rules::CardScriptLibrary &library,
-                           const Server_Card *attacker,
-                           int attackerPlayerId)
+namespace
+{
+
+/// Whether a static of @p kind (condition holding, `attacker` matching @p card of @p cardPlayerId) is in force.
+bool staticAppliesTo(Server_Game *game,
+                     const rules::CardScriptLibrary &library,
+                     rules::CombatRestriction::Kind kind,
+                     const Server_Card *card,
+                     int cardPlayerId)
 {
     if (!game->getAutomateCardEffects()) {
         return false;
@@ -704,13 +719,13 @@ bool combatIgnoresDefender(Server_Game *game,
     Context ctx{game, library, {}, 0};
     const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
     std::optional<bool> typesMutable;
-    // "can attack as though it didn't have defender" granted by an Effect.
+    // Granted by an Effect.
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
         const rules::CombatRestriction restriction = rules::CombatRestriction::parse(effect.ability);
-        if (restriction.kind == rules::CombatRestriction::IgnoreDefender && restriction.isSupported() &&
-            !restriction.condition.conditional &&
-            matches(ctx, restriction.attacker, attacker, effect.card, attackerPlayerId,
-                    effect.controller->getPlayerId(), &effect)) {
+        if (restriction.kind == kind && restriction.isSupported() && !restriction.condition.conditional &&
+            matches(ctx, restriction.attacker, card, effect.card, cardPlayerId, effect.controller->getPlayerId(),
+                    &effect) &&
+            passesCardTests(ctx, restriction, card, effect.controller->getPlayerId())) {
             return true;
         }
     }
@@ -722,7 +737,7 @@ bool combatIgnoresDefender(Server_Game *game,
             }
             for (const rules::ScriptAbility &ability : face->statics) {
                 const rules::CombatRestriction restriction = rules::CombatRestriction::parse(ability);
-                if (restriction.kind != rules::CombatRestriction::IgnoreDefender || !restriction.isSupported() ||
+                if (restriction.kind != kind || !restriction.isSupported() ||
                     !restriction.condition.unmeasurable(face->svars).isEmpty()) {
                     continue;
                 }
@@ -737,11 +752,30 @@ bool combatIgnoresDefender(Server_Game *game,
                         continue;
                     }
                 }
-                if (matches(ctx, restriction.attacker, attacker, source, attackerPlayerId, controller->getPlayerId())) {
+                if (matches(ctx, restriction.attacker, card, source, cardPlayerId, controller->getPlayerId()) &&
+                    passesCardTests(ctx, restriction, card, controller->getPlayerId())) {
                     return true;
                 }
             }
         }
     }
     return false;
+}
+
+} // namespace
+
+bool combatIgnoresDefender(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const Server_Card *attacker,
+                           int attackerPlayerId)
+{
+    return staticAppliesTo(game, library, rules::CombatRestriction::IgnoreDefender, attacker, attackerPlayerId);
+}
+
+bool combatAssignsToughness(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            const Server_Card *card,
+                            int playerId)
+{
+    return staticAppliesTo(game, library, rules::CombatRestriction::ToughnessDamage, card, playerId);
 }

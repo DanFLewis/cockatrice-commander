@@ -47,6 +47,7 @@ set(MOVECARD_STANDARD_TESTS
   class_test
   block_count_test
   combat_damage_test
+  combat_damage_toughness_test
   combat_restrictions_test
   combat_test
   combat_triggers_test
