@@ -161,8 +161,12 @@ bool isCardTypeWord(const QString &word)
     return isCardTypeOrSupertype(word);
 }
 
-void applyTypeChange(QStringList &types, bool removeCardTypes, bool removeSubTypes, bool removeCreatureTypes,
-                     const QStringList &add)
+void applyTypeChange(QStringList &types,
+                     bool removeCardTypes,
+                     bool removeSubTypes,
+                     bool removeCreatureTypes,
+                     const QStringList &add,
+                     bool removeLandTypes)
 {
     static const QSet<QString> supertypes = {"Legendary", "Snow", "Basic", "World"};
     QStringList kept;
@@ -175,7 +179,8 @@ void applyTypeChange(QStringList &types, bool removeCardTypes, bool removeSubTyp
             }
         } else if (isSuper) {
             kept.append(type);
-        } else if (!removeSubTypes && !(removeCreatureTypes && subtypeOwner(type) == QLatin1String("Creature"))) {
+        } else if (!removeSubTypes && !(removeCreatureTypes && subtypeOwner(type) == QLatin1String("Creature")) &&
+                   !(removeLandTypes && subtypeOwner(type) == QLatin1String("Land"))) {
             kept.append(type);
         }
     }
@@ -280,8 +285,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("Types")) {
             for (const QString &raw : value.split(QLatin1Char(','))) {
                 const QString name = raw.trimmed();
-                if (!typeRegex.match(name).hasMatch() || name.startsWith(QLatin1String("Chosen")) ||
-                    name.startsWith(QLatin1String("Imprint")) || name.startsWith(QLatin1String("Remembered"))) {
+                if (name == QLatin1String("ChosenType")) {
+                    spec.chosenType = true; // CONT-GRANTS-4: the server reads the source's chosen type at resolve
+                } else if (!typeRegex.match(name).hasMatch() || name.startsWith(QLatin1String("Chosen")) ||
+                           name.startsWith(QLatin1String("Imprint")) || name.startsWith(QLatin1String("Remembered"))) {
                     refuse(spec, QStringLiteral("types:") + name);
                 } else if (isCardTypeOrSupertype(name)) {
                     spec.types.append(name);
@@ -298,6 +305,12 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
         } else if (key == QLatin1String("RemoveCreatureTypes") || key == QLatin1String("RemoveSubTypes")) {
             if (isTrue(value)) {
                 (key == QLatin1String("RemoveSubTypes") ? spec.removeSubTypes : spec.removeCreatureTypes) = true;
+            } else {
+                refuse(spec, QStringLiteral("param:") + key);
+            }
+        } else if (key == QLatin1String("RemoveLandTypes") || key == QLatin1String("AddAllCreatureTypes")) {
+            if (isTrue(value)) {
+                (key == QLatin1String("RemoveLandTypes") ? spec.removeLandTypes : spec.addAllCreatureTypes) = true;
             } else {
                 refuse(spec, QStringLiteral("param:") + key);
             }

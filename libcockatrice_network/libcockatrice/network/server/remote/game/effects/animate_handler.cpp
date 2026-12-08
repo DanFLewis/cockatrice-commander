@@ -34,12 +34,25 @@ const QString kFamily = QStringLiteral("Animate");
 class AnimateEffect : public PlannedEffect
 {
 public:
-    AnimateEffect(Server_Game *_game, const QList<EndOfTurnBuff> &_buffs) : game(_game), buffs(_buffs)
+    AnimateEffect(Server_Game *_game, const QList<EndOfTurnBuff> &_buffs, Server_Card *_chooser = nullptr)
+        : game(_game), buffs(_buffs), chooser(_chooser)
     {
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
+        // `Types$ ChosenType`: the Choose link before this one has stored the type by now (links execute in order).
+        // No stored type: nothing to become, so the animation does nothing at all.
+        if (buffs.first().chosenType) {
+            const QString type = chooser ? chooser->getChosenType() : QString();
+            if (type.isEmpty()) {
+                return;
+            }
+            for (EndOfTurnBuff &buff : buffs) {
+                buff.addTypes.append(type);
+                buff.chosenType = false;
+            }
+        }
         game->addEotBuffs(buffs);
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -53,6 +66,7 @@ public:
 private:
     Server_Game *game;
     QList<EndOfTurnBuff> buffs;
+    Server_Card *chooser;
 };
 
 constexpr int kMaxAnimated = 200;
@@ -153,6 +167,14 @@ public:
         buff.removeCardTypes = spec.removeCardTypes;
         buff.removeSubTypes = spec.removeSubTypes;
         buff.removeCreatureTypes = spec.removeCreatureTypes;
+        buff.removeLandTypes = spec.removeLandTypes;
+        buff.allCreatureTypes = spec.addAllCreatureTypes;
+        if (spec.chosenType) {
+            if (!ctx.sourcePermanent) {
+                return QStringLiteral("no permanent holds the chosen type; animate by hand");
+            }
+            buff.chosenType = true;
+        }
         buff.changesColors = !spec.colors.isEmpty() || spec.overwriteColors;
         buff.overwriteColors = spec.overwriteColors;
         for (const QString &color : spec.colors) {
@@ -201,7 +223,8 @@ public:
             one.targetCardId = entry.second->getId();
             buffs.append(one);
         }
-        out.effects.append(std::make_shared<AnimateEffect>(ctx.game, buffs));
+        out.effects.append(
+            std::make_shared<AnimateEffect>(ctx.game, buffs, spec.chosenType ? ctx.sourcePermanent : nullptr));
         return {};
     }
 

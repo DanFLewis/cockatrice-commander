@@ -92,14 +92,29 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"awaken", "Name:Test Awaken\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Types$ Creature,Elemental | Keywords$ Haste\n"},
-    {"bless", "Name:Test Bless\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | Power$ 5 | Toughness$ 5\n"},
-    {"forever", "Name:Test Forever\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Types$ Creature | Duration$ Permanent\n"},
-    {"rally", "Name:Test Rally\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land.YouCtrl | Power$ 2 | Toughness$ 2 | Types$ Creature | Keywords$ Haste\n"},
-    {"rallyforever", "Name:Test Rally Forever\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land | Power$ 1 | Toughness$ 1 | Types$ Creature | Duration$ Permanent\n"},
-    {"hostly", "Name:Test Hostly\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Animate | ValidTgts$ Land | Power$ 1 | Toughness$ 1 | Duration$ UntilHostLeavesPlay\n"},
-    {"stay", "Name:Test Stay\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Types$ Creature | Duration$ UntilYourNextTurn\n"},
+    {"awaken", "Name:Test Awaken\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ "
+               "3 | Types$ Creature,Elemental | Keywords$ Haste\n"},
+    {"bless",
+     "Name:Test Bless\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | Power$ 5 | Toughness$ 5\n"},
+    {"forever", "Name:Test Forever\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | "
+                "Toughness$ 3 | Types$ Creature | Duration$ Permanent\n"},
+    {"rally", "Name:Test Rally\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land.YouCtrl | Power$ 2 | "
+              "Toughness$ 2 | Types$ Creature | Keywords$ Haste\n"},
+    {"rallyforever", "Name:Test Rally Forever\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land | "
+                     "Power$ 1 | Toughness$ 1 | Types$ Creature | Duration$ Permanent\n"},
+    {"hostly", "Name:Test Hostly\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Animate | ValidTgts$ Land | Power$ 1 | Toughness$ "
+               "1 | Duration$ UntilHostLeavesPlay\n"},
+    {"stay", "Name:Test Stay\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | "
+             "Types$ Creature | Duration$ UntilYourNextTurn\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
+    {"forest", "Name:Test Forest\nTypes:Land Forest\n"},
+    {"terra", "Name:Test Terra\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Land | Types$ Swamp | "
+              "RemoveLandTypes$ True\n"},
+    {"prism", "Name:Test Prism\nManaCost:2 G\nTypes:Sorcery\nA:SP$ AnimateAll | ValidCards$ Creature.YouCtrl | "
+              "AddAllCreatureTypes$ True\n"},
+    {"mimic", "Name:Test Mimic\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nA:AB$ ChooseType | Cost$ 0 | Defined$ You | "
+              "Type$ Creature | ValidTypes$ Elf | SubAbility$ DBAnimate\nSVar:DBAnimate:DB$ Animate | Types$ "
+              "ChosenType | RemoveCreatureTypes$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -119,7 +134,10 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Awaken", "Test Awaken", "Test Bless", "Test Forever", "Test Rally", "Test Rally Forever", "Test Hostly", "Test Stay", "Azorius Keyrune", "Amoeboid Changeling"}) {
+    for (const char *name :
+         {"Test Awaken", "Test Awaken", "Test Bless", "Test Forever", "Test Rally", "Test Rally Forever", "Test Hostly",
+          "Test Stay", "Test Forest", "Test Terra", "Test Terra", "Test Prism", "Test Prism", "Test Mimic",
+          "Azorius Keyrune", "Amoeboid Changeling"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -462,6 +480,150 @@ TEST_F(AnimateTest, AnimateAllPermanentCoversEveryBattlefieldAndKeepsPastTheTurn
 }
 
 } // namespace
+
+// CONT-GRANTS-4: RemoveLandTypes$, AddAllCreatureTypes$ and Types$ ChosenType ride the same EndOfTurnBuff as the other
+// type changes, so the turn end drops them and undo takes them back; the buffs are server state shown through
+// ServerInfo_Card.eot_buffs on reconnect.
+TEST_F(AnimateTest, RemoveLandTypesReplacesALandTypeUntilTheTurnEndsAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *forest = put(players[0], "Test Forest", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Terra", ZoneNames::STACK);
+    ASSERT_TRUE(forest && spell);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    rules::CardFacts facts = serverrules::factsOf(server.library, forest, true);
+    EXPECT_TRUE(facts.types.contains("Swamp"));
+    EXPECT_FALSE(facts.types.contains("Forest"));
+    EXPECT_TRUE(facts.types.contains("Land"));
+    ServerInfo_Card info;
+    forest->getInfo(&info);
+    EXPECT_NE(QString::fromStdString(info.eot_buffs()).indexOf("Swamp"), -1); // what a reconnecting client sees
+    game->setActivePlayer(1);
+    facts = serverrules::factsOf(server.library, forest, true);
+    EXPECT_TRUE(facts.types.contains("Forest"));
+    EXPECT_FALSE(facts.types.contains("Swamp"));
+
+    game->setActivePlayer(0);
+    Server_Card *spell2 = put(players[0], "Test Terra", ZoneNames::STACK);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], spell2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    facts = serverrules::factsOf(server.library, forest, true);
+    EXPECT_TRUE(facts.types.contains("Forest"));
+    EXPECT_FALSE(facts.types.contains("Swamp"));
+}
+
+TEST_F(AnimateTest, AddAllCreatureTypesMakesACreatureEveryCreatureTypeUntilTheTurnEnds)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Prism", ZoneNames::STACK);
+    ASSERT_TRUE(bear && theirs && spell);
+    EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).changeling);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).changeling);
+    EXPECT_FALSE(serverrules::factsOf(server.library, theirs, false).changeling); // Creature.YouCtrl only
+    EXPECT_TRUE(game->eotAllCreatureTypesOf(0, bear->getId()));
+    ServerInfo_Card info;
+    bear->getInfo(&info);
+    EXPECT_NE(QString::fromStdString(info.eot_buffs()).indexOf("every creature type"), -1);
+    game->setActivePlayer(1);
+    EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).changeling);
+
+    game->setActivePlayer(0);
+    Server_Card *spell2 = put(players[0], "Test Prism", ZoneNames::STACK);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], spell2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).changeling);
+}
+
+// Timestamp order (CR 613.7): a later "loses all creature types" undoes an earlier "is every creature type", and a
+// permanent that is not a creature is no creature type at all.
+TEST_F(AnimateTest, ALaterCreatureTypeRemovalWinsOverAddAllCreatureTypes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *forest = put(players[0], "Test Forest", ZoneNames::TABLE);
+    ASSERT_TRUE(bear && forest);
+    EndOfTurnBuff all;
+    all.targetPlayerId = 0;
+    all.targetCardId = bear->getId();
+    all.allCreatureTypes = true;
+    game->addEotBuffs({all});
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).changeling);
+    EndOfTurnBuff lose;
+    lose.targetPlayerId = 0;
+    lose.targetCardId = bear->getId();
+    lose.removeCreatureTypes = true;
+    game->addEotBuffs({lose});
+    EXPECT_FALSE(game->eotAllCreatureTypesOf(0, bear->getId()));
+    EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).changeling);
+    game->addEotBuffs({all}); // and a still later one gives them back
+    EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).changeling);
+
+    EndOfTurnBuff land = all;
+    land.targetCardId = forest->getId();
+    game->addEotBuffs({land});
+    EXPECT_FALSE(serverrules::factsOf(server.library, forest, true).changeling);
+}
+
+TEST_F(AnimateTest, ChosenTypeBecomesTheTypeTheSourceChoseAndUndoRestoresBoth)
+{
+    startGame();
+    Server_Card *mimic = put(players[0], "Test Mimic", ZoneNames::TABLE);
+    ASSERT_NE(mimic, nullptr);
+    EXPECT_TRUE(serverrules::factsOf(server.library, mimic, true).types.contains("Bear"));
+    GameEventStorage ges;
+    ASSERT_EQ(activateAndResolve(players[0], mimic, 0, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(mimic->getChosenType(), QString("Elf"));
+    rules::CardFacts facts = serverrules::factsOf(server.library, mimic, true);
+    EXPECT_TRUE(facts.types.contains("Elf"));
+    EXPECT_FALSE(facts.types.contains("Bear")); // RemoveCreatureTypes$
+    EXPECT_TRUE(facts.types.contains("Creature"));
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().addTypes, QStringList{"Elf"});
+    EXPECT_FALSE(game->getEotBuffs().first().chosenType); // the stored buff carries the type, not the flag
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(mimic->getChosenType().isEmpty());
+    facts = serverrules::factsOf(server.library, mimic, true);
+    EXPECT_TRUE(facts.types.contains("Bear"));
+    EXPECT_FALSE(facts.types.contains("Elf"));
+
+    GameEventStorage ges2;
+    ASSERT_EQ(activateAndResolve(players[0], mimic, 0, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    game->setActivePlayer(1);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(serverrules::factsOf(server.library, mimic, true).types.contains("Bear"));
+}
+
+TEST(AnimateSpecChosenType, ParsesTheThreeShapes)
+{
+    const QMap<QString, QString> none;
+    const rules::AnimateSpec chosen = rules::AnimateSpec::parse(
+        rules::ScriptAbility::parse("DB$ Animate | Types$ ChosenType | RemoveLandTypes$ True"), none);
+    EXPECT_TRUE(chosen.isSupported());
+    EXPECT_TRUE(chosen.chosenType);
+    EXPECT_TRUE(chosen.removeLandTypes);
+    const rules::AnimateSpec all = rules::AnimateSpec::parse(
+        rules::ScriptAbility::parse(
+            "AB$ AnimateAll | Cost$ X | Power$ 1 | Toughness$ 1 | AddAllCreatureTypes$ True | ValidCards$ Creature"),
+        none);
+    EXPECT_TRUE(all.addAllCreatureTypes);
+    EXPECT_FALSE(rules::AnimateSpec::parse(rules::ScriptAbility::parse("DB$ Animate | RemoveLandTypes$ Maybe"), none)
+                     .isSupported());
+    QStringList types{"Land", "Forest", "Mountain"};
+    rules::applyTypeChange(types, false, false, false, {"Swamp"}, true);
+    EXPECT_EQ(types, (QStringList{"Land", "Swamp"}));
+}
 
 TEST_F(AnimateTest, RealCardTurnsAnArtifactIntoAColouredCreatureUntilTheTurnEndsAndUndoTakesItBack)
 {

@@ -42,8 +42,44 @@ QList<rules::ManaAbility> manaAbilitiesOf(Server_Game *game,
                                           const Server_Card *card,
                                           const rules::CardFace &face)
 {
-    return rules::manaAbilities(face, serverrules::grantedTypesOf(library, card),
-                                grantedManaOf(game, library, card).lines);
+    const QStringList granted = serverrules::grantedTypesOf(library, card);
+    QList<rules::ManaAbility> result = rules::manaAbilities(face, granted, grantedManaOf(game, library, card).lines);
+    // CONT-GRANTS-4: an Animate's type change (layer 4) decides the intrinsic land abilities too (CR 305.6/305.7): a
+    // basic land type it removes takes its ability away, one it adds gives it.
+    const Server_CardZone *zone = card->getZone();
+    if (card->getFaceDown() || !zone || !zone->getPlayer() || zone->getName() != ZoneNames::TABLE) {
+        return result;
+    }
+    QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts) + granted;
+    if (!game->eotApplyTypes(zone->getPlayer()->getPlayerId(), card->getId(), types)) {
+        return result;
+    }
+    QList<rules::ManaAbility> basics;
+    for (const rules::ManaAbility &ability : rules::manaAbilities(rules::CardFace{}, types)) {
+        if (ability.source.startsWith(QLatin1String("basic:"))) {
+            basics.append(ability);
+        }
+    }
+    // The intrinsic abilities keep their place: after the face's own, before the granted ones.
+    QList<rules::ManaAbility> rebuilt;
+    int insertAt = -1;
+    for (const rules::ManaAbility &ability : result) {
+        if (ability.source.startsWith(QLatin1String("basic:"))) {
+            insertAt = insertAt < 0 ? rebuilt.size() : insertAt;
+            continue;
+        }
+        if (insertAt < 0 && ability.source.startsWith(QLatin1String("G:"))) {
+            insertAt = rebuilt.size();
+        }
+        rebuilt.append(ability);
+    }
+    if (insertAt < 0) {
+        insertAt = rebuilt.size();
+    }
+    for (int i = 0; i < basics.size(); ++i) {
+        rebuilt.insert(insertAt + i, basics[i]);
+    }
+    return rebuilt;
 }
 
 bool isGranted(const rules::ManaAbility &ability)
