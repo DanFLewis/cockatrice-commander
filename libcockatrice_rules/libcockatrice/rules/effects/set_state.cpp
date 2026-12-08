@@ -18,12 +18,16 @@ QStringList checkSetState(const ScriptAbility &ability, bool)
     if (!SetStateSpec::parseAbility(nullptr, ability, spec)) {
         return {QStringLiteral("unparsed")};
     }
+    // ConditionCheckSVar$ is the resolver's generic gate (script_support judges its expression and its timing).
     QStringList reasons = spec.reasons;
+    reasons.removeAll(QStringLiteral("condition:CheckSVar"));
     if (spec.mode != SetStateSpec::Transform && spec.mode != SetStateSpec::Flip &&
         spec.mode != SetStateSpec::UnknownMode) {
         reasons.append(QStringLiteral("mode:") + SetStateSpec::modeName(spec.mode));
     }
-    if (!spec.condition.isEmpty()) {
+    SetStateSpec::Condition condition = spec.condition;
+    condition.checkSVar.clear();
+    if (!condition.isEmpty()) {
         reasons.append(QStringLiteral("condition:SetState"));
     }
     if (spec.target == SetStateSpec::Targeted) {
