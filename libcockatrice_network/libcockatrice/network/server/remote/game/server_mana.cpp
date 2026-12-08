@@ -1666,6 +1666,42 @@ QList<Server_Card *> altPickCards(Server_Game *game,
     return result;
 }
 
+/// BEHOLD-EXILE: what can be beheld and exiled: matching cards in the payer's hand (never the spell itself) and
+/// matching permanents the payer controls that can be exiled. `inHand` gets the ids of the hand ones.
+QList<Server_Card *> beholdCards(Server_Game *game,
+                                 Server_Player *player,
+                                 const rules::CardScriptLibrary &library,
+                                 const rules::BeholdExileCost &behold,
+                                 const Server_Card *spell,
+                                 QSet<int> &inHand)
+{
+    rules::AltCostPick fromHand;
+    fromHand.kind = rules::AltCostPick::ExileFromHand;
+    fromHand.selector = behold.selector;
+    QList<Server_Card *> result = altPickCards(game, player, library, fromHand);
+    result.removeAll(const_cast<Server_Card *>(spell));
+    for (const Server_Card *card : result) {
+        inHand.insert(card->getId());
+    }
+    Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+    if (!table) {
+        return result;
+    }
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    for (Server_Card *card : table->getCards()) {
+        Server_Player *owner = nullptr;
+        if (card == spell || !serverrules::exists(card) ||
+            behold.selector.matches(serverrules::factsOf(library, card, true)) != rules::Match::Yes ||
+            !effectsupport::findOwner(game, card, player, owner).isEmpty() ||
+            effectsupport::blockingReplacer(library, players, rules::ReplacementSpec::MoveEvent, card,
+                                            QStringLiteral("Battlefield"), QStringLiteral("Exile"))) {
+            continue;
+        }
+        result.append(card);
+    }
+    return result;
+}
+
 /// ALT-COST-PICK: pays the card or life part of an alternative cost with what the payer picked, and records how to undo it.
 void applyAltPicks(Server_Game *game,
                    Server_Player *player,
@@ -1676,7 +1712,8 @@ void applyAltPicks(Server_Game *game,
                    ManaRecord &record,
                    QStringList &issues,
                    QList<rules::CardFacts> *paidFacts = nullptr,
-                   int abilityTokenId = -1)
+                   int abilityTokenId = -1,
+                   bool exileFromTable = false)
 {
     if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
         auto *opponent = qobject_cast<Server_Player *>(game->getPlayers().value(chosen.value(0), nullptr));
@@ -1737,7 +1774,9 @@ void applyAltPicks(Server_Game *game,
         if (!card || !effectsupport::findOwner(game, card, player, owner).isEmpty()) {
             continue;
         }
-        const QString destination = sacrifice ? QString(ZoneNames::GRAVE) : QString(ZoneNames::HAND);
+        const QString destination = sacrifice        ? QString(ZoneNames::GRAVE)
+                                    : exileFromTable ? QString(ZoneNames::EXILE)
+                                                     : QString(ZoneNames::HAND);
         // KW-NINJUTSU: an attacker returned as a cost leaves combat; remember whom it attacked for the card that replaces it.
         if (!sacrifice && abilityTokenId >= 0 && !record.ninjaRecorded) {
             if (const CombatAttack *attack = game->getCombat().findAttack(player->getPlayerId(), card->getId())) {
@@ -1793,7 +1832,10 @@ void applyAltPicks(Server_Game *game,
             step.leftBattlefield.last().movedCardId = card->getId();
         }
         record.altLeft.append(step);
-        issues << QStringLiteral("%1 %2").arg(sacrifice ? QStringLiteral("sacrificed") : QStringLiteral("returned to hand"), name);
+        issues << QStringLiteral("%1 %2").arg(sacrifice        ? QStringLiteral("sacrificed")
+                                              : exileFromTable ? QStringLiteral("exiled")
+                                                               : QStringLiteral("returned to hand"),
+                                              name);
     }
 }
 
@@ -2398,6 +2440,48 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
 
+    // BEHOLD-EXILE: `BeholdExile<N/valid>` as an additional cost of a spell. The part leaves the priced cost and the
+    // payer picks what to exile. With another pick in the same payment it stays, so the cost is paid by hand.
+    std::optional<rules::BeholdExileCost> behold;
+    QList<int> beholdChosen;
+    QSet<int> beholdInHand;
+    if (spellFace && !spell->isOfferedAbility() && !request.hasCost && !altPickSpec && !altNeeded.needed && library &&
+        costProblems.isEmpty()) {
+        behold = rules::takeBeholdExile(changes.modifiers);
+    }
+    if (behold) {
+        const QList<Server_Card *> candidates = beholdCards(game, player, *library, *behold, spell, beholdInHand);
+        if (candidates.size() < behold->count) {
+            return refusedPayment(result, QStringLiteral("nothing to behold for %1: pay by hand").arg(behold->raw));
+        }
+        if (request.hasAltPicks) {
+            QSet<int> seen;
+            bool ok = request.altPicks.size() == behold->count;
+            for (const int id : request.altPicks) {
+                bool known = false;
+                for (const Server_Card *candidate : candidates) {
+                    known = known || candidate->getId() == id;
+                }
+                ok = ok && known && !seen.contains(id);
+                seen.insert(id);
+            }
+            if (!ok) {
+                return refusedPayment(result, QStringLiteral("the chosen cards can't pay %1").arg(behold->raw));
+            }
+            beholdChosen = request.altPicks;
+        } else {
+            altNeeded.needed = true;
+            altNeeded.count = behold->count;
+            altNeeded.text =
+                QStringLiteral("Choose %1 card(s) to behold and exile for %2").arg(behold->count).arg(result.cardName);
+            for (const Server_Card *candidate : candidates) {
+                const QString zoneName =
+                    beholdInHand.contains(candidate->getId()) ? QString(ZoneNames::HAND) : QString(ZoneNames::TABLE);
+                altNeeded.options.append({candidate->getId(), candidate->getName(), player->getPlayerId(), zoneName});
+            }
+        }
+    }
+
     // The plan, from the pool after those taps.
     if (costProblems.isEmpty()) {
         result.plan = rules::planPayment(cost, pool, result.commanderTax, changes.modifiers);
@@ -2496,8 +2580,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     // GIFT (CR 702.174): "as you cast this spell, you may promise an opponent a gift". Asked once, through the same
     // opponent pick an alternative cost uses; option -1 is "no gift". A spell whose alt cost already asks a pick stays manual.
-    if (spellFace && !spell->isOfferedAbility() && rules::hasGiftKeyword(*spellFace) && spell->getGiftPromisedTo() == -2 &&
-        !request.preview && !altPickSpec) {
+    if (spellFace && !spell->isOfferedAbility() && rules::hasGiftKeyword(*spellFace) &&
+        spell->getGiftPromisedTo() == -2 && !request.preview && !altPickSpec && !behold) {
         QList<Server_Player *> opponents;
         for (Server_Player *other : serverrules::livePlayers(game)) {
             if (other != player) {
@@ -2531,8 +2615,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // KW-CONVOKE: asked once (any number, none included) when the payment is ready, or short by no more than the
     // creatures that could be tapped. A payment sent explicitly, or convoke taps already sent, is never asked.
     if (hasConvoke && !request.convokeAnswered && convokeCount == 0 && !request.preview && !request.hasPayment &&
-        !altNeeded.needed && !altPickSpec && costProblems.isEmpty() && library && table && !result.costMayChange &&
-        loyaltyProblem.isEmpty()) {
+        !altNeeded.needed && !altPickSpec && !behold && costProblems.isEmpty() && library && table &&
+        !result.costMayChange && loyaltyProblem.isEmpty()) {
         CostPayResult::AltPickNeeded convokeNeeded;
         for (Server_Card *candidate : table->getCards()) {
             if (!tapIds.contains(candidate->getId()) &&
@@ -2559,7 +2643,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (payNow && altNeeded.needed) {
         // ALT-COST-PICK: everything else is ready; the payer chooses first, and the payment is made with the answer.
         result.altPick = altNeeded;
-        result.issues << QStringLiteral("choose what pays the alternative cost");
+        result.issues << (behold ? QStringLiteral("choose what to behold and exile")
+                                 : QStringLiteral("choose what pays the alternative cost"));
         payNow = false;
     }
     if (!payNow || request.preview || !ges) {
@@ -2655,6 +2740,19 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                                 discard ? std::optional<QList<rules::CardFacts>>(paidFacts) : std::nullopt);
             record.paidRecorded = true;
         }
+    }
+    if (!beholdChosen.isEmpty()) {
+        rules::AltCostPick fromHand;
+        fromHand.kind = rules::AltCostPick::ExileFromHand;
+        rules::AltCostPick fromTable;
+        fromTable.kind = rules::AltCostPick::ReturnToHand; // the permanent path, sent to exile instead
+        QList<int> handIds;
+        QList<int> tableIds;
+        for (const int id : beholdChosen) {
+            (beholdInHand.contains(id) ? handIds : tableIds).append(id);
+        }
+        applyAltPicks(game, player, *library, fromHand, handIds, *ges, record, result.issues);
+        applyAltPicks(game, player, *library, fromTable, tableIds, *ges, record, result.issues, nullptr, -1, true);
     }
     result.record = record;
     result.outcome = CostPayResult::Paid;
