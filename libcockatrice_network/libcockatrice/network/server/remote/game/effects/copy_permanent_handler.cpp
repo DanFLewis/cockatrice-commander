@@ -215,6 +215,14 @@ public:
         }
     }
 
+    /// ATEOT: the next end step's action on the new tokens. The CreateTokens undo step takes the duties back.
+    void armEndStep(Server_Game *_game, rules::TokenEffect::EndStep _action, const QString &_source)
+    {
+        game = _game;
+        endStep = _action;
+        endStepSource = _source;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
@@ -236,6 +244,15 @@ public:
                 mutators::setCardTapped(caster, ges, token->getId(), true, false);
             }
             undoStep.createdTokenIds.append(token->getId());
+            if (game && endStep != rules::TokenEffect::EndStep::None) {
+                EndStepDuty duty;
+                duty.playerId = caster->getPlayerId();
+                duty.cardId = token->getId();
+                duty.card = token;
+                duty.action = static_cast<int>(endStep);
+                duty.source = endStepSource;
+                game->addEndStepDuty(duty);
+            }
         }
         undoSteps.append(undoStep);
     }
@@ -253,6 +270,9 @@ private:
     QString copyOf;      ///< the card the new tokens are copies of, when no tokenScript
     QString annotation;
     CardRulesState::CopyMods mods; ///< copy exceptions (CR 707.9) of the new tokens
+    Server_Game *game = nullptr;
+    rules::TokenEffect::EndStep endStep = rules::TokenEffect::EndStep::None;
+    QString endStepSource;
 };
 
 class CloneEffect : public PlannedEffect
@@ -312,6 +332,16 @@ void effecthandlers::applyCloneCopy(Server_Card *card,
 
 namespace
 {
+
+/// Adds @p effect to the plan with the spell's AtEOT$ armed.
+void appendTokens(const rules::CopySpec &spec,
+                  const EffectPlanContext &ctx,
+                  EffectPlan &out,
+                  const std::shared_ptr<CopyTokensEffect> &effect)
+{
+    effect->armEndStep(ctx.game, spec.atEot, ctx.spell ? ctx.spell->getName() : QString());
+    out.effects.append(effect);
+}
 
 /// POPULATE (701.36): the caster chooses a creature token they control and creates a token that's a copy of it. No
 /// such token: nothing happens. A creature token the server can't copy (face down, no script, a copy with exceptions,
@@ -395,14 +425,14 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     const rules::CardFace *face = serverrules::faceOf(*ctx.library, copied);
     if (!copied->getTokenScript().isEmpty()) {
         const rules::TokenAppearance look = rules::tokenAppearance(*face);
-        out.effects.append(std::make_shared<CopyTokensEffect>(
+        appendTokens(spec, ctx, out, std::make_shared<CopyTokensEffect>(
             ctx.caster, copied->getName(), QString(), copied->getColor(), look.pt, numCopies, spec.tapped, look.row,
             copied->getTokenScript(), QString(), look.annotation));
     } else {
         int p = 0;
         int t = 0;
         const QString pt = rules::parsePT(face->pt, p, t) ? face->pt : QString();
-        out.effects.append(std::make_shared<CopyTokensEffect>(
+        appendTokens(spec, ctx, out, std::make_shared<CopyTokensEffect>(
             ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies, spec.tapped,
             rules::tableGridRow(copyFacts.types), QString(), copied->getCopyOf()));
     }
@@ -517,7 +547,7 @@ public:
                                               : QString();
             const QString note =
                 mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(copied->getName(), mods));
-            out.effects.append(std::make_shared<CopyTokensEffect>(
+            appendTokens(spec, ctx, out, std::make_shared<CopyTokensEffect>(
                 ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies, spec.tapped,
                 rules::tableGridRow(copiedFacts.types), QString(), QString(), note, mods));
             return {};

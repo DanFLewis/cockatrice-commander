@@ -54,6 +54,7 @@ set(MOVECARD_STANDARD_TESTS
   cont_grants2_test
   cont_grants3_test
   convoke_test
+  copy_ateot_test
   copy_lki_test
   copy_permanent_test
   copy_spell_test
