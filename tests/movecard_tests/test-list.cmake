@@ -162,6 +162,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_untap_prevent_test
   replace_qw_test
   reveal_look_test
+  reveal_random_test
   reverse_card_move_test
   ring_tempts_test
   rules_integration_test
