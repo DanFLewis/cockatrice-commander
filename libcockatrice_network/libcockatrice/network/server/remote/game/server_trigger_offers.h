@@ -48,6 +48,7 @@ struct TriggerEvent
     QString providerId;
     bool faceDown = false;
     bool token = false;      ///< destroyed instead of moved (a created token)
+    bool enterReplaced = false; ///< Entered events: the card's enters replacements have been applied
     int controllerId = -1;   ///< the battlefield the card entered or left; for Drawn, LifeGained, LifeLost, the player
     int ownerId = -1;        ///< the owner of the card when known (ChangesZone, Dies, Discarded, Cycled); -1 unknown
     int eventAmount = -1;    ///< LifeGained / LifeLost: positive amount of life changed; Drawn: which card this turn it was (1 = first); -1 when not applicable
