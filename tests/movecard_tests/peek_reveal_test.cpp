@@ -97,13 +97,16 @@ const char *kScripts[][2] = {
               "RevealOptional$ True\n"},
     {"zombie", "Name:Test Zombie Look\nManaCost:U\nTypes:Sorcery\nA:SP$ PeekAndReveal | RevealValid$ Zombie | "
                "RevealOptional$ True\n"},
+    {"everyone", "Name:Test Everyone\nManaCost:U\nTypes:Sorcery\nA:SP$ PeekAndReveal | Defined$ Player | "
+                 "RememberRevealed$ True\n"},
+    {"spy", "Name:Test Spy\nManaCost:U\nTypes:Sorcery\nA:SP$ PeekAndReveal | Defined$ Opponent | NoReveal$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Peek", "Test Reveal", "Test Maybe", "Test Zombie Look"}) {
+    for (const char *name : {"Test Peek", "Test Reveal", "Test Maybe", "Test Zombie Look", "Test Everyone", "Test Spy"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -291,7 +294,12 @@ TEST_F(PeekRevealTest, SupportCheck)
                     .contains(QStringLiteral("cap:PeekAndReveal.PeekAmount")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ X"))
                     .contains(QStringLiteral("expr:PeekAndReveal.PeekAmount")));
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | Defined$ Player")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | Defined$ Player")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | Defined$ Opponent | NoPeek$ True")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | Defined$ Targeted")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | Defined$ Player | RevealOptional$ True")).isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ValidTgts$ Opponent | NoPeek$ True")).isEmpty());
     EXPECT_EQ(
@@ -383,6 +391,40 @@ TEST_F(PeekRevealTest, ACardThatDoesNotMatchCannotBeRevealed)
     const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices[0].reason(), "revealed nothing");
+}
+
+TEST_F(PeekRevealTest, DefinedPlayerRevealsTheTopOfEveryLibrary)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Everyone");
+    const QList<int> before = library(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u);
+    const auto notices = noticesOf(ges, Event_GameLogNotice::LIBRARY_LOOKED);
+    ASSERT_EQ(notices.size(), 3);
+    EXPECT_NE(notices[1].reason().find("from B's library"), std::string::npos);
+    EXPECT_EQ(library(players[1]), before);
+}
+
+TEST_F(PeekRevealTest, PeekingAtOpponentsAsksTheCasterOncePerLibrary)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Spy");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest first = requestOf(ges);
+    ASSERT_EQ(first.prompt().options_size(), 1);
+    EXPECT_EQ(first.prompt().options(0).card().id(), library(players[1])[0]);
+    EXPECT_EQ(requestOf(ges, true).prompt().options_size(), 0); // not even the owner sees it
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], pendingId(), {}, second), Response::RespOk);
+    EXPECT_EQ(requestOf(second).prompt().options(0).card().id(), library(players[2])[0]);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pendingId(), {}, done), Response::RespOk);
+    const auto notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
+    ASSERT_EQ(notices.size(), 2);
+    EXPECT_EQ(notices[0].reason().find("Test Bear"), std::string::npos);
 }
 
 } // namespace

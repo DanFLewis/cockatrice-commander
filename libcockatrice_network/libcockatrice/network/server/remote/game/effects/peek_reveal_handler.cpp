@@ -1,5 +1,5 @@
 // PeekAndReveal: the resolve side. The support side is libcockatrice/rules/effects/peek_reveal.cpp.
-// The caster looks at the top N cards of their library through the prompt protocol (the card names go only to the
+// The caster looks at the top N cards of each library Defined$ names (default their own) through the prompt protocol (the card names go only to the
 // responder, as for Scry and Dig) and/or reveals them to everyone in a notice; either way the cards stay where they
 // are. With RevealValid$ only the matching cards are revealed, and RevealOptional$ asks the caster first. The cards
 // can be remembered for the links after it. Planning reads the library and changes nothing.
@@ -34,8 +34,8 @@ bool isTrue(const rules::ScriptAbility &link, const QString &key)
 class PeekRevealEffect : public PlannedEffect
 {
 public:
-    PeekRevealEffect(Server_Player *_player, int _count, QStringList _names, bool _reveal, QString _spellName)
-        : player(_player), count(_count), names(std::move(_names)), reveal(_reveal), spellName(std::move(_spellName))
+    PeekRevealEffect(Server_Player *_caster, int _count, QString _what, QString _spellName)
+        : caster(_caster), count(_count), what(std::move(_what)), spellName(std::move(_spellName))
     {
     }
 
@@ -47,20 +47,14 @@ public:
         notice.set_card_name(spellName.toStdString());
         notice.set_zone_name(ZoneNames::DECK);
         notice.set_value(count);
-        QString what = QStringLiteral("looked at the top %1 card(s)").arg(count);
-        if (reveal) {
-            what = names.isEmpty() ? QStringLiteral("revealed nothing")
-                                   : QStringLiteral("revealed %1").arg(names.join(QStringLiteral(", ")));
-        }
         notice.set_reason(what.toStdString());
-        ges.enqueueGameEvent(notice, player->getPlayerId());
+        ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
 
 private:
-    Server_Player *player;
+    Server_Player *caster;
     int count;
-    QStringList names;
-    bool reveal;
+    QString what;
     QString spellName;
 };
 
@@ -86,98 +80,152 @@ public:
             return QStringLiteral("PeekAndReveal needs a number of cards from 1 to %1; resolve it by hand")
                 .arg(kMaxPeek);
         }
-        if (link.has(QStringLiteral("ValidTgts")) ||
-            (link.has(QStringLiteral("Defined")) &&
-             link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You"))) {
-            return QStringLiteral("PeekAndReveal of another player's library; resolve it by hand");
+        if (link.has(QStringLiteral("ValidTgts"))) {
+            return QStringLiteral("PeekAndReveal with a target; resolve it by hand");
+        }
+        if (!ctx.caster) {
+            return QStringLiteral("the caster's library is unavailable");
+        }
+        const QString who = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+        QList<Server_Player *> players;
+        if (who == QLatin1String("You")) {
+            players.append(ctx.caster);
+        } else if (ctx.definedPlayers) {
+            players = ctx.definedPlayers(who);
+        }
+        if (players.isEmpty()) {
+            return QStringLiteral("PeekAndReveal names no player the server can find; resolve it by hand");
         }
         const bool peek = !isTrue(link, QStringLiteral("NoPeek"));
         const bool reveal = !isTrue(link, QStringLiteral("NoReveal"));
-        Server_Player *p = ctx.caster;
-        Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
-        if (!deck) {
-            return QStringLiteral("the caster's library is unavailable");
+        const bool optional = reveal && isTrue(link, QStringLiteral("RevealOptional"));
+        if (optional && (players.size() != 1 || players.first() != ctx.caster)) {
+            return QStringLiteral("an optional reveal from another player's library; resolve it by hand");
         }
-        const int n = qMin(amount, int(deck->getCards().size()));
-        QList<Server_Card *> looked = deck->getCards().mid(0, n);
         const bool rememberPeeked = peek && isTrue(link, QStringLiteral("RememberPeeked"));
         const bool rememberRevealed = reveal && isTrue(link, QStringLiteral("RememberRevealed"));
         if ((rememberPeeked || rememberRevealed) && !ctx.remembered) {
             return QStringLiteral("this effect remembers cards and has nowhere to keep them; resolve it by hand");
         }
-        QList<Server_Card *> revealed = reveal ? looked : QList<Server_Card *>();
-        const QString valid = link.param(QStringLiteral("RevealValid")).trimmed();
-        if (reveal && !valid.isEmpty()) {
-            const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
-            if (!ctx.library || !selector.unsupported.isEmpty()) {
-                return QStringLiteral("the server can't check which cards are %1; resolve it by hand").arg(valid);
+        // Kept back until every prompt is answered: an unanswered one stops planning with nothing recorded.
+        QList<Server_Card *> toRemember;
+        QList<std::shared_ptr<PlannedEffect>> effects;
+        for (Server_Player *p : players) {
+            Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
+            if (!deck) {
+                return QStringLiteral("%1's library is unavailable").arg(p->getPlayerName());
             }
-            revealed.clear();
-            for (Server_Card *c : looked) {
-                rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, true, false, false, ctx.sourcePermanent);
-                facts.ownerKnown = true; // a library is its owner's
-                facts.youOwn = true;
-                const rules::Match m = selector.matches(facts);
-                if (m == rules::Match::Unknown) {
-                    // The message is public: it must not name the hidden card.
-                    return QStringLiteral("can't tell whether a card there is %1; resolve it by hand").arg(valid);
+            const bool own = p == ctx.caster;
+            const int n = qMin(amount, int(deck->getCards().size()));
+            const QList<Server_Card *> looked = deck->getCards().mid(0, n);
+            QList<Server_Card *> revealed = reveal ? looked : QList<Server_Card *>();
+            if (const QString why = filterRevealed(link, ctx, own, revealed); !why.isEmpty()) {
+                return why;
+            }
+            // "Each player reveals" needs no private look first: the notice shows everyone the same cards.
+            const bool publicAnyway =
+                who != QLatin1String("You") && reveal && !optional && revealed.size() == looked.size();
+            if (peek && n > 0 && !publicAnyway) {
+                PromptSpec spec;
+                spec.kind = PromptSpec::PickCards;
+                spec.responderId = ctx.caster->getPlayerId();
+                spec.min = 0;
+                spec.max = 0;
+                spec.text = QStringLiteral("Look at the top %1 card(s) of %2 library. Nothing is moved.")
+                                .arg(n)
+                                .arg(own ? QStringLiteral("your")
+                                         : QStringLiteral("%1's").arg(p->getPlayerName()));
+                for (int i = 0; i < looked.size(); ++i) {
+                    PromptOption o;
+                    o.key = QStringLiteral("c%1").arg(looked[i]->getId());
+                    o.label = looked[i]->getName();
+                    o.playerId = p->getPlayerId();
+                    o.zoneName = ZoneNames::DECK;
+                    o.cardId = i; // the prompt looks cards up in the hidden library by position
+                    spec.options.append(o);
                 }
-                if (m == rules::Match::Yes) {
-                    revealed.append(c);
+                QStringList keys;
+                if (!ctx.ask(spec, keys)) {
+                    return {};
                 }
             }
-        }
-        if (peek && n > 0) {
-            PromptSpec spec;
-            spec.kind = PromptSpec::PickCards;
-            spec.responderId = p->getPlayerId();
-            spec.min = 0;
-            spec.max = 0;
-            spec.text = QStringLiteral("Look at the top %1 card(s) of your library. Nothing is moved.").arg(n);
-            for (int i = 0; i < looked.size(); ++i) {
-                PromptOption o;
-                o.key = QStringLiteral("c%1").arg(looked[i]->getId());
-                o.label = looked[i]->getName();
-                o.playerId = p->getPlayerId();
-                o.zoneName = ZoneNames::DECK;
-                o.cardId = i; // the prompt looks cards up in the hidden library by position
-                spec.options.append(o);
+            if (optional && n > 0) {
+                // Asked even when nothing matches, so the others can't tell from the question what is on top. A
+                // caster who saw the cards is only offered a reveal that would show something; one who didn't is not
+                // told.
+                PromptSpec confirm;
+                confirm.kind = PromptSpec::Confirm;
+                confirm.responderId = ctx.caster->getPlayerId();
+                confirm.text = QStringLiteral("Reveal from the top of your library?");
+                if (!peek || !revealed.isEmpty()) {
+                    confirm.options.append({QStringLiteral("yes"), QStringLiteral("Reveal")});
+                }
+                confirm.options.append({QStringLiteral("no"), QStringLiteral("Don't reveal")});
+                QStringList answer;
+                if (!ctx.ask(confirm, answer)) {
+                    return {};
+                }
+                if (answer.value(0) != QLatin1String("yes")) {
+                    revealed.clear();
+                }
             }
-            QStringList keys;
-            if (!ctx.ask(spec, keys)) {
-                return {};
+            if (rememberPeeked || rememberRevealed) {
+                toRemember.append(rememberPeeked ? looked : revealed);
             }
-        }
-        if (reveal && n > 0 && isTrue(link, QStringLiteral("RevealOptional"))) {
-            // Asked even when nothing matches, so the others can't tell from the question what is on top. A caster who
-            // saw the cards is only offered a reveal that would show something; one who didn't is not told.
-            PromptSpec confirm;
-            confirm.kind = PromptSpec::Confirm;
-            confirm.responderId = p->getPlayerId();
-            confirm.text = QStringLiteral("Reveal from the top of your library?");
-            if (!peek || !revealed.isEmpty()) {
-                confirm.options.append({QStringLiteral("yes"), QStringLiteral("Reveal")});
+            QString what = QStringLiteral("looked at the top %1 card(s)").arg(n);
+            if (!own) {
+                what += QStringLiteral(" of %1's library").arg(p->getPlayerName());
             }
-            confirm.options.append({QStringLiteral("no"), QStringLiteral("Don't reveal")});
-            QStringList answer;
-            if (!ctx.ask(confirm, answer)) {
-                return {};
+            if (reveal) {
+                QStringList names;
+                for (const Server_Card *c : revealed) {
+                    names.append(c->getName());
+                }
+                what = names.isEmpty() ? QStringLiteral("revealed nothing")
+                                       : QStringLiteral("revealed %1").arg(names.join(QStringLiteral(", ")));
+                if (!own) {
+                    what += QStringLiteral(" from %1's library").arg(p->getPlayerName());
+                }
             }
-            if (answer.value(0) != QLatin1String("yes")) {
-                revealed.clear();
-            }
+            effects.append(std::make_shared<PeekRevealEffect>(ctx.caster, n, what, nameOf(ctx.spell)));
         }
         if (rememberPeeked || rememberRevealed) {
-            for (Server_Card *c : rememberPeeked ? looked : revealed) {
-                ctx.remembered->cards.append(c);
-            }
+            ctx.remembered->cards.append(toRemember);
             ctx.remembered->produced = true;
         }
-        QStringList names;
-        for (const Server_Card *c : revealed) {
-            names.append(c->getName());
+        out.effects.append(effects);
+        return {};
+    }
+
+    /// Cuts @p revealed down to the cards that match RevealValid$; a refusal when a card can't be judged.
+    static QString filterRevealed(const rules::ScriptAbility &link,
+                                  const EffectPlanContext &ctx,
+                                  bool own,
+                                  QList<Server_Card *> &revealed)
+    {
+        const QString valid = link.param(QStringLiteral("RevealValid")).trimmed();
+        if (revealed.isEmpty() || valid.isEmpty()) {
+            return {};
         }
-        out.effects.append(std::make_shared<PeekRevealEffect>(p, n, names, reveal, nameOf(ctx.spell)));
+        const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
+        if (!ctx.library || !selector.unsupported.isEmpty()) {
+            return QStringLiteral("the server can't check which cards are %1; resolve it by hand").arg(valid);
+        }
+        QList<Server_Card *> matching;
+        for (Server_Card *c : revealed) {
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, own, false, false, ctx.sourcePermanent);
+            facts.ownerKnown = true; // a library is its owner's
+            facts.youOwn = own;
+            const rules::Match m = selector.matches(facts);
+            if (m == rules::Match::Unknown) {
+                // The message is public: it must not name the hidden card.
+                return QStringLiteral("can't tell whether a card there is %1; resolve it by hand").arg(valid);
+            }
+            if (m == rules::Match::Yes) {
+                matching.append(c);
+            }
+        }
+        revealed = matching;
         return {};
     }
 

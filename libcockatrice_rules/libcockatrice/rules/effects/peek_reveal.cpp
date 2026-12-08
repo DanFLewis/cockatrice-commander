@@ -1,9 +1,8 @@
 // PeekAndReveal: the support side. The resolve side is game/effects/peek_reveal_handler.cpp in the network library.
-// Only the plain shapes are automated: the caster looks at the top N cards of their own library (N a number up to
-// kMaxPeek) in private, reveals them to everyone (`NoPeek$ True`), or both, and the cards can be remembered for the
-// links after it. `RevealValid$` reveals (and remembers) only the matching cards, and `RevealOptional$ True` lets the
-// caster keep them hidden. Imprinting, other players' libraries and targets stay manual and report
-// `param:PeekAndReveal.<key>`.
+// Automated: the caster looks at the top N cards (N a number up to kMaxPeek) of their own library, or of each library
+// `Defined$` names, in private, reveals them to everyone (`NoPeek$ True`), or both, and the cards can be remembered
+// for the links after it. `RevealValid$` reveals (and remembers) only the matching cards, and `RevealOptional$ True`
+// lets the caster keep their own hidden. Imprinting and targets stay manual and report `param:PeekAndReveal.<key>`.
 
 #include "../effect_registry.h"
 #include "../valid_selector.h"
@@ -31,8 +30,10 @@ QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("cap:PeekAndReveal.PeekAmount"));
         }
     }
-    if (ability.has(QStringLiteral("Defined")) &&
-        ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+    // Which players Defined$ may name (and in which trigger) is checkLinkParams' business. The "may reveal" question
+    // is only asked of the caster about their own library.
+    const QString who = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    if (who != QLatin1String("You") && ability.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True")) {
         reasons.append(QStringLiteral("param:PeekAndReveal.Defined"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
