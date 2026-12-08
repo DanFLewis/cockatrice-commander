@@ -306,7 +306,6 @@ TEST_F(TapUntapDefinedTest, SupportCheck)
     // Anything else keeps a reason naming the form.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Untap | Defined$ TriggeredCardLKICopy")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Untap | Defined$ Self | ValidTgts$ Creature")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Untap | UntapUpTo$ True | UntapType$ Land.YouCtrl | Amount$ 3")).isEmpty());
 }
 
 TEST_F(TapUntapDefinedTest, RealScriptsAreSupported)

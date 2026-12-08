@@ -366,7 +366,9 @@ bool amountIsComputable(const ScriptAbility &ability, const QString &key, const 
 {
     // EXPR-AMOUNTS-3: a Sacrifice's Amount is read through the same amountOf as the other computed amounts.
     const bool sacrificeAmount = ability.api == QLatin1String("Sacrifice") && key == QLatin1String("Amount");
-    if (!svars || !(computedAmountParams().contains(key) || sacrificeAmount)) {
+    // W11-UNTAP-PARAMS: "untap up to X lands" reads its Amount the same way.
+    const bool untapAmount = ability.api == QLatin1String("Untap") && key == QLatin1String("Amount");
+    if (!svars || !(computedAmountParams().contains(key) || sacrificeAmount || untapAmount)) {
         return false;
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
@@ -1435,6 +1437,17 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
             amountIsComputable(ability, QStringLiteral("CounterNum"), ability.param(QStringLiteral("CounterNum")), svars,
                                triggerScope, hasTarget)) {
             registeredReasons.removeAll(QStringLiteral("expr:PutCounter.CounterNum"));
+        }
+        // W11-UNTAP-PARAMS: the Untap family can't see the trigger or work out a computed Amount$.
+        if (ability.api == QLatin1String("Untap")) {
+            if (triggerScope.hasTriggeredPlayer) {
+                registeredReasons.removeAll(QStringLiteral("defined:Untap.TriggeredPlayer"));
+            }
+            if (registeredReasons.contains(QStringLiteral("expr:Untap.Amount")) &&
+                amountIsComputable(ability, QStringLiteral("Amount"), ability.param(QStringLiteral("Amount")), svars,
+                                   triggerScope, hasTarget)) {
+                registeredReasons.removeAll(QStringLiteral("expr:Untap.Amount"));
+            }
         }
         reasons.append(registeredReasons);
         reasons.append(triggeredReasons);

@@ -179,6 +179,7 @@ set(MOVECARD_STANDARD_TESTS
   suspend_prereq_test
   suspend_test
   tap_untap_all_test
+  tap_untap_chosen_test
   tap_untap_defined_test
   target_damage_source_test
   target_keywords_test
