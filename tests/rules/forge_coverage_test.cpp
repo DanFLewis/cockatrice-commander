@@ -16,6 +16,7 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 
@@ -154,13 +155,16 @@ TEST(ForgeCoverage, Report)
                     }
                     ++tgtLines;
                     const QString value = line.param(QStringLiteral("ValidTgts")).trimmed();
-                    const ValidSelector sel = ValidSelector::parse(value, true);
-                    if (sel.isSupported()) {
+                    // Audit fix (W10-SELECTOR-BLOCKING-AND-AUDIT): ValidTgts$ may name players (`Player`, `Opponent`,
+                    // `Player.Opponent`, `Any`). Audit with the same TargetSpec parser targeting uses at runtime, so
+                    // player nouns it reads count as supported and every form it refuses still shows as a gap.
+                    const TargetSpec spec = TargetSpec::parse(value, true);
+                    if (spec.isSupported()) {
                         ++tgtSupported;
                         return;
                     }
                     tgtUnsupportedValues[value]++;
-                    for (const QString &r : sel.unsupported) {
+                    for (const QString &r : spec.unsupported) {
                         tgtReasons[r]++;
                     }
                 };

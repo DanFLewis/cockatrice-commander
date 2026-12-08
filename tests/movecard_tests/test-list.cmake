@@ -20,6 +20,7 @@ set(MOVECARD_STANDARD_TESTS
   attacks_triggers_test
   aura_enchant_only_test
   auto_pass_test
+  blocking_selector_test
   branch_test
   cant_target_test
   card_effects_test
