@@ -33,6 +33,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_restrict_test
   change_targets_test
   changezone_duration_test
+  changezone_static_test
   changezone_v4_test
   changezone_v6_test
   charm_num_test
