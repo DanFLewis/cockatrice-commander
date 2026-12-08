@@ -22,8 +22,7 @@ QStringList checkAnimate(const ScriptAbility &ability, bool, const QMap<QString,
     if (spec.duration == AnimateSpec::UntilHostLeavesPlay) {
         reasons.append(QStringLiteral("duration:host-leaves-play"));
     }
-    if ((spec.powerIsExpr && spec.powerExpr.usesTarget()) ||
-        (spec.toughnessIsExpr && spec.toughnessExpr.usesTarget())) {
+    if (spec.targetPtUnavailable()) {
         reasons.append(QStringLiteral("animate:target-count"));
     }
     if (spec.hasPower != spec.hasToughness) {
