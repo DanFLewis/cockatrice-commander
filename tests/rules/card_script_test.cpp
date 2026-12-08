@@ -1433,8 +1433,8 @@ TEST(CountExpr, AmountsNameAnSvarOrAreInline)
 
 TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"P", "Targeted$CardPower"},
-                                          {"Q", "Count$ChromaInGrave.Black"}};
+    const QMap<QString, QString> svars = {
+        {"X", "Count$Valid Creature.YouCtrl"}, {"P", "Targeted$CardPower"}, {"Q", "Count$ChromaInGrave.Black"}};
     const auto check = [&](const char *text) { return checkAbilityLink(ScriptAbility::parse(text), false, &svars); };
     EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X").isEmpty());
     EXPECT_TRUE(check("SP$ GainLife | LifeAmount$ X").isEmpty());
