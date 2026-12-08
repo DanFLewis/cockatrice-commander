@@ -49,3 +49,10 @@ TEST(PumpTapExpr, NamedCardCount)
     EXPECT_FALSE(plus.evaluate(board).has_value()); // a card whose name can't be told makes the count a guess
     EXPECT_TRUE(CountExpr::parseAmount("Y", svars).isSupported());
 }
+
+TEST(PumpTapExpr, PumpAllZone)
+{
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Battlefield")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Hand")).contains("param:PumpAll.PumpZone"));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | Duration$ UntilUntaps")).contains("param:PumpAll.Duration"));
+}
