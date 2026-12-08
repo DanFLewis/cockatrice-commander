@@ -37,6 +37,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
@@ -142,12 +143,21 @@ const char *kScripts[][2] = {
              "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
              "IsPresent$ Card.Self | IsPresent2$ Creature.YouCtrl+Other | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"waiting", "Name:Test Waiting Gate\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
+                "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | "
+                "IsPresent$ Card.Self | PresentZone$ Command | Execute$ TrigLife\n"
+                "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"rivalcrown", "Name:Test Rival Crown Gate\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
+                   "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | "
+                   "CheckDefinedPlayer$ Opponent.isMonarch | Execute$ TrigLife\n"
+                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tapped Gate", "Test Grave Gate", "Test Hand Gate", "Test Pair Gate"}) {
+    for (const char *name : {"Test Tapped Gate", "Test Grave Gate", "Test Hand Gate", "Test Pair Gate",
+                             "Test Waiting Gate", "Test Rival Crown Gate"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 25; ++i) {
@@ -357,6 +367,33 @@ TEST_F(PhasePresentGateTest, SecondPresenceMustAlsoHold)
     ASSERT_NE(watcher("Test Pair Gate"), nullptr);
     EXPECT_EQ(offersAtUpkeep(), 0);
     ASSERT_NE(watcher("Test Tapped Gate"), nullptr);
+    EXPECT_EQ(offersAtUpkeep(), 1);
+}
+
+TEST_F(PhasePresentGateTest, SourceWaitingInTheCommandZone)
+{
+    startGame();
+    Server_Card *card = inHand(players[0], "Test Waiting Gate");
+    ASSERT_NE(card, nullptr);
+    EXPECT_EQ(offersAtUpkeep(), 0) << "in hand";
+    CardToMove move;
+    move.set_card_id(inHand(players[0], "Test Waiting Gate")->getId());
+    GameEventStorage ges;
+    Server_CardZone *command = zone(players[0], ZoneNames::COMMAND);
+    ASSERT_NE(command, nullptr);
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move}, command, 0, 0), Response::RespOk);
+    EXPECT_EQ(offersAtUpkeep(), 1);
+}
+
+TEST_F(PhasePresentGateTest, OpponentIsTheMonarch)
+{
+    startGame();
+    ASSERT_NE(watcher("Test Rival Crown Gate"), nullptr);
+    EXPECT_EQ(offersAtUpkeep(), 0) << "no monarch";
+    GameEventStorage ges;
+    game->setDesignationHolder(Command_SetDesignation::MONARCH, players[0]->getPlayerId(), ges);
+    EXPECT_EQ(offersAtUpkeep(), 0) << "you are the monarch";
+    game->setDesignationHolder(Command_SetDesignation::MONARCH, players[1]->getPlayerId(), ges);
     EXPECT_EQ(offersAtUpkeep(), 1);
 }
 

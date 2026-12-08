@@ -119,6 +119,18 @@ struct TriggerSpec
         TwoSpellsLastTurn
     };
     WerewolfCondition werewolf = WerewolfCondition::None;
+    /// Phase: `CheckDefinedPlayer$`, an intervening "if" about who holds a designation.
+    enum class DesignationCondition
+    {
+        None,
+        YouAreMonarch,
+        OpponentIsMonarch,
+        YouHaveInitiative
+    };
+    DesignationCondition designation = DesignationCondition::None;
+    /// Every mode: `IsPresent$ Card.Self` / `Card.StrictlySelf` with `PresentZone$ Command` or `Exile`, as the server's
+    /// zone name ("command", "rfg"): the source must be in that zone, when offered and again when it resolves.
+    QString selfZone;
     /// True when a card sitting in @p zone (a server zone name) can set this trigger off.
     bool watchesFrom(const QString &zone) const
     {

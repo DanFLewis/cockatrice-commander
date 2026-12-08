@@ -28,6 +28,7 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
                                              "PresentCompare",
                                              "PresentZone",
                                              "Condition",
+                                             "CheckDefinedPlayer",
                                              "WerewolfTransformCondition",
                                              "WerewolfUntransformCondition"};
     for (const auto &param : trigger.params) {
@@ -80,6 +81,18 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.werewolf = TriggerSpec::WerewolfCondition::NoSpellsLastTurn;
     } else if (trigger.param(QStringLiteral("WerewolfUntransformCondition")).trimmed() == QLatin1String("True")) {
         spec.werewolf = TriggerSpec::WerewolfCondition::TwoSpellsLastTurn;
+    }
+    if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
+        static const QHash<QString, TriggerSpec::DesignationCondition> designations = {
+            {"You.isMonarch", TriggerSpec::DesignationCondition::YouAreMonarch},
+            {"Opponent.isMonarch", TriggerSpec::DesignationCondition::OpponentIsMonarch},
+            {"You.hasInitiative", TriggerSpec::DesignationCondition::YouHaveInitiative}};
+        spec.designation = designations.value(trigger.param(QStringLiteral("CheckDefinedPlayer")).trimmed(),
+                                              TriggerSpec::DesignationCondition::None);
+        if (spec.designation == TriggerSpec::DesignationCondition::None) {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.CheckDefinedPlayer"));
+            ready = false;
+        }
     }
     spec.phaseReady = ready;
 }
