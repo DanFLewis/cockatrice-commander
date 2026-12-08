@@ -894,14 +894,15 @@ public:
             QList<Server_Player *> named;
             if (spec.targetsController == QLatin1String("ParentTarget")) {
                 effecthandlers::parentTargetPlayers(ctx, named);
-            } else if (const QString reason =
-                           definedresolver::resolvePlayers(rules::PlayerSpec::parse(spec.targetsController), ctx, named);
+            } else if (const QString reason = definedresolver::resolvePlayers(
+                           rules::PlayerSpec::parse(spec.targetsController), ctx, named);
                        !reason.isEmpty()) {
                 return reason;
             }
             for (const EffectTarget &each : targets) {
                 if (!each.card || !named.contains(each.controller)) {
-                    return QStringLiteral("every target must be in the zone of the player the spell names; change an arrow");
+                    return QStringLiteral(
+                        "every target must be in the zone of the player the spell names; change an arrow");
                 }
             }
         }
