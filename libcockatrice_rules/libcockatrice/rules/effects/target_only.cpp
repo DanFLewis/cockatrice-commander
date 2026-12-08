@@ -11,11 +11,13 @@ namespace
 /// `TargetOnly` chooses targets and does nothing else: the links after it read them as `Defined$ Targeted` /
 /// `ParentTarget` or act on their own arrows. It is automated when it is a plain targeted link; a target in the graveyard
 /// (`TgtZone$ Graveyard`) is listed and checked in that zone; other zones and `Origin$` stay manual.
+/// `RememberObjects$ Targeted` / `ThisTargetedCard` remember this link's own targets, like `RememberTargets$`.
 QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "TargetUnique",
                                           "TargetsWithSameController", "TargetsWithDifferentControllers",
-                                          "RememberTargets", "TgtZone"};
+                                          "RememberTargets", "RememberObjects",
+                                          "TgtZone"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (!ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:none"));
@@ -35,6 +37,12 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen)
     if (ability.has(QStringLiteral("RememberTargets")) && remember != QLatin1String("True") &&
         remember != QLatin1String("False")) {
         reasons.append(QStringLiteral("param:TargetOnly.RememberTargets"));
+    }
+    // Other values (`TargetedController`, ...) remember players or other objects, which are not kept.
+    const QString objects = ability.param(QStringLiteral("RememberObjects")).trimmed();
+    if (ability.has(QStringLiteral("RememberObjects")) && objects != QLatin1String("Targeted") &&
+        objects != QLatin1String("ThisTargetedCard")) {
+        reasons.append(QStringLiteral("param:TargetOnly.RememberObjects"));
     }
     return reasons;
 }
