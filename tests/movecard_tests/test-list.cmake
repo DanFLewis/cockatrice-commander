@@ -134,6 +134,7 @@ set(MOVECARD_STANDARD_TESTS
   ninjutsu_test
   optional_attack_cost_test
   pay_cost_test
+  origin_alternative_test
   peek_reveal_test
   phase_triggers_test
   phasing_test

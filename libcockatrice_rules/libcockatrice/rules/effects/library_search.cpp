@@ -88,11 +88,36 @@ bool laterLinkShuffles(const ScriptAbility &ability, const QMap<QString, QString
 QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen,
                                        const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Origin",      "Destination", "ChangeType",         "ChangeNum",
-                                          "Tapped",      "Reveal",      "Shuffle",            "ShuffleNonMandatory",
-                                          "Hidden",      "Mandatory",   "SelectPrompt",       "ChangeTypeDesc",
-                                          "DefinedPlayer", "RememberChanged", "LibraryPosition", "NoLooking"};
+    static const QSet<QString> base = {"Origin",        "Destination",     "ChangeType",      "ChangeNum",
+                                       "Tapped",        "Reveal",          "Shuffle",         "ShuffleNonMandatory",
+                                       "Hidden",        "Mandatory",       "SelectPrompt",    "ChangeTypeDesc",
+                                       "DefinedPlayer", "RememberChanged", "LibraryPosition", "NoLooking"};
+    // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
+    const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
+    QSet<QString> allowed = base;
+    if (alternatives) {
+        allowed.insert(QStringLiteral("OriginAlternative"));
+        allowed.insert(QStringLiteral("Optional"));
+    }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (alternatives) {
+        const QString to = ability.param(QStringLiteral("Destination")).trimmed();
+        bool zonesOk = true;
+        for (const QString &part : ability.param(QStringLiteral("OriginAlternative")).split(QLatin1Char(','))) {
+            const QString zone = part.trimmed();
+            zonesOk = zonesOk && (zone == QLatin1String("Graveyard") || zone == QLatin1String("Hand") ||
+                                  zone == QLatin1String("Sideboard"));
+        }
+        if (!zonesOk || (to != QLatin1String("Hand") && to != QLatin1String("Battlefield")) ||
+            ability.has(QStringLiteral("DefinedPlayer")) ||
+            ability.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:ChangeZone.OriginAlternative"));
+        }
+        if (ability.has(QStringLiteral("Optional")) &&
+            ability.param(QStringLiteral("Optional")).trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:ChangeZone.Optional"));
+        }
+    }
     const bool remember = ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
     if (ability.has(QStringLiteral("RememberChanged")) && !remember) {
         reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
