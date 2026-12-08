@@ -5,12 +5,12 @@
 // can be remembered for the links after it. Planning reads the library and changes nothing.
 
 #include "../effect_handler.h"
-#include "choice_handlers.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "choice_handlers.h"
 
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
@@ -80,12 +80,15 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         bool ok = true;
-        const int amount = link.has(QStringLiteral("PeekAmount")) ? link.param(QStringLiteral("PeekAmount")).trimmed().toInt(&ok) : 1;
+        const int amount =
+            link.has(QStringLiteral("PeekAmount")) ? link.param(QStringLiteral("PeekAmount")).trimmed().toInt(&ok) : 1;
         if (!ok || amount < 1 || amount > kMaxPeek) {
-            return QStringLiteral("PeekAndReveal needs a number of cards from 1 to %1; resolve it by hand").arg(kMaxPeek);
+            return QStringLiteral("PeekAndReveal needs a number of cards from 1 to %1; resolve it by hand")
+                .arg(kMaxPeek);
         }
         if (link.has(QStringLiteral("ValidTgts")) ||
-            (link.has(QStringLiteral("Defined")) && link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You"))) {
+            (link.has(QStringLiteral("Defined")) &&
+             link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You"))) {
             return QStringLiteral("PeekAndReveal of another player's library; resolve it by hand");
         }
         const bool peek = !isTrue(link, QStringLiteral("NoPeek"));
@@ -111,8 +114,7 @@ public:
             }
             revealed.clear();
             for (Server_Card *c : looked) {
-                rules::CardFacts facts =
-                    serverrules::factsOf(*ctx.library, c, true, false, false, ctx.sourcePermanent);
+                rules::CardFacts facts = serverrules::factsOf(*ctx.library, c, true, false, false, ctx.sourcePermanent);
                 facts.ownerKnown = true; // a library is its owner's
                 facts.youOwn = true;
                 const rules::Match m = selector.matches(facts);

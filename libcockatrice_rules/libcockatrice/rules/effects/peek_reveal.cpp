@@ -19,8 +19,8 @@ constexpr int kMaxPeek = 20;
 
 QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"PeekAmount", "NoPeek", "NoReveal", "RememberPeeked", "RememberRevealed",
-                                          "Defined", "RevealValid", "RevealOptional"};
+    static const QSet<QString> allowed = {"PeekAmount",       "NoPeek",  "NoReveal",    "RememberPeeked",
+                                          "RememberRevealed", "Defined", "RevealValid", "RevealOptional"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("PeekAmount"))) {
         bool ok = false;
@@ -31,7 +31,8 @@ QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("cap:PeekAndReveal.PeekAmount"));
         }
     }
-    if (ability.has(QStringLiteral("Defined")) && ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+    if (ability.has(QStringLiteral("Defined")) &&
+        ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
         reasons.append(QStringLiteral("param:PeekAndReveal.Defined"));
     }
     if (ability.has(QStringLiteral("ValidTgts"))) {
