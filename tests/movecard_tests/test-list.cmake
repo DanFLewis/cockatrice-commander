@@ -29,6 +29,7 @@ set(MOVECARD_STANDARD_TESTS
   change_targets_test
   changezone_duration_test
   changezone_v4_test
+  changezone_v6_test
   charm_num_test
   charm_restriction_test
   choose_test

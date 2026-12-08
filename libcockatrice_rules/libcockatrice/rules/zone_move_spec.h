@@ -48,6 +48,9 @@ struct ZoneMoveSpec
     bool rememberTargets = false; ///< `RememberTargets$ True` (ChangeZone only): the targeted cards are remembered, as `RememberChanged$`.
     bool imprint = false;         ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone only): exiled until the source leaves the battlefield.
+    /// CHANGEZONE-V6 `TargetsWithDefinedController$` (ChangeZone only): the named player(s) must control (own, for a
+    /// card outside the battlefield) every target; a PlayerSpec form or `ParentTarget`. Empty when not given.
+    QString targetsController;
     QString withCountersType;     ///< `WithCountersType$` (Forge counter name, upper-cased): counters the moved card lands with.
     int withCountersAmount =
         0; ///< `WithCountersAmount$` (an integer >= 1); 1 when only the type is given (Forge's default).

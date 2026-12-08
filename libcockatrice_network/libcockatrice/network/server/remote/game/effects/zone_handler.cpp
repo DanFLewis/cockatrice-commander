@@ -886,6 +886,25 @@ public:
             useDefined ? named
                        : (!ctx.targets.isEmpty() ? ctx.targets
                                                  : QList<EffectTarget>{{ctx.targetPlayer, ctx.targetCard, ctx.targetController}});
+        if (!spec.targetsController.isEmpty()) {
+            // CHANGEZONE-V6: "target card in that player's graveyard": every target is in a named player's zone.
+            if (!ctx.targeted || useDefined) {
+                return QStringLiteral("this ChangeZone is not resolved by the server yet");
+            }
+            QList<Server_Player *> named;
+            if (spec.targetsController == QLatin1String("ParentTarget")) {
+                effecthandlers::parentTargetPlayers(ctx, named);
+            } else if (const QString reason =
+                           definedresolver::resolvePlayers(rules::PlayerSpec::parse(spec.targetsController), ctx, named);
+                       !reason.isEmpty()) {
+                return reason;
+            }
+            for (const EffectTarget &each : targets) {
+                if (!each.card || !named.contains(each.controller)) {
+                    return QStringLiteral("every target must be in the zone of the player the spell names; change an arrow");
+                }
+            }
+        }
         for (const EffectTarget &each : targets) {
             if (!each.card) {
                 return QStringLiteral("this spell targets a card, not a player");
