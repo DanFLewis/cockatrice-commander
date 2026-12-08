@@ -104,6 +104,7 @@ set(MOVECARD_STANDARD_TESTS
   gap_log_test
   generic_choice_test
   gift_test
+  goad_defined_test
   granted_mana_test
   graveyard_redirect_mill_counter_test
   immediate_trigger_play_test

@@ -5,6 +5,7 @@
 // ended by Server_Game::clearUntilNextTurnAtTurnStart) and dropped when the permanent leaves the battlefield. Combat
 // declarations are advisory: combatRestrictionIssues (server_combat_restrictions.cpp) reports a goaded creature that
 // doesn't attack, or that attacks the goader while another opponent could be attacked. Undo removes the buff.
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -12,9 +13,9 @@
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
-using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 
 namespace
@@ -74,29 +75,42 @@ public:
         return {QStringLiteral("Goad")};
     }
 
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        Server_Card *card = nullptr;
-        Server_AbstractPlayer *controller = nullptr;
+        QList<EffectTarget> subjects;
         if (link.has(QStringLiteral("ValidTgts"))) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
-            card = ctx.targetCard;
-            controller = ctx.targetController;
-        } else {
-            card = ctx.sourcePermanent;
-            if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
-                return QStringLiteral("the permanent is not on the battlefield; do it by hand");
+            subjects = ctx.targets;
+            if (subjects.isEmpty()) {
+                subjects.append({nullptr, ctx.targetCard, ctx.targetController});
             }
-            controller = card->getZone()->getPlayer();
+        } else if (const QString reason = definedresolver::resolveCards(
+                       rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))), ctx, ZoneNames::TABLE,
+                       subjects);
+                   !reason.isEmpty()) {
+            return reason;
         }
-        if (!controller || !ctx.caster || (ctx.isLeaving && ctx.isLeaving(card))) {
-            return QStringLiteral("%1 is leaving the battlefield; do it by hand").arg(nameOf(card));
+        if (!ctx.caster) {
+            return QStringLiteral("there is no player to goad for; do it by hand");
         }
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
-        out.effects.append(
-            std::make_shared<GrantEffect>(ctx.game, card, controller, ctx.caster->getPlayerId(), source));
+        for (const EffectTarget &each : subjects) {
+            if (!each.card || !each.controller) {
+                return QStringLiteral("this effect goads permanents only; do it by hand");
+            }
+            if (ctx.isLeaving && ctx.isLeaving(each.card)) {
+                return QStringLiteral("%1 is leaving the battlefield; do it by hand").arg(nameOf(each.card));
+            }
+            out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
+                                                             ctx.caster->getPlayerId(), source));
+        }
         return {};
     }
 
