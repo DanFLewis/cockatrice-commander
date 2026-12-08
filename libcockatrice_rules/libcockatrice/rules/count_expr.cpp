@@ -1786,9 +1786,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (dot > 0) {
             QStringList words = selectorText.mid(dot + 1).split(QLatin1Char('+'));
             for (int i = 0; i < words.size(); ++i) {
-                if (words[i].startsWith(QLatin1String("named")) && words[i].size() > 5) {
-                    node->namedCard = words.takeAt(i).mid(5).trimmed();
-                    selectorText = selectorText.left(dot) + (words.isEmpty() ? QString() : QLatin1Char('.') + words.join(QLatin1Char('+')));
+                if (words[i].startsWith(QLatin1String("named"))) {
+                    const QString name = words[i].mid(5).trimmed();
+                    if (!name.isEmpty()) {
+                        node->namedCard = name;
+                        words.removeAt(i);
+                        selectorText = selectorText.left(dot) + (words.isEmpty() ? QString() : QLatin1Char('.') + words.join(QLatin1Char('+')));
+                    }
                     break;
                 }
             }

@@ -48,6 +48,10 @@ TEST(PumpTapExpr, NamedCardCount)
     board.yourGraveyard.append(named("", false));
     EXPECT_FALSE(plus.evaluate(board).has_value()); // a card whose name can't be told makes the count a guess
     EXPECT_TRUE(CountExpr::parseAmount("Y", svars).isSupported());
+    const QMap<QString, QString> emptyNamed = {{"Z", "Count$ValidGraveyard Card.named   "},
+                                                {"W", "Count$ValidGraveyard Card.named"}};
+    EXPECT_FALSE(CountExpr::parseAmount("Z", emptyNamed).isSupported());
+    EXPECT_FALSE(CountExpr::parseAmount("W", emptyNamed).isSupported());
 }
 
 TEST(PumpTapExpr, PumpAllZone)
