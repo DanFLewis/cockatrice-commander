@@ -610,6 +610,20 @@ void offerTriggers(Server_Game *game,
                     context.attackedIsPlaneswalker = event.defenderIsPlaneswalker;
                     context.attackedYours = event.defenderPlayerId == watcherId;
                     context.attackAlone = event.attackAlone;
+                    // ValidAttackersAmount$: the declaration's attackers (OneTarget: those at this target) as this
+                    // watcher sees them.
+                    for (const auto &other : event.declared) {
+                        if (other.controllerId != event.controllerId ||
+                            (event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget &&
+                             (other.defenderPlayerId != event.defenderPlayerId ||
+                              other.defenderCardId != event.defenderCardId))) {
+                            continue;
+                        }
+                        rules::CardFacts seen = other.facts;
+                        seen.youControl = other.controllerId == watcher.controller->getPlayerId();
+                        seen.isSource = watcher.card && watcher.card.data() == other.card.data();
+                        context.declared.append(seen);
+                    }
                 }
                 if (rule->subjectHasBlocker) {
                     context.blocker = event.blockerFacts;
@@ -670,13 +684,21 @@ void offerTriggers(Server_Game *game,
                         dealtAmount = event.eventAmount;
                     }
                     if (rule->once != rules::TriggerEventRule::Once::Never) {
-                        const QString key = QStringLiteral("once/%1/%2/%3/%4")
-                                                .arg(int(event.kind))
-                                                .arg(w)
-                                                .arg(i)
-                                                .arg(rule->once == rules::TriggerEventRule::Once::PerSubject
-                                                         ? quintptr(event.subject.data())
-                                                         : quintptr(0));
+                        const QString key =
+                            QStringLiteral("once/%1/%2/%3/%4")
+                                .arg(int(event.kind))
+                                .arg(w)
+                                .arg(i)
+                                .arg(rule->once == rules::TriggerEventRule::Once::PerSubject
+                                         ? quintptr(event.subject.data())
+                                         : quintptr(0))
+                                .append(rule->once == rules::TriggerEventRule::Once::PerDefender
+                                            // One offer per attacking player and attacked player or planeswalker.
+                                            ? QStringLiteral("/%1/%2/%3")
+                                                  .arg(event.controllerId)
+                                                  .arg(event.defenderPlayerId)
+                                                  .arg(event.defenderCardId)
+                                            : QString());
                         if (offeredOnce.contains(key)) {
                             continue;
                         }

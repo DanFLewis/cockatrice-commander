@@ -63,6 +63,11 @@ struct TurnHistory
     QList<TurnMove> moves;
     QList<TurnCast> casts;
     QList<TurnSacrifice> sacrifices;
+    /// THIS-TURN-ENTERED: the zone each object that changed zone this turn came from (ZoneNames; empty: no zone, as a
+    /// token), keyed by the card's identity (its address, which is only compared, never followed). A card absent here
+    /// did not enter its zone this turn. Being part of the history it is cleared when a turn begins and put back with
+    /// it when a resolve is undone.
+    QHash<quintptr, QString> entered;
     bool movesTruncated = false;
     bool castsTruncated = false;
     bool sacrificesTruncated = false;
