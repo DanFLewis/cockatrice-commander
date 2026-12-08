@@ -90,7 +90,7 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
 
 QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"WithoutManaCost", "Controller", "CopyCard", "Defined",    "Valid",
+    static const QSet<QString> allowed = {"WithoutManaCost", "Controller", "CopyCard", "Defined",     "Valid",
                                           "ValidZone",       "ValidSA",    "Amount",   "SuspendCast", "ForgetPlayed"};
     // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);

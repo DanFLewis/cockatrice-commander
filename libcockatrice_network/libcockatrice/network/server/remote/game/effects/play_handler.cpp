@@ -5,10 +5,10 @@
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
-#include "../server_mutators.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -437,8 +437,8 @@ public:
             } else {
                 out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones, suspendCast));
             }
-            // FORGET-PLAYED: later links are planned after this one, so they no longer read the cast card as remembered.
-            // A declined or uncastable card is never chosen and stays.
+            // FORGET-PLAYED: later links are planned after this one, so they no longer read the cast card as
+            // remembered. A declined or uncastable card is never chosen and stays.
             if (ctx.remembered && link.param(QStringLiteral("ForgetPlayed")).trimmed() == QLatin1String("True")) {
                 ctx.remembered->cards.removeAll(cand.card);
             }

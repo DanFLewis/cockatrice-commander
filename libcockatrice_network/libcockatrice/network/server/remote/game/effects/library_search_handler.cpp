@@ -549,8 +549,8 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         spec.kind = PromptSpec::Confirm;
         spec.text = QStringLiteral("Move %1 from your library to %2?")
                         .arg(names.join(QStringLiteral(", ")), destination == QLatin1String(ZoneNames::TABLE)
-                                                                    ? QStringLiteral("the battlefield")
-                                                                    : forgeZone(destination).toLower());
+                                                                   ? QStringLiteral("the battlefield")
+                                                                   : forgeZone(destination).toLower());
         spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
         QStringList keys;
         if (!ctx.ask || !ctx.ask(spec, keys) || keys.value(0) != QLatin1String("yes")) {
