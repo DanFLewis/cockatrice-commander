@@ -1349,7 +1349,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         // `Count$Devotion.Blue`, `Count$DevotionDual.White.Black`; `Count$Chroma.White` counts the same symbols.
         const QStringList words = keyword.split(QLatin1Char('.'));
         const bool dual = words[0] == QLatin1String("DevotionDual");
-        if ((words[0] != QLatin1String("Devotion") && words[0] != QLatin1String("Chroma") && !dual) || words.size() != (dual ? 3 : 2)) {
+        if ((words[0] != QLatin1String("Devotion") && words[0] != QLatin1String("Chroma") && !dual) ||
+            words.size() != (dual ? 3 : 2)) {
             reasons.append(QStringLiteral("count:") + keyword.section(QLatin1Char('.'), 0, 0));
             return nullptr;
         }

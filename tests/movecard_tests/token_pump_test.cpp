@@ -15,6 +15,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -28,8 +30,6 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
-#include <QFile>
-#include <QProcessEnvironment>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -76,7 +76,6 @@ public:
     }
 };
 
-
 class ScriptedServer : public FakeServer
 {
 public:
@@ -87,9 +86,11 @@ public:
     }
 };
 const char *kScripts[][2] = {
-    {"rush", "Name:Test Rush\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | TokenAmount$ 2 | "
-             "PumpKeywords$ Menace & Haste | PumpDuration$ EOT\n"},
-    {"drill", "Name:Test Drill\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | PumpKeywords$ Haste\n"},
+    {"rush",
+     "Name:Test Rush\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | TokenAmount$ 2 | "
+     "PumpKeywords$ Menace & Haste | PumpDuration$ EOT\n"},
+    {"drill", "Name:Test Drill\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | "
+              "PumpKeywords$ Haste\n"},
     {"mutate", "Name:Test Mutation\nManaCost:3 G\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Creature | SubAbility$ T\n"
                "SVar:T:DB$ Token | TokenAmount$ X | TokenScript$ g_1_1_saproling\nSVar:X:Targeted$CardManaCost\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -121,9 +122,8 @@ protected:
     void SetUp() override
     {
         rng = &testRng;
-        server.library.addTokenScript("c_a_clue_draw",
-                                      "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n"
-                                      "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
+        server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nManaCost:no cost\nTypes:Artifact Clue\n"
+                                                       "Oracle:{2}, Sacrifice this artifact: Draw a card.\n");
         server.library.addTokenScript("g_1_1_saproling",
                                       "Name:Saproling Token\nManaCost:no cost\nTypes:Creature Saproling\nPT:1/1\n");
         for (const auto &script : kScripts) {
