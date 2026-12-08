@@ -10,7 +10,8 @@
 // without it) and shows them to everyone: `NumCards$` of them (default 1), `AnyNumber$ True` (none up to all),
 // `Optional$ True` (none or the number) or `RevealAll$ True` (every match, nobody chooses). `Random$ True` has the
 // server pick the `NumCards$` instead; combined with one of those three it stays manual. `RememberRevealed$ True`
-// remembers them. `RevealDefined$`, `RevealAllValid$` and the other options stay manual and report `param:Reveal.<key>`.
+// remembers them. `RevealDefined$`, `RevealAllValid$` and the other options stay manual and report
+// `param:Reveal.<key>`.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"

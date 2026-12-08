@@ -446,9 +446,9 @@ TEST_F(RevealLookTest, RevealSupportCheck)
         checkAbilityLink(ScriptAbility::parse("DB$ Reveal | ValidTgts$ Player | RevealAllValid$ Card")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Reveal")), nullptr);
     const QMap<QString, QString> zeroSvars = {{QStringLiteral("X"), QStringLiteral("Count$Valid Artifact.YouCtrl")}};
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | NumCards$ X"), false,
-                               &zeroSvars),
-              QStringList{});
+    EXPECT_EQ(
+        checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | NumCards$ X"), false, &zeroSvars),
+        QStringList{});
 }
 
 TEST_F(RevealLookTest, RevealPicksOneMatchingCardTellsEveryoneAndRemembersIt)

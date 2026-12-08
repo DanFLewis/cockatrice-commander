@@ -300,8 +300,9 @@ TEST_F(RevealRandomTest, SupportCheck)
     EXPECT_EQ(check("DB$ Reveal | ValidTgts$ Opponent | Random$ True | NumCards$ 2 | RememberRevealed$ True"),
               QStringList{});
     EXPECT_EQ(check("DB$ Reveal | Defined$ You | RememberRevealed$ True"), QStringList{});
-    for (const char *line : {"DB$ Reveal | Random$ True | AnyNumber$ True", "DB$ Reveal | Random$ True | RevealAll$ True",
-                             "DB$ Reveal | Random$ True | Optional$ True", "DB$ Reveal | Random$ Maybe"}) {
+    for (const char *line :
+         {"DB$ Reveal | Random$ True | AnyNumber$ True", "DB$ Reveal | Random$ True | RevealAll$ True",
+          "DB$ Reveal | Random$ True | Optional$ True", "DB$ Reveal | Random$ Maybe"}) {
         EXPECT_TRUE(check(line).contains(QStringLiteral("param:Reveal.Random"))) << line;
     }
 }

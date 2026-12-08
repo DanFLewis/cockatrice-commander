@@ -411,8 +411,7 @@ private:
             }
             ranked.append({*rank, c});
         }
-        std::stable_sort(ranked.begin(), ranked.end(),
-                         [](const auto &a, const auto &b) { return a.first < b.first; });
+        std::stable_sort(ranked.begin(), ranked.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
         QList<Server_Card *> picked;
         for (const auto &entry : ranked.mid(0, count)) {
             picked.append(entry.second);
