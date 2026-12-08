@@ -19,10 +19,10 @@ BlockCountGrant BlockCountGrant::parse(const ScriptAbility &ability, const QMap<
     }
     result.present = true;
 
-    static const QSet<QString> allowed = {"Affected",     "AffectedDefined", "CanBlockAmount", "CanBlockAny",
-                                          "AddKeyword",   "AddPower",        "AddToughness",   "AffectedZone",
-                                          "EffectZone",   "CheckSVar",       "SVarCompare",    "IsPresent",
-                                          "PresentCompare", "PresentZone",   "Condition"};
+    static const QSet<QString> allowed = {"Affected",       "AffectedDefined", "CanBlockAmount", "CanBlockAny",
+                                          "AddKeyword",     "AddPower",        "AddToughness",   "AffectedZone",
+                                          "EffectZone",     "CheckSVar",       "SVarCompare",    "IsPresent",
+                                          "PresentCompare", "PresentZone",     "Condition"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);

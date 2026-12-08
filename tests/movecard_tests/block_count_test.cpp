@@ -4,10 +4,10 @@
  */
 
 #include "game/game_config.h"
-#include "game/server_combat.h"
-#include "game/server_card_effects.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -21,27 +21,27 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -119,8 +119,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Ogre", "Test Guard", "Test Hydra", "Test Drill",
-                             "Test Drill"}) {
+    for (const char *name :
+         {"Test Bear", "Test Bear", "Test Ogre", "Test Guard", "Test Hydra", "Test Drill", "Test Drill"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -252,8 +252,10 @@ protected:
                     for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
                             // The server only knows P/T from the client's card database; tests set it.
-                            static const QMap<QString, QString> pts = {
-                                {"Test Bear", "2/2"}, {"Test Ogre", "3/3"}, {"Test Guard", "5/5"}, {"Test Hydra", "1/9"}};
+                            static const QMap<QString, QString> pts = {{"Test Bear", "2/2"},
+                                                                       {"Test Ogre", "3/3"},
+                                                                       {"Test Guard", "5/5"},
+                                                                       {"Test Hydra", "1/9"}};
                             moved->setPT(pts.value(name));
                             return moved;
                         }
@@ -292,9 +294,13 @@ protected:
         return player->cmdConfirmCombat(cmd, rc, ges);
     }
 
-    static Response::ResponseCode
-    block(Server_Player *player, const Server_Card *card, int attackerPlayer, int attackerCard, GameEventStorage &ges,
-          bool force = false, bool remove = false)
+    static Response::ResponseCode block(Server_Player *player,
+                                        const Server_Card *card,
+                                        int attackerPlayer,
+                                        int attackerCard,
+                                        GameEventStorage &ges,
+                                        bool force = false,
+                                        bool remove = false)
     {
         Command_DeclareBlocker cmd;
         cmd.set_card_id(card->getId());
@@ -343,10 +349,11 @@ protected:
     }
 };
 
-
-static Response::ResponseCode
-dealRaw(Server_Player *player, GameEventStorage &ges, ResponseContainer &rc, bool preview = false,
-        const QList<CombatAssignment> &assignments = {})
+static Response::ResponseCode dealRaw(Server_Player *player,
+                                      GameEventStorage &ges,
+                                      ResponseContainer &rc,
+                                      bool preview = false,
+                                      const QList<CombatAssignment> &assignments = {})
 {
     Command_DealCombatDamage cmd;
     cmd.set_preview(preview);
@@ -356,8 +363,8 @@ dealRaw(Server_Player *player, GameEventStorage &ges, ResponseContainer &rc, boo
     return player->cmdDealCombatDamage(cmd, rc, ges);
 }
 
-CombatAssignment assignment(int sourcePlayer, int sourceCard, int targetPlayer, int amount, bool poison = false,
-                            bool lifelink = false)
+CombatAssignment
+assignment(int sourcePlayer, int sourceCard, int targetPlayer, int amount, bool poison = false, bool lifelink = false)
 {
     CombatAssignment a;
     a.set_source_player_id(sourcePlayer);

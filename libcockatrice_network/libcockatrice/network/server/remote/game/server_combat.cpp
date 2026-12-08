@@ -1,43 +1,39 @@
 #include "server_combat.h"
 
-#include "server_granted_abilities.h"
-
 #include "../server.h"
 #include "../server_room.h"
-
-#include "server_card.h"
 #include "effect_handler.h"
+#include "effect_support.h"
+#include "server_card.h"
 #include "server_card_effects.h"
-#include "server_combat_restrictions.h"
 #include "server_cardzone.h"
+#include "server_combat_restrictions.h"
 #include "server_game.h"
-#include "server_mutators.h"
+#include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
+#include "server_mutators.h"
 #include "server_player.h"
 #include "server_response_containers.h"
-
-#include <algorithm>
 #include "server_rules_support.h"
-#include "effect_support.h"
 #include "server_trigger_offers.h"
-
-#include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/rules/block_count_grant.h>
-#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
-#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_combat.pb.h>
-#include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/replacement_spec.h>
-#include <libcockatrice/utility/zone_names.h>
 
 #include <QMap>
 #include <QRegularExpression>
+#include <algorithm>
+#include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
+#include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_combat.pb.h>
+#include <libcockatrice/rules/block_count_grant.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/utility/zone_names.h>
 
 QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool *unknown)
 {
@@ -554,7 +550,8 @@ void reset(Server_Game *game, GameEventStorage &ges)
     // combat would carry into later turns.
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(each);
-        Server_CardZone *table = (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_CardZone *table =
+            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         if (!table) {
             continue;
         }
@@ -679,9 +676,9 @@ static bool hasBlockers(const CombatState &state)
 /// can't-attack / can't-block statics anywhere on the battlefield. Informational only.
 static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &library)
 {
-    static const QStringList evasion = {QStringLiteral("Shadow"),   QStringLiteral("Horsemanship"),
-                                        QStringLiteral("Fear"),     QStringLiteral("Intimidate"),
-                                        QStringLiteral("Skulk"),    QStringLiteral("Landwalk"),
+    static const QStringList evasion = {QStringLiteral("Shadow"),         QStringLiteral("Horsemanship"),
+                                        QStringLiteral("Fear"),           QStringLiteral("Intimidate"),
+                                        QStringLiteral("Skulk"),          QStringLiteral("Landwalk"),
                                         QStringLiteral("CantBeBlockedBy")};
     CombatState &state = game->getCombat();
     QList<CombatIssue> issues;
@@ -852,7 +849,8 @@ QString declareBlocker(Server_Game *game,
             return QStringLiteral("%1 has protection from %2 and can't be blocked by it").arg(nameOf(attacker), name);
         }
         if (attacker && hasKeyword(library, attacker, QStringLiteral("Flying")) &&
-            !hasKeyword(library, card, QStringLiteral("Flying")) && !hasKeyword(library, card, QStringLiteral("Reach"))) {
+            !hasKeyword(library, card, QStringLiteral("Flying")) &&
+            !hasKeyword(library, card, QStringLiteral("Reach"))) {
             return QStringLiteral("%1 has flying; %2 needs flying or reach to block it").arg(nameOf(attacker), name);
         }
     }
@@ -967,12 +965,13 @@ static void offerAttackTriggers(Server_Game *game,
     }
     QList<QPair<int, int>> created;
     offerTriggers(game, events, ges, &created);
-    offerAttackCosts(game, events, ges, &created); // OPT-ATTACK-COST: the optional exert, offered with the attack triggers
+    offerAttackCosts(game, events, ges,
+                     &created); // OPT-ATTACK-COST: the optional exert, offered with the attack triggers
     state.setAttackOffers(created);
 }
 
-/// Mode$ AttackerBlocked / AttackerBlockedByCreature / AttackerUnblocked / Blocks triggers, offered once the blockers are
-/// confirmed: one event per (attacker, blocker) pair for the first two, one per unblocked attacker for the last.
+/// Mode$ AttackerBlocked / AttackerBlockedByCreature / AttackerUnblocked / Blocks triggers, offered once the blockers
+/// are confirmed: one event per (attacker, blocker) pair for the first two, one per unblocked attacker for the last.
 static void offerBlockTriggers(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
 {
     CombatState &state = game->getCombat();
@@ -1299,10 +1298,12 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
     if (cmd.assignments_size() == 0) {
         for (Server_AbstractPlayer *each : game->getPlayers()) {
             auto *owner = qobject_cast<Server_Player *>(each);
-            Server_CardZone *table = (owner && !owner->getConceded()) ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_CardZone *table =
+                (owner && !owner->getConceded()) ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
             for (const Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                const rules::CardFace *face =
-                    (permanent->getFaceDown() || !serverrules::exists(permanent)) ? nullptr : faceOf(library, permanent);
+                const rules::CardFace *face = (permanent->getFaceDown() || !serverrules::exists(permanent))
+                                                  ? nullptr
+                                                  : faceOf(library, permanent);
                 const bool participant = inCombat(state, owner->getPlayerId(), permanent->getId());
                 for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(*face, r);
@@ -1319,8 +1320,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
     }
 
     // Describes how one creature's damage to a player is applied.
-    auto describeDamage = [&](const Server_Card *card, Server_Player *victim, int amount, bool infect,
-                              bool lifelink) {
+    auto describeDamage = [&](const Server_Card *card, Server_Player *victim, int amount, bool infect, bool lifelink) {
         CombatAssignment *a = out.add_assignment();
         a->set_source_card_id(card->getId());
         a->set_target_player_id(victim->getPlayerId());
@@ -1333,8 +1333,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         return a;
     };
     // Describes one creature's damage to another creature, marking it lethal when it is.
-    auto describeCreatureDamage = [&](int sourcePid, const Server_Card *source, int targetPid, const Server_Card *target,
-                                      int amount, bool deathtouch, bool lifelink) {
+    auto describeCreatureDamage = [&](int sourcePid, const Server_Card *source, int targetPid,
+                                      const Server_Card *target, int amount, bool deathtouch, bool lifelink) {
         CombatAssignment *a = out.add_assignment();
         a->set_source_player_id(sourcePid);
         a->set_source_card_id(source->getId());
@@ -1344,9 +1344,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         a->set_deathtouch(deathtouch);
         a->set_lifelink(lifelink);
         int toughness = 0;
-        a->set_lethal((deathtouch && amount > 0) ||
-                      (creaturedamage::toughnessOf(library, target, toughness) && amount > 0 &&
-                       target->getDamage() + amount >= toughness));
+        a->set_lethal((deathtouch && amount > 0) || (creaturedamage::toughnessOf(library, target, toughness) &&
+                                                     amount > 0 && target->getDamage() + amount >= toughness));
         return a;
     };
     // Whether the server can apply @p source's damage to the creature @p target; refuses and names the card if not.
@@ -1409,7 +1408,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             }
             Server_Player *victim = findLivePlayer(game, given.target_player_id());
             if (!victim) {
-                refuse(QStringLiteral("%1 deals damage to a player who is not in the game").arg(nameOf(card)), pid, cid);
+                refuse(QStringLiteral("%1 deals damage to a player who is not in the game").arg(nameOf(card)), pid,
+                       cid);
                 continue;
             }
             if (given.poison() && victim->getPoisonCounterId() == -1) {
@@ -1541,8 +1541,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                                  QStringLiteral("%1's damage is divided by default: lethal damage to each blocker in "
                                                 "the order they blocked, the rest to %2; send assignments to divide "
                                                 "it differently")
-                                     .arg(nameOf(card), trample ? QStringLiteral("the defender")
-                                                                : nameOf(blockers.last().second)));
+                                     .arg(nameOf(card),
+                                          trample ? QStringLiteral("the defender") : nameOf(blockers.last().second)));
                     }
                 }
                 for (int i = 0; i < blockers.size(); ++i) {
@@ -1576,11 +1576,13 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         }
         const bool infect = keywords.contains(QStringLiteral("Infect"));
         if (toxic) {
-            refuse(QStringLiteral("%1 has toxic, which isn't applied; send the damage by hand").arg(nameOf(card)), pid, cid);
+            refuse(QStringLiteral("%1 has toxic, which isn't applied; send the damage by hand").arg(nameOf(card)), pid,
+                   cid);
             continue;
         }
         if (infect && commanderRules && card->isCommander()) {
-            refuse(QStringLiteral("%1 is a commander with infect; send the damage by hand").arg(nameOf(card)), pid, cid);
+            refuse(QStringLiteral("%1 is a commander with infect; send the damage by hand").arg(nameOf(card)), pid,
+                   cid);
             continue;
         }
         if (infect && victim->getPoisonCounterId() == -1) {
@@ -1631,8 +1633,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             QList<QPair<int, const Server_Card *>> blocked; // (player id, attacker) still on the battlefield
             bool ok = true;
             for (const CombatAttack &attack : state.getAttacks()) {
-                const Server_Card *attacker =
-                    attack.blockers.contains(key) ? tableCard(game, attack.attackerPlayerId, attack.attackerCardId)
+                const Server_Card *attacker = attack.blockers.contains(key)
+                                                  ? tableCard(game, attack.attackerPlayerId, attack.attackerCardId)
                                                   : nullptr;
                 if (attacker) {
                     ok &= creatureDamageOk(key.first, blocker, keywords, attack.attackerPlayerId, attacker);
@@ -1674,8 +1676,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             }
             for (int i = 0; i < blocked.size(); ++i) {
                 if (amounts.at(i) > 0) {
-                    describeCreatureDamage(key.first, blocker, blocked.at(i).first, blocked.at(i).second,
-                                           amounts.at(i), deathtouch, keywords.contains(QStringLiteral("Lifelink")));
+                    describeCreatureDamage(key.first, blocker, blocked.at(i).first, blocked.at(i).second, amounts.at(i),
+                                           deathtouch, keywords.contains(QStringLiteral("Lifelink")));
                 }
             }
         }
@@ -1739,7 +1741,8 @@ QString CombatResolver::deal(Server_Player *dealer,
         int dealtAmount = amount;
         {
             // FX-PREVENT: a resolved Effect that prevents this damage (all of it).
-            Server_Card *victimCard = a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
+            Server_Card *victimCard =
+                a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
             if (a.target_card_id() != -1 && !victimCard) {
                 continue;
             }
@@ -1759,8 +1762,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                 continue;
             }
             QString byEffect;
-            if (effectsupport::effectPreventsDamage(game, library, source, controller->getPlayerId(), victim, victimCard,
-                                                    a.amount(), true, &byEffect)) {
+            if (effectsupport::effectPreventsDamage(game, library, source, controller->getPlayerId(), victim,
+                                                    victimCard, a.amount(), true, &byEffect)) {
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(), byEffect);
                 preventedTotal += a.amount();
                 continue;
@@ -1768,8 +1771,8 @@ QString CombatResolver::deal(Server_Player *dealer,
             // DAMAGE-AMOUNT: face-up permanents' doubling and "prevent N" lines change the amount before shields.
             int stoppedByLines = 0;
             QString linesBy;
-            amount = effectsupport::replacedDamageAmount(game, library, source, controller->getPlayerId(), victim, victimCard,
-                                                         a.amount(), true, &stoppedByLines, &linesBy);
+            amount = effectsupport::replacedDamageAmount(game, library, source, controller->getPlayerId(), victim,
+                                                         victimCard, a.amount(), true, &stoppedByLines, &linesBy);
             if (stoppedByLines > 0) {
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, stoppedByLines, linesBy);
                 preventedTotal += stoppedByLines;
@@ -1784,8 +1787,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                 continue;
             }
             // REPL-S4: prevention shields on the creature stop what they can; nothing is dealt for what is stopped.
-            const int prevented = effectsupport::usePreventShields(game, victim, target, amount, record, ges,
-                                                                   game->getActivePlayer());
+            const int prevented =
+                effectsupport::usePreventShields(game, victim, target, amount, record, ges, game->getActivePlayer());
             if (prevented > 0) {
                 preventedTotal += prevented;
             }
@@ -1802,8 +1805,8 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
         } else {
             // A prevention shield on the player stops what it can; nothing is dealt for what is stopped.
-            const int shielded = effectsupport::usePreventShields(game, victim, nullptr, amount, record, ges,
-                                                                  game->getActivePlayer());
+            const int shielded =
+                effectsupport::usePreventShields(game, victim, nullptr, amount, record, ges, game->getActivePlayer());
             if (shielded > 0) {
                 preventedTotal += shielded;
             }
@@ -1878,9 +1881,7 @@ QList<CombatAttack> mergeRestored(Server_Game *game,
                                   const CombatState &now,
                                   const QMap<QPair<int, int>, int> &restored)
 {
-    auto remap = [&](QPair<int, int> key) {
-        return QPair<int, int>(key.first, restored.value(key, key.second));
-    };
+    auto remap = [&](QPair<int, int> key) { return QPair<int, int>(key.first, restored.value(key, key.second)); };
     auto onTable = [&](QPair<int, int> key) { return tableCard(game, key.first, key.second) != nullptr; };
     QList<CombatAttack> merged;
     QSet<QPair<int, int>> seen;
