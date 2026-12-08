@@ -129,7 +129,7 @@ QStringList alternativeReasons(const ScriptAbility &ability)
 }
 
 /// CHANGEZONE-V5: `DefinedPlayer$` on an untargeted pick or search: each named player picks from their own zone. The
-/// forms are the ones that need no trigger record (You, Player, Opponent, Player.Opponent, Player.Other) and the
+/// forms are the ones that need no trigger record (W13: also Targeted, TargetedPlayer, ParentTarget) (You, Player, Opponent, Player.Opponent, Player.Other) and the
 /// targeted spell's or permanent's controller; another player's pick can't be remembered or imprinted. CHANGEZONE-V6
 /// adds the trigger's players (TriggeredPlayer, TriggeredCardController...) and the parent link's target.
 QStringList definedPlayerReasons(const ScriptAbility &ability)
@@ -139,12 +139,62 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
     }
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
     static const QSet<QString> forms = {
-        "You", "Player", "Opponent", "Player.Opponent", "Player.Other", "TargetedController"};
+        "You",          "Player",         "Opponent",    "Player.Opponent", "Player.Other", "TargetedController",
+        "Targeted",     "TargetedPlayer", "ParentTarget"};
     const bool others = who != QLatin1String("You");
     // CHANGEZONE-V6: a Triggered* form; checkChain keeps them to the chains that have one.
     const bool chained = PlayerSpec::parse(who).usesTriggered();
     if (!(forms.contains(who) || chained) ||
         (others && (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("RememberChanged"))))) {
+        return {QStringLiteral("param:ChangeZone.DefinedPlayer")};
+    }
+    return {};
+}
+
+/// W13-CHOOSER: the link's `ValidTgts$` names players only ("target player ... from their hand"), so the cards are
+/// picked, not targeted.
+bool targetsPlayersOnly(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("ValidTgts"))) {
+        return false;
+    }
+    const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), true);
+    return spec.isSupported() && spec.players != TargetSpec::None && !spec.hasCards;
+}
+
+/// W13-CHOOSER: `Chooser$` names who picks, `DefinedPlayer$` whose zone it is (the chooser by default). Read: `You`, the
+/// targeted player, or the zone's own player (the same word as DefinedPlayer$). "An opponent", a chosen player and the
+/// trigger's players stay manual. A library search (@p ownOnly) only reads a Chooser$ that is the searcher.
+QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
+{
+    if (!ability.has(QStringLiteral("Chooser"))) {
+        return {};
+    }
+    const QString chooser = ability.param(QStringLiteral("Chooser")).trimmed();
+    const QString owner = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
+    const bool you = chooser == QLatin1String("You");
+    const bool targeted = chooser == QLatin1String("Targeted") || chooser == QLatin1String("TargetedPlayer");
+    const bool same = chooser == owner || (you && owner.isEmpty() && !targetsPlayersOnly(ability));
+    if (ownOnly ? !same : !(same || you || targeted)) {
+        return {QStringLiteral("param:ChangeZone.Chooser")};
+    }
+    return {};
+}
+
+/// W13-CHOOSER: the params an untargeted pick reads on top of its own, and what a pick aimed at a target player can't do.
+QSet<QString> pickParams(const ScriptAbility &ability, QSet<QString> allowed)
+{
+    allowed.insert(QStringLiteral("Chooser"));
+    if (targetsPlayersOnly(ability)) {
+        allowed.unite({QStringLiteral("ValidTgts"), QStringLiteral("TargetMin"), QStringLiteral("TargetMax")});
+    }
+    return allowed;
+}
+
+QStringList playerTargetPickReasons(const ScriptAbility &ability)
+{
+    if (targetsPlayersOnly(ability) &&
+        (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("RememberChanged")))) {
         return {QStringLiteral("param:ChangeZone.DefinedPlayer")};
     }
     return {};
@@ -165,15 +215,17 @@ QStringList targetsControllerReasons(const ScriptAbility &ability)
     return {};
 }
 
-/// The untargeted hand-origin move: one card of the caster's hand, picked by the caster, to the battlefield or the
-/// library (top or bottom). `Optional$ You` and `Mandatory$` only decide whether the caster may decline.
+/// The untargeted hand-origin move: one card of a hand (the caster's, or DefinedPlayer$'s), picked by it or by
+/// Chooser$, to the battlefield, the library (top or bottom) or exile. `Optional$ You` and `Mandatory$` only decide whether the caster may decline.
 QStringList
 checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {
         "Origin", "Destination",     "LibraryPosition", "ChangeNum",      "ChangeType", "Mandatory",    "Tapped",
         "Hidden", "RememberChanged", "SelectPrompt",    "ChangeTypeDesc", "Imprint",    "DefinedPlayer"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    reasons.append(chooserReasons(ability, false));
+    reasons.append(playerTargetPickReasons(ability));
     reasons.append(definedPlayerReasons(ability));
     if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("You")) {
         reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
@@ -186,9 +238,8 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
     }
     reasons.append(checkChangeType(ability, svars));
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
-    // CHOSEN-STATE: exiling a card from the hand is read only when it is imprinted on the source ("Imprint —").
-    const bool imprintExile = destination == QLatin1String("Exile") && imprints(ability);
-    if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library") && !imprintExile) {
+    if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Library") &&
+        destination != QLatin1String("Exile")) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
     const QString tapped = ability.param(QStringLiteral("Tapped"), QStringLiteral("False")).trimmed();
@@ -209,7 +260,9 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
     static const QSet<QString> allowed = {
         "Origin", "Destination",     "LibraryPosition", "ChangeNum",      "ChangeType", "Mandatory",    "Tapped",
         "Hidden", "RememberChanged", "SelectPrompt",    "ChangeTypeDesc", "Imprint",    "DefinedPlayer"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    reasons.append(chooserReasons(ability, false));
+    reasons.append(playerTargetPickReasons(ability));
     reasons.append(definedPlayerReasons(ability));
     if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("You")) {
         reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
@@ -245,7 +298,9 @@ checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChos
     static const QSet<QString> allowed = {"Origin",         "Destination",  "LibraryPosition", "ChangeNum",
                                           "ChangeType",     "Mandatory",    "Hidden",          "SelectPrompt",
                                           "ChangeTypeDesc", "DefinedPlayer"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    reasons.append(chooserReasons(ability, false));
+    reasons.append(playerTargetPickReasons(ability));
     reasons.append(definedPlayerReasons(ability));
     reasons.append(checkChangeNum(ability, svars));
     if (ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
@@ -493,22 +548,28 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
         return checkChangeZoneRemembered(ability, playerChosen);
     }
-    if (!ability.has(QStringLiteral("ValidTgts")) &&
+    const bool picks = !ability.has(QStringLiteral("ValidTgts")) || targetsPlayersOnly(ability); // W13-CHOOSER
+    if (picks && !ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand")) {
         return checkChangeZoneFromHand(ability, playerChosen, svars);
     }
-    if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
+    if (picks && !ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard")) {
         return checkChangeZoneFromGraveyard(ability, playerChosen, svars);
     }
-    if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
-        ability.has(QStringLiteral("ChangeType")) &&
+    if (picks && !ability.has(QStringLiteral("Defined")) && ability.has(QStringLiteral("ChangeType")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield")) {
         return checkChangeZoneFromBattlefieldPick(ability, playerChosen, svars);
     }
     if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) {
         QStringList reasons = checkChangeZoneFromLibrary(ability, playerChosen, svars);
+        if (chooserReasons(ability, true).isEmpty()) {
+            reasons.removeAll(QStringLiteral("param:ChangeZone.Chooser")); // the searcher: nothing to change
+        } else {
+            reasons.append(chooserReasons(ability, true));
+        }
+        reasons.removeDuplicates();
         reasons.append(definedPlayerReasons(ability)); // CHANGEZONE-V5
         return reasons;
     }

@@ -32,12 +32,54 @@ inline void parentTargetPlayers(const EffectPlanContext &ctx, QList<Server_Playe
     }
 }
 
+/// W13-CHOOSER: the target players: this link's own, or the parent link's for a link that targets nothing itself.
+inline QList<Server_Player *> targetedPlayers(const EffectPlanContext &ctx)
+{
+    QList<EffectTarget> targets = ctx.parentTargets;
+    if (ctx.targeted) {
+        targets = !ctx.targets.isEmpty()
+                      ? ctx.targets
+                      : QList<EffectTarget>{{ctx.targetPlayer, ctx.targetCard, ctx.targetController}};
+    }
+    QList<Server_Player *> out;
+    for (const EffectTarget &each : targets) {
+        if (!each.card && each.player && !each.player->getConceded() && !out.contains(each.player)) {
+            out.append(each.player);
+        }
+    }
+    return out;
+}
+
+/// W13-CHOOSER: who picks from @p owner's zone for `Chooser$`.
+inline QString
+chooserFor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Server_Player *owner, Server_Player *&out)
+{
+    const QString who = link.param(QStringLiteral("Chooser")).trimmed();
+    out = owner;
+    if (who.isEmpty() || who == link.param(QStringLiteral("DefinedPlayer")).trimmed()) {
+        return {};
+    }
+    if (who == QLatin1String("You")) {
+        out = ctx.caster;
+    } else if (who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer")) {
+        const QList<Server_Player *> named = targetedPlayers(ctx);
+        out = named.size() == 1 ? named.first() : nullptr;
+    } else {
+        out = nullptr;
+    }
+    return out ? QString() : QStringLiteral("can't tell who chooses (%1); resolve it by hand").arg(who);
+}
+
 /// The players who act for @p link, conceded ones dropped. Returns a refusal reason (with @p out empty) for a form the
 /// server does not read; an empty @p out with an empty return means nobody is left to act.
 inline QString
 definedChoosers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QList<Server_Player *> &out)
 {
-    const QString who = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+    QString who = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+    // W13-CHOOSER: a link that targets a player acts on that player's zone.
+    if (who.isEmpty() && ctx.targeted && link.has(QStringLiteral("ValidTgts")) && !targetedPlayers(ctx).isEmpty()) {
+        who = QStringLiteral("Targeted");
+    }
     if (who.isEmpty() || who == QLatin1String("You")) {
         if (ctx.caster) {
             out.append(ctx.caster);
@@ -45,7 +87,12 @@ definedChoosers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, 
         return {};
     }
     QList<Server_Player *> named;
-    if (who == QLatin1String("ParentTarget")) {
+    if (who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer")) {
+        named = targetedPlayers(ctx);
+        if (named.isEmpty()) {
+            return QStringLiteral("there is no targeted player; resolve it by hand");
+        }
+    } else if (who == QLatin1String("ParentTarget")) {
         parentTargetPlayers(ctx, named); // CHANGEZONE-V6
     } else if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
                !reason.isEmpty()) {
