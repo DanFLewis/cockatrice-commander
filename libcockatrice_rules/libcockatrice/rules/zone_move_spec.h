@@ -73,9 +73,8 @@ struct ZoneMoveSpec
     /// CHANGEZONE-STATIC: reads the SVar a `StaticEffect$` names (`Mode$ Continuous | Affected$ Card.IsRemembered |
     /// AddType$ ... | RemoveCardTypes$ True | SetPower$ ... | AddKeyword$ ...`) as the permanent Animate it stands for.
     /// Anything the animation has no field for is added to @p reasons (`param:ChangeZone.StaticEffect`).
-    static AnimateSpec animateOfStaticEffect(const QString &svarName,
-                                             const QMap<QString, QString> &svars,
-                                             QStringList &reasons);
+    static AnimateSpec
+    animateOfStaticEffect(const QString &svarName, const QMap<QString, QString> &svars, QStringList &reasons);
 
     /// Parses a `ChangeZone` or `ChangeZoneAll` link. Other APIs yield `unsupported = {"api:<x>"}`.
     static ZoneMoveSpec parse(const ScriptAbility &ability);

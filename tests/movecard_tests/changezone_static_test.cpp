@@ -94,12 +94,17 @@ const char *kScripts[][2] = {
     {"zombie", "Name:Test Zombie\nManaCost:1 B\nTypes:Creature Zombie\nPT:1/1\n"},
     {"raise",
      "Name:Test Raise\nManaCost:1 B\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | Destination$ Battlefield | "
-     "StaticEffect$ Animate\n"
+     "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | "
+     "Destination$ Battlefield | StaticEffect$ Animate\n"
      "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Enchantment | RemoveCardTypes$ True\n"},
     {"badraise",
      "Name:Test Bad Raise\nManaCost:1 B\nTypes:Sorcery\n"
      "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | Destination$ Hand | "
+     "StaticEffect$ Animate\n"
+     "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Enchantment\n"},
+    {"exileraise",
+     "Name:Test Exile Raise\nManaCost:1 B\nTypes:Sorcery\n"
+     "A:SP$ ChangeZone | ValidTgts$ Creature | TgtZone$ Exile | Origin$ Exile | Destination$ Battlefield | "
      "StaticEffect$ Animate\n"
      "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Enchantment\n"},
 };
@@ -315,6 +320,10 @@ TEST_F(ChangeZoneStaticTest, SupportCheck)
     const auto bad = server.library.find(QStringLiteral("Test Bad Raise"));
     ASSERT_TRUE(bad);
     EXPECT_FALSE(checkSupport(bad.script->faces[bad.face]).abilities.first().supported);
+    // So does one from exile: the server applies it only to a card leaving the battlefield or a graveyard.
+    const auto exile = server.library.find(QStringLiteral("Test Exile Raise"));
+    ASSERT_TRUE(exile);
+    EXPECT_FALSE(checkSupport(exile.script->faces[exile.face]).abilities.first().supported);
     // The real Enduring cycle: the dies trigger's Defined$ TriggeredNewCardLKICopy return carries a StaticEffect$.
     if (enduring.isEmpty()) {
         GTEST_SKIP() << "set FORGE_CARDSFOLDER";

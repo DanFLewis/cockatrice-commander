@@ -29,9 +29,8 @@ bool ZoneMoveSpec::zoneFromName(const QString &name, Zone &out)
     return false;
 }
 
-AnimateSpec ZoneMoveSpec::animateOfStaticEffect(const QString &svarName,
-                                                const QMap<QString, QString> &svars,
-                                                QStringList &reasons)
+AnimateSpec
+ZoneMoveSpec::animateOfStaticEffect(const QString &svarName, const QMap<QString, QString> &svars, QStringList &reasons)
 {
     const QString bad = QStringLiteral("param:ChangeZone.StaticEffect");
     const ScriptAbility line = svars.contains(svarName) ? ScriptAbility::parse(svars.value(svarName)) : ScriptAbility();

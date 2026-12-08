@@ -801,8 +801,9 @@ public:
         if (!spec.staticEffect.isEmpty() &&
             (anyOrigin || handSelf || stackLink || spec.transformed || destination != QLatin1String(ZoneNames::TABLE) ||
              (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE)) ||
-             (!ctx.targeted && (spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered") ||
-                                spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard"))))) {
+             (!ctx.targeted &&
+              (spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered") ||
+               spec.defined == QLatin1String("Imprinted") || spec.defined == QLatin1String("ChosenCard"))))) {
             return QStringLiteral("this ChangeZone's StaticEffect$ is applied by hand");
         }
         if (spec.rememberTargets && (!ctx.targeted || !ctx.remembered)) {
@@ -1044,13 +1045,15 @@ public:
         return {};
     }
 
-    /// CHANGEZONE-STATIC: the permanent animation `StaticEffect$` names, applied to @p cards once they are on the battlefield.
+    /// CHANGEZONE-STATIC: the permanent animation `StaticEffect$` names, applied to @p cards once they are on the
+    /// battlefield.
     static QString planStaticEffect(const rules::ZoneMoveSpec &spec,
                                     const EffectPlanContext &ctx,
                                     const QList<Server_Card *> &cards,
                                     EffectPlan &out)
     {
-        const rules::CardFace *spellFace = ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
+        const rules::CardFace *spellFace =
+            ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
         QStringList reasons;
