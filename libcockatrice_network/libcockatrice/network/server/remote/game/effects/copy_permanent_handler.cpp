@@ -182,20 +182,21 @@ private:
 class CloneEffect : public PlannedEffect
 {
 public:
-    CloneEffect(Server_Card *_card, Server_Player *_controller, QString _copiedName)
-        : card(_card), controller(_controller), copiedName(std::move(_copiedName))
+    CloneEffect(Server_Card *_card, Server_Player *_controller, QString _copiedName, rules::CopySpec _spec)
+        : card(_card), controller(_controller), copiedName(std::move(_copiedName)), spec(std::move(_spec))
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        effecthandlers::applyCloneCopy(card, controller, copiedName, ges, undoSteps);
+        effecthandlers::applyCloneCopy(card, controller, copiedName, ges, undoSteps, &spec);
     }
 
 private:
     Server_Card *card;
     Server_Player *controller;
     QString copiedName;
+    rules::CopySpec spec; ///< its addTypes, addKeywords and SetPower/SetToughness are the copy exceptions (CR 707.9)
 };
 
 } // namespace
@@ -358,8 +359,9 @@ public:
         rules::CopySpec spec;
         if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) || !spec.isSupported() ||
             spec.api == rules::CopySpec::Api::CopySpellAbility || spec.duration != rules::CopySpec::Duration::Permanent ||
-            spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
-            spec.setsPower || spec.setsToughness || !spec.pumpKeywords.isEmpty() || spec.attacking) {
+            spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() || !spec.pumpKeywords.isEmpty() || spec.attacking ||
+            (spec.api == rules::CopySpec::Api::CopyPermanent &&
+             (!spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() || spec.setsPower || spec.setsToughness))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
         }
         if (spec.populate) {
@@ -480,7 +482,7 @@ public:
         } else if (const QString reason = copyBlock(*ctx.library, copied); !reason.isEmpty()) {
             return reason;
         }
-        out.effects.append(std::make_shared<CloneEffect>(source, controller, copied->getName()));
+        out.effects.append(std::make_shared<CloneEffect>(source, controller, copied->getName(), spec));
         return {};
     }
 
