@@ -1396,12 +1396,19 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
     if (!library) {
         return;
     }
-    const QList<QPointer<QObject>> entered = enteredCards();
     // MTG 614.12: ETB replacements evaluate the battlefield before the move, excluding simultaneously entering cards.
     QSet<const Server_Card *> enteringSet;
-    for (const QPointer<QObject> &enteredCard : entered) {
-        if (auto *c = qobject_cast<Server_Card *>(enteredCard.data())) {
+    QList<QPointer<QObject>> entered; // those whose replacements have not been applied yet in this command
+    for (TriggerEvent &event : pendingTriggerEvents) {
+        if (event.kind != rules::TriggerSpec::Event::Entered) {
+            continue;
+        }
+        if (auto *c = qobject_cast<Server_Card *>(event.subject.data())) {
             enteringSet.insert(c);
+        }
+        if (!event.enterReplaced) {
+            event.enterReplaced = true;
+            entered.append(event.subject);
         }
     }
     const QList<Server_Player *> live = serverrules::livePlayers(this);
@@ -1743,9 +1750,8 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::Transformed || event.kind == rules::TriggerSpec::Event::Scry ||
             event.kind == rules::TriggerSpec::Event::Surveil || event.kind == rules::TriggerSpec::Event::RingTempts ||
             event.kind == rules::TriggerSpec::Event::RingTemptsPlayer ||
-            // TOKEN-ETB: a token an effect created entered the battlefield; a card an effect moved there does not
-            // offer enters triggers yet.
-            (event.kind == rules::TriggerSpec::Event::Entered && event.token)) {
+            // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
+            event.kind == rules::TriggerSpec::Event::Entered) {
             events.append(event);
         }
     }
