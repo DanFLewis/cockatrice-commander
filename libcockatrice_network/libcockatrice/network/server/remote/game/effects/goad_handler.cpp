@@ -91,9 +91,9 @@ public:
             if (subjects.isEmpty()) {
                 subjects.append({nullptr, ctx.targetCard, ctx.targetController});
             }
-        } else if (const QString reason = definedresolver::resolveCards(
-                       rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))), ctx, ZoneNames::TABLE,
-                       subjects);
+        } else if (const QString reason =
+                       definedresolver::resolveCards(rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))),
+                                                     ctx, ZoneNames::TABLE, subjects);
                    !reason.isEmpty()) {
             return reason;
         }
@@ -108,8 +108,8 @@ public:
             if (ctx.isLeaving && ctx.isLeaving(each.card)) {
                 return QStringLiteral("%1 is leaving the battlefield; do it by hand").arg(nameOf(each.card));
             }
-            out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
-                                                             ctx.caster->getPlayerId(), source));
+            out.effects.append(
+                std::make_shared<GrantEffect>(ctx.game, each.card, each.controller, ctx.caster->getPlayerId(), source));
         }
         return {};
     }

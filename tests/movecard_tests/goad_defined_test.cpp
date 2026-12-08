@@ -124,8 +124,9 @@ public:
 
 const char *kScripts[][2] = {
     {"horn", "Name:Test Horn\nManaCost:1 R\nTypes:Instant\nA:SP$ Goad | Defined$ Valid Creature.OppCtrl\n"},
-    {"taunt", "Name:Test Taunt\nManaCost:1 R\nTypes:Instant\n"
-              "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DBGoad\nSVar:DBGoad:DB$ Goad | Defined$ Targeted\n"},
+    {"taunt",
+     "Name:Test Taunt\nManaCost:1 R\nTypes:Instant\n"
+     "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DBGoad\nSVar:DBGoad:DB$ Goad | Defined$ Targeted\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -279,7 +280,9 @@ static Response::ResponseCode aim(Server_Player *player, Server_Card *spell, Ser
 
 TEST(GoadDefinedSupport, DefinedForms)
 {
-    auto supported = [](const char *line) { return rules::checkAbilityLink(rules::ScriptAbility::parse(line)).isEmpty(); };
+    auto supported = [](const char *line) {
+        return rules::checkAbilityLink(rules::ScriptAbility::parse(line)).isEmpty();
+    };
     EXPECT_TRUE(supported("DB$ Goad | Defined$ Self"));
     EXPECT_TRUE(supported("DB$ Goad | Defined$ Targeted"));
     EXPECT_TRUE(supported("DB$ Goad | Defined$ Valid Creature.OppCtrl"));
