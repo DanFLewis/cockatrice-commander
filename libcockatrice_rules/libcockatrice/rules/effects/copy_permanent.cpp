@@ -1,12 +1,13 @@
 // CopyPermanent and Clone: the support side. The resolve side is game/effects/copy_permanent_handler.cpp in the
 // network library. The parsing is rules::CopySpec (COPY-S1a).
 //
-// Supported: `CopyPermanent` of the ability's own permanent (`Defined$ Self`) or of one targeted permanent, making a
+// Supported: `CopyPermanent` of the ability's own permanent (`Defined$ Self`), of one targeted permanent or of a
+// trigger's event card (`TriggeredCard[LKICopy]`; script_support.cpp checks the trigger supplies it), making a
 // plain integer number of token copies (optionally tapped), or populating (`Populate$ True`: a copy of a creature token
 // the caster controls); `Clone` that makes the ability's own permanent a copy of
 // one permanent, targeted or picked from `Choices$`. A Clone with exceptions (`AddTypes$`, `AddKeywords$`, `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods.
 // CopyPermanent copies with exceptions (`AddTypes$`, `PumpKeywords$`, `SetPower$`,
-// attacking tokens, other durations), computed counts, `CloneTarget$`, triggered-card sources and CopySpellAbility stay
+// attacking tokens, other durations), computed counts, `CloneTarget$` and CopySpellAbility stay
 // manual. The handler also refuses, per resolve, sources that are face down, tokens, copies or not on the battlefield.
 
 #include "../copy_spec.h"
@@ -39,7 +40,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     if (spec.api == CopySpec::Api::CopyPermanent) {
         if (spec.populate && (targeted || !spec.defined.isEmpty())) {
             reasons.append(QStringLiteral("param:CopyPermanent.Populate"));
-        } else if (!targeted && spec.defined != QLatin1String("Self") && !spec.populate) {
+        } else if (!targeted && spec.defined != QLatin1String("Self") && !spec.populate &&
+                   !spec.defined.startsWith(QLatin1String("TriggeredCard"))) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }
         if (spec.numCopiesIsExpr || spec.numCopies > 20) {

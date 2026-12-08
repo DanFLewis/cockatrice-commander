@@ -7,7 +7,8 @@
 // its annotation. Undo of tokens is the ordinary CreateTokens step; undo of a clone restores copyOf and the annotation.
 //
 // Generic: no card name is looked at. Only plain copies are made (the support side lists the parameters that stay
-// manual). A source that is face down, a token, itself a copy, in a changed face, or not on the battlefield is refused,
+// manual). A source that is face down, a token, itself a copy, in a changed face, or not on the battlefield is refused
+// (except a trigger's event card that has left: last-known information, see lkiSource),
 // so those copies are made by hand; a card never becomes a copy of something the server has no script for.
 
 #include "../effect_handler.h"
@@ -25,6 +26,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/copy_spec.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -100,6 +102,32 @@ QString copyBlock(const rules::CardScriptLibrary &library, const Server_Card *ca
     if (!face || !face->copyFaceFrom.isEmpty()) {
         return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
     }
+    return {};
+}
+
+/// COPY-LKI (CR 608.2h): the event card once it is no longer the permanent that set the trigger off. Its copiable
+/// values are the card's own script, provided the last-known facts show it then was that plain card: not a token, not a
+/// copy or face down (no name), and with the printed types and mana value (not another face).
+QString lkiSource(const rules::CardScriptLibrary &library, const EffectPlanContext &ctx, Server_Card *&out)
+{
+    const QString manual =
+        QStringLiteral("the card to copy is gone and was not last seen as a plain card; copy it by hand");
+    if (!ctx.spell || !ctx.spell->isOfferedTrigger()) {
+        return manual;
+    }
+    const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+    auto *card = qobject_cast<Server_Card *>((event.card ? event.card : event.newCard).data());
+    if (!card || !event.cardLki || !event.cardLki->nameKnown || event.cardLki->name != card->getName() ||
+        (event.cardLki->tokenKnown && event.cardLki->isToken)) {
+        return manual;
+    }
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face || !face->copyFaceFrom.isEmpty() ||
+        face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts) != event.cardLki->types ||
+        rules::ManaCost::parse(face->manaCost).manaValue() != event.cardLki->cmc) {
+        return manual;
+    }
+    out = card;
     return {};
 }
 
@@ -370,18 +398,30 @@ public:
         const bool targeted = !spec.validTgts.isEmpty();
         Server_Card *source = ctx.sourcePermanent;
         Server_Card *copied = nullptr;
+        bool lastKnown = false; // COPY-LKI: copied is read from the event's record, wherever the card is now
         if (targeted) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
             copied = ctx.targetCard;
+        } else if (spec.api == rules::CopySpec::Api::CopyPermanent &&
+                   spec.defined.startsWith(QLatin1String("TriggeredCard"))) {
+            // Still the same permanent: its current copiable values (CR 707.2). Otherwise last-known information.
+            copied = ctx.triggeredCard;
+            if (!copied || !copied->getZone() || copied->getZone()->getName() != ZoneNames::TABLE ||
+                (ctx.isLeaving && ctx.isLeaving(copied))) {
+                if (const QString reason = lkiSource(*ctx.library, ctx, copied); !reason.isEmpty()) {
+                    return reason;
+                }
+                lastKnown = true;
+            }
         } else if (spec.api == rules::CopySpec::Api::CopyPermanent) {
             if (spec.defined != QLatin1String("Self")) {
                 return QStringLiteral("this CopyPermanent copies %1; do it by hand").arg(spec.defined);
             }
             copied = source;
         }
-        if (copied && ctx.isLeaving && ctx.isLeaving(copied)) {
+        if (!lastKnown && copied && ctx.isLeaving && ctx.isLeaving(copied)) {
             return QStringLiteral("%1 is leaving the battlefield; copy it by hand").arg(nameOf(copied));
         }
 
@@ -389,13 +429,18 @@ public:
             if (!copied) {
                 return QStringLiteral("the permanent to copy is not on the battlefield; copy it by hand");
             }
-            if (const QString reason = copyBlock(*ctx.library, copied); !reason.isEmpty()) {
-                return reason;
+            if (!lastKnown) {
+                if (const QString reason = copyBlock(*ctx.library, copied); !reason.isEmpty()) {
+                    return reason;
+                }
             }
             // DOUBLE-TOKEN: the copies are tokens created under the caster's control.
             int numCopies = spec.numCopies;
+            const rules::CardFacts copiedFacts =
+                lastKnown ? *ctx.spell->getOfferedEvent().cardLki : serverrules::factsOf(*ctx.library, copied, true);
             {
-                rules::CardFacts copyFacts = serverrules::factsOf(*ctx.library, copied, true);
+                rules::CardFacts copyFacts = copiedFacts;
+                copyFacts.youControl = true;
                 copyFacts.tokenKnown = true;
                 copyFacts.isToken = true;
                 copyFacts.tapped = spec.tapped;
@@ -419,7 +464,7 @@ public:
             const QString pt = face && rules::parsePT(face->pt, p, t) ? face->pt : QString();
             out.effects.append(std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), copied->getProviderId(),
                                                                   copied->getColor(), pt, numCopies, spec.tapped,
-                                                                  rules::tableGridRow(serverrules::factsOf(*ctx.library, copied, true).types)));
+                                                                  rules::tableGridRow(copiedFacts.types)));
             return {};
         }
 
