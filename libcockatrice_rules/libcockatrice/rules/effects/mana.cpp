@@ -26,9 +26,9 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
     const bool combo = tokens.size() >= 2 && tokens.first() == QLatin1String("Combo");
     bool fixed = !tokens.isEmpty();
     if (combo) {
-        const QStringList rest = tokens.mid(1);
-        if (rest != QStringList{QStringLiteral("Any")}) {
-            for (const QString &t : rest) {
+        const QStringList colours = tokens.mid(1);
+        if (colours != QStringList{QStringLiteral("Any")}) {
+            for (const QString &t : colours) {
                 fixed = fixed && t.size() == 1 && QStringLiteral("WUBRGC").contains(t);
             }
         }
