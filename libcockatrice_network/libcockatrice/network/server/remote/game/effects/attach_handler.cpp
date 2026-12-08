@@ -108,6 +108,32 @@ private:
     Server_Player *hostController;
 };
 
+/// An Aura spell whose target can't be enchanted when it resolves: nothing moves (the resolver binns the spell); it
+/// only says why.
+class AuraFizzleEffect : public PlannedEffect
+{
+public:
+    AuraFizzleEffect(Server_Player *_caster, Server_Card *_aura, const QString &_reason)
+        : caster(_caster), aura(_aura), reason(_reason)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+        notice.set_card_name(nameOf(aura).toStdString());
+        notice.set_value(1);
+        notice.set_reason(QStringLiteral("fizzled, its target is illegal: %1").arg(reason).toStdString());
+        ges.enqueueGameEvent(notice, caster->getPlayerId());
+    }
+
+private:
+    Server_Player *caster;
+    Server_Card *aura;
+    QString reason;
+};
+
 /// An activated `AB$ Attach` (Equip included): attaches the source permanent to the chosen permanent. Undo puts it
 /// back on the host it had (or detaches it) and is refused once either card has left the battlefield.
 class EquipEffect : public PlannedEffect
@@ -676,11 +702,19 @@ public:
         if (ctx.targetCard == aura || ctx.targetCard->getParentCard()) {
             return QStringLiteral("%1 can't be enchanted by the server; attach it by hand").arg(nameOf(ctx.targetCard));
         }
-        if (const QString protection = protectionRefusal(*ctx.library, ctx.targetCard, aura); !protection.isEmpty()) {
-            return protection;
+        // 608.3b / 303.4: an Aura that can't legally enchant its target (protection, a CantAttach static) doesn't
+        // resolve: it goes to the graveyard. A refusal the server can't judge stays with the players.
+        bool unsure = false;
+        QString illegal = protectionRefusal(*ctx.library, ctx.targetCard, aura, &unsure);
+        if (illegal.isEmpty() && !unsure) {
+            illegal = cantAttachRefusal(ctx.game, *ctx.library, aura, ctx.targetCard, &unsure);
         }
-        if (const QString rule = cantAttachRefusal(ctx.game, *ctx.library, aura, ctx.targetCard); !rule.isEmpty()) {
-            return rule;
+        if (unsure) {
+            return illegal;
+        }
+        if (!illegal.isEmpty()) {
+            out.effects.append(std::make_shared<AuraFizzleEffect>(ctx.caster, aura, illegal));
+            return {}; // the resolver sends the spell to the graveyard, as for any spell that does nothing
         }
         out.effects.append(std::make_shared<AttachEffect>(ctx.game, ctx.caster, aura, ctx.targetCard, ctx.targetController));
         out.placesSpell = true;

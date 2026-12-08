@@ -1266,7 +1266,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         const bool auraLostTarget = spell == -1 && face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura")) &&
                                     card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();
-        if (auraLostTarget) {
+        // W10-AURA-ATTACH: an Aura with only `K:Enchant:` and a target resolves as `SP$ Attach` (303.4a): it attaches,
+        // or fizzles to the graveyard when its target is gone or can't be enchanted (608.3b). No arrow: by hand.
+        rules::ScriptAbility auraLink;
+        const bool auraAttach = spell == -1 && effecthandlers::auraSpellLink(face, auraLink) &&
+                                (auraLostTarget || !arrowsFrom(caster, card).isEmpty());
+        if (auraAttach) {
+            firstLink = auraLink;
+        } else if (auraLostTarget) {
             // 608.3b: an Aura spell whose target is gone is not put onto the battlefield; it fizzles to the graveyard.
             // A stand-in targeted link sends it down the fizzle path below (no arrow is left, so it reads as lost).
             firstLink = rules::ScriptAbility::parse(QStringLiteral("SP$ Destroy | ValidTgts$ Card"));
@@ -1274,7 +1281,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             // A permanent spell has no effect to run: Resolve puts it onto the battlefield, as Play does.
             return resolvePermanentSpell(card, stack, ges, recordOut, warningOut);
         }
-        if (spell == -1 && !auraLostTarget) {
+        if (spell == -1 && !auraLostTarget && !auraAttach) {
             if (support.vetoed) {
                 gaplog::recordGaps(game, support.vetoReasons, card->getName(), QStringLiteral("veto"), {}, QStringLiteral("resolve"));
                 return QStringLiteral("this card has effects the server does not automate (%1)")
@@ -1282,7 +1289,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             return QStringLiteral("not a spell with an effect to resolve");
         }
-        if (!auraLostTarget) {
+        if (!auraLostTarget && !auraAttach) {
             const QString source = QStringLiteral("A:%1").arg(spell);
             for (const rules::AbilitySupport &a : support.abilities) {
                 if (a.source == source) {
