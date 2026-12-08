@@ -165,7 +165,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
                 result.reasons.append(QStringLiteral("param:") + key);
             }
         }
-        const QString affectedZone = ability.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")).trimmed();
+        const QString affectedZone =
+            ability.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")).trimmed();
         if (!ability.has(QStringLiteral("Affected")) || affectedZone != QLatin1String("Battlefield")) {
             result.reasons.append(QStringLiteral("param:Affected"));
         }
@@ -277,7 +278,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.reasons.append(QStringLiteral("param:") + key);
     }
     if (ability.has(QStringLiteral("UnlessDefender")) && result.kind == CantAttack) {
-        const QStringList parts = ability.param(QStringLiteral("UnlessDefender")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        const QStringList parts =
+            ability.param(QStringLiteral("UnlessDefender")).split(QLatin1Char(','), Qt::SkipEmptyParts);
         if (parts.isEmpty()) {
             result.reasons.append(QStringLiteral("unless:"));
         }

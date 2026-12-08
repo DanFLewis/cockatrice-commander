@@ -25,24 +25,24 @@ struct CombatRestriction
 {
     enum Kind
     {
-        None,           ///< not a combat restriction static
-        CantBeBlocked,  ///< CantBlockBy: `attacker` can't be blocked by `blocker`
-        CantAttack,     ///< CantAttack: `attacker` can't attack
-        CantBlock,      ///< CantBlock: `blocker` can't block
-        MustAttack,     ///< MustAttack: `attacker` attacks each combat if able
-        AttackCost,     ///< CantAttackUnless: `attacker` can't attack unless `cost` is paid
-        BlockerCount,   ///< MinMaxBlocker: `attacker` needs minBlockers..maxBlockers blockers
-        IgnoreDefender, ///< CanAttackDefender: `attacker` can attack despite defender
-        MustBlock,      ///< MustBlock (COMBAT-REQS): `blocker` blocks each combat if able
+        None,            ///< not a combat restriction static
+        CantBeBlocked,   ///< CantBlockBy: `attacker` can't be blocked by `blocker`
+        CantAttack,      ///< CantAttack: `attacker` can't attack
+        CantBlock,       ///< CantBlock: `blocker` can't block
+        MustAttack,      ///< MustAttack: `attacker` attacks each combat if able
+        AttackCost,      ///< CantAttackUnless: `attacker` can't attack unless `cost` is paid
+        BlockerCount,    ///< MinMaxBlocker: `attacker` needs minBlockers..maxBlockers blockers
+        IgnoreDefender,  ///< CanAttackDefender: `attacker` can attack despite defender
+        MustBlock,       ///< MustBlock (COMBAT-REQS): `blocker` blocks each combat if able
         ToughnessDamage, ///< CombatDamageToughness: `attacker` (attacking or blocking) assigns by toughness
     };
 
     enum DefenderBit
     {
-        AnyDefender = 0,               ///< no Target$ filter: applies regardless of what is attacked
-        ControllerPlayer = 1 << 0,     ///< `You`: attacking the static's controller
+        AnyDefender = 0,                 ///< no Target$ filter: applies regardless of what is attacked
+        ControllerPlayer = 1 << 0,       ///< `You`: attacking the static's controller
         ControllerPlaneswalker = 1 << 1, ///< `Planeswalker.YouCtrl`: attacking a planeswalker the controller controls
-        ControllerPermanent = 1 << 2,  ///< `Permanent.YouCtrl`: attacking any permanent the controller controls
+        ControllerPermanent = 1 << 2,    ///< `Permanent.YouCtrl`: attacking any permanent the controller controls
     };
 
     /// One test of `UnlessDefender$` on the player (or planeswalker controller) being attacked.
@@ -130,7 +130,8 @@ struct CombatRestriction
     }
 
     /// CANT-BLOCK-BY: reasons for a `powerLTX` style selector whose SVar @p svars doesn't define as `Count$CardPower`
-    /// (the source's own power, the only variable the server reads). Empty when there is no such selector or it is fine.
+    /// (the source's own power, the only variable the server reads). Empty when there is no such selector or it is
+    /// fine.
     [[nodiscard]] QStringList unreadableX(const QMap<QString, QString> &svars) const;
 
     /// Parses a `Mode$` static; None for any other line. A `Mode$ Continuous` static whose only effect is

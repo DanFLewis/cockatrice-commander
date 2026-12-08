@@ -2,20 +2,19 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
-#include "server_counter.h"
-
 #include <QSet>
-#include <optional>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/combat_restriction.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
 
 namespace
 {
@@ -81,8 +80,8 @@ bool matches(Context &ctx,
              int sourcePlayerId,
              const serverrules::EffectStaticSource *effect = nullptr)
 {
-    rules::CardFacts facts = serverrules::factsOf(ctx.library, card, cardPlayerId == sourcePlayerId,
-                                                  card == source, source->getParentCard() == card, source);
+    rules::CardFacts facts = serverrules::factsOf(ctx.library, card, cardPlayerId == sourcePlayerId, card == source,
+                                                  source->getParentCard() == card, source);
     if (effect) {
         serverrules::markRemembered(facts, *effect, card);
     }
@@ -232,7 +231,8 @@ bool defenderTestHolds(Context &ctx,
             break;
         }
         case T::FewerCreatures:
-            holds = countOn(ctx, defender, QStringLiteral("Creature")) < countOn(ctx, controller, QStringLiteral("Creature"));
+            holds = countOn(ctx, defender, QStringLiteral("Creature")) <
+                    countOn(ctx, controller, QStringLiteral("Creature"));
             break;
         case T::GraveyardAtLeast:
             holds = zoneSize(defender, ZoneNames::GRAVE) >= test.count;
@@ -298,7 +298,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
         combatKeywordsOf(library, card, &unknown);
         if (unknown) {
             ctx.add(playerId, cardId,
-                    QStringLiteral("a static that grants keywords to %1 can't be evaluated; check its combat abilities by hand")
+                    QStringLiteral(
+                        "a static that grants keywords to %1 can't be evaluated; check its combat abilities by hand")
                         .arg(nameOf(card)));
         }
     };
@@ -374,12 +375,13 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                     }
                     const rules::BoardView board =
                         serverrules::buildBoard(livePlayers, library, controller, source, *typesMutable);
-                    const rules::Match gate = restriction.condition.evaluate(
-                        restriction.condition.measure(board, sourceFace ? sourceFace->svars : QMap<QString, QString>()));
+                    const rules::Match gate = restriction.condition.evaluate(restriction.condition.measure(
+                        board, sourceFace ? sourceFace->svars : QMap<QString, QString>()));
                     if (gate == rules::Match::Unknown) {
                         if (!holder.fromEffect && !attacks.isEmpty()) {
                             ctx.add(controllerId, source->getId(),
-                                    QStringLiteral("%1 has a %2 static whose condition can't be evaluated now; apply it by hand")
+                                    QStringLiteral(
+                                        "%1 has a %2 static whose condition can't be evaluated now; apply it by hand")
                                         .arg(nameOf(source), ability.api));
                         }
                         continue;
@@ -471,8 +473,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                             if (attackerMatches) {
                                 for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
                                     const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
-                                    if (blocker && matches(ctx, restriction.blocker, blocker, source,
-                                                           blockerPlayerId, controllerId, holder.effect)) {
+                                    if (blocker && matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
+                                                           controllerId, holder.effect)) {
                                         ctx.add(blockerPlayerId, blockerCardId,
                                                 QStringLiteral("%1 can't block %2 because of %3")
                                                     .arg(nameOf(blocker), nameOf(attacker), nameOf(source)));
@@ -586,7 +588,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                         for (const Server_Card *candidate : candidateTable->getCards()) {
                             if (candidate->getTapped() || candidate->getFaceDown() ||
                                 declared.contains({activePlayer, candidate->getId()}) ||
-                                !matches(ctx, restriction.attacker, candidate, source, activePlayer, controllerId, holder.effect)) {
+                                !matches(ctx, restriction.attacker, candidate, source, activePlayer, controllerId,
+                                         holder.effect)) {
                                 continue;
                             }
                             ctx.add(activePlayer, candidate->getId(),
@@ -694,7 +697,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
     }
 
     if (ctx.total > ctx.issues.size()) {
-        ctx.issues.append({-1, -1, QStringLiteral("%1 more combat restrictions not shown").arg(ctx.total - ctx.issues.size())});
+        ctx.issues.append(
+            {-1, -1, QStringLiteral("%1 more combat restrictions not shown").arg(ctx.total - ctx.issues.size())});
     }
     return ctx.issues;
 }
