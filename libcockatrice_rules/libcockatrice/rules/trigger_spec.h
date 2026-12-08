@@ -101,6 +101,15 @@ struct TriggerSpec
     {
         return kActivationKeyBase + triggerIndex;
     }
+    /// Every mode: `ResolvedLimit$ N`, "do this only once each turn" (N times): the trigger may be offered and
+    /// resolved while fewer than N of its resolutions have happened this turn. The server counts resolutions only (a
+    /// declined offer is not one) on the watcher under resolvedKey, which is disjoint from activationKey.
+    int resolvedLimit = 0;
+    static constexpr int kResolvedKeyBase = 200000;
+    static int resolvedKey(int triggerIndex)
+    {
+        return kResolvedKeyBase + triggerIndex;
+    }
     /// Phase: the werewolf transform conditions (`WerewolfTransformCondition$` / `WerewolfUntransformCondition$`),
     /// judged by the server from the previous turn's spells.
     enum class WerewolfCondition

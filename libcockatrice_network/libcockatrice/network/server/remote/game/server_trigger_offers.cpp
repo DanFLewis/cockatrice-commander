@@ -909,6 +909,15 @@ void offerTriggers(Server_Game *game,
                                        : limitedOffers.value(limitedKey)) >= limit) {
             continue;
         }
+        // ResolvedLimit$ N: the offer is skipped once N of this trigger have resolved this turn (declines don't count;
+        // the resolver counts, and checks again for offers made together).
+        if (!fromEffect && !granted && watcher.card) {
+            const int resolvedLimit = prepare(watcher.name, watcher.activeFace).specs.value(c.trigger).resolvedLimit;
+            if (resolvedLimit > 0 &&
+                watcher.card->getActivationCount(rules::TriggerSpec::resolvedKey(c.trigger), turnEpoch) >= resolvedLimit) {
+                continue;
+            }
+        }
         const QString grantSvar = granted ? watcher.grantSvars.value(c.trigger) : QString();
         const rules::ScriptAbility line =
             fromEffect ? rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)))

@@ -248,6 +248,16 @@ struct ResolveTableSlot
     int y = 0;
 };
 
+/// One ResolvedLimit$ use counted on a watcher when its trigger resolved; undo gives it back.
+struct ResolvedLimitUse
+{
+    int playerId = -1;
+    QString zone;
+    int cardId = -1;
+    int key = 0;
+    int epoch = -1;
+};
+
 /// Complete record of a single resolved spell so Command_UndoResolve can reverse it as a unit.
 /// A CombatDamage record is the same kind of unit for one combat damage deal: casterPlayerId is the active
 /// player (who may undo it), spellName is "Combat damage", and the steps are Life, Counter, Damage and (for the
@@ -284,6 +294,7 @@ struct ResolveRecord
     int spellVanishedTargets = 0; ///< targets that left while the spell waited (FIZZLE-SINGLE-TARGET), put back by undo
     QList<ResolveArrowSnapshot> spellArrows; ///< the targeting arrows the spell had on the stack, drawn again by undo
     QList<ResolveUndoStep> steps;
+    QList<ResolvedLimitUse> resolvedLimitUses; ///< ResolvedLimit$ counts this resolve added, taken back by undo
     /// DamageDone trigger offers (player id, card id of the stack token) this deal or resolve made; undo removes
     /// the ones still on a stack.
     QList<QPair<int, int>> offeredTokens;

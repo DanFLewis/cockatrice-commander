@@ -38,3 +38,4 @@ cockatrice_add_test(NAME player_spec_test SOURCES player_spec_test.cpp LIBS libc
 cockatrice_add_test(NAME count_player_stats_test SOURCES count_player_stats_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME count_expr_damage_test SOURCES count_expr_damage_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME token_expr_pump_test SOURCES token_expr_pump_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME trigger_resolved_limit_test SOURCES trigger_resolved_limit_test.cpp LIBS libcockatrice_rules)

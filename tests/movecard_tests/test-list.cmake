@@ -172,6 +172,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
+  resolved_limit_test
   reveal_look_test
   reveal_random_test
   reverse_card_move_test
