@@ -152,8 +152,8 @@ private:
                 }
             }
             if (battlefield != owner) {
-                effectsupport::moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE),
-                                         it.value(), owner->getZones().value(ZoneNames::TABLE), 0);
+                effectsupport::moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
+                                         owner->getZones().value(ZoneNames::TABLE), 0);
             }
             effectsupport::moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
                                      owner->getZones().value(destination), destination == ZoneNames::TABLE ? 0 : -1);
@@ -236,8 +236,7 @@ QString zoneNamed(rules::ZoneMoveSpec::Zone zone)
 bool onlyCastersCards(const QString &valid, bool fromBattlefield)
 {
     for (const QString &part : valid.split(QLatin1Char(','))) {
-        if (!part.contains(QLatin1String("YouOwn")) &&
-            (fromBattlefield || !part.contains(QLatin1String("YouCtrl")))) {
+        if (!part.contains(QLatin1String("YouOwn")) && (fromBattlefield || !part.contains(QLatin1String("YouCtrl")))) {
             return false;
         }
     }
@@ -365,9 +364,9 @@ public:
                 if (!serverrules::exists(card)) {
                     continue; // PHASING: it does not exist
                 }
-                rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, p == ctx.caster,
-                                                              ctx.sourcePermanent && card == ctx.sourcePermanent,
-                        ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
+                rules::CardFacts facts = serverrules::factsOf(
+                    *ctx.library, card, p == ctx.caster, ctx.sourcePermanent && card == ctx.sourcePermanent,
+                    ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
                 if (!fromBattlefield) {
                     facts.ownerKnown = true; // a graveyard is its owner's
                     facts.youOwn = p == ctx.caster;
@@ -410,9 +409,9 @@ public:
             }
         }
         const bool isSacrifice = link.api == QLatin1String("SacrificeAll");
-        out.effects.append(std::make_shared<ZoneAllEffect>(moves, fromBattlefield, gainControl, isSacrifice, destination,
-                                                           omitted, auras, ctx.game, ctx.library, ctx.caster,
-                                                           ctx.spell ? ctx.spell->getName() : QString()));
+        out.effects.append(std::make_shared<ZoneAllEffect>(moves, fromBattlefield, gainControl, isSacrifice,
+                                                           destination, omitted, auras, ctx.game, ctx.library,
+                                                           ctx.caster, ctx.spell ? ctx.spell->getName() : QString()));
         if (destination == ZoneNames::DECK) {
             // Each owner of a moved card shuffles once, as do the targeted player and a caster moving their own.
             QList<Server_Player *> shuffled;
@@ -488,7 +487,7 @@ public:
             CardToMove back;
             back.set_card_id(card->getId());
             mutators::moveCard(owner, ges, fromZone, {&back}, grave,
-                            qMin(cards[i + 2].toInt(), static_cast<int>(grave->getCards().size())), 0, false);
+                               qMin(cards[i + 2].toInt(), static_cast<int>(grave->getCards().size())), 0, false);
         }
     }
 };

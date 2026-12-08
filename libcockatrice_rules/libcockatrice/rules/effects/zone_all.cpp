@@ -18,7 +18,8 @@ namespace
 /// script's X is an expression the server can compute.
 bool selectorXReadable(const QMap<QString, QString> *svars)
 {
-    return svars && svars->contains(QStringLiteral("X")) && CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
+    return svars && svars->contains(QStringLiteral("X")) &&
+           CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
 }
 
 /// The links after a shuffle are planned against the library as it was before it, so only links that read no
@@ -147,7 +148,9 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
 void registerZoneAllChecks(EffectRegistry &registry)
 {
     EffectCheck change;
-    change.check = [](const ScriptAbility &ability, bool playerChosen) { return checkChangeZoneAll(ability, playerChosen, nullptr); };
+    change.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkChangeZoneAll(ability, playerChosen, nullptr);
+    };
     change.checkWithSvars = checkChangeZoneAll;
     change.changesHand = true;
     change.changesBoard = true;
