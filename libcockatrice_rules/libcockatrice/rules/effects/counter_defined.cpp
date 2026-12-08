@@ -7,6 +7,10 @@
 //  - `Choices$ <valid>`: the controller picks the permanent that gets the counters from those that match.
 //  - `Bolster$ N` (CR 701.39): N +1/+1 counters on the creature its controller controls with the least toughness;
 //    the controller picks among ties.
+//  - `CounterTypes$ A,B`: CounterNum$ counters of every kind listed (a repeated kind counts again).
+//  - `CounterType$ EachFromSource | EachFromSource$ <card>`: as many counters of each kind as that card has (its last
+//    known counters once it has left).
+//  - `ChoiceTitle$`: the text of the Choices$ question.
 // The subject otherwise comes from an arrow or from Defined$ (Self when absent), as for the built-in effect.
 // Anything else says why it stays manual.
 
@@ -29,7 +33,8 @@ bool isListOfKinds(const ScriptAbility &ability)
 QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"CounterType", "CounterNum", "Defined",     "ValidTgts", "TargetMin",
-                                          "TargetMax",   "Adapt",      "Monstrosity", "Choices",   "Bolster"};
+                                          "TargetMax",   "Adapt",      "Monstrosity", "Choices",   "Bolster",
+                                          "CounterTypes", "EachFromSource", "ChoiceTitle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
@@ -56,7 +61,35 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             reasons.append(QStringLiteral("param:PutCounter.%1-with-CounterType").arg(key));
         }
     }
-    if (!adapt && !monstrosity && !bolster) {
+    const bool kindSet = ability.has(QStringLiteral("CounterTypes"));
+    const bool fromSource = ability.has(QStringLiteral("EachFromSource"));
+    if (kindSet) {
+        if (adapt || monstrosity || bolster || fromSource || ability.has(QStringLiteral("CounterType"))) {
+            reasons.append(QStringLiteral("param:PutCounter.CounterTypes"));
+        }
+        for (const QString &kind : ability.param(QStringLiteral("CounterTypes")).split(QLatin1Char(','))) {
+            const QString k = kind.trimmed();
+            if (k.isEmpty() || k == QLatin1String("Any") || k == QLatin1String("All") ||
+                k == QLatin1String("ExistingCounter") || k == QLatin1String("ChosenFromList") ||
+                !playerCounterName(k).isEmpty()) {
+                reasons.append(QStringLiteral("counter:PutCounter.type"));
+                break;
+            }
+        }
+    }
+    if (fromSource) {
+        const QString from = ability.param(QStringLiteral("EachFromSource")).trimmed();
+        if (adapt || monstrosity || bolster || ability.has(QStringLiteral("CounterNum")) ||
+            ability.param(QStringLiteral("CounterType")).trimmed() != QLatin1String("EachFromSource") ||
+            (from != QLatin1String("Self") && from != QLatin1String("TriggeredCard") &&
+             from != QLatin1String("TriggeredCardLKICopy"))) {
+            reasons.append(QStringLiteral("param:PutCounter.EachFromSource"));
+        }
+    }
+    if (ability.has(QStringLiteral("ChoiceTitle")) && !ability.has(QStringLiteral("Choices"))) {
+        reasons.append(QStringLiteral("param:PutCounter.ChoiceTitle"));
+    }
+    if (!adapt && !monstrosity && !bolster && !kindSet && !fromSource) {
         const QStringList kinds = ability.param(QStringLiteral("CounterType")).split(QLatin1Char(','));
         for (const QString &kind : kinds) {
             const QString k = kind.trimmed();
@@ -98,6 +131,7 @@ void registerCounterDefinedChecks(EffectRegistry &registry)
     check.applies = [](const ScriptAbility &ability) {
         return ability.has(QStringLiteral("Adapt")) || ability.has(QStringLiteral("Monstrosity")) ||
                ability.has(QStringLiteral("Bolster")) || ability.has(QStringLiteral("Choices")) ||
+               ability.has(QStringLiteral("CounterTypes")) || ability.has(QStringLiteral("EachFromSource")) ||
                isListOfKinds(ability);
     };
     registry.add(QStringLiteral("PutCounter"), check);
