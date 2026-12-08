@@ -80,6 +80,7 @@ set(MOVECARD_STANDARD_TESTS
   divided_damage_test
   double_token_test
   draw_numcards_test
+  draw_params_test
   durations_pump_test
   effect_handler_test
   effect_static_test
