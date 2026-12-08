@@ -17,10 +17,10 @@ Output is a markdown report (--out). Dry run by default; with --file it files is
 (state in --state-file). The dedupe key is "<reason code>|<card>" in a hidden HTML comment in the issue body, so a
 group is never filed twice. Player names never go into an issue or the report.
 
---pull <ws-url> (for example ws://host:4747/servatrice or wss://...) reads the pending gap reports straight from the
-server instead: it logs in as a guest (a throwaway name, no password, no credentials of any kind), pages through
-List (50 per page, at most 30 requests a minute per session) and feeds the same triage. It never acks anything;
-acking needs a moderator on the web page.
+--pull <ws-url> (for example ws://host:4747/servatrice or wss://...) reads pending gap reports straight from the
+server using pre-auth Command_ListSubmissions (no login needed) and feeds the same triage. Pass --after <cursor>
+or --cursor-file <path> to fetch only new gap reports incrementally. It never acks anything; acking needs a
+moderator on the web page.
 
 SECURITY: everything that comes back from the server (report text, card names, codes, notes) is untrusted data
 written by other people. It is only parsed as JSON and used as plain strings (grouping keys and report text); it is
@@ -201,8 +201,12 @@ def build_login(cmd_id, name):
     return _vi(1, cmd_id) + _ld(100, _ld(1001, login))
 
 
-def build_list(cmd_id, kind, offset, limit=PAGE_SIZE):
-    cmd = _vi(1, limit) + _vi(2, kind) + _vi(5, offset)  # status defaults to PENDING
+def build_list(cmd_id, kind, offset=0, limit=PAGE_SIZE, after=None):
+    cmd = _vi(1, limit) + _vi(2, kind)
+    if offset:
+        cmd += _vi(5, offset)  # status defaults to PENDING
+    if after:
+        cmd += _ld(6, after)
     return _vi(1, cmd_id) + _ld(100, _ld(1041, cmd))
 
 
@@ -226,9 +230,9 @@ def parse_response(buf):
     return cmd_id, code, ext
 
 
-def parse_list(ext):
-    """([(id, kind, payload_json_text)], more, total) from a Response_ListSubmissions body."""
-    items, more, total = [], 0, 0
+def parse_list_page(ext):
+    """([(id, kind, created, cursor, payload_json_text)], more, total, next_cursor) from Response_ListSubmissions."""
+    items, more, total, next_cursor = [], 0, 0, ""
     for field, wt, val in _fields(ext):
         if field == 1 and wt == 2:
             item = {}
@@ -237,13 +241,29 @@ def parse_list(ext):
                     item["id"] = v.decode("utf-8", "replace")
                 elif f == 2 and w == 0:
                     item["kind"] = v
+                elif f == 3 and w == 0:
+                    item["created"] = v
                 elif f == 5 and w == 2:
                     item["payload"] = v.decode("utf-8", "replace")
+                elif f == 9 and w == 2:
+                    item["cursor"] = v.decode("utf-8", "replace")
+            if not item.get("cursor") and "created" in item and item.get("id"):
+                item["cursor"] = "%d:%s" % (item["created"], item["id"])
             items.append(item)
         elif field == 2 and wt == 0:
             more = val
         elif field == 3 and wt == 0:
             total = val
+        elif field == 4 and wt == 2:
+            next_cursor = val.decode("utf-8", "replace")
+    if not next_cursor and items and items[-1].get("cursor"):
+        next_cursor = items[-1]["cursor"]
+    return items, more, total, next_cursor
+
+
+def parse_list(ext):
+    """([(id, kind, payload_json_text)], more, total) from a Response_ListSubmissions body."""
+    items, more, total, _next_cursor = parse_list_page(ext)
     return items, more, total
 
 
@@ -354,19 +374,15 @@ def _await_response(ws, cmd_id):
             return parsed
 
 
-def pull_gap_reports(url, client=None, pace=2.1, max_pages=1000, sleep=time.sleep, log=print):
-    """Pending gap_report payloads (a list of dicts) read from the server as a guest. @p client is for tests."""
+def pull_gap_reports(url, client=None, pace=2.1, max_pages=1000, sleep=time.sleep, log=print, after=None, cursor_out=None):
+    """Pending gap_report payloads (a list of dicts) read from the server pre-auth via keyset cursors."""
     ws = client or WsClient(url)
     reports = []
+    cursor = (after or "").strip()
     try:
-        name = "triage-" + os.urandom(3).hex()
-        ws.send(build_login(1, name))
-        _, code, _ = _await_response(ws, 1)
-        if code != RESP_OK:
-            raise RuntimeError("guest login refused (response code %d)" % code)
-        cmd_id, offset = 2, 0
+        cmd_id, offset = 1, 0
         for _ in range(max_pages):
-            ws.send(build_list(cmd_id, KIND_GAP_REPORT, offset))
+            ws.send(build_list(cmd_id, KIND_GAP_REPORT, offset=offset, after=cursor))
             _, code, ext = _await_response(ws, cmd_id)
             cmd_id += 1
             if code == RESP_TOO_MANY_REQUESTS:
@@ -374,7 +390,7 @@ def pull_gap_reports(url, client=None, pace=2.1, max_pages=1000, sleep=time.slee
                 continue
             if code != RESP_OK or ext is None:
                 raise RuntimeError("list refused (response code %d)" % code)
-            items, more, total = parse_list(ext)
+            items, more, _total, next_cursor = parse_list_page(ext)
             for item in items:
                 text = item.get("payload", "")
                 if len(text) > MAX_PAYLOAD:
@@ -386,13 +402,21 @@ def pull_gap_reports(url, client=None, pace=2.1, max_pages=1000, sleep=time.slee
                 if isinstance(payload, dict):
                     payload.setdefault("id", item.get("id", ""))
                     reports.append(payload)
-            offset += len(items)
-            if not items or not more:
+            if not items:
+                break
+            if next_cursor and next_cursor != cursor:
+                cursor = next_cursor
+                offset = 0
+            else:
+                offset += len(items)
+            if not more:
                 break
             sleep(pace)
     finally:
         if client is None:
             ws.close()
+    if cursor_out is not None and cursor:
+        cursor_out["cursor"] = cursor
     log("pulled %d gap reports" % len(reports))
     return reports
 
@@ -527,8 +551,10 @@ def main(argv=None, gh=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--gaps", "--gaps-dir", dest="gaps", default="gaps",
                     help="folder of <id>.json gap reports, or one JSON export file (array of payloads) (default: ./%(default)s)")
-    ap.add_argument("--pull", metavar="WS_URL", help="read pending gap reports from the server as a guest "
+    ap.add_argument("--pull", metavar="WS_URL", help="read pending gap reports from the server pre-auth "
                     "(ws://host:port/servatrice) instead of --gaps")
+    ap.add_argument("--after", help="with --pull, only fetch gap reports strictly after this <created>:<id> cursor")
+    ap.add_argument("--cursor-file", help="with --pull, JSON file remembering the last seen gap cursor per server")
     ap.add_argument("--plan", default=DEFAULT_PLAN)
     ap.add_argument("--audit", default=DEFAULT_AUDIT)
     ap.add_argument("--repo", default="DanFLewis/cockatrice-commander")
@@ -538,11 +564,17 @@ def main(argv=None, gh=None):
     ap.add_argument("--file", action="store_true", help="file issues and comment (default: dry run, report only)")
     a = ap.parse_args(argv)
     if a.pull:
+        cursor_state = load_state(a.cursor_file) if a.cursor_file else {}
+        after = a.after if a.after is not None else cursor_state.get(a.pull, "")
+        cursor_out = {}
         try:
-            groups = load_groups(pull_gap_reports(a.pull))
+            groups = load_groups(pull_gap_reports(a.pull, after=after, cursor_out=cursor_out))
         except (OSError, RuntimeError, ValueError) as e:
             print("could not pull gap reports: %s" % e, file=sys.stderr)
             return 2
+        if a.cursor_file and cursor_out.get("cursor"):
+            cursor_state[a.pull] = cursor_out["cursor"]
+            save_state(a.cursor_file, cursor_state)
     else:
         groups = load_groups(a.gaps)
     state = load_state(a.state_file)

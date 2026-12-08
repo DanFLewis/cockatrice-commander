@@ -239,11 +239,12 @@ def _frame(data, opcode=2):
 class FakeServer:
     """A tiny websocket server speaking just enough of the Servatrice protocol for --pull."""
 
-    def __init__(self, reports, login_code=1, throttle_first_list=False):
+    def __init__(self, reports, list_code=1, throttle_first_list=False, send_cursors=True):
         self.reports = reports
-        self.login_code = login_code
+        self.list_code = list_code
         self.throttle = throttle_first_list
-        self.list_requests = []  # (limit, kind, offset)
+        self.send_cursors = send_cursors
+        self.list_requests = []  # (limit, kind, offset, after)
         self.logins = []
         self.sock = socket.socket()
         self.sock.bind(("127.0.0.1", 0))
@@ -299,21 +300,44 @@ class FakeServer:
         if ext_no == 1001:
             fields = {f: v for f, _, v in tg._fields(body)}
             self.logins.append((fields.get(1), fields.get(2)))
-            self.send(c, cmd_id, self.login_code, b"")
+            self.send(c, cmd_id, self.list_code, b"")
             return
         assert ext_no == 1041, ext_no
         req = {f: v for f, _, v in tg._fields(body)}
-        self.list_requests.append((req.get(1), req.get(2), req.get(5, 0)))
+        after = req.get(6, b"").decode("utf-8", "replace") if 6 in req else ""
+        self.list_requests.append((req.get(1), req.get(2), req.get(5, 0), after))
         if self.throttle:
             self.throttle = False
             self.send(c, cmd_id, 26, b"")
             return
+        if self.list_code != 1:
+            self.send(c, cmd_id, self.list_code, b"")
+            return
+        indexed = list(enumerate(self.reports))
+        if after and ":" in after:
+            ts_s, cur_id = after.split(":", 1)
+            after_key = (int(ts_s), cur_id)
+            indexed = [(i, r) for i, r in indexed if (1700000000 + i, "gap-%04d" % i) > after_key]
         off, lim = req.get(5, 0), min(req.get(1, 50), 50)
-        page = self.reports[off:off + lim]
-        ext = b"".join(tg._ld(1, tg._ld(1, "gap-%d" % (off + i)) + tg._vi(2, 2) + tg._ld(5, json.dumps(r) if not isinstance(r, bytes) else r))
-                       for i, r in enumerate(page))
-        more = max(0, len(self.reports) - off - len(page))
-        self.send(c, cmd_id, 1, tg._ld(1114, ext + tg._vi(2, more) + tg._vi(3, len(self.reports))))
+        page = indexed[off:off + lim]
+        ext = b"".join(
+            tg._ld(
+                1,
+                tg._ld(1, "gap-%04d" % i)
+                + tg._vi(2, 2)
+                + tg._vi(3, 1700000000 + i)
+                + tg._ld(5, json.dumps(r) if not isinstance(r, bytes) else r)
+                + (tg._ld(9, "%d:gap-%04d" % (1700000000 + i, i)) if self.send_cursors else b""),
+            )
+            for i, r in page
+        )
+        more = max(0, len(indexed) - off - len(page))
+        next_cur = (
+            tg._ld(4, "%d:gap-%04d" % (1700000000 + page[-1][0], page[-1][0]))
+            if (page and self.send_cursors)
+            else b""
+        )
+        self.send(c, cmd_id, 1, tg._ld(1114, ext + tg._vi(2, more) + tg._vi(3, len(indexed)) + next_cur))
 
     def send(self, c, cmd_id, code, ext):
         resp = tg._vi(1, cmd_id) + tg._vi(2, code) + ext
@@ -327,16 +351,26 @@ class Pull(Base):
     def pull(self, srv, **kw):
         return tg.pull_gap_reports(srv.url, pace=0, sleep=lambda s: None, log=lambda m: None, **kw)
 
-    def test_pages_through_all_reports_as_a_guest(self):
+    def test_pages_through_all_reports_pre_auth_with_cursors(self):
         srv = FakeServer([self.rep(i) for i in range(120)])
-        got = self.pull(srv)
+        cursor_out = {}
+        got = self.pull(srv, cursor_out=cursor_out)
         self.assertEqual(len(got), 120)
-        self.assertEqual([r[2] for r in srv.list_requests], [0, 50, 100])
+        self.assertEqual(srv.logins, [])  # pre-auth: no login command sent
+        self.assertEqual([r[3] for r in srv.list_requests], ["", "1700000049:gap-0049", "1700000099:gap-0099"])
+        self.assertEqual([r[2] for r in srv.list_requests], [0, 0, 0])
         self.assertTrue(all(r[0] == 50 and r[1] == 2 for r in srv.list_requests))  # page size 50, gap_report kind
-        name, password = srv.logins[0]
-        self.assertTrue(name.startswith(b"triage-"))
-        self.assertEqual(password, b"")  # no credentials
+        self.assertEqual(cursor_out["cursor"], "1700000119:gap-0119")
         self.assertEqual(tg.load_groups(got)[("x:1", "Foo")]["games"], {"g%d" % i for i in range(120)})
+
+    def test_pull_after_fetches_only_unseen_and_falls_back_to_offset_without_cursors(self):
+        srv = FakeServer([self.rep(i) for i in range(5)])
+        got = self.pull(srv, after="1700000002:gap-0002")
+        self.assertEqual([r["game_key"] for r in got], ["g3", "g4"])
+
+        srv_legacy = FakeServer([self.rep(i) for i in range(3)], send_cursors=False)
+        got_legacy = self.pull(srv_legacy)
+        self.assertEqual(len(got_legacy), 3)
 
     def test_throttled_list_is_retried(self):
         srv = FakeServer([self.rep(0)], throttle_first_list=True)
@@ -345,8 +379,8 @@ class Pull(Base):
         self.assertEqual(len(got), 1)
         self.assertEqual(slept, [30])
 
-    def test_refused_login_raises(self):
-        srv = FakeServer([], login_code=12)
+    def test_refused_list_raises(self):
+        srv = FakeServer([], list_code=12)
         with self.assertRaises(RuntimeError):
             self.pull(srv)
 
@@ -363,10 +397,14 @@ class Pull(Base):
     def test_main_pull_feeds_triage(self):
         srv = FakeServer([self.rep(i, "new:zzz") for i in range(3)])
         gh = FakeGh()
-        rc = tg.main(["--pull", srv.url, "--plan", os.path.join(self.d, "p.md"), "--audit", os.path.join(self.d, "a.md"),
-                      "--out", os.path.join(self.d, "t.md"), "--state-file", os.path.join(self.d, "s.json")], gh)
+        cursor_file = os.path.join(self.d, "gap-cursor.json")
+        rc = tg.main(["--pull", srv.url, "--cursor-file", cursor_file, "--plan", os.path.join(self.d, "p.md"),
+                      "--audit", os.path.join(self.d, "a.md"), "--out", os.path.join(self.d, "t.md"),
+                      "--state-file", os.path.join(self.d, "s.json")], gh)
         self.assertEqual(rc, 0)
         self.assertIn("new:zzz", open(os.path.join(self.d, "t.md"), encoding="utf-8").read())
+        saved = json.load(open(cursor_file, encoding="utf-8"))
+        self.assertEqual(saved[srv.url], "1700000002:gap-0002")
 
     def test_unreachable_server_is_an_error_not_a_crash(self):
         self.assertEqual(tg.main(["--pull", "ws://127.0.0.1:1/x", "--out", os.path.join(self.d, "t.md")], FakeGh()), 2)
