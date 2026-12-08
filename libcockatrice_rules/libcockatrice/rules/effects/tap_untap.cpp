@@ -3,6 +3,7 @@
 #include "../effect_registry.h"
 #include "../link_condition.h"
 #include "../target_spec.h"
+#include "../valid_selector.h"
 
 namespace rules
 {
@@ -21,11 +22,49 @@ QStringList checkUntapRemembered(const ScriptAbility &ability, bool playerChosen
     return reasons;
 }
 
+/// W11-UNTAP-PARAMS: "untap up to N lands": `UntapType$` / `Amount$` with `UntapUpTo$` (or `UntapExactly$`) names no
+/// permanent; the `Defined$` player (default You) picks them when the link resolves. A computed Amount$ and
+/// `Defined$ TriggeredPlayer` are reported here and cleared by script_support where the trigger and SVars are known.
+QStringList checkUntapChosen(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> read = {"UntapType", "UntapUpTo", "UntapExactly", "Amount", "Defined"};
+    ScriptAbility rest = ability;
+    rest.params.removeIf([](const QPair<QString, QString> &p) { return read.contains(p.first); });
+    QStringList reasons = checkLinkParams(rest, {}, playerChosen, svars);
+
+    const bool upTo = ability.param(QStringLiteral("UntapUpTo")).trimmed() == QLatin1String("True");
+    const bool exactly = ability.param(QStringLiteral("UntapExactly")).trimmed() == QLatin1String("True");
+    if (upTo == exactly) {
+        reasons.append(QStringLiteral("param:Untap.UntapType"));
+    }
+    bool numeric = false;
+    ability.param(QStringLiteral("Amount")).trimmed().toInt(&numeric);
+    if (!numeric) {
+        reasons.append(QStringLiteral("expr:Untap.Amount"));
+    }
+    const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+    QString type = ability.param(QStringLiteral("UntapType")).trimmed();
+    if (who == QLatin1String("TriggeredPlayer")) {
+        reasons.append(QStringLiteral("defined:Untap.TriggeredPlayer"));
+        type.remove(QStringLiteral(".ControlledBy TriggeredPlayer")); // the chooser's own permanents
+    } else if (!who.isEmpty() && who != QLatin1String("You")) {
+        reasons.append(QStringLiteral("defined:Untap.") + who);
+    }
+    if (type.isEmpty() || !ValidSelector::parse(type).isSupported()) {
+        reasons.append(QStringLiteral("valid:Untap.UntapType"));
+    }
+    return reasons;
+}
+
 /// Taps or untaps the one targeted permanent (or, for Untap, the remembered cards); players can't be targeted.
 /// TAP-DEFINED: with no ValidTgts the subject is `Defined$` (Self, Targeted, Enchanted, Equipped, Remembered...), and
 /// Forge reads a missing `Defined$` as Self ("untap this artifact").
 QStringList checkTapUntap(const ScriptAbility &ability, bool playerChosen)
 {
+    if (ability.api == QLatin1String("Untap") && !ability.has(QStringLiteral("ValidTgts")) &&
+        ability.has(QStringLiteral("UntapType"))) {
+        return checkUntapChosen(ability, playerChosen, nullptr);
+    }
     if (ability.api == QLatin1String("Untap") && !ability.has(QStringLiteral("ValidTgts")) &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
         return checkUntapRemembered(ability, playerChosen);
@@ -33,7 +72,8 @@ QStringList checkTapUntap(const ScriptAbility &ability, bool playerChosen)
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // A missing Defined$ is Self, which needs nothing more; a named one was read by checkLinkParams.
-    if (ability.has(QStringLiteral("ValidTgts")) && TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+    if (ability.has(QStringLiteral("ValidTgts")) &&
+        TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));
     }
     return reasons;
@@ -95,7 +135,14 @@ void registerTapUntapChecks(EffectRegistry &registry)
     EffectCheck check;
     check.check = checkTapUntap;
     registry.add(QStringLiteral("Tap"), check);
-    registry.add(QStringLiteral("Untap"), check);
+    EffectCheck untap = check;
+    untap.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
+        if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("UntapType"))) {
+            return checkUntapChosen(ability, playerChosen, svars);
+        }
+        return checkTapUntap(ability, playerChosen);
+    };
+    registry.add(QStringLiteral("Untap"), untap);
     registry.add(QStringLiteral("TapOrUntap"), check); // TAP-OR-UNTAP: the caster picks the direction when it resolves
     EffectCheck crew;
     crew.check = checkCrew;
