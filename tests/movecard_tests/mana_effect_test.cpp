@@ -94,10 +94,11 @@ const char *kScripts[][2] = {
             "SVar:DBMana:DB$ Mana | Produced$ R | Amount$ X\nSVar:X:Count$CardCounters.CHARGE\n"},
     {"combo", "Name:Test Combo\nManaCost:R\nTypes:Sorcery\nA:SP$ Mana | Produced$ Combo Any | Amount$ 3\n"},
     {"combo1", "Name:Test Combo One\nManaCost:R\nTypes:Sorcery\nA:SP$ Mana | Produced$ Combo R G\n"},
-    {"cull", "Name:Test Cull\nManaCost:2 B G\nTypes:Sorcery\n"
-             "A:SP$ DestroyAll | ValidCards$ Permanent.nonLand+cmcLE2 | RememberDestroyed$ True | SubAbility$ DBAddMana\n"
-             "SVar:DBAddMana:DB$ Mana | Produced$ Combo B G | Amount$ X | SubAbility$ DBCleanup\n"
-             "SVar:X:Remembered$Amount\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"cull",
+     "Name:Test Cull\nManaCost:2 B G\nTypes:Sorcery\n"
+     "A:SP$ DestroyAll | ValidCards$ Permanent.nonLand+cmcLE2 | RememberDestroyed$ True | SubAbility$ DBAddMana\n"
+     "SVar:DBAddMana:DB$ Mana | Produced$ Combo B G | Amount$ X | SubAbility$ DBCleanup\n"
+     "SVar:X:Remembered$Amount\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"bauble", "Name:Test Bauble\nManaCost:1\nTypes:Artifact\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -105,8 +106,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ritual", "Test Mixed", "Test Any", "Test Gen", "Test Combo", "Test Combo One", "Test Cull", "Test Bauble",
-                                 "Test Bauble"}) {
+    for (const char *name : {"Test Ritual", "Test Mixed", "Test Any", "Test Gen", "Test Combo", "Test Combo One",
+                             "Test Cull", "Test Bauble", "Test Bauble"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {

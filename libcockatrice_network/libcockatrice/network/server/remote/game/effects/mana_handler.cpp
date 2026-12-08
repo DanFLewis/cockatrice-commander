@@ -125,7 +125,7 @@ public:
         } else if (tokens.size() >= 2 && tokens.first() == QLatin1String("Combo")) {
             // `Combo Any` / `Combo B G`: the caster splits the amount among the colours (one mana: just picks one).
             const QString colours = tokens.mid(1) == QStringList{QStringLiteral("Any")} ? QStringLiteral("WUBRG")
-                                                                                         : tokens.mid(1).join(QString());
+                                                                                        : tokens.mid(1).join(QString());
             static const QMap<QChar, QString> names = {{'W', "White"}, {'U', "Blue"},  {'B', "Black"},
                                                        {'R', "Red"},   {'G', "Green"}, {'C', "Colorless"}};
             if (amount > 0 && !ctx.ask) {
