@@ -1164,6 +1164,18 @@ void checkChain(const CardFace &face,
         targeted == 0) {
         reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
+    if (ability.api == QLatin1String("ChangeZone")) {
+        // CHANGEZONE-V6: the players a move names by trigger record or by the parent link's target must exist in the
+        // chain.
+        for (const QString &key : {QStringLiteral("DefinedPlayer"), QStringLiteral("TargetsWithDefinedController")}) {
+            const QString who = ability.param(key).trimmed();
+            const PlayerSpec spec = PlayerSpec::parse(who);
+            if ((who == QLatin1String("ParentTarget") && targeted == 0) ||
+                (spec.usesTriggered() && !definedPlayerSupported(who, triggerScope))) {
+                reasons.append(QStringLiteral("param:ChangeZone.") + key);
+            }
+        }
+    }
     if (ability.has(QStringLiteral("ValidTgts"))) {
         ++targeted; // TGT-LINKS: each targeted link gets its own arrows (split by order or by a pick)
     }
