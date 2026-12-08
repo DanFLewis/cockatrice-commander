@@ -31,6 +31,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "defined_choosers.h"
+#include "exiled_with.h"
 #include "server_response_containers.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -824,21 +825,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        // EXILED-WITH: a move to exile by an ability of a permanent whose script reads `Defined$ ExiledWith` records
-        // what arrived there.
-        Server_Card *host = nullptr;
-        if (ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility()) && ctx.library && ctx.caster &&
-            link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
-            host = ctx.spell->getOfferedTriggerSource();
-        }
-        if (!host || !readsExiledWith(serverrules::faceOf(*ctx.library, host))) {
-            return planMove(link, ctx, out);
-        }
-        const auto before = std::make_shared<QList<Server_Card *>>();
-        out.effects.append(std::make_shared<ExileSnapshotEffect>(ctx.game, before));
-        const QString reason = planMove(link, ctx, out);
-        out.effects.append(std::make_shared<ExiledWithRecordEffect>(ctx.game, host, ctx.caster, before));
-        return reason;
+        return effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMove(link, ctx, out); });
     }
 
     static QString planMove(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
@@ -2022,4 +2009,26 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
         game->recomputeStatics(ges);
         game->offerTriggers(ges); // enter triggers of what just returned
     }
+}
+
+QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,
+                                           const EffectPlanContext &ctx,
+                                           EffectPlan &out,
+                                           const std::function<QString()> &planMove)
+{
+    Server_Card *host = nullptr;
+    if (ctx.spell && ctx.library && ctx.caster &&
+        link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
+        // An offer stands for its source permanent's ability; anything else on the stack is a spell, its own source.
+        const bool offered = ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility();
+        host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
+    }
+    if (!host || !readsExiledWith(serverrules::faceOf(*ctx.library, host))) {
+        return planMove();
+    }
+    const auto before = std::make_shared<QList<Server_Card *>>();
+    out.effects.append(std::make_shared<ExileSnapshotEffect>(ctx.game, before));
+    const QString reason = planMove();
+    out.effects.append(std::make_shared<ExiledWithRecordEffect>(ctx.game, host, ctx.caster, before));
+    return reason;
 }
