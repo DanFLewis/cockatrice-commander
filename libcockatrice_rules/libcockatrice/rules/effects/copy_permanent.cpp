@@ -6,7 +6,8 @@
 // plain integer number of token copies (optionally tapped), or populating (`Populate$ True`: a copy of a creature token
 // the caster controls); `Clone` that makes the ability's own permanent a copy of
 // one permanent, targeted or picked from `Choices$`. A Clone with exceptions (`AddTypes$`, `AddKeywords$`, `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods.
-// CopyPermanent copies with exceptions (`AddTypes$`, `PumpKeywords$`, `SetPower$`,
+// A CopyPermanent's exceptions (`NonLegendary$`, `AddTypes$`, `AddKeywords$`, `SetPower$` with `SetToughness$`) are
+// copy mods on the tokens. `PumpKeywords$`,
 // attacking tokens, other durations), computed counts, `CloneTarget$` and CopySpellAbility stay
 // manual. The handler also refuses, per resolve, sources that are face down, tokens, copies or not on the battlefield.
 
@@ -50,7 +51,11 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (spec.attacking) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
         }
-        if (!spec.pumpKeywords.isEmpty() || !spec.addTypes.isEmpty() || spec.setsPower || spec.setsToughness) {
+        // PumpKeywords$ is not a copy exception; a lone SetPower$/SetToughness$ and a populate with exceptions are
+        // left manual too.
+        const bool exceptions = spec.nonLegendary || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
+                                spec.setsPower || spec.setsToughness;
+        if (!spec.pumpKeywords.isEmpty() || spec.setsPower != spec.setsToughness || (spec.populate && exceptions)) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }
     } else {

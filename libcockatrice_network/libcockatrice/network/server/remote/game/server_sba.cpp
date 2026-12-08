@@ -276,7 +276,14 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
             QMap<QString, QList<int>> byName;
             for (const Server_Card *card : cards) {
                 const rules::CardFace *face = serverrules::faceOf(library, card);
-                if (!face || !face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Legendary"))) {
+                if (!face) {
+                    continue;
+                }
+                // CR 707.9: a copy's exceptions can take the Legendary supertype away or add it.
+                const CardRulesState::CopyMods &mods = card->getCopyMods();
+                const bool printed =
+                    face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Legendary"));
+                if (!mods.addTypes.contains(QStringLiteral("Legendary")) && (!printed || mods.nonLegendary)) {
                     continue;
                 }
                 const QString name = face->name.isEmpty() ? card->getName() : face->name;

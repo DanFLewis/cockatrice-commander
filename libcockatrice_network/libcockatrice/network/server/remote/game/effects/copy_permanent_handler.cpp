@@ -45,11 +45,15 @@ const QString kBeforeAddTypes = QStringLiteral("beforeAddTypes");
 const QString kBeforeAddKeywords = QStringLiteral("beforeAddKeywords");
 const QString kBeforePower = QStringLiteral("beforePower");
 const QString kBeforeToughness = QStringLiteral("beforeToughness");
+const QString kBeforeNonLegendary = QStringLiteral("beforeNonLegendary");
 
 /// "Name (also Artifact; has Haste; 7/7)": what the copy exceptions say, for the note clients see.
 QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
 {
     QStringList extras;
+    if (mods.nonLegendary) {
+        extras.append(QStringLiteral("not legendary"));
+    }
     if (!mods.addTypes.isEmpty()) {
         extras.append(QStringLiteral("also ") + mods.addTypes.join(QStringLiteral(" ")));
     }
@@ -70,6 +74,7 @@ void saveMods(ResolveUndoStep &step, const CardRulesState::CopyMods &mods)
     step.data.insert(kBeforeAddKeywords, mods.addKeywords);
     step.data.insert(kBeforePower, mods.setsPower ? QVariant(mods.power) : QVariant());
     step.data.insert(kBeforeToughness, mods.setsToughness ? QVariant(mods.toughness) : QVariant());
+    step.data.insert(kBeforeNonLegendary, mods.nonLegendary);
 }
 
 CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
@@ -77,6 +82,7 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
     CardRulesState::CopyMods mods;
     mods.addTypes = step.data.value(kBeforeAddTypes).toStringList();
     mods.addKeywords = step.data.value(kBeforeAddKeywords).toStringList();
+    mods.nonLegendary = step.data.value(kBeforeNonLegendary).toBool();
     const QVariant power = step.data.value(kBeforePower);
     const QVariant toughness = step.data.value(kBeforeToughness);
     mods.setsPower = power.isValid() && !power.isNull();
@@ -84,6 +90,45 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
     mods.power = mods.setsPower ? power.toInt() : 0;
     mods.toughness = mods.setsToughness ? toughness.toInt() : 0;
     return mods;
+}
+
+/// The copy exceptions @p spec asks for.
+CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
+{
+    CardRulesState::CopyMods mods;
+    mods.addTypes = spec.addTypes;
+    mods.addKeywords = spec.addKeywords;
+    mods.nonLegendary = spec.nonLegendary;
+    mods.setsPower = spec.setsPower;
+    mods.setsToughness = spec.setsToughness;
+    mods.power = spec.setPower;
+    mods.toughness = spec.setToughness;
+    return mods;
+}
+
+/// @p facts of the copied card as the copy has them, for token replacements and the battlefield row.
+void applyMods(rules::CardFacts &facts, const CardRulesState::CopyMods &mods)
+{
+    if (mods.nonLegendary) {
+        facts.types.removeAll(QStringLiteral("Legendary"));
+    }
+    for (const QString &type : mods.addTypes) {
+        for (const QString &word : type.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+            if (!facts.types.contains(word)) {
+                facts.types.append(word);
+            }
+        }
+    }
+    for (const QString &keyword : mods.addKeywords) {
+        if (!facts.keywords.contains(keyword)) {
+            facts.keywords.append(keyword);
+        }
+    }
+    if (mods.setsPower && mods.setsToughness) {
+        facts.powerKnown = true;
+        facts.power = mods.power;
+        facts.toughness = mods.toughness;
+    }
 }
 
 /// Why @p card can't be copied by the server, or an empty string.
@@ -159,10 +204,11 @@ public:
                      int _row,
                      QString _tokenScript = QString(),
                      QString _copyOf = QString(),
-                     QString _annotation = QString())
+                     QString _annotation = QString(),
+                     CardRulesState::CopyMods _mods = {})
         : caster(_caster), name(std::move(_name)), providerId(std::move(_providerId)), color(std::move(_color)),
           pt(std::move(_pt)), amount(_amount), tapped(_tapped), row(_row), tokenScript(std::move(_tokenScript)),
-          copyOf(std::move(_copyOf)), annotation(std::move(_annotation))
+          copyOf(std::move(_copyOf)), annotation(std::move(_annotation)), mods(std::move(_mods))
     {
         if (tokenScript.isEmpty() && copyOf.isEmpty()) {
             copyOf = name; // a copy of a card: faceOf reads the card's own script
@@ -184,6 +230,7 @@ public:
                 token->setTokenScript(tokenScript);
             } else {
                 token->setCopyOf(copyOf);
+                token->setCopyMods(mods);
             }
             if (tapped) {
                 mutators::setCardTapped(caster, ges, token->getId(), true, false);
@@ -205,6 +252,7 @@ private:
     QString tokenScript; ///< set when a script token is copied (POPULATE)
     QString copyOf;      ///< the card the new tokens are copies of, when no tokenScript
     QString annotation;
+    CardRulesState::CopyMods mods; ///< copy exceptions (CR 707.9) of the new tokens
 };
 
 class CloneEffect : public PlannedEffect
@@ -252,12 +300,7 @@ void effecthandlers::applyCloneCopy(Server_Card *card,
     saveMods(step, card->getCopyMods());
     CardRulesState::CopyMods mods;
     if (exceptions) {
-        mods.addTypes = exceptions->addTypes;
-        mods.addKeywords = exceptions->addKeywords;
-        mods.setsPower = exceptions->setsPower;
-        mods.setsToughness = exceptions->setsToughness;
-        mods.power = exceptions->setPower;
-        mods.toughness = exceptions->setToughness;
+        mods = modsOf(*exceptions);
     }
     card->setCopyOf(copiedName);
     card->setCopyMods(mods);
@@ -294,7 +337,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
             return QStringLiteral("the server has no script for the token %1; populate by hand").arg(nameOf(card));
         }
         const CardRulesState::CopyMods &mods = card->getCopyMods();
-        if (!mods.addTypes.isEmpty() || !mods.addKeywords.isEmpty() || mods.setsPower || mods.setsToughness) {
+        if (!mods.isEmpty()) {
             return QStringLiteral("%1 is a copy with exceptions; populate by hand").arg(nameOf(card));
         }
         candidates.append(card);
@@ -389,7 +432,7 @@ public:
             spec.api == rules::CopySpec::Api::CopySpellAbility || spec.duration != rules::CopySpec::Duration::Permanent ||
             spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() || !spec.pumpKeywords.isEmpty() || spec.attacking ||
             (spec.api == rules::CopySpec::Api::CopyPermanent &&
-             (!spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() || spec.setsPower || spec.setsToughness))) {
+             (spec.setsPower != spec.setsToughness || (spec.populate && !modsOf(spec).isEmpty())))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
         }
         if (spec.populate) {
@@ -436,8 +479,19 @@ public:
             }
             // DOUBLE-TOKEN: the copies are tokens created under the caster's control.
             int numCopies = spec.numCopies;
-            const rules::CardFacts copiedFacts =
+            rules::CardFacts copiedFacts =
                 lastKnown ? *ctx.spell->getOfferedEvent().cardLki : serverrules::factsOf(*ctx.library, copied, true);
+            const CardRulesState::CopyMods mods = modsOf(spec);
+            applyMods(copiedFacts, mods);
+            const rules::CardFace *face = serverrules::faceOf(*ctx.library, copied);
+            int p = 0;
+            int t = 0;
+            const bool printedPt = face && rules::parsePT(face->pt, p, t);
+            // CR 707.9d: a set P/T also drops a defining ability; without a printed number to replace, copy by hand.
+            if (mods.setsPower && !printedPt) {
+                return QStringLiteral("%1 has no printed power and toughness to replace; copy it by hand")
+                    .arg(nameOf(copied));
+            }
             {
                 rules::CardFacts copyFacts = copiedFacts;
                 copyFacts.youControl = true;
@@ -458,13 +512,14 @@ public:
             if (ctx.tokensPlanned) {
                 *ctx.tokensPlanned = already + numCopies;
             }
-            const rules::CardFace *face = serverrules::faceOf(*ctx.library, copied);
-            int p = 0;
-            int t = 0;
-            const QString pt = face && rules::parsePT(face->pt, p, t) ? face->pt : QString();
-            out.effects.append(std::make_shared<CopyTokensEffect>(ctx.caster, copied->getName(), copied->getProviderId(),
-                                                                  copied->getColor(), pt, numCopies, spec.tapped,
-                                                                  rules::tableGridRow(copiedFacts.types)));
+            const QString pt = mods.setsPower ? QStringLiteral("%1/%2").arg(mods.power).arg(mods.toughness)
+                               : printedPt    ? face->pt
+                                              : QString();
+            const QString note =
+                mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(copied->getName(), mods));
+            out.effects.append(std::make_shared<CopyTokensEffect>(
+                ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies, spec.tapped,
+                rules::tableGridRow(copiedFacts.types), QString(), QString(), note, mods));
             return {};
         }
 

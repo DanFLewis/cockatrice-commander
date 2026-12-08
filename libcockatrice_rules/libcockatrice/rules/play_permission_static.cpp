@@ -20,7 +20,8 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         result.reasons.append(QStringLiteral("mayplay:value"));
     }
 
-    static const QSet<QString> allowed = {"Affected", "AffectedZone", "EffectZone", "MayPlay"};
+    // Secondary$ is Forge's "don't print this line's description" flag; it changes nothing about the permission.
+    static const QSet<QString> allowed = {"Affected", "AffectedZone", "EffectZone", "MayPlay", "Secondary"};
     static const QSet<QString> condition = {"Condition",         "CheckSVar", "SVarCompare",    "CheckSecondSVar",
                                             "SecondSVarCompare", "IsPresent", "PresentCompare", "PresentZone"};
     bool conditioned = false;

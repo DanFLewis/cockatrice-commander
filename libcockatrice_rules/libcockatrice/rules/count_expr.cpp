@@ -51,6 +51,7 @@ struct CountExpr::Node
         ManaSpentTotal,
         PromisedGift,
         Kicked,
+        Adamant, ///< Count$Adamant.<Color>.A.B: `number` is the colour's index in `manaSpent`
         TriggerRememberedCmc,
         TriggerLifeAmount,
         TriggerDamageAmount,
@@ -88,8 +89,8 @@ struct CountExpr::Node
         HandCards,            ///< Count$ValidHand <sel>: the cards of your hand matching the selector
         PlayersMoreLands, ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than
                           ///< you
-        PlayerStat, ///< the highest or lowest of one public number (`listProp`) among `listName` players
-        Monarch,    ///< Count$Monarch.A.B
+        PlayerStat,       ///< the highest or lowest of one public number (`listProp`) among `listName` players
+        Monarch,          ///< Count$Monarch.A.B
     };
     struct Op
     {
@@ -114,6 +115,9 @@ struct CountExpr::Node
     int cmpN = 0;   ///< Compare: what the referenced value is tested against
     int thenValue = 0;
     int elseValue = 0;
+    /// Compare, Kicked, PromisedGift, Adamant: set when that result names an SVar instead of being a number.
+    std::shared_ptr<const Node> thenRef;
+    std::shared_ptr<const Node> elseRef;
     QList<Op> ops;
     /// ListProp: which list (`Remembered` or `Targeted`) and what to read from it (`Amount`, `CardPower`,
     /// `CardToughness`, `CardManaCost`, or `Valid` with `selector`).
@@ -614,6 +618,16 @@ std::optional<int> applyOp(const Node::Op &op, int value, const BoardView &board
     return std::nullopt;
 }
 
+/// The result a two-way count picks: its SVar's value when it names one, else the number.
+std::optional<int> branch(const Node &node, bool yes, const BoardView &board)
+{
+    const auto &ref = yes ? node.thenRef : node.elseRef;
+    if (ref) {
+        return evaluateNode(*ref, board);
+    }
+    return yes ? node.thenValue : node.elseValue;
+}
+
 std::optional<int> evaluateNode(const Node &node, const BoardView &board)
 {
     std::optional<int> value;
@@ -871,12 +885,18 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::Kicked:
             if (board.timesKicked) {
-                value = *board.timesKicked > 0 ? node.number : node.number2;
+                value = branch(node, *board.timesKicked > 0, board);
             }
             break;
         case Node::PromisedGift:
             if (board.giftPromised) {
-                value = *board.giftPromised ? node.number : node.number2;
+                value = branch(node, *board.giftPromised, board);
+            }
+            break;
+        case Node::Adamant:
+            // At least three mana of the asked colour was spent to cast it (CR 207.2c).
+            if (board.manaSpent && node.number < board.manaSpent->size()) {
+                value = branch(node, board.manaSpent->at(node.number) >= 3, board);
             }
             break;
         case Node::TriggerRememberedCmc:
@@ -904,7 +924,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                              : op == QLatin1String("GT") ? v > node.cmpN
                              : op == QLatin1String("LE") ? v <= node.cmpN
                                                          : v < node.cmpN;
-            value = yes ? node.thenValue : node.elseValue;
+            value = branch(node, yes, board);
             break;
         }
     }
@@ -1001,6 +1021,40 @@ bool parseCountSelector(const QString &arg, bool offBattlefield, Node &node, QSt
         ok = false;
     }
     return ok;
+}
+
+/// One result of a two-way count: an integer, or the name of an SVar holding an expression. False (with a reason
+/// added) when it is neither or the SVar can't be read.
+bool parseResult(const QString &text,
+                 const QMap<QString, QString> &svars,
+                 int depth,
+                 QStringList &reasons,
+                 int &value,
+                 std::shared_ptr<const Node> &ref)
+{
+    Node::Op op;
+    if (!parseOperand(text, svars, depth, reasons, op)) {
+        return false;
+    }
+    value = op.n;
+    ref = op.operand;
+    return true;
+}
+
+/// The `<if so>.<if not>` pair of a two-way count; @p keyword names it in the reason for a wrong arity.
+bool parseResults(const QStringList &amounts,
+                  const char *keyword,
+                  const QMap<QString, QString> &svars,
+                  int depth,
+                  QStringList &reasons,
+                  Node &node)
+{
+    if (amounts.size() != 2) {
+        reasons.append(QStringLiteral("count:") + QLatin1String(keyword));
+        return false;
+    }
+    return parseResult(amounts[0], svars, depth, reasons, node.thenValue, node.thenRef) &&
+           parseResult(amounts[1], svars, depth, reasons, node.elseValue, node.elseRef);
 }
 
 /// EXPR-AMOUNTS-3: Forge's board-state conditionals `Count$Threshold.A.B`, `Metalcraft`, `Delirium`, `Hellbent` and
@@ -1337,34 +1391,33 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword.startsWith(QLatin1String("PromisedGift.")) && arg.isEmpty()) {
         // Count$PromisedGift.<if promised>.<if not>
-        const QStringList amounts = keyword.mid(13).split(QLatin1Char('.'));
-        bool okA = false;
-        bool okB = false;
-        const int a = amounts.size() == 2 ? amounts[0].toInt(&okA) : 0;
-        const int b = amounts.size() == 2 ? amounts[1].toInt(&okB) : 0;
-        if (!okA || !okB) {
-            reasons.append(QStringLiteral("count:PromisedGift"));
+        if (!parseResults(keyword.mid(13).split(QLatin1Char('.')), "PromisedGift", svars, depth, reasons, *node)) {
             return nullptr;
         }
         node->kind = Node::PromisedGift;
-        node->number = a;
-        node->number2 = b;
         return node;
     }
     if (keyword.startsWith(QLatin1String("Kicked.")) && arg.isEmpty()) {
         // Count$Kicked.<if kicked>.<if not>
-        const QStringList amounts = keyword.mid(7).split(QLatin1Char('.'));
-        bool okA = false;
-        bool okB = false;
-        const int a = amounts.size() == 2 ? amounts[0].toInt(&okA) : 0;
-        const int b = amounts.size() == 2 ? amounts[1].toInt(&okB) : 0;
-        if (!okA || !okB) {
-            reasons.append(QStringLiteral("count:Kicked"));
+        if (!parseResults(keyword.mid(7).split(QLatin1Char('.')), "Kicked", svars, depth, reasons, *node)) {
             return nullptr;
         }
         node->kind = Node::Kicked;
-        node->number = a;
-        node->number2 = b;
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("Adamant.")) && arg.isEmpty()) {
+        // Count$Adamant.<Color>.<if adamant>.<if not>
+        static const QStringList colorOrder = {"White", "Blue", "Black", "Red", "Green"};
+        const QStringList words = keyword.mid(8).split(QLatin1Char('.'));
+        const int color = static_cast<int>(colorOrder.indexOf(words[0]));
+        if (color < 0 || !parseResults(words.mid(1), "Adamant", svars, depth, reasons, *node)) {
+            if (color < 0) {
+                reasons.append(QStringLiteral("count:Adamant"));
+            }
+            return nullptr;
+        }
+        node->kind = Node::Adamant;
+        node->number = color;
         return node;
     }
     if (keyword == QLatin1String("xPaid") && arg.isEmpty()) {
@@ -1529,7 +1582,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("Compare")) {
         // `Count$Compare Y GE1.5.3`: the SVar (or `X`) on the left, then the test and the two results.
-        static const QRegularExpression form{QStringLiteral("^(\\w+)\\s+(EQ|NE|GE|GT|LE|LT)(-?\\d+)\\.(-?\\d+)\\.(-?\\d+)$")};
+        static const QRegularExpression form{
+            QStringLiteral("^(\\w+)\\s+(EQ|NE|GE|GT|LE|LT)(-?\\d+)\\.(-?\\w+)\\.(-?\\w+)$")};
         const QRegularExpressionMatch m = form.match(arg);
         if (!m.hasMatch()) {
             reasons.append(QStringLiteral("count:Compare"));
@@ -1546,8 +1600,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::Compare;
         node->cmpOp = m.captured(2);
         node->cmpN = m.captured(3).toInt();
-        node->thenValue = m.captured(4).toInt();
-        node->elseValue = m.captured(5).toInt();
+        if (!parseResults({m.captured(4), m.captured(5)}, "Compare", svars, depth, reasons, *node)) {
+            return nullptr;
+        }
         return node;
     }
     if (keyword == QLatin1String("NumInAllHands")) {
@@ -1598,11 +1653,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->greatest = arg.mid(greatestAt + 9).trimmed();
         selectorText = arg.left(greatestAt).trimmed();
         static const QStringList stats = {"CardPower", "CardToughness", "CardManaCost"};
-        if (!stats.contains(node->greatest) || selectorText.isEmpty() || !plain) {
+        if (!stats.contains(node->greatest) || selectorText.isEmpty() || !(plain || grave)) {
             reasons.append(QStringLiteral("valid:") + arg.mid(greatestAt));
             return nullptr;
         }
-        if (!parseCountSelector(selectorText, false, *node, reasons)) {
+        if (!parseCountSelector(selectorText, grave, *node, reasons)) {
             return nullptr;
         }
         return node;
@@ -1784,144 +1839,69 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
 
 namespace
 {
-bool nodeUsesTarget(const Node &node)
+/// True when @p node or anything it reads (a referenced SVar, a two-way count's results, an operand) passes @p test.
+template <typename Test> bool anyNode(const Node &node, const Test &test)
 {
-    if (node.kind == Node::TargetPower || node.kind == Node::ParentTargetPower ||
-        (node.kind == Node::ListProp &&
-         (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted"))) ||
-        node.kind == Node::TargetHand) {
+    if (test(node)) {
         return true;
     }
-    if (node.ref && nodeUsesTarget(*node.ref)) {
-        return true;
+    for (const auto &child : {node.ref, node.thenRef, node.elseRef}) {
+        if (child && anyNode(*child, test)) {
+            return true;
+        }
     }
     for (const Node::Op &op : node.ops) {
-        if (op.operand && nodeUsesTarget(*op.operand)) {
+        if (op.operand && anyNode(*op.operand, test)) {
             return true;
         }
     }
     return false;
 }
-bool nodeUsesParentTarget(const Node &node)
+bool nodeUsesTarget(const Node &root)
 {
-    if (node.kind == Node::ParentTargetPower ||
-        (node.kind == Node::ListProp && node.listName == QLatin1String("ParentTargeted"))) {
-        return true;
-    }
-    if (node.ref && nodeUsesParentTarget(*node.ref)) {
-        return true;
-    }
-    for (const Node::Op &op : node.ops) {
-        if (op.operand && nodeUsesParentTarget(*op.operand)) {
-            return true;
-        }
-    }
-    return false;
+    return anyNode(root, [](const Node &node) {
+        return node.kind == Node::TargetPower || node.kind == Node::ParentTargetPower ||
+               (node.kind == Node::ListProp &&
+                (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted"))) ||
+               node.kind == Node::TargetHand;
+    });
 }
-bool nodeUsesTriggerRememberedCmc(const Node &node)
+bool nodeUsesParentTarget(const Node &root)
 {
-    if (node.kind == Node::TriggerRememberedCmc) {
-        return true;
-    }
-    if (node.ref && nodeUsesTriggerRememberedCmc(*node.ref)) {
-        return true;
-    }
-    for (const Node::Op &op : node.ops) {
-        if (op.operand && nodeUsesTriggerRememberedCmc(*op.operand)) {
-            return true;
-        }
-    }
-    return false;
+    return anyNode(root, [](const Node &node) {
+        return node.kind == Node::ParentTargetPower ||
+               (node.kind == Node::ListProp && node.listName == QLatin1String("ParentTargeted"));
+    });
 }
-bool nodeUsesTriggerLifeAmount(const Node &node)
+bool nodeUsesTriggerRememberedCmc(const Node &root)
 {
-    if (node.kind == Node::TriggerLifeAmount) {
-        return true;
-    }
-    if (node.ref && nodeUsesTriggerLifeAmount(*node.ref)) {
-        return true;
-    }
-    for (const Node::Op &op : node.ops) {
-        if (op.operand && nodeUsesTriggerLifeAmount(*op.operand)) {
-            return true;
-        }
-    }
-    return false;
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerRememberedCmc; });
 }
-bool nodeUsesTriggerDamageAmount(const Node &node)
+bool nodeUsesTriggerLifeAmount(const Node &root)
 {
-    if (node.kind == Node::TriggerDamageAmount) {
-        return true;
-    }
-    if (node.ref && nodeUsesTriggerDamageAmount(*node.ref)) {
-        return true;
-    }
-    for (const Node::Op &op : node.ops) {
-        if (op.operand && nodeUsesTriggerDamageAmount(*op.operand)) {
-            return true;
-        }
-    }
-    return false;
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerLifeAmount; });
 }
-bool nodeUsesTriggerStormCount(const Node &node)
+bool nodeUsesTriggerDamageAmount(const Node &root)
 {
-    if (node.kind == Node::TriggerStormCount) {
-        return true;
-    }
-    if (node.ref && nodeUsesTriggerStormCount(*node.ref)) {
-        return true;
-    }
-    for (const Node::Op &op : node.ops) {
-        if (op.operand && nodeUsesTriggerStormCount(*op.operand)) {
-            return true;
-        }
-    }
-    return false;
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerDamageAmount; });
 }
-bool nodeUsesTriggeredCard(const Node &node)
+bool nodeUsesTriggerStormCount(const Node &root)
 {
-    if (node.kind == Node::ListProp && node.listName == QLatin1String("TriggeredCard")) {
-        return true;
-    }
-    if (node.ref && nodeUsesTriggeredCard(*node.ref)) {
-        return true;
-    }
-    for (const Node::Op &op : node.ops) {
-        if (op.operand && nodeUsesTriggeredCard(*op.operand)) {
-            return true;
-        }
-    }
-    return false;
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerStormCount; });
 }
-bool nodeUsesTriggeredSpell(const Node &node)
+bool nodeUsesTriggeredCard(const Node &root)
 {
-    if (node.kind == Node::ListProp && node.triggeredSpell) {
-        return true;
-    }
-    if (node.ref && nodeUsesTriggeredSpell(*node.ref)) {
-        return true;
-    }
-    for (const Node::Op &op : node.ops) {
-        if (op.operand && nodeUsesTriggeredSpell(*op.operand)) {
-            return true;
-        }
-    }
-    return false;
+    return anyNode(root, [](const Node &node) {
+        return node.kind == Node::ListProp && node.listName == QLatin1String("TriggeredCard");
+    });
 }
-bool nodeUsesSacrificedThisTurn(const Node &node)
+bool nodeUsesTriggeredSpell(const Node &root)
 {
-    if (node.kind == Node::HistorySacrificed) {
-        return true;
-    }
-    if (node.ref && nodeUsesSacrificedThisTurn(*node.ref)) {
-        return true;
-    }
-    for (const Node::Op &op : node.ops) {
-        if (op.operand && nodeUsesSacrificedThisTurn(*op.operand)) {
-            return true;
-        }
-    }
-    return false;
+    return anyNode(root, [](const Node &node) { return node.kind == Node::ListProp && node.triggeredSpell; });
+}
+bool nodeUsesSacrificedThisTurn(const Node &root)
+{
+    return anyNode(root, [](const Node &node) { return node.kind == Node::HistorySacrificed; });
 }
 } // namespace
 

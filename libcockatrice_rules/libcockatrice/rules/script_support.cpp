@@ -911,6 +911,7 @@ struct ChainFlow
     bool insideSpellCast = false;  ///< the chain is the Execute$ of a Mode$ SpellCast trigger
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
     QString earlier;               ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
+    QString earlierNotToken;       ///< as `earlier`, passing over Token links (board counts see the planned tokens)
 };
 
 /// Checks one ability and everything it chains into through SubAbility$. @p targeted counts the
@@ -952,6 +953,16 @@ void checkChain(const CardFace &face,
             }
         }
     }
+    // SetState's ConditionCheckSVar$ is read when the link is planned, before the earlier links have run. It stands
+    // after them only if they can't change it: a board count after tokens alone (which it sees as planned).
+    if (ability.api == QLatin1String("SetState") && ability.has(QStringLiteral("ConditionCheckSVar")) &&
+        !flow.earlier.isEmpty()) {
+        const QString name = ability.param(QStringLiteral("ConditionCheckSVar")).trimmed();
+        const QString count = face.svars.value(name, name).trimmed();
+        if (!count.startsWith(QLatin1String("Count$Valid ")) || !flow.earlierNotToken.isEmpty()) {
+            reasons.append(QStringLiteral("condition:after-") + flow.earlier);
+        }
+    }
     if (ability.api == QLatin1String("ChoosePlayer")) {
         playerChosen = true;
     }
@@ -963,6 +974,11 @@ void checkChain(const CardFace &face,
     if (flow.earlier.isEmpty() && ability.api != QLatin1String("TargetOnly") && ability.api != QLatin1String("ChoosePlayer") &&
         ability.api != QLatin1String("Cleanup") && ability.api != QLatin1String("DamageResolve")) {
         flow.earlier = ability.api.toLower();
+    }
+    if (flow.earlierNotToken.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
+        ability.api != QLatin1String("ChoosePlayer") && ability.api != QLatin1String("Cleanup") &&
+        ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Token")) {
+        flow.earlierNotToken = ability.api.toLower();
     }
     {
         // The planner reads hands and battlefields before any link runs, so a pick that depends on an
@@ -1435,6 +1451,18 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
             amountIsComputable(ability, QStringLiteral("CounterNum"), ability.param(QStringLiteral("CounterNum")), svars,
                                triggerScope, hasTarget)) {
             registeredReasons.removeAll(QStringLiteral("expr:PutCounter.CounterNum"));
+        }
+        // SetState's ConditionCheckSVar$ gate is the resolver's generic one; judge it as for any built-in effect.
+        if (ability.api == QLatin1String("SetState")) {
+            ScriptAbility gateOnly = ability;
+            gateOnly.params.clear();
+            for (const auto &pair : ability.params) {
+                if (pair.first == QLatin1String("ConditionCheckSVar") ||
+                    pair.first == QLatin1String("ConditionSVarCompare")) {
+                    gateOnly.params.append(pair);
+                }
+            }
+            checkParams(gateOnly, {}, registeredReasons, playerChosen, svars, triggerScope, hasTarget);
         }
         reasons.append(registeredReasons);
         reasons.append(triggeredReasons);

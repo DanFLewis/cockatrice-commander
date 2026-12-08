@@ -17,9 +17,11 @@ cockatrice_add_test(NAME zone_move_spec_test SOURCES zone_move_spec_test.cpp LIB
 cockatrice_add_test(NAME valid_selector_test SOURCES valid_selector_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME life_static_test SOURCES life_static_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME replacement_spec_test SOURCES replacement_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME damage_color_source_test SOURCES damage_color_source_test.cpp LIBS libcockatrice_rules)
 # Skips itself unless FORGE_CARDSFOLDER is set; indexes the whole cardsfolder (minutes).
 cockatrice_add_test(NAME opponent_tapland_corpus_test SOURCES opponent_tapland_corpus_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_payment_test SOURCES cost_payment_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME play_permission_static_test SOURCES play_permission_static_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME control_spec_test SOURCES control_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_spec_test SOURCES copy_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME set_state_spec_test SOURCES set_state_spec_test.cpp LIBS libcockatrice_rules)
@@ -33,3 +35,4 @@ cockatrice_add_test(NAME defined_spec_test SOURCES defined_spec_test.cpp LIBS li
 cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME player_spec_test SOURCES player_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME count_player_stats_test SOURCES count_player_stats_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME count_expr_damage_test SOURCES count_expr_damage_test.cpp LIBS libcockatrice_rules)
