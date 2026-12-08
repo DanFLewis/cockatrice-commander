@@ -246,6 +246,8 @@ TEST_F(BlockingTest, ABlockerOfALiveAttackMatchesBlockingAndTheAttackerDoesNot)
     attack.blockers.append({players[1]->getPlayerId(), blocker->getId()});
     attack.blocked = true;
     game->getCombat().setAttacks({attack});
+    EXPECT_FALSE(matches("Creature.blocking", blocker)); // blocks still being chosen (CR 509.1)
+    game->getCombat().setBlockersConfirmed(true);
     EXPECT_TRUE(matches("Creature.blocking", blocker));
     EXPECT_TRUE(matches("Creature.blocking+YouCtrl", blocker));
     EXPECT_FALSE(matches("Creature.blocking", bystander));

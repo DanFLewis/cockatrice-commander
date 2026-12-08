@@ -207,10 +207,12 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         }
     }
     if (card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
-        // W10-SELECTOR-BLOCKING: a blocker is listed on the attack it blocks; outside combat nothing blocks.
+        // W10-SELECTOR-BLOCKING: a blocker is listed on the attack it blocks; outside combat nothing blocks. A creature
+        // becomes a blocking creature once the block declaration is made (CR 509.1), not while blocks are being chosen.
         const int controllerId = card->getZone()->getPlayer()->getPlayerId();
+        const CombatState &combat = card->getZone()->getPlayer()->getGame()->getCombat();
         facts.blockingKnown = true;
-        for (const CombatAttack &attack : card->getZone()->getPlayer()->getGame()->getCombat().getAttacks()) {
+        for (const CombatAttack &attack : combat.getBlockersConfirmed() ? combat.getAttacks() : QList<CombatAttack>()) {
             if (attack.blockers.contains(qMakePair(controllerId, card->getId()))) {
                 facts.blocking = true;
                 break;
