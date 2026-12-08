@@ -856,8 +856,8 @@ TEST(DefinedSpecSupport, TriggeredPlayerNamesAreGatedByTheFieldsTheModeFills)
     EXPECT_FALSE(ok("TriggeredActivator", TriggerSpec::Event::Phase));
 }
 
-// DISCARD-TRIGGERED: as a player, TriggeredTarget names only a damaged player, so a trigger whose ValidTarget$ also takes
-// permanents (or names none) stays manual for a player-only API (LoseLife). DealDamage can also name the damaged
+// DISCARD-TRIGGERED: as a player, TriggeredTarget names only a damaged player, so a trigger whose ValidTarget$ also
+// takes permanents (or names none) stays manual for a player-only API (LoseLife). DealDamage can also name the damaged
 // permanent. DamageDealtOnce (one offer for everything a source hit) stays manual for both.
 TEST(DefinedSpecSupport, TriggeredTargetNeedsAPlayerOnlyDamageTarget)
 {
