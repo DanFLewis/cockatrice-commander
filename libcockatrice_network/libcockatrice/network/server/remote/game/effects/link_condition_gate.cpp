@@ -116,11 +116,16 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
     const rules::ScriptAbility &link = links.at(index);
     bool boardChangedEarlier = false;
     bool effectEarlier = false;
+    bool nonMoveEarlier = false;
     for (int i = 0; i < index && i < links.size(); ++i) {
         const QString &api = links.at(i).api;
         const rules::EffectCheck *registered = rules::EffectRegistry::instance().find(api);
         effectEarlier = effectEarlier || (api != QLatin1String("TargetOnly") && api != QLatin1String("ChoosePlayer") &&
                                           api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve"));
+        nonMoveEarlier = nonMoveEarlier || (effectEarlier && api != QLatin1String("ChangeZone") &&
+                                            api != QLatin1String("TargetOnly") &&
+                                            api != QLatin1String("ChoosePlayer") && api != QLatin1String("Cleanup") &&
+                                            api != QLatin1String("DamageResolve"));
         static const QSet<QString> boardApis = {"ChangeZone", "Destroy",  "DestroyAll", "Token",
                                                 "DealDamage", "DamageAll", "Sacrifice"};
         boardChangedEarlier =
@@ -134,8 +139,19 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
         return manual;
     }
     if (((gate.onBattlefield || gate.controlDependent) && boardChangedEarlier) ||
-        (gate.stateDependent && effectEarlier)) {
+        (gate.stateDependent && effectEarlier) ||
+        (gate.selector.usesX() && effectEarlier &&
+         !(ctx.svars && rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier)))) {
         return QStringLiteral("this effect's condition depends on what an earlier part of it does; resolve it by hand");
+    }
+    // `Card.cmcLEX`: SVar X, counted now like the compare's operand.
+    rules::ValidSelector selector = gate.selector;
+    if (selector.usesX()) {
+        int x = 0;
+        if (!effectsupport::evalAmount(selector.xVar, ctx, &x)) {
+            return manual;
+        }
+        selector.bindX(x);
     }
     int count = 0;
     auto tally = [&](const Server_Card *card, bool isRemembered) -> bool {
@@ -153,7 +169,7 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
             facts.rememberedKnown = true;
             facts.isRemembered = true;
         }
-        const rules::Match m = gate.selector.matches(facts);
+        const rules::Match m = selector.matches(facts);
         if (m == rules::Match::Unknown) {
             return false;
         }

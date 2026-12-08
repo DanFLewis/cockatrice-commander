@@ -925,6 +925,7 @@ struct ChainFlow
     bool hasRememberedCmc = false; ///< an ImmediateTrigger carried TriggeredCardLKICopy's mana value into this chain
     QString earlier;               ///< the first earlier link that may change the board, a hand or a count (Branch reads counts up front)
     QString earlierNotToken;       ///< as `earlier`, passing over Token links (board counts see the planned tokens)
+    QString earlierNotMove;        ///< as `earlier`, passing over ChangeZone links (player counters survive moves)
 };
 
 /// DRAW-REMEMBER: the drawn cards are still in the library while the rest of the chain is planned, and the later
@@ -994,7 +995,10 @@ void checkChain(const CardFace &face,
         const LinkGate gate = LinkGate::parse(ungifted);
         if (gate.present) {
             const bool afterBoard = (gate.onBattlefield || gate.controlDependent) && !flow.board.isEmpty();
-            if (afterBoard || (gate.stateDependent && !flow.earlier.isEmpty())) {
+            const bool xMayChange = gate.selector.usesX() && !flow.earlier.isEmpty() &&
+                                    !LinkGate::xStableAfter(face.svars.value(gate.selector.xVar),
+                                                            flow.earlierNotMove.isEmpty());
+            if (afterBoard || xMayChange || (gate.stateDependent && !flow.earlier.isEmpty())) {
                 reasons.append(QStringLiteral("condition:after-") + (afterBoard ? flow.board : flow.earlier));
             }
             if (!gate.onBattlefield && gate.defined.needsRemembered() && !flow.remembers) {
@@ -1033,6 +1037,11 @@ void checkChain(const CardFace &face,
         ability.api != QLatin1String("ChoosePlayer") && ability.api != QLatin1String("Cleanup") &&
         ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("Token")) {
         flow.earlierNotToken = ability.api.toLower();
+    }
+    if (flow.earlierNotMove.isEmpty() && ability.api != QLatin1String("TargetOnly") &&
+        ability.api != QLatin1String("ChoosePlayer") && ability.api != QLatin1String("Cleanup") &&
+        ability.api != QLatin1String("DamageResolve") && ability.api != QLatin1String("ChangeZone")) {
+        flow.earlierNotMove = ability.api.toLower();
     }
     {
         // The planner reads hands and battlefields before any link runs, so a pick that depends on an
@@ -1470,6 +1479,12 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless, bool playerChosen,
         const CountExpr rhs = svars ? CountExpr::parseAmount(linkGate.compare.operandSVar, *svars) : CountExpr();
         if (!rhs.isSupported() || !triggerValuesAvailable(rhs, triggerScope) || (rhs.usesTarget() && !hasTarget)) {
             reasons.append(QStringLiteral("param:%1.ConditionCompare").arg(ability.api));
+        }
+    }
+    if (linkGate.present && linkGate.selector.usesX()) {
+        const CountExpr x = svars ? CountExpr::parseAmount(linkGate.selector.xVar, *svars) : CountExpr();
+        if (!x.isSupported() || !triggerValuesAvailable(x, triggerScope) || (x.usesTarget() && !hasTarget)) {
+            reasons.append(QStringLiteral("param:%1.ConditionPresent").arg(ability.api));
         }
     }
     if (linkGate.present && !linkGate.onBattlefield && linkGate.defined.usesTriggered() &&

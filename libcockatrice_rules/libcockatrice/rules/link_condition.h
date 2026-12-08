@@ -86,7 +86,7 @@ struct LinkCondition
  * the compare (Forge's default GE1). The objects are the cards `ConditionDefined$` names (Self, Targeted,
  * ParentTarget, Enchanted, Equipped, Remembered, TriggeredCard, ChosenCard, Imprinted), or, without it, the permanents
  * on the battlefield (`YouCtrl` and the like relative to the effect's controller). The compare's operand may be an
- * SVar (`GEX`); the caller checks that it can be counted.
+ * SVar (`GEX`), and so may the selector's (`Card.cmcLEX`: SVar X); the caller checks that they can be counted.
  *
  * The resolver measures the gate when it plans the link and drops the keys from the link the effect sees (without()).
  * A few effects read the same keys themselves with their own meaning (readsItself()); the gate leaves them alone.
@@ -144,7 +144,7 @@ struct LinkGate
             return out;
         }
         const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
-        out.selector = ValidSelector::parse(present);
+        out.selector = ValidSelector::parse(present, true);
         if (!out.selector.isSupported()) {
             out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
         }
@@ -175,6 +175,15 @@ struct LinkGate
             out.reasons.append(prefix + QStringLiteral("ConditionCompare"));
         }
         return out;
+    }
+
+    /// Whether the `X` of the selector (the SVar's text @p svar) still reads the same after the earlier links of the
+    /// resolve: the paid X never changes, and the controller's player counters survive plain card moves.
+    static bool xStableAfter(const QString &svar, bool onlyMovesEarlier)
+    {
+        const QString expr = svar.trimmed();
+        return expr == QLatin1String("Count$xPaid") ||
+               (onlyMovesEarlier && expr.startsWith(QLatin1String("Count$YourCounters")));
     }
 
     /// @p link without the keys parse() reads, so the effect is judged and planned on its own. Unchanged when the

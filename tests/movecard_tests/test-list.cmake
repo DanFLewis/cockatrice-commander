@@ -52,6 +52,7 @@ set(MOVECARD_STANDARD_TESTS
   commander_pairing_notice_test
   commander_rules_test
   condition_gate_test
+  condition_x_gate_test
   cont_addability_test
   cont_addtrigger_test
   cont_grants2_test
