@@ -18,6 +18,7 @@ set(MOVECARD_STANDARD_TESTS
   attached_by_static_test
   attached_by_trigger_test
   attacks_triggers_test
+  aura_enchant_only_test
   auto_pass_test
   branch_test
   cant_target_test
