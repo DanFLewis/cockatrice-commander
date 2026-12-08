@@ -91,8 +91,8 @@ public:
             }
             subjects.append({nullptr, ctx.targetCard, ctx.targetController});
         } else if (!defined.isEmpty() && defined != QLatin1String("Self")) {
-            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
-                                                                     ZoneNames::TABLE, subjects);
+            if (const QString reason =
+                    definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, subjects);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -123,9 +123,8 @@ public:
             link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextTurn");
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         for (const EffectTarget &each : subjects) {
-            out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
-                                                             ctx.caster->getPlayerId(), source, keywords,
-                                                             untilNextTurn));
+            out.effects.append(std::make_shared<GrantEffect>(
+                ctx.game, each.card, each.controller, ctx.caster->getPlayerId(), source, keywords, untilNextTurn));
         }
         return {};
     }
