@@ -31,6 +31,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerSacrificedTrigger(*this);
     registerTapsForManaTrigger(*this);
     registerTurnFaceUpTrigger(*this);
+    registerUnlockDoorTrigger(*this);
     registerBecomeMonstrousTrigger(*this);
     registerLibraryLookTriggers(*this);
     registerLandPlayedTrigger(*this);
