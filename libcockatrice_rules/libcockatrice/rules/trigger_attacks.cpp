@@ -93,6 +93,13 @@ AttacksSpec AttacksSpec::parse(const ScriptAbility &trigger)
     if (!spec.declaredBatch) {
         valid = TriggerSelfState::strip(valid, spec.selfState);
     }
+    // Only the whole selector's last property, and not with a count: the declared facts don't carry Aura controllers.
+    static const QRegularExpression yourAura(QStringLiteral("^([^,]+)[.+]EnchantedBy Aura\\.YouCtrl$"));
+    const QRegularExpressionMatch aura = yourAura.match(valid);
+    if (spec.declaredBatch && aura.hasMatch() && !trigger.has(QStringLiteral("ValidAttackersAmount"))) {
+        spec.enchantedByYourAura = true;
+        valid = aura.captured(1);
+    }
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.attackers = ValidSelector::parse(valid);
     if (valid.isEmpty() || !spec.attackers.isSupported()) {

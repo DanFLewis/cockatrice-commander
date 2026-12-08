@@ -50,6 +50,9 @@ struct AttacksSpec
     bool selfOnly = false;      ///< `ValidCard$ Card.Self` exactly
     TriggerSelfState selfState; ///< Attacks: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     AttackTargets attacked;     ///< `Attacked$` / `AttackedTarget$`
+    /// AttackersDeclared: `.EnchantedBy Aura.YouCtrl` lifted out of `ValidAttackers$`; the attacker also has an Aura the
+    /// watcher's controller controls attached.
+    bool enchantedByYourAura = false;
     Who attackingPlayer = Who::Any; ///< `AttackingPlayer$` (AttackersDeclared)
     bool alone = false;         ///< `Alone$ True`: the attacker is the only creature declared
     bool hasAmount =

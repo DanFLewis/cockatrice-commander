@@ -45,6 +45,11 @@ bool declaredMatches(const TriggerSpec &spec, const TriggerContext &context)
             return false;
         }
     }
+    // `EnchantedBy Aura.YouCtrl`: the server repeats the event once per controller of an Aura on the attacker, naming
+    // that player as the event's source; Once keeps the trigger to one offer.
+    if (attacks.enchantedByYourAura && !context.sourceIsController) {
+        return false;
+    }
     if (spec.validCard.matches(context.facts) != Match::Yes) {
         return false;
     }
