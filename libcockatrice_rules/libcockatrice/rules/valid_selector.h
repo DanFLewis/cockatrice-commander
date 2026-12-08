@@ -33,6 +33,13 @@ struct CardFacts
         false; ///< controlledByTriggeredTarget is meaningful (a DamageDone trigger that damaged a player)
     bool controlledByTriggeredTarget =
         false; ///< controlled by the player the trigger's damage went to (`ControlledBy TriggeredTarget`)
+    /// `ControlledBy TriggeredDefendingPlayer`: defendingKnown is true for an offered trigger that carries the attacked
+    /// player; controlledByTriggeredDefender is then whether this card's controller is that player.
+    bool triggeredDefenderKnown = false;
+    bool controlledByTriggeredDefender = false;
+    /// `modified`: the card has a counter, or an Equipment or Aura its controller controls is attached to it.
+    bool modifiedKnown = false;
+    bool modified = false;
     bool sourceAttachedTo = false; ///< the source is attached to this card (EquippedBy, EnchantedBy)
     /// Identities (opaque, compared only) of the cards attached to this card when the facts were taken. A trigger
     /// watcher is attached to the card it judges when its identity is in this list (`Card.AttachedBy` and kin).

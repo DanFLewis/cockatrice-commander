@@ -271,6 +271,32 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     }
     facts.enchantedKnown = facts.enchanted || attachmentsKnown;
     facts.equippedKnown = facts.equipped || attachmentsKnown; // a found Equipment is certain; otherwise every attachment must be known
+    // `modified`: a counter (named or not), or an Equipment or Aura the card's controller controls attached to it.
+    {
+        bool anyCounter = false;
+        for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+            anyCounter = anyCounter || it.value() > 0;
+        }
+        bool ownAttachment = false;
+        bool attachmentsOk = true;
+        const Server_CardZone *zone = card->getZone();
+        const Server_AbstractPlayer *controller = zone ? zone->getPlayer() : nullptr;
+        for (const Server_Card *attachment : card->getAttachedCards()) {
+            const rules::CardFace *attachedFace = faceOf(library, attachment);
+            const Server_CardZone *attachedZone = attachment->getZone();
+            if (!attachedFace || !controller || !attachedZone) {
+                attachmentsOk = false;
+                continue;
+            }
+            const QStringList attachedTypes = attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            if ((attachedTypes.contains(QStringLiteral("Equipment")) || attachedTypes.contains(QStringLiteral("Aura"))) &&
+                attachedZone->getPlayer() == controller) {
+                ownAttachment = true;
+            }
+        }
+        facts.modified = anyCounter || ownAttachment;
+        facts.modifiedKnown = facts.modified || attachmentsOk;
+    }
     facts.countersKnown = true;
     for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
         const QString type = card->getCounterType(it.key()); // only counters registered by name
