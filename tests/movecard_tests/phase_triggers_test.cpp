@@ -172,6 +172,9 @@ const char *kScripts[][2] = {
                   "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ Player | TriggerZones$ Battlefield | CheckSVar$ X | "
                   "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"
                   "SVar:X:Count$LeftGraveyardThisTurn Card.YouOwn\n"},
+    {"anvil", "Name:Test Anvil\nManaCost:2\nTypes:Artifact\n"
+               "T:Mode$ Phase | Phase$ Draw | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ TrigDraw\n"
+               "SVar:TrigDraw:DB$ Draw | Defined$ TriggeredPlayer | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -179,7 +182,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bell", "Test Bell", "Test Clock", "Test Watchman", "Test Herald", "Test Odd",
-                             "Test Sweeper", "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid", "Test Tax", "Test Quest", "Test Leftgrave"}) {
+                             "Test Sweeper", "Test Swarm Bell", "Test Gated", "Test Landgate", "Test History", "Test Bear", "Test Morbid", "Test Tax", "Test Quest", "Test Leftgrave", "Test Anvil"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -733,6 +736,27 @@ TEST_F(PhaseTriggersTest, CheckSVarOffersNothingWithoutTheFlag)
     put(players[0], "Forest");
     ASSERT_EQ(phase(players[0], 1), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+// Defined$ TriggeredPlayer on a Phase trigger names the player whose turn it is (Nekusar, the Mindrazer).
+TEST_F(PhaseTriggersTest, TriggeredPlayerIsTheTurnPlayerOfTheDrawStep)
+{
+    startGame();
+    put(players[0], "Test Anvil");
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
+    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(phase(players[1], 2), Response::RespOk);
+    const QList<Server_Card *> tokens = offers(players[0]);
+    ASSERT_EQ(tokens.size(), 2) << "the outgoing turn's draw step, then this one";
+
+    const int handOwner = zone(players[0], ZoneNames::HAND)->getCards().size();
+    const int handTurnPlayer = zone(players[1], ZoneNames::HAND)->getCards().size();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(tokens[1]->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), handTurnPlayer + 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handOwner);
 }
 
 } // namespace
