@@ -450,7 +450,7 @@ TEST_F(SpellCastTriggersTest, TurnFilterIsAboutTheWatchersController)
     EXPECT_TRUE(offers(players[1]).isEmpty());
 }
 
-TEST_F(SpellCastTriggersTest, OnlyCastsFromAHandOffer)
+TEST_F(SpellCastTriggersTest, OnlyCastsOntoTheStackOffer)
 {
     startGame();
     place(players[0], "Test Any Watcher", ZoneNames::TABLE);
@@ -458,14 +458,16 @@ TEST_F(SpellCastTriggersTest, OnlyCastsFromAHandOffer)
     ASSERT_EQ(moveCmd(players[0], rock, ZoneNames::HAND, ZoneNames::GRAVE), Response::RespOk);
     Server_Card *rock2 = place(players[0], "Test Rock", ZoneNames::GRAVE);
     ASSERT_EQ(moveCmd(players[0], rock2, ZoneNames::GRAVE, ZoneNames::STACK), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "a cast from the graveyard offers (W10-SPELLCAST)";
+    ASSERT_EQ(moveCmd(players[0], rock2, ZoneNames::STACK, ZoneNames::GRAVE), Response::RespOk);
     Server_Card *rock3 = place(players[0], "Test Rock", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], rock3, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
-    EXPECT_TRUE(offers(players[0]).isEmpty()) << "graveyard to stack, hand to battlefield";
-    // A card moved back off the stack and cast again offers once, from the hand.
+    EXPECT_EQ(offers(players[0]).size(), 1) << "hand to battlefield is not a cast";
+    // A hand cast offers once more.
     Server_Card *rock4 = place(players[0], "Test Rock", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], rock4, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(moveCmd(players[0], rock4, ZoneNames::STACK, ZoneNames::STACK), Response::RespOk);
-    EXPECT_EQ(offers(players[0]).size(), 1) << "reordering on the stack is not a cast";
+    EXPECT_EQ(offers(players[0]).size(), 2) << "reordering on the stack is not a cast";
 }
 
 TEST_F(SpellCastTriggersTest, NothingOfferedForFaceDownCastsOrUnsupportedShapes)

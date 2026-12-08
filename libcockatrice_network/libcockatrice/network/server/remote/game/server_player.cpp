@@ -763,7 +763,8 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     notice.set_reason(why.toStdString());
                     ges.enqueueGameEvent(notice, playerId);
                 }
-                if (origin == ZoneNames::HAND || origin == ZoneNames::COMMAND) {
+                { // SPELLCAST-ORIGINS: a cast from exile (foretell, madness, cascade, discover, adventure), the
+                  // graveyard or the library is a cast just like one from hand or the command zone.
                     game->noteCastForChoice(getPlayerId(), card->getId()); // MODES-AT-CAST: asked once the command is done
                     TriggerEvent event;
                     event.kind = rules::TriggerSpec::Event::SpellCast;
