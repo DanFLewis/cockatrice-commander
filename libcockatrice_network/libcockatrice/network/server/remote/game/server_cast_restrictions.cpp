@@ -123,6 +123,15 @@ QString activationRefusal(Server_Game *game,
     if (!game->getAutomateCardEffects() || !source->getZone()) {
         return {};
     }
+    // API-SMALL-4: Detain. Its activated abilities (mana abilities too) can't be activated until the detainer's next
+    // turn.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.detainedBy >= 0 && buff.targetCardId == source->getId() &&
+            buff.targetPlayerId == source->getZone()->getPlayer()->getPlayerId() &&
+            source->getZone()->getName() == ZoneNames::TABLE) {
+            return QStringLiteral("%1 can't be activated: it is detained").arg(source->getName());
+        }
+    }
     using Sa = rules::CastRestrictionStatic::SaKind;
     const bool isMana = !ability || ability->api == QLatin1String("Mana");
     const bool isLoyalty =

@@ -94,6 +94,9 @@ struct EndOfTurnBuff
     /// attack a player other than this one if able; the buff lapses when that player's next turn begins
     /// (`untilControllerId` is the same player).
     int goadedBy = -1;
+    /// API-SMALL-4: Detain. The player who detained the permanent (-1: not a detain). It can't attack or block and its
+    /// activated abilities can't be activated until that player's next turn (`untilControllerId` is the same player).
+    int detainedBy = -1;
     /// COMBAT-REQS: MustBlock. The permanent blocks this attacker (player id, card id) this turn if able; -1: not a
     /// must-block buff. Advisory like goad: combatRestrictionIssues reports a blocker that doesn't meet it.
     int mustBlockAttackerPlayerId = -1;
@@ -138,7 +141,8 @@ struct EndOfTurnBuff
     {
         return targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId && addPower == o.addPower &&
                addToughness == o.addToughness && addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
-               goadedBy == o.goadedBy && mustBlockAttackerPlayerId == o.mustBlockAttackerPlayerId &&
+               goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
+               mustBlockAttackerPlayerId == o.mustBlockAttackerPlayerId &&
                mustBlockAttackerCardId == o.mustBlockAttackerCardId && combatFog == o.combatFog &&
                sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
                preventAmount == o.preventAmount && setsPT == o.setsPT && setPower == o.setPower &&
