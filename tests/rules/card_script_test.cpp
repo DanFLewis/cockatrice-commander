@@ -1071,6 +1071,25 @@ TEST(TokenEffectParse, SingleScriptDefaultsToOneUntapped)
     EXPECT_FALSE(effect.tapped);
 }
 
+TEST(TokenEffectParse, TargetedPlayerOwnerReadsValidTgts)
+{
+    const TokenEffect effect = TokenEffect::parse(ScriptAbility::parse(
+        "DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit | TokenOwner$ Targeted"));
+    EXPECT_TRUE(effect.unsupported.isEmpty());
+    EXPECT_EQ(effect.owner.kind, PlayerSpec::Kind::TargetedPlayer);
+    // ValidTgts alone, with the tokens made for the caster, is still not read.
+    const TokenEffect stray =
+        TokenEffect::parse(ScriptAbility::parse("DB$ Token | ValidTgts$ Opponent | TokenScript$ c_1_1_spirit"));
+    EXPECT_TRUE(stray.unsupported.contains(QStringLiteral("token-param:ValidTgts")));
+}
+
+TEST(TokenEffectParse, ConditionParamsAreLeftToTheResolveLoop)
+{
+    const TokenEffect effect = TokenEffect::parse(ScriptAbility::parse(
+        "DB$ Token | TokenScript$ bg_1_1_pest_lifegain | ConditionCheckSVar$ X | ConditionSVarCompare$ LE2"));
+    EXPECT_TRUE(effect.unsupported.isEmpty());
+}
+
 TEST(TokenEffectParse, ListAmountAndTapped)
 {
     const TokenEffect effect = TokenEffect::parse(ScriptAbility::parse(

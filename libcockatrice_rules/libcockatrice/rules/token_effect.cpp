@@ -34,8 +34,9 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
 
     for (const auto &[key, rawValue] : ability.params) {
         const QString value = rawValue.trimmed();
-        if (isIgnoredParam(key) || key == QLatin1String("Cost") || key == QLatin1String("SubAbility")) {
-            continue;
+        if (isIgnoredParam(key) || key == QLatin1String("Cost") || key == QLatin1String("SubAbility") ||
+            key == QLatin1String("ConditionCheckSVar") || key == QLatin1String("ConditionSVarCompare")) {
+            continue; // the resolve loop checks the condition before the link runs, as for every other API
         }
         if (key == QLatin1String("LockTokenScript")) {
             // Forge's flag that stops a replacement effect swapping the created token for a different one. This
@@ -207,7 +208,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     if (!sawScript) {
         refuse(QStringLiteral("token-script:"));
     }
-    if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted")) {
+    if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted") &&
+        effect.owner.kind != PlayerSpec::Kind::TargetedPlayer) {
         refuse(QStringLiteral("token-param:ValidTgts"));
     }
     if (!effect.attachedTo.isEmpty() && (effect.rememberTokens || effect.atEot != EndStep::None ||

@@ -3590,7 +3590,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return reason;
             }
             ++supportedEffects;
-        } else if (api == QLatin1String("Token") && !targeted) {
+        } else if (api == QLatin1String("Token") &&
+                   (!targeted || link.param(QStringLiteral("TokenOwner")).trimmed() == QLatin1String("Targeted"))) {
             const int baseTokensPlanned = tokensPlanned;
             effectsupport::TokenPlan tokenPlan;
             tokenPlan.total = tokensPlanned;
@@ -3604,6 +3605,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (const QString ownerRefusal = definedresolver::resolvePlayers(tokenPlan.owner, handlerContext, tokenOwners);
                 !ownerRefusal.isEmpty()) {
                 return ownerRefusal;
+            }
+            if (tokenPlan.owner.kind == rules::PlayerSpec::Kind::TargetedPlayer && tokenOwners.isEmpty()) {
+                return QStringLiteral("the targeted player is not here; create the tokens by hand");
             }
             if (tokenPlan.owner.kind == rules::PlayerSpec::Kind::Promised && tokenOwners.isEmpty()) {
                 return QStringLiteral("the player the gift was promised to is gone; resolve it by hand");

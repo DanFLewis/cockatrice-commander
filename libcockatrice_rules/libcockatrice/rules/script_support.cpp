@@ -399,7 +399,11 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
     if (ability.api == QLatin1String("Token")) {
         const TokenEffect token = TokenEffect::parse(ability, svars);
         reasons.append(token.unsupported);
-        if (token.owner.kind == PlayerSpec::Kind::TargetedController) {
+        if (token.owner.kind == PlayerSpec::Kind::TargetedPlayer) {
+            if (!ability.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("token-owner:Targeted"));
+            }
+        } else if (token.owner.kind == PlayerSpec::Kind::TargetedController) {
             if (!hasTarget) {
                 reasons.append(QStringLiteral("token-owner:TargetedController"));
             }
