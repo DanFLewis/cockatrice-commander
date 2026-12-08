@@ -21,6 +21,7 @@
 #include "server_response_containers.h"
 #include "../server_mutators.h"
 
+#include <QHash>
 #include <QVariant>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
@@ -181,66 +182,79 @@ public:
             !reason.isEmpty()) {
             return reason;
         }
-        if (named.size() != 1) {
-            return named.isEmpty() ? QStringLiteral("no creature is left to explore; resolve it by hand")
-                                   : QStringLiteral("several creatures explore; resolve it by hand");
+        if (named.isEmpty()) {
+            return QStringLiteral("no creature is left to explore; resolve it by hand");
         }
-        Server_Card *subject = named.first().card;
-        Server_Player *controller = named.first().controller;
-        if (!subject || !controller) {
-            return QStringLiteral("the exploring creature is not on the battlefield; resolve it by hand");
-        }
-        if (ctx.isLeaving && ctx.isLeaving(subject)) {
-            return QStringLiteral("%1 is leaving the battlefield; explore by hand").arg(nameOf(subject));
-        }
-        Server_CardZone *deck = controller->getZones().value(ZoneNames::DECK);
-        if (!deck) {
-            return QStringLiteral("%1's library is unavailable").arg(controller->getPlayerName());
-        }
-        // The card: a land goes to the hand; anything else is a counter and a choice.
-        Server_Card *top = deck->getCards().isEmpty() ? nullptr : deck->getCards().first();
-        bool isLand = false;
-        if (top) {
-            const rules::CardFacts facts = serverrules::factsOf(*ctx.library, top, true, false);
-            if (!facts.typesKnown) {
-                return QStringLiteral("can't tell whether the top card of %1's library is a land; explore by hand")
-                    .arg(controller->getPlayerName());
+        // Each creature explores in turn. A land leaves the library and so does a card put into the graveyard; a card
+        // left on top is revealed again by the next explorer. `used[controller]` is how many cards of that library the
+        // earlier explorers have already taken, so the planner reads the library as it will be when each one resolves.
+        QHash<Server_Player *, int> used;
+        for (const EffectTarget &entry : named) {
+            Server_Card *subject = entry.card;
+            Server_Player *controller = entry.controller;
+            if (!subject || !controller) {
+                return QStringLiteral("the exploring creature is not on the battlefield; resolve it by hand");
             }
-            isLand = facts.types.contains(QStringLiteral("Land"));
-        }
-        int counters = 0;
-        if (!isLand) {
-            if (const Server_Card *replacer =
-                    effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
-                return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+            if (ctx.isLeaving && ctx.isLeaving(subject)) {
+                return QStringLiteral("%1 is leaving the battlefield; explore by hand").arg(nameOf(subject));
             }
-            counters = effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject, controller, kPlusCounter,
-                                                           1, controller);
-        }
-        ExploreEffect::Destination destination = ExploreEffect::None;
-        if (isLand) {
-            destination = ExploreEffect::Hand;
-        } else if (top) {
-            PromptSpec prompt;
-            prompt.kind = PromptSpec::PickMode;
-            prompt.responderId = controller->getPlayerId();
-            prompt.min = 1;
-            prompt.max = 1;
-            prompt.text = QStringLiteral("%1 explores and reveals %2").arg(nameOf(subject), top->getName());
-            PromptOption keep;
-            keep.key = QStringLiteral("top");
-            keep.label = QStringLiteral("Leave %1 on top of the library").arg(top->getName());
-            PromptOption grave;
-            grave.key = QStringLiteral("grave");
-            grave.label = QStringLiteral("Put %1 into the graveyard").arg(top->getName());
-            prompt.options = {keep, grave};
-            QStringList keys;
-            if (!ctx.ask(prompt, keys)) {
-                return {}; // the resolver reports the question
+            Server_CardZone *deck = controller->getZones().value(ZoneNames::DECK);
+            if (!deck) {
+                return QStringLiteral("%1's library is unavailable").arg(controller->getPlayerName());
             }
-            destination = keys.value(0) == QLatin1String("grave") ? ExploreEffect::Grave : ExploreEffect::Top;
+            // The card: a land goes to the hand; anything else is a counter and a choice.
+            const int skipped = used.value(controller, 0);
+            Server_Card *top = deck->getCards().size() > skipped ? deck->getCards().at(skipped) : nullptr;
+            bool isLand = false;
+            if (top) {
+                const rules::CardFacts facts = serverrules::factsOf(*ctx.library, top, true, false);
+                if (!facts.typesKnown) {
+                    return QStringLiteral("can't tell whether the top card of %1's library is a land; explore by hand")
+                        .arg(controller->getPlayerName());
+                }
+                isLand = facts.types.contains(QStringLiteral("Land"));
+            }
+            int counters = 0;
+            if (!isLand) {
+                if (const Server_Card *replacer = effectsupport::blockingReplacer(
+                        *ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+                    return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
+                }
+                counters = effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject, controller,
+                                                               kPlusCounter, 1, controller);
+            }
+            ExploreEffect::Destination destination = ExploreEffect::None;
+            if (isLand) {
+                destination = ExploreEffect::Hand;
+            } else if (top) {
+                PromptSpec prompt;
+                prompt.kind = PromptSpec::PickMode;
+                prompt.responderId = controller->getPlayerId();
+                prompt.min = 1;
+                prompt.max = 1;
+                prompt.text = QStringLiteral("%1 explores and reveals %2").arg(nameOf(subject), top->getName());
+                PromptOption keep;
+                keep.key = QStringLiteral("top");
+                keep.label = QStringLiteral("Leave %1 on top of the library").arg(top->getName());
+                PromptOption grave;
+                grave.key = QStringLiteral("grave");
+                grave.label = QStringLiteral("Put %1 into the graveyard").arg(top->getName());
+                prompt.options = {keep, grave};
+                QStringList keys;
+                if (!ctx.ask(prompt, keys)) {
+                    return {}; // the resolver reports the question
+                }
+                destination = keys.value(0) == QLatin1String("grave") ? ExploreEffect::Grave : ExploreEffect::Top;
+            }
+            if (top && destination != ExploreEffect::Top) {
+                // Gone from the library: the next explorer of this library reads the card after it. A kept card is
+                // revealed again, so it does not move the index.
+                // (The card stays at index `skipped` in the real library until the effects run, hence the offset.)
+                used[controller] = skipped + 1;
+            }
+            out.effects.append(
+                std::make_shared<ExploreEffect>(controller, subject, top ? top->getId() : -1, destination, counters));
         }
-        out.effects.append(std::make_shared<ExploreEffect>(controller, subject, top ? top->getId() : -1, destination, counters));
         return {};
     }
 
