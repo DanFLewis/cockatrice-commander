@@ -59,8 +59,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
             bool ok = false;
             const int amount = value.toInt(&ok);
             const CountExpr expr = ok || !svars ? CountExpr() : CountExpr::parseAmount(value, *svars);
-            if (!ok && expr.isSupported() && !expr.usesTarget()) {
-                effect.amountExpr = value;
+            if (!ok && expr.isSupported()) {
+                effect.amountExpr = value; // a count of the target also needs an earlier target (checkParams)
             } else if (!ok || amount < 1) {
                 refuse(QStringLiteral("expr:Token.TokenAmount"));
             } else {
@@ -88,6 +88,19 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(QStringLiteral("token-owner:") + value);
             } else {
                 effect.owner = parsed;
+            }
+        } else if (key == QLatin1String("PumpKeywords")) {
+            QStringList unknown;
+            effect.pumpKeywords = rules::pumpKeywords(value, &unknown);
+            const bool hidden = value.contains(QLatin1String("HIDDEN"));
+            if (!unknown.isEmpty() || hidden || effect.pumpKeywords.isEmpty()) {
+                refuse(QStringLiteral("token-param:") + key);
+            }
+        } else if (key == QLatin1String("PumpDuration")) {
+            if (value == QLatin1String("EOT") || value == QLatin1String("EndOfTurn")) {
+                effect.pumpUntilEndOfTurn = true;
+            } else if (value != QLatin1String("Permanent")) {
+                refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("TokenTapped")) {
             if (value == QLatin1String("True")) {
@@ -216,6 +229,12 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     if (sawValidTgts && effect.attachedTo != QLatin1String("Targeted") &&
         effect.owner.kind != PlayerSpec::Kind::TargetedPlayer) {
         refuse(QStringLiteral("token-param:ValidTgts"));
+    }
+    if (effect.pumpKeywords.isEmpty() && ability.has(QStringLiteral("PumpDuration"))) {
+        refuse(QStringLiteral("token-param:PumpDuration"));
+    }
+    if (!effect.attachedTo.isEmpty() && !effect.pumpKeywords.isEmpty()) {
+        refuse(QStringLiteral("token-param:PumpKeywords")); // the attached-token path grants nothing
     }
     if (!effect.attachedTo.isEmpty() && (effect.rememberTokens || effect.atEot != EndStep::None ||
                                          effect.attacking != Attacking::None || effect.tapped)) {

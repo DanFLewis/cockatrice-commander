@@ -126,6 +126,8 @@ QString planTokens(const rules::CardScriptLibrary &library,
     plan.owner = effect.owner;
     plan.atEot = effect.atEot;
     plan.rememberTokens = effect.rememberTokens;
+    plan.pumpKeywords = effect.pumpKeywords;
+    plan.pumpUntilEndOfTurn = effect.pumpUntilEndOfTurn;
     if (!effect.amountExpr.isEmpty()) {
         int computed = 0;
         if (!ctx || !amountOf(link, QStringLiteral("TokenAmount"), *ctx, &computed)) {
