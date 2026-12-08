@@ -28,8 +28,9 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
 
 /// Scales every batch of @p plan (made by planTokens under @p owner). @p plan.total is kept to the whole resolve:
 /// the 100 token cap applies to the scaled amounts. A matching `Type$ AddToken` line then adds one batch of its own
-/// token (the added tokens are not scaled: they are not part of the event the other lines replace). Returns the reason
-/// the plan can't be applied, or empty.
+/// token (`Amount$`, or "that many" of the matching tokens when omitted). MTG 616.1 lets the creating player order
+/// several token replacements, so an AddToken line that applies together with a multiplier or another AddToken line
+/// refuses instead of picking an order. Returns the reason the plan can't be applied, or empty.
 QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                                const QList<Server_Player *> &players,
                                const Server_Player *owner,

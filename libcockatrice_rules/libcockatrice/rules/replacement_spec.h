@@ -190,7 +190,7 @@ struct ReplacementSpec
         /// `Type$ AddToken` (Chatterfang, Peregrin Took, Xorn): the creation also makes @c addAmount tokens of this
         /// script and the count does not change (factor 1). Empty for a multiplying line.
         QString addScript;
-        int addAmount = 0;
+        int addAmount = 0; ///< `Amount$`; 0 when omitted: "that many" of the matching tokens (Chatterfang)
     } tokenAmount;
 
     /**

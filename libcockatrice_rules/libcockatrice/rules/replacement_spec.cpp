@@ -394,11 +394,12 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     }
     const QString amount = replace.param(QStringLiteral("Amount")).trimmed();
     if (replace.param(QStringLiteral("Type")).trimmed() == QLatin1String("AddToken")) {
-        // "those tokens plus an additional <token>": one extra batch per creation, whatever the original count.
+        // "those tokens plus an additional <token>": one extra batch per creation. Forge reads an omitted Amount$ as
+        // "that many" (Chatterfang): addAmount 0.
         const QString script = replace.param(QStringLiteral("TokenScript")).trimmed();
         bool ok = true;
-        const int n = amount.isEmpty() ? 1 : amount.toInt(&ok);
-        if (script.isEmpty() || script.contains(QLatin1Char(',')) || !ok || n <= 0) {
+        const int n = amount.isEmpty() ? 0 : amount.toInt(&ok);
+        if (script.isEmpty() || script.contains(QLatin1Char(',')) || !ok || n < 0 || (!amount.isEmpty() && n == 0)) {
             return false;
         }
         out.factor = 1;

@@ -77,6 +77,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         before -= batch.second;
     }
     int total = before;
+    bool scaledAny = false;
     for (auto &batch : plan.tokens) {
         const rules::CardFacts facts = plannedTokenFacts(library, batch.first, true, plan.tapped);
         int scaled = batch.second;
@@ -84,6 +85,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         if (!replacedTokenCount(library, players, owner, facts, batch.second, &scaled, &reason, true)) {
             return reason;
         }
+        scaledAny = scaledAny || scaled != batch.second;
         batch.second = scaled;
         total += scaled;
         if (total > MAX_TOKENS_PER_RESOLVE) {
@@ -91,7 +93,9 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 .arg(MAX_TOKENS_PER_RESOLVE);
         }
     }
-    // AddToken lines: one extra batch for each line whose selector matches a token of this event.
+    // AddToken lines: one extra batch for each line whose selector matches a token of this event. MTG 616.1: when
+    // another token replacement also applies (a multiplier, a second AddToken line, or a multiplier that would apply
+    // to the added token), the creating player picks the order and the count depends on it, so those stay manual.
     QList<QPair<QString, int>> extras;
     for (Server_Player *p : players) {
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
@@ -104,6 +108,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                     continue;
                 }
                 bool matched = false;
+                int matchedCount = 0; // `Amount$` omitted: "that many" of the matching tokens
                 for (const auto &batch : plan.tokens) {
                     rules::CardFacts seen = plannedTokenFacts(library, batch.first, true, plan.tapped);
                     seen.youControl = owner == p;
@@ -112,10 +117,18 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                         return QStringLiteral("%1 may add a token to this one; create them by hand")
                             .arg(holder->getName());
                     }
-                    matched = matched || m == rules::Match::Yes;
+                    if (m == rules::Match::Yes) {
+                        matched = true;
+                        matchedCount += batch.second;
+                    }
                 }
                 if (!matched) {
                     continue;
+                }
+                if (scaledAny || !extras.isEmpty()) {
+                    return QStringLiteral("%1 and another token replacement apply; choose their order and create the "
+                                          "tokens by hand")
+                        .arg(holder->getName());
                 }
                 if (!library.findToken(spec.tokenAmount.addScript)) {
                     return QStringLiteral("%1 adds a token the server has no script for; create them by hand")
@@ -129,8 +142,19 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                                "%1 adds a token to tokens that enter with special instructions; create them by hand")
                         .arg(holder->getName());
                 }
-                extras.append({spec.tokenAmount.addScript, spec.tokenAmount.addAmount});
-                total += spec.tokenAmount.addAmount;
+                int added = 1;
+                QString addReason;
+                if (!replacedTokenCount(library, players, owner,
+                                        plannedTokenFacts(library, spec.tokenAmount.addScript, true, false), 1, &added,
+                                        &addReason, true) ||
+                    added != 1) {
+                    return QStringLiteral("%1 and another token replacement apply; choose their order and create the "
+                                          "tokens by hand")
+                        .arg(holder->getName());
+                }
+                const int amount = spec.tokenAmount.addAmount > 0 ? spec.tokenAmount.addAmount : matchedCount;
+                extras.append({spec.tokenAmount.addScript, amount});
+                total += amount;
             }
         }
     }

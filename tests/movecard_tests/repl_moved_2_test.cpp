@@ -209,8 +209,9 @@ protected:
         return player->getZones().value(name, nullptr);
     }
 
-    /// Moves the first card called @p name from hand or library onto the battlefield.
-    Server_Card *put(Server_Player *player, const QString &name)
+    /// Moves the first card called @p name from hand or library onto the battlefield. With @p endCommand false the
+    /// move stays part of the command in progress, so the next put enters simultaneously with it.
+    Server_Card *put(Server_Player *player, const QString &name, bool endCommand = true)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();
@@ -222,7 +223,10 @@ protected:
                     GameEventStorage ges;
                     EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, ZoneNames::TABLE), 0, 0),
                               Response::RespOk);
-                    game->applyEnterReplacements(ges);
+                    if (endCommand) {
+                        game->applyEnterReplacements(ges);
+                        game->clearTriggerEvents(); // the command ends: later moves are not simultaneous with it
+                    }
                     for (Server_Card *moved : zone(player, ZoneNames::TABLE)->getCards()) {
                         if (!before.contains(moved)) {
                             return moved;
@@ -260,13 +264,23 @@ TEST_F(ReplaceMoved2Test, TheLineBelongsToItsHoldersController)
     EXPECT_FALSE(put(players[1], "Test Bear")->getTapped());
 }
 
-TEST_F(ReplaceMoved2Test, AnUnrestrictedLineTapsEveryPermanentIncludingItsOwnHolder)
+TEST_F(ReplaceMoved2Test, AnUnrestrictedLineTapsEveryOtherPermanentButNotItsOwnHolder)
 {
     startGame();
     Server_Card *orb = put(players[0], "Test Orb");
-    EXPECT_TRUE(orb->getTapped());
+    // MTG 614.12: a line covering a general set of permanents doesn't apply to its own card as it enters.
+    EXPECT_FALSE(orb->getTapped());
     EXPECT_TRUE(put(players[0], "Test Bear")->getTapped());
     EXPECT_TRUE(put(players[1], "Forest")->getTapped());
+}
+
+TEST_F(ReplaceMoved2Test, APermanentEnteringWithTheHolderIsNotTapped)
+{
+    startGame();
+    Server_Card *orb = put(players[0], "Test Orb", false);
+    Server_Card *bear = put(players[0], "Test Bear"); // MTG 614.12: entered together with the Orb
+    EXPECT_FALSE(orb->getTapped());
+    EXPECT_FALSE(bear->getTapped());
 }
 
 TEST_F(ReplaceMoved2Test, TheLineIsGoneOnceItsHolderLeavesTheBattlefield)

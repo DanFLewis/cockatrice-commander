@@ -302,7 +302,7 @@ TEST(DoubleTokenParse, TheForgeShapesAreApplied)
     EXPECT_EQ(add.kind, ReplacementSpec::TokenAmountLine);
     EXPECT_EQ(add.tokenAmount.factor, 1);
     EXPECT_EQ(add.tokenAmount.addScript, QString("c_a_food_sac"));
-    EXPECT_EQ(add.tokenAmount.addAmount, 1);
+    EXPECT_EQ(add.tokenAmount.addAmount, 0); // no Amount$: "that many"
     EXPECT_TRUE(add.tokenAmount.playerYou);
     EXPECT_EQ(
         parse("Event$ CreateToken | ActiveZones$ Battlefield | ReplaceWith$ R", "DB$ ReplaceToken | Type$ AddToken")
@@ -430,27 +430,50 @@ TEST_F(DoubleTokenTest, TheTokenCapCountsTheDoubledAmount)
 
 } // namespace
 
-TEST_F(DoubleTokenTest, AnAddTokenLineAddsItsTokenOncePerCreationAndUndoRemovesBoth)
+TEST_F(DoubleTokenTest, AnAddTokenLineWithoutAmountAddsThatManyAndUndoRemovesBoth)
 {
     NEED_REAL_SCRIPTS();
     startGame();
     put(players[0], "Test Fang", ZoneNames::TABLE);
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK)), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0]), 2);
-    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 1); // once for the whole creation, not per token
+    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 2); // Forge: no Amount$ is "that many" (Chatterfang)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 0);
 }
 
-TEST_F(DoubleTokenTest, TwoAddTokenLinesEachAddTheirOwn)
+TEST_F(DoubleTokenTest, TwoAddTokenLinesLeaveTheOrderToThePlayer)
 {
     NEED_REAL_SCRIPTS();
     startGame();
     put(players[0], "Test Fang", ZoneNames::TABLE);
     put(players[0], "Test Fang", ZoneNames::TABLE);
-    ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK)), Response::RespOk);
-    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 2);
+    // MTG 616.1: each line applies to the event the other already changed; the player orders them by hand.
+    EXPECT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK)), Response::RespContextError);
+    EXPECT_EQ(tokenCount(players[0]), 0);
+    EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 0);
+}
+
+TEST_F(DoubleTokenTest, AnAddTokenLineWithADoublerLeavesTheOrderToThePlayer)
+{
+    NEED_REAL_SCRIPTS();
+    startGame();
+    put(players[0], "Test Helm", ZoneNames::TABLE); // +2 Saprolings on artifact tokens
+    put(players[0], "Anointed Procession", ZoneNames::TABLE);
+    // 616.1: Helm then the doubler makes 4 Clues + 4 Saprolings, the doubler then Helm 4 Clues + 2 Saprolings.
+    EXPECT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK)), Response::RespContextError);
+    EXPECT_EQ(tokenCount(players[0]), 0);
+}
+
+TEST_F(DoubleTokenTest, AnAddTokenLineWithADoublerOfOnlyTheAddedTokenLeavesTheOrderToThePlayer)
+{
+    NEED_REAL_SCRIPTS();
+    startGame();
+    put(players[0], "Test Helm", ZoneNames::TABLE);
+    put(players[0], "Parallel Lives", ZoneNames::TABLE); // creature tokens only: the Clues aren't doubled
+    EXPECT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK)), Response::RespContextError);
+    EXPECT_EQ(tokenCount(players[0]), 0);
 }
 
 TEST_F(DoubleTokenTest, AnOpponentsAddTokenLineDoesNotApplyToTheCaster)
@@ -461,7 +484,7 @@ TEST_F(DoubleTokenTest, AnOpponentsAddTokenLineDoesNotApplyToTheCaster)
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK)), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 0);
     ASSERT_EQ(resolve(players[1], put(players[1], "Test Two Clues", ZoneNames::STACK)), Response::RespOk);
-    EXPECT_EQ(tokenCount(players[1], "g_1_1_saproling"), 1);
+    EXPECT_EQ(tokenCount(players[1], "g_1_1_saproling"), 2);
 }
 
 TEST_F(DoubleTokenTest, ASelectorThatMissesTheTokenAddsNothing)
