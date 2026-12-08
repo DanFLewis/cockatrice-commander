@@ -889,9 +889,8 @@ public:
         const QString origin = zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
         // W13-CHOOSER: only the picks read Chooser$; a library search only when the searcher is the chooser.
-        const bool pickLink =
-            picking && spec.defined.isEmpty() && origin != QLatin1String(ZoneNames::DECK) &&
-            (origin != QLatin1String(ZoneNames::TABLE) || !spec.changeType.isEmpty());
+        const bool pickLink = picking && spec.defined.isEmpty() && origin != QLatin1String(ZoneNames::DECK) &&
+                              (origin != QLatin1String(ZoneNames::TABLE) || !spec.changeType.isEmpty());
         const bool ownSearch = !ctx.targeted && spec.defined.isEmpty() && origin == QLatin1String(ZoneNames::DECK) &&
                                (spec.chooser == link.param(QStringLiteral("DefinedPlayer")).trimmed() ||
                                 (spec.chooser == QLatin1String("You") && !link.has(QStringLiteral("DefinedPlayer"))));
@@ -1521,10 +1520,10 @@ private:
     {
         const QString manual = QStringLiteral("this ChangeZone is not resolved by the server yet");
         const bool fromHand = origin == QLatin1String(ZoneNames::HAND);
-        const bool destinationOk =
-            destination == QLatin1String(ZoneNames::TABLE) || destination == QLatin1String(ZoneNames::DECK) ||
-            destination == QLatin1String(ZoneNames::EXILE) ||
-            (!fromHand && destination == QLatin1String(ZoneNames::HAND));
+        const bool destinationOk = destination == QLatin1String(ZoneNames::TABLE) ||
+                                   destination == QLatin1String(ZoneNames::DECK) ||
+                                   destination == QLatin1String(ZoneNames::EXILE) ||
+                                   (!fromHand && destination == QLatin1String(ZoneNames::HAND));
         if (!destinationOk) {
             return manual;
         }

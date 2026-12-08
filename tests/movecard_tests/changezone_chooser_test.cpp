@@ -24,9 +24,9 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -284,9 +284,9 @@ TEST_F(ChangeZoneChooserTest, SupportCheck)
 {
     auto reasons = [](const char *line) { return rules::checkAbilityLink(rules::ScriptAbility::parse(line)); };
     for (const auto &script : kScripts) {
-        const auto lookup = server.library.find(QString::fromLatin1(script[0]) == QLatin1String("take")
-                                                    ? QStringLiteral("Test Take")
-                                                    : QStringLiteral("Test Give"));
+        const auto lookup =
+            server.library.find(QString::fromLatin1(script[0]) == QLatin1String("take") ? QStringLiteral("Test Take")
+                                                                                        : QStringLiteral("Test Give"));
         ASSERT_TRUE(lookup);
         for (const rules::AbilitySupport &ability : rules::checkSupport(lookup.script->faces[lookup.face]).abilities) {
             EXPECT_TRUE(ability.supported) << ability.reasons.join(',').toStdString();

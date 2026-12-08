@@ -129,9 +129,10 @@ QStringList alternativeReasons(const ScriptAbility &ability)
 }
 
 /// CHANGEZONE-V5: `DefinedPlayer$` on an untargeted pick or search: each named player picks from their own zone. The
-/// forms are the ones that need no trigger record (W13: also Targeted, TargetedPlayer, ParentTarget) (You, Player, Opponent, Player.Opponent, Player.Other) and the
-/// targeted spell's or permanent's controller; another player's pick can't be remembered or imprinted. CHANGEZONE-V6
-/// adds the trigger's players (TriggeredPlayer, TriggeredCardController...) and the parent link's target.
+/// forms are the ones that need no trigger record (W13: also Targeted, TargetedPlayer, ParentTarget) (You, Player,
+/// Opponent, Player.Opponent, Player.Other) and the targeted spell's or permanent's controller; another player's pick
+/// can't be remembered or imprinted. CHANGEZONE-V6 adds the trigger's players (TriggeredPlayer,
+/// TriggeredCardController...) and the parent link's target.
 QStringList definedPlayerReasons(const ScriptAbility &ability)
 {
     if (!ability.has(QStringLiteral("DefinedPlayer"))) {
@@ -139,8 +140,8 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
     }
     const QString who = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
     static const QSet<QString> forms = {
-        "You",          "Player",         "Opponent",    "Player.Opponent", "Player.Other", "TargetedController",
-        "Targeted",     "TargetedPlayer", "ParentTarget"};
+        "You",      "Player",         "Opponent",    "Player.Opponent", "Player.Other", "TargetedController",
+        "Targeted", "TargetedPlayer", "ParentTarget"};
     const bool others = who != QLatin1String("You");
     // CHANGEZONE-V6: a Triggered* form; checkChain keeps them to the chains that have one.
     const bool chained = PlayerSpec::parse(who).usesTriggered();
@@ -162,9 +163,9 @@ bool targetsPlayersOnly(const ScriptAbility &ability)
     return spec.isSupported() && spec.players != TargetSpec::None && !spec.hasCards;
 }
 
-/// W13-CHOOSER: `Chooser$` names who picks, `DefinedPlayer$` whose zone it is (the chooser by default). Read: `You`, the
-/// targeted player, or the zone's own player (the same word as DefinedPlayer$). "An opponent", a chosen player and the
-/// trigger's players stay manual. A library search (@p ownOnly) only reads a Chooser$ that is the searcher.
+/// W13-CHOOSER: `Chooser$` names who picks, `DefinedPlayer$` whose zone it is (the chooser by default). Read: `You`,
+/// the targeted player, or the zone's own player (the same word as DefinedPlayer$). "An opponent", a chosen player and
+/// the trigger's players stay manual. A library search (@p ownOnly) only reads a Chooser$ that is the searcher.
 QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
 {
     if (!ability.has(QStringLiteral("Chooser"))) {
@@ -181,7 +182,8 @@ QStringList chooserReasons(const ScriptAbility &ability, bool ownOnly)
     return {};
 }
 
-/// W13-CHOOSER: the params an untargeted pick reads on top of its own, and what a pick aimed at a target player can't do.
+/// W13-CHOOSER: the params an untargeted pick reads on top of its own, and what a pick aimed at a target player can't
+/// do.
 QSet<QString> pickParams(const ScriptAbility &ability, QSet<QString> allowed)
 {
     allowed.insert(QStringLiteral("Chooser"));
@@ -216,7 +218,8 @@ QStringList targetsControllerReasons(const ScriptAbility &ability)
 }
 
 /// The untargeted hand-origin move: one card of a hand (the caster's, or DefinedPlayer$'s), picked by it or by
-/// Chooser$, to the battlefield, the library (top or bottom) or exile. `Optional$ You` and `Mandatory$` only decide whether the caster may decline.
+/// Chooser$, to the battlefield, the library (top or bottom) or exile. `Optional$ You` and `Mandatory$` only decide
+/// whether the caster may decline.
 QStringList
 checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
