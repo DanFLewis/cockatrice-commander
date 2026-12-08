@@ -72,7 +72,8 @@ QStringList checkTapUntap(const ScriptAbility &ability, bool playerChosen)
     static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // A missing Defined$ is Self, which needs nothing more; a named one was read by checkLinkParams.
-    if (ability.has(QStringLiteral("ValidTgts")) && TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
+    if (ability.has(QStringLiteral("ValidTgts")) &&
+        TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));
     }
     return reasons;

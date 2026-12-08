@@ -19,15 +19,15 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -248,7 +248,8 @@ protected:
         return {};
     }
 
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -268,7 +269,6 @@ protected:
     }
 };
 
-
 } // namespace
 
 TEST_F(TapUntapChosenTest, SupportCheck)
@@ -280,7 +280,8 @@ TEST_F(TapUntapChosenTest, SupportCheck)
     EXPECT_EQ(reasons("DB$ Untap | UntapExactly$ True | UntapType$ Creature.YouCtrl | Amount$ 1"), QStringList{});
     EXPECT_EQ(reasons("DB$ Untap | UntapUpTo$ True | UntapType$ Land | Amount$ 2 | Defined$ You"), QStringList{});
     // No trigger here, so there is no triggering player; and a type with no way to choose stays manual.
-    EXPECT_FALSE(reasons("DB$ Untap | UntapUpTo$ True | UntapType$ Land | Amount$ 1 | Defined$ TriggeredPlayer").isEmpty());
+    EXPECT_FALSE(
+        reasons("DB$ Untap | UntapUpTo$ True | UntapType$ Land | Amount$ 1 | Defined$ TriggeredPlayer").isEmpty());
     EXPECT_FALSE(reasons("DB$ Untap | UntapType$ Land | Amount$ 3").isEmpty());
 }
 

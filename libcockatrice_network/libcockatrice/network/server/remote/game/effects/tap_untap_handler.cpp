@@ -154,10 +154,10 @@ public:
     }
 
     /// KW-CREW (CR 702.122): "Tap any number of untapped creatures you control with total power N or greater: this
-    /// Vehicle becomes an artifact creature until end of turn." Tapping the creatures is the COST of activating Crew, so
-    /// it was paid when the ability was activated (Server_Player::answerCrewCost, KW-CREW-COST); resolving only runs the
-    /// same Animate the card scripts use, even if the crew has since left or untapped. Undo drops the animation; the
-    /// payment is undone separately (Command_UndoMana untaps the crew while the ability is still on the stack).
+    /// Vehicle becomes an artifact creature until end of turn." Tapping the creatures is the COST of activating Crew,
+    /// so it was paid when the ability was activated (Server_Player::answerCrewCost, KW-CREW-COST); resolving only runs
+    /// the same Animate the card scripts use, even if the crew has since left or untapped. Undo drops the animation;
+    /// the payment is undone separately (Command_UndoMana untaps the crew while the ability is still on the stack).
     QString planCrew(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
         Server_Card *vehicle = ctx.sourcePermanent;
@@ -198,7 +198,8 @@ public:
         if (spacecraft->getFaceDown()) {
             return QStringLiteral("a face-down permanent is stationed by hand");
         }
-        static const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature.untapped+Other"));
+        static const rules::ValidSelector creature =
+            rules::ValidSelector::parse(QStringLiteral("Creature.untapped+Other"));
         Server_CardZone *table = ctx.caster->getZones().value(ZoneNames::TABLE);
         QList<Server_Card *> candidates;
         QMap<int, int> powerOf;
@@ -266,9 +267,10 @@ public:
         if (!counter) {
             return QStringLiteral("PutCounter is not available; station by hand");
         }
-        return counter->plan(rules::ScriptAbility::parse(QStringLiteral(
-                                 "DB$ PutCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ %1").arg(power)),
-                             ctx, out);
+        return counter->plan(
+            rules::ScriptAbility::parse(
+                QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ CHARGE | CounterNum$ %1").arg(power)),
+            ctx, out);
     }
 
     /// KW-SADDLE (CR 702.171): "Tap any number of other untapped creatures you control with total power N or greater:
@@ -325,9 +327,8 @@ public:
                     if (!c->getTapped() || (ctx.isLeaving && ctx.isLeaving(c)) || !serverrules::exists(c)) {
                         continue;
                     }
-                    const rules::Match m =
-                        selector.matches(serverrules::factsOf(*ctx.library, c, owner == ctx.caster,
-                                                              c == ctx.sourcePermanent));
+                    const rules::Match m = selector.matches(
+                        serverrules::factsOf(*ctx.library, c, owner == ctx.caster, c == ctx.sourcePermanent));
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 can be untapped by this; untap by hand")
                             .arg(nameOf(c));
@@ -397,7 +398,8 @@ public:
         if (!ctx.targeted && link.api == QLatin1String("Untap") &&
             link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
             const rules::LinkCondition condition = rules::LinkCondition::parse(link);
-            if (!ctx.remembered || !ctx.remembered->produced || !ctx.caster || !ctx.library || !condition.isSupported()) {
+            if (!ctx.remembered || !ctx.remembered->produced || !ctx.caster || !ctx.library ||
+                !condition.isSupported()) {
                 return QStringLiteral("Untap is not resolved by the server yet");
             }
             out.effects.append(
