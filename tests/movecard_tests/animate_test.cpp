@@ -116,6 +116,10 @@ const char *kScripts[][2] = {
               "Type$ Creature | ValidTypes$ Elf | SubAbility$ DBAnimate\nSVar:DBAnimate:DB$ Animate | Types$ "
               "ChosenType | RemoveCreatureTypes$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"schemer", "Name:Test Schemer\nManaCost:W U B\nTypes:Creature Wizard\nPT:1/4\nA:AB$ Animate | Cost$ 0 | "
+                "ValidTgts$ Enchantment.nonAura+YouCtrl | Power$ X | Toughness$ X | Types$ Creature | Duration$ "
+                "Permanent\nSVar:X:Targeted$CardManaCost\n"},
+    {"shrine", "Name:Test Shrine\nManaCost:3 W\nTypes:Enchantment\n"},
 };
 
 /// The real script of @p file ("a/azorius_keyrune.txt"), or an empty string when FORGE_CARDSFOLDER is unset.
@@ -137,7 +141,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Awaken", "Test Awaken", "Test Bless", "Test Forever", "Test Rally", "Test Rally Forever", "Test Hostly",
           "Test Stay", "Test Forest", "Test Terra", "Test Terra", "Test Prism", "Test Prism", "Test Mimic",
-          "Azorius Keyrune", "Amoeboid Changeling"}) {
+          "Azorius Keyrune", "Amoeboid Changeling", "Test Schemer", "Test Shrine"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -603,6 +607,43 @@ TEST_F(AnimateTest, ChosenTypeBecomesTheTypeTheSourceChoseAndUndoRestoresBoth)
     game->setActivePlayer(1);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_TRUE(serverrules::factsOf(server.library, mimic, true).types.contains("Bear"));
+}
+
+TEST_F(AnimateTest, PowerAndToughnessReadTheTargetsManaValueAsItResolves)
+{
+    startGame();
+    Server_Card *schemer = put(players[0], "Test Schemer", ZoneNames::TABLE);
+    Server_Card *shrine = put(players[0], "Test Shrine", ZoneNames::TABLE);
+    ASSERT_NE(schemer, nullptr);
+    ASSERT_NE(shrine, nullptr);
+    Command_ActivateAbility cmd;
+    cmd.set_card_id(schemer->getId());
+    cmd.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(cmd, rc, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    Server_Card *ability = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(arrow(players[0], ability, shrine), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(serverrules::factsOf(server.library, shrine, true).types.contains("Creature"));
+    EXPECT_EQ(shrine->getPT(), QString("4/4"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_FALSE(serverrules::factsOf(server.library, shrine, true).types.contains("Creature"));
+}
+
+TEST(AnimateSpecTargetPt, NeedsATargetToRead)
+{
+    const QMap<QString, QString> svars{{"X", "Targeted$CardManaCost"}, {"Y", "ParentTargeted$CardManaCost"}};
+    const auto unavailable = [&svars](const char *line) {
+        return rules::AnimateSpec::parse(rules::ScriptAbility::parse(line), svars).targetPtUnavailable();
+    };
+    EXPECT_FALSE(unavailable("AB$ Animate | ValidTgts$ Enchantment | Power$ X | Toughness$ X"));
+    EXPECT_FALSE(unavailable("DB$ Animate | Defined$ Targeted | Power$ Y | Toughness$ Y"));
+    EXPECT_TRUE(unavailable("AB$ Animate | Defined$ Self | Power$ X | Toughness$ X"));
+    EXPECT_TRUE(unavailable("SP$ AnimateAll | ValidCards$ Land | Power$ X | Toughness$ X"));
+    EXPECT_TRUE(unavailable("DB$ Animate | ValidTgts$ Land | Power$ Y | Toughness$ Y"));
 }
 
 TEST(AnimateSpecChosenType, ParsesTheThreeShapes)

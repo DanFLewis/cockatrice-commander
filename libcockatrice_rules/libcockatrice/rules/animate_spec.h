@@ -89,6 +89,17 @@ struct AnimateSpec
                !types.isEmpty() || !subTypes.isEmpty();
     }
 
+    /// True when `Power$`/`Toughness$` reads a target (`Targeted$CardManaCost`) the line can't be sure to have: it
+    /// needs its own `ValidTgts$` target or `Defined$ Targeted`. `ParentTargeted$` needs the latter, as a link with
+    /// its own targets may have no earlier one. Such a line stays manual.
+    [[nodiscard]] bool targetPtUnavailable() const
+    {
+        const auto unavailable = [this](bool isExpr, const CountExpr &expr) {
+            return isExpr && expr.usesTarget() && !defineTargeted && (!hasTargets || expr.usesParentTarget());
+        };
+        return unavailable(powerIsExpr, powerExpr) || unavailable(toughnessIsExpr, toughnessExpr);
+    }
+
     [[nodiscard]] bool isSupported() const
     {
         return present && unsupported.isEmpty();
