@@ -11,6 +11,7 @@ set(MOVECARD_STANDARD_TESTS
   amass_protect_test
   animate_test
   animate_triggers_test
+  animate_abilities_test
   api_small_1_test
   api_small_2_test
   attach_effect_test
