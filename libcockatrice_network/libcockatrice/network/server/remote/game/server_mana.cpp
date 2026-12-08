@@ -1666,8 +1666,8 @@ QList<Server_Card *> altPickCards(Server_Game *game,
     return result;
 }
 
-/// BEHOLD-EXILE: what can be beheld and exiled: matching cards in the payer's hand (never the spell itself) and matching
-/// permanents the payer controls that can be exiled. `inHand` gets the ids of the hand ones.
+/// BEHOLD-EXILE: what can be beheld and exiled: matching cards in the payer's hand (never the spell itself) and
+/// matching permanents the payer controls that can be exiled. `inHand` gets the ids of the hand ones.
 QList<Server_Card *> beholdCards(Server_Game *game,
                                  Server_Player *player,
                                  const rules::CardScriptLibrary &library,
@@ -2472,12 +2472,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         } else {
             altNeeded.needed = true;
             altNeeded.count = behold->count;
-            altNeeded.text = QStringLiteral("Choose %1 card(s) to behold and exile for %2")
-                                 .arg(behold->count)
-                                 .arg(result.cardName);
+            altNeeded.text =
+                QStringLiteral("Choose %1 card(s) to behold and exile for %2").arg(behold->count).arg(result.cardName);
             for (const Server_Card *candidate : candidates) {
-                const QString zoneName = beholdInHand.contains(candidate->getId()) ? QString(ZoneNames::HAND)
-                                                                                   : QString(ZoneNames::TABLE);
+                const QString zoneName =
+                    beholdInHand.contains(candidate->getId()) ? QString(ZoneNames::HAND) : QString(ZoneNames::TABLE);
                 altNeeded.options.append({candidate->getId(), candidate->getName(), player->getPlayerId(), zoneName});
             }
         }
@@ -2581,8 +2580,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     }
     // GIFT (CR 702.174): "as you cast this spell, you may promise an opponent a gift". Asked once, through the same
     // opponent pick an alternative cost uses; option -1 is "no gift". A spell whose alt cost already asks a pick stays manual.
-    if (spellFace && !spell->isOfferedAbility() && rules::hasGiftKeyword(*spellFace) && spell->getGiftPromisedTo() == -2 &&
-        !request.preview && !altPickSpec && !behold) {
+    if (spellFace && !spell->isOfferedAbility() && rules::hasGiftKeyword(*spellFace) &&
+        spell->getGiftPromisedTo() == -2 && !request.preview && !altPickSpec && !behold) {
         QList<Server_Player *> opponents;
         for (Server_Player *other : serverrules::livePlayers(game)) {
             if (other != player) {
@@ -2616,8 +2615,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // KW-CONVOKE: asked once (any number, none included) when the payment is ready, or short by no more than the
     // creatures that could be tapped. A payment sent explicitly, or convoke taps already sent, is never asked.
     if (hasConvoke && !request.convokeAnswered && convokeCount == 0 && !request.preview && !request.hasPayment &&
-        !altNeeded.needed && !altPickSpec && !behold && costProblems.isEmpty() && library && table && !result.costMayChange &&
-        loyaltyProblem.isEmpty()) {
+        !altNeeded.needed && !altPickSpec && !behold && costProblems.isEmpty() && library && table &&
+        !result.costMayChange && loyaltyProblem.isEmpty()) {
         CostPayResult::AltPickNeeded convokeNeeded;
         for (Server_Card *candidate : table->getCards()) {
             if (!tapIds.contains(candidate->getId()) &&
