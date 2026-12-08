@@ -161,14 +161,14 @@ bool takesDefinedCards(const QString &api)
            api == QLatin1String("SetState") || api == QLatin1String("Tap") || api == QLatin1String("Untap") ||
            api == QLatin1String("PutCounter") || api == QLatin1String("SacrificeAll") ||
            api == QLatin1String("MultiplyCounter") || api == QLatin1String("RemoveCounter") ||
-           api == QLatin1String("Phases") || api == QLatin1String("Detain");
+           api == QLatin1String("Phases") || api == QLatin1String("Detain") || api == QLatin1String("Explore");
 }
 
 /// `Valid <selector>` forms of Defined$ for the effects that act on any number of permanents.
 bool definedAllowsValid(const QString &api)
 {
     return api == QLatin1String("Pump") || api == QLatin1String("Destroy") || api == QLatin1String("Phases") ||
-           api == QLatin1String("Detain");
+           api == QLatin1String("Detain") || api == QLatin1String("Explore");
 }
 
 /// Players a non-targeted effect may name with Defined$.
