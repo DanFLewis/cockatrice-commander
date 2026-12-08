@@ -48,7 +48,8 @@ struct TriggerContext
     bool damageTargetYours = false;         ///< damaged player is the watcher's controller
     CardFacts damageTarget;                 ///< damaged card, youControl / isSource set for the watcher
     bool damageCombat = false;              ///< combat damage
-    QString counterType; ///< CounterAddedOnce events: the kind of counter put on, as the server names it
+    int counterTotal = 0;                   ///< CounterAdded events: counters of that kind on the permanent with this one on
+    QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
 };
 
 /// How one server event kind is matched against a parsed TriggerSpec of that kind, and how the server gathers the
@@ -144,6 +145,8 @@ void registerLibraryLookTriggers(TriggerModeRegistry &registry);
 void registerLandPlayedTrigger(TriggerModeRegistry &registry);
 void registerCounterAddedOnceTrigger(TriggerModeRegistry &registry);
 void registerRingTemptsTrigger(TriggerModeRegistry &registry);
+void registerTransformedTrigger(TriggerModeRegistry &registry);
+void registerCounterAddedTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 

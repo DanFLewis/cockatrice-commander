@@ -117,6 +117,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <qlogging.h>
@@ -1067,15 +1068,42 @@ void Server_Game::noteDoorUnlocked(QObject *cardObject)
     noteCardEvent(rules::TriggerSpec::Event::DoorUnlocked, card);
 }
 
+void Server_Game::noteTransformed(QObject *cardObject, const QString &oldFace)
+{
+    auto *card = qobject_cast<Server_Card *>(cardObject);
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    if (!automateCardEffects || !library || !zone || zone->getName() != ZoneNames::TABLE || card->getFaceDown() ||
+        card->isOfferedTrigger() || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() ||
+        card->getDestroyOnZoneChange()) {
+        return;
+    }
+    const auto lookup = library->find(card->getName());
+    if (!lookup) {
+        return;
+    }
+    const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
+    if (!layout.doubleFaced) {
+        return;
+    }
+    const auto faceOf = [&](const QString &face) { return face.isEmpty() ? layout.faceNames.value(0) : face; };
+    if (faceOf(oldFace) == faceOf(card->getActiveFace())) {
+        return;
+    }
+    noteCardEvent(rules::TriggerSpec::Event::Transformed, card);
+}
+
 void Server_Game::noteCardEvent(rules::TriggerSpec::Event kind,
                                 QObject *card,
                                 int sourceControllerId,
                                 QObject *sourceCard,
                                 const QString &originZone,
-                                const QString &counterType)
+                                const QString &counterType,
+                                int amount)
 {
     TriggerEvent event;
     event.kind = kind;
+    event.eventAmount = amount;
     event.originZone = originZone;
     event.counterType = counterType;
     event.sourceCard = sourceCard;
@@ -1669,6 +1697,7 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::Taps || event.kind == rules::TriggerSpec::Event::Untaps ||
             event.kind == rules::TriggerSpec::Event::BecomeMonstrous ||
             event.kind == rules::TriggerSpec::Event::CounterAddedOnce || // counters an effect or an ability put on
+            event.kind == rules::TriggerSpec::Event::CounterAdded || event.kind == rules::TriggerSpec::Event::Transformed ||
             event.kind == rules::TriggerSpec::Event::Scry || event.kind == rules::TriggerSpec::Event::Surveil ||
             event.kind == rules::TriggerSpec::Event::RingTempts ||
             event.kind == rules::TriggerSpec::Event::RingTemptsPlayer ||

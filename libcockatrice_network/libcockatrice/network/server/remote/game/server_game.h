@@ -582,6 +582,11 @@ public:
     /// on the card) and a DoorUnlocked event is noted. Does nothing off the battlefield, for a card that is not a Room
     /// split card, for a showing half that is unknown or already unlocked, or with card effects not automated.
     void noteDoorUnlocked(QObject *card);
+    /// TRIGGER-MODES-5: a double-faced permanent on a battlefield now shows a different face than @p oldFace (its
+    /// AttrActiveFace as it was, empty for the front). Notes a Transformed event. Does nothing for a face-down
+    /// permanent, a token or copy, a card that is not a two-faced transforming card (a Room or split card), an
+    /// unchanged face, or with card effects not automated.
+    void noteTransformed(QObject *card, const QString &oldFace);
     /// Remembers an event about @p card (a Server_Card) as it is now, e.g. it became tapped or targeted.
     /// @p originZone (LandPlayed: the zone the land was played from) and @p counterType (CounterAddedOnce: the kind put
     /// on).
@@ -590,7 +595,8 @@ public:
                        int sourceControllerId = -1,
                        QObject *sourceCard = nullptr,
                        const QString &originZone = QString(),
-                       const QString &counterType = QString());
+                       const QString &counterType = QString(),
+                       int amount = -1);
     /// Remembers that @p card, a Server_Card now in @p playerId's graveyard, was discarded from that player's hand by an
     /// effect or cycling. Nothing when automation is off. A card moved from hand to graveyard by hand is not noted.
     void noteDiscard(QObject *card, int playerId);

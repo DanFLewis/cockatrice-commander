@@ -104,6 +104,12 @@ bool setCardCounter(GameEventStorage &ges,
             kind = Server_Card::canonicalCounterType(counterId);
         }
         game->noteCardEvent(rules::TriggerSpec::Event::CounterAddedOnce, card, -1, nullptr, QString(), kind);
+        // TRIGGER-MODES-5: Mode$ CounterAdded fires once per counter; each carries the running count of that kind.
+        const int added = qMin(card->getCounter(counterId) - before, 50);
+        for (int i = 1; i <= added; ++i) {
+            game->noteCardEvent(rules::TriggerSpec::Event::CounterAdded, card, -1, nullptr, QString(), kind,
+                                before + i);
+        }
     }
     return true;
 }
