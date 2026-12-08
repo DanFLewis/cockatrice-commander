@@ -860,7 +860,11 @@ public:
 class OlderRoleLeavesEffect : public PlannedEffect
 {
 public:
-    OlderRoleLeavesEffect(Server_Card *_role, Server_Player *_controller) : role(_role), controller(_controller)
+    OlderRoleLeavesEffect(const rules::CardScriptLibrary *_library,
+                          Server_Card *_host,
+                          Server_Card *_role,
+                          Server_Player *_controller)
+        : library(_library), host(_host), role(_role), controller(_controller)
     {
     }
 
@@ -868,7 +872,18 @@ public:
     {
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         Server_CardZone *grave = controller->getZones().value(ZoneNames::GRAVE);
-        if (!table || !grave || table->getCard(role->getId()) != role) {
+        if (!table || !grave || table->getCard(role->getId()) != role || role->getParentCard() != host) {
+            return;
+        }
+        // 303.7 only applies once the new Role is on the host too; a new Role left unattached changes nothing.
+        bool newerRole = false;
+        for (Server_Card *attached : host->getAttachedCards()) {
+            const rules::CardFace *face = attached != role ? serverrules::faceOf(*library, attached) : nullptr;
+            if (face && face->types.contains(QLatin1String("Role")) && attached->getZone() == table) {
+                newerRole = true;
+            }
+        }
+        if (!newerRole) {
             return;
         }
         ResolveUndoStep undoStep;
@@ -881,6 +896,8 @@ public:
     }
 
 private:
+    const rules::CardScriptLibrary *library;
+    Server_Card *host;
     Server_Card *role;
     Server_Player *controller;
 };
@@ -1077,7 +1094,7 @@ public:
             out.effects.append(std::make_shared<TokenAttachedEffect>(ctx.game, ctx.library, owner, host, hostController,
                                                                      batches, tokenPlan.pt));
             for (const auto &[old, oldController] : oldRoles) {
-                out.effects.append(std::make_shared<OlderRoleLeavesEffect>(old, oldController));
+                out.effects.append(std::make_shared<OlderRoleLeavesEffect>(ctx.library, host, old, oldController));
             }
         }
         return {};

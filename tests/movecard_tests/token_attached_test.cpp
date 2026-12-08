@@ -466,6 +466,18 @@ TEST_F(TokenAttachedTest, ASecondRoleFromTheSamePlayerReplacesTheOlderOneAndUndo
     EXPECT_EQ(bear->getAttachedCards().size(), 1);
 }
 
+TEST_F(TokenAttachedTest, ANewRoleLeftUnattachedKeepsTheOlderRole)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Wicked Spell", bear), Response::RespOk);
+    Server_Card *older = roles(players[0]).first();
+    ASSERT_EQ(castAt(players[0], "Test Land Role", bear), Response::RespOk); // Enchant:Land: not attached
+    EXPECT_EQ(roles(players[0]).size(), 2);
+    EXPECT_EQ(older->getParentCard(), bear) << "303.7 needs both Roles on the permanent";
+    EXPECT_EQ(bear->getAttachedCards().size(), 1);
+}
+
 TEST_F(TokenAttachedTest, ARoleFromAnotherPlayerStaysOnTheHost)
 {
     startGame();
