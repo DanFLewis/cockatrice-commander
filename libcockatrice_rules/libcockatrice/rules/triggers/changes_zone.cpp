@@ -42,7 +42,8 @@ QString stripDamagedBy(const QString &valid, bool &found)
 
 void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
-    static const QSet<QString> known = {"Destination", "ValidCard", "Origin", "Execute", "OptionalDecider", "TriggerZones", "Static"};
+    static const QSet<QString> known = {"Destination",     "ValidCard",    "Origin", "Execute",
+                                        "OptionalDecider", "TriggerZones", "Static"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -81,7 +82,8 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
                        spec.damagedBySource);
     // Damage is only remembered for permanents, so DamagedBy is judged as a card leaves the battlefield.
     if (spec.damagedBySource && spec.event != TriggerSpec::Event::Dies) {
-        spec.unsupported.append(QStringLiteral("trigger-valid:") + trigger.param(QStringLiteral("ValidCard")).trimmed());
+        spec.unsupported.append(QStringLiteral("trigger-valid:") +
+                                trigger.param(QStringLiteral("ValidCard")).trimmed());
     }
     if (trigger.has(QStringLiteral("Static"))) {
         if (trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True")) {
