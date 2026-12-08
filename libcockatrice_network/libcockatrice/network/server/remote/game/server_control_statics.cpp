@@ -8,6 +8,7 @@
 #include "server_rules_support.h"
 
 #include <QList>
+#include <climits>
 #include <QSet>
 #include <QVariantList>
 #include <QVariantMap>
@@ -172,9 +173,24 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
             target->getZone()->getName() != ZoneNames::TABLE || !target->getZone()->getPlayer()) {
             continue;
         }
-        bool stillTaken = false; // another control static still wants it
+        // CR 613.7: the newest remaining control effect decides who holds it; with none left, the origin does.
+        Server_Player *winner = nullptr;
+        int winnerStamp = -1;
         for (const Want &w : wants) {
-            stillTaken = stillTaken || w.target == target;
+            if (w.target != target) {
+                continue;
+            }
+            int stamp = INT_MAX; // not recorded yet: applied now, so the newest
+            for (int i = 0; i < before.size(); ++i) {
+                if (before[i].source == reinterpret_cast<quintptr>(w.source) &&
+                    before[i].target == reinterpret_cast<quintptr>(w.target)) {
+                    stamp = i;
+                }
+            }
+            if (stamp >= winnerStamp) {
+                winner = w.desired;
+                winnerStamp = stamp;
+            }
         }
         Server_Player *holder = qobject_cast<Server_Player *>(target->getZone()->getPlayer());
         Server_Player *origin = nullptr;
@@ -183,8 +199,9 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
                 origin = player;
             }
         }
-        if (!stillTaken && holder && origin && holder != origin && holder->getPlayerId() == a.desired) {
-            give(ges, holder, origin, target);
+        Server_Player *dest = winner ? winner : origin;
+        if (dest && holder && holder != dest && holder->getPlayerId() == a.desired) {
+            give(ges, holder, dest, target);
         }
     }
     // New applications.

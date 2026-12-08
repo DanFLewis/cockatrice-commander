@@ -70,6 +70,10 @@ struct ReturnEntry
     QString sourceName;
     bool endOnControlChange = false; ///< `LoseControl$ LoseControl`
     bool endOnUntap = false;         ///< `LoseControl$ Untap`
+    /// CR 613.7: earlier until-source effects on the same card that a later one is layered over, oldest first
+    /// (each a ReturnEntry map with no layers of its own). The newest live effect decides the controller.
+    QVariantList under;
+    int baseline = -1; ///< who held the card before any of the layered effects; -1 means returnTo
 };
 
 QVariantMap entryToMap(const ReturnEntry &e)
@@ -83,7 +87,9 @@ QVariantMap entryToMap(const ReturnEntry &e)
                        {QStringLiteral("srcCtl"), e.sourceController},
                        {QStringLiteral("srcName"), e.sourceName},
                        {QStringLiteral("onCtl"), e.endOnControlChange},
-                       {QStringLiteral("onUntap"), e.endOnUntap}};
+                       {QStringLiteral("onUntap"), e.endOnUntap},
+                       {QStringLiteral("under"), e.under},
+                       {QStringLiteral("base"), e.baseline}};
 }
 
 ReturnEntry mapToEntry(const QVariantMap &m)
@@ -99,6 +105,8 @@ ReturnEntry mapToEntry(const QVariantMap &m)
     e.sourceName = m.value(QStringLiteral("srcName")).toString();
     e.endOnControlChange = m.value(QStringLiteral("onCtl")).toBool();
     e.endOnUntap = m.value(QStringLiteral("onUntap")).toBool();
+    e.under = m.value(QStringLiteral("under")).toList();
+    e.baseline = m.value(QStringLiteral("base"), -1).toInt();
     return e;
 }
 
@@ -295,6 +303,16 @@ public:
             entry.sourceName = whileSource->source->getName();
             entry.endOnControlChange = whileSource->endOnControlChange;
             entry.endOnUntap = whileSource->endOnUntap;
+            entry.baseline = holderId;
+            if (prior && !prior->untilEndOfTurn) {
+                // CR 613.7: the earlier effect keeps running underneath; the card goes back to the original holder
+                // only when no layer is left.
+                entry.under = prior->under;
+                ReturnEntry layer = *prior;
+                layer.under.clear();
+                entry.under.append(entryToMap(layer));
+                entry.baseline = prior->baseline >= 0 ? prior->baseline : prior->returnTo;
+            }
             addReturn(game, entry);
         }
         if (moves) {
@@ -483,11 +501,12 @@ public:
             if (card->getParentCard() || card->isOfferedTrigger()) {
                 return QStringLiteral("%1 is attached to another permanent; take it by hand").arg(nameOf(card));
             }
-            // An until-source effect and a timed one on the same permanent would have to layer; that stays manual.
+            // Until-source effects layer (CR 613.7, the newest live one decides); mixing one with a timed effect on the
+            // same permanent stays manual.
             bool entryIsWhileSource = false;
             if (subject.controller != taker && subject.controller &&
                 hasEntry(ctx.game, subject.controller->getPlayerId(), card->getId(), &entryIsWhileSource) &&
-                (whileSource || (untilEndOfTurn && entryIsWhileSource))) {
+                (whileSource ? !entryIsWhileSource : (untilEndOfTurn && entryIsWhileSource))) {
                 return QStringLiteral("%1 is already under another change of control; take it by hand")
                     .arg(nameOf(card));
             }
@@ -613,6 +632,32 @@ void effecthandlers::returnGainedControl(Server_Game &game)
     }
 }
 
+namespace
+{
+/// Whether an until-source entry's effect is over: its source left, changed hands, or untapped, as asked.
+bool whileSourceEnded(Server_Game &game, const ReturnEntry &entry)
+{
+    // The source: found by address among the live battlefields (a stored address is never read on its own).
+    const Server_Card *source = nullptr;
+    Server_Player *sourceController = nullptr;
+    for (const int playerId : game.getPlayers().keys()) {
+        Server_Player *player = findLivePlayer(&game, playerId);
+        Server_CardZone *zone = tableOf(player);
+        for (Server_Card *candidate : zone ? zone->getCards() : QList<Server_Card *>()) {
+            if (reinterpret_cast<quintptr>(candidate) == entry.source) {
+                source = candidate;
+                sourceController = player;
+            }
+        }
+    }
+    const bool sameObject = source && source->getZoneChanges() == entry.sourceZoneChanges &&
+                            source->getName() == entry.sourceName && sourceController &&
+                            !sourceController->getConceded();
+    return !sameObject || (entry.endOnControlChange && sourceController->getPlayerId() != entry.sourceController) ||
+           (entry.endOnUntap && !source->getTapped());
+}
+} // namespace
+
 void effecthandlers::endGainedControlWhileSource(Server_Game &game, GameEventStorage &ges)
 {
     // Giving a card back must not re-enter through the statics recompute. The guard is per game: games on other
@@ -639,34 +684,38 @@ void effecthandlers::endGainedControlWhileSource(Server_Game &game, GameEventSto
         if (!card) {
             continue; // it left, or was moved by hand: nothing to give back
         }
-        // The source: found by address among the live battlefields (a stored address is never read on its own).
-        const Server_Card *source = nullptr;
-        Server_Player *sourceController = nullptr;
-        for (const int playerId : game.getPlayers().keys()) {
-            Server_Player *player = findLivePlayer(&game, playerId);
-            Server_CardZone *zone = tableOf(player);
-            for (Server_Card *candidate : zone ? zone->getCards() : QList<Server_Card *>()) {
-                if (reinterpret_cast<quintptr>(candidate) == entry.source) {
-                    source = candidate;
-                    sourceController = player;
-                }
+        ReturnEntry top = entry;
+        // Layers whose own effect has ended drop out without moving anything (the card stays with the newer one).
+        QVariantList live;
+        for (const QVariant &layerValue : top.under) {
+            if (!whileSourceEnded(game, mapToEntry(layerValue.toMap()))) {
+                live.append(layerValue);
             }
         }
-        const bool sameObject = source && source->getZoneChanges() == entry.sourceZoneChanges &&
-                                source->getName() == entry.sourceName && sourceController &&
-                                !sourceController->getConceded();
-        const bool ended = !sameObject ||
-                           (entry.endOnControlChange && sourceController->getPlayerId() != entry.sourceController) ||
-                           (entry.endOnUntap && !source->getTapped());
-        Server_Player *to = findLivePlayer(&game, entry.returnTo);
-        if (!ended || !to || to == holder) {
-            if (!ended) {
-                kept.append(entry);
-            }
+        top.under = live;
+        const int base = top.baseline >= 0 ? top.baseline : top.returnTo;
+        const int dest = live.isEmpty() ? base : mapToEntry(live.last().toMap()).holderId;
+        top.returnTo = dest;
+        if (!whileSourceEnded(game, top)) {
+            kept.append(top);
+            continue;
+        }
+        Server_Player *to = findLivePlayer(&game, dest);
+        if (!to || to == holder) {
             continue;
         }
         if (giveCard(ges, holder, to, card)) {
-            noteControl(ges, card, entry.returnTo, "returned");
+            noteControl(ges, card, dest, "returned");
+            if (!live.isEmpty()) {
+                // The newest layer under it takes over from here.
+                ReturnEntry next = mapToEntry(live.last().toMap());
+                live.removeLast();
+                next.under = live;
+                next.baseline = base;
+                next.holderId = dest;
+                next.cardId = card->getId();
+                kept.append(next);
+            }
         }
     }
     saveReturns(&game, kept);
