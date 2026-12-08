@@ -153,7 +153,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
     } else if (mode == QLatin1String("MustAttack")) {
         result.kind = MustAttack;
         attackerKey = QStringLiteral("ValidCreature");
-        allowed.insert(QStringLiteral("ValidCreature"));
+        allowed |= {"ValidCreature", "MustAttack"};
     } else if (mode == QLatin1String("MustBlock")) {
         result.kind = MustBlock;
         blockerKey = QStringLiteral("ValidCreature");
@@ -254,6 +254,15 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             } else {
                 result.reasons.append(QStringLiteral("defender:") + part);
             }
+        }
+    }
+    if (result.kind == MustAttack && ability.has(QStringLiteral("MustAttack"))) {
+        // "attacks you if able": only the controller; a remembered or chosen player stays manual.
+        result.defender = ability.param(QStringLiteral("MustAttack")).trimmed();
+        if (result.defender == QLatin1String("You")) {
+            result.defenderMask = ControllerPlayer;
+        } else {
+            result.reasons.append(QStringLiteral("defender:") + result.defender);
         }
     }
     if (result.kind == AttackCost) {

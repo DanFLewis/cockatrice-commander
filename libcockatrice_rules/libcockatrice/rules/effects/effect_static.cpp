@@ -17,6 +17,7 @@
 #include "../script_support.h"
 #include "../target_spec.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <utility>
 
@@ -54,6 +55,21 @@ bool delayedOnlyKey(const QString &key)
 }
 
 } // namespace
+
+ScriptAbility effectStaticLine(const QString &svarValue)
+{
+    ScriptAbility line = ScriptAbility::parse(svarValue);
+    // Only combat statics: `EffectSource` is the card that made the effect, which the combat computes already call
+    // `Self` (they judge an effect static with that card as its source).
+    static const QRegularExpression effectSource(QStringLiteral("\\bEffectSource\\b"));
+    ScriptAbility renamed = line;
+    for (auto &[key, value] : renamed.params) {
+        if (key == QLatin1String("Affected") || key.startsWith(QLatin1String("Valid"))) {
+            value.replace(effectSource, QStringLiteral("Self"));
+        }
+    }
+    return CombatRestriction::parse(renamed).kind != CombatRestriction::None ? renamed : line;
+}
 
 bool isDelayedTriggerLine(const QString &svarValue)
 {
@@ -350,7 +366,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("svar-missing:") + name);
             continue;
         }
-        const ScriptAbility ability = ScriptAbility::parse(svars.value(name));
+        const ScriptAbility ability = effectStaticLine(svars.value(name));
         if (!ability.isValid() || ability.kind != QLatin1String("Mode")) {
             spec.reasons.append(QStringLiteral("static:unparsed"));
             continue;
@@ -400,8 +416,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         const CombatRestriction restriction = CombatRestriction::parse(ability);
         if (restriction.kind != CombatRestriction::None) {
             if (restriction.isSupported() && !restriction.condition.conditional &&
-                restriction.unlessDefender.isEmpty() && restriction.kind != CombatRestriction::IgnoreDefender &&
-                restriction.manualModes.isEmpty()) {
+                restriction.unlessDefender.isEmpty() && restriction.manualModes.isEmpty()) {
                 usable = true;
             } else if (!restriction.manualModes.isEmpty()) {
                 for (const QString &mode : restriction.manualModes) {
