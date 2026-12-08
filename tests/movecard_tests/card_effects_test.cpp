@@ -6244,7 +6244,10 @@ TEST_F(NamedCountersTest, PlusAndMinusCountersMoveProgrammedPT)
     EXPECT_EQ(pt(bear), "4/4");
     ASSERT_EQ(setNamed(players[0], bear, "-1/-1", 1), Response::RespOk);
     EXPECT_EQ(pt(bear), "3/3");
+    EXPECT_EQ(bear->getCounter(101), 0); // CR 704.5q: one pair annihilated
     ASSERT_EQ(setNamed(players[0], bear, "+1/+1", 0), Response::RespOk);
+    EXPECT_EQ(pt(bear), "2/2");
+    ASSERT_EQ(setNamed(players[0], bear, "-1/-1", 1), Response::RespOk);
     EXPECT_EQ(pt(bear), "1/1");
     ASSERT_EQ(setNamed(players[0], bear, "-1/-1", 0), Response::RespOk);
     EXPECT_EQ(pt(bear), "2/2");

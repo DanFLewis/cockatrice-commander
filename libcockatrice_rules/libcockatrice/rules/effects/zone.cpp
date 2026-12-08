@@ -37,7 +37,7 @@ QStringList imprintReasons(const ScriptAbility &ability)
 
 /// CHANGEZONE-V2: `WithCountersType$` / `WithCountersAmount$` on a move from a graveyard onto the battlefield ("return
 /// it with a +1/+1 counter on it"), on a targeted move. One counter type; the amount is an integer (1 when left out, as
-/// in Forge). A comma list, an X amount and keyword counters (the server does not grant the keyword from the counter)
+/// in Forge). A comma list, an X amount and decayed/exalted counters
 /// stay manual. The hand shapes (ZONE-COUNTERS) are checked by checkChangeZoneDefined; untargeted graveyard picks stay
 /// manual.
 QStringList counterShapeReasons(const ScriptAbility &ability, const QString &origin, const QString &destination)
@@ -45,6 +45,8 @@ QStringList counterShapeReasons(const ScriptAbility &ability, const QString &ori
     if (!ability.has(QStringLiteral("WithCountersType")) && !ability.has(QStringLiteral("WithCountersAmount"))) {
         return {};
     }
+    // CR 122.1b: the server grants these from the counter on a permanent. Decayed and exalted stay manual (it does not
+    // run those keywords' rules), as does any keyword counter on a card that is not entering the battlefield.
     static const QSet<QString> keywordCounters = {
         "flying",         "firststrike", "doublestrike", "deathtouch", "decayed", "exalted", "haste",    "hexproof",
         "indestructible", "lifelink",    "menace",       "reach",      "shadow",  "trample", "vigilance"};
@@ -54,7 +56,9 @@ QStringList counterShapeReasons(const ScriptAbility &ability, const QString &ori
                            ? ability.param(QStringLiteral("WithCountersAmount")).trimmed().toInt(&ok)
                            : 1;
     if (type.isEmpty() || type.contains(QLatin1Char(',')) ||
-        keywordCounters.contains(type.toLower().remove(QLatin1Char(' '))) || !ok || amount < 1 ||
+        (keywordCounters.contains(type.toLower().remove(QLatin1Char(' '))) &&
+         (destination != QLatin1String("Battlefield") || type.compare(QLatin1String("decayed"), Qt::CaseInsensitive) == 0 ||
+          type.compare(QLatin1String("exalted"), Qt::CaseInsensitive) == 0)) || !ok || amount < 1 ||
         ability.param(QStringLiteral("Origin")).trimmed() != origin ||
         ability.param(QStringLiteral("Destination")).trimmed() != destination) {
         return {QStringLiteral("param:ChangeZone.WithCounters")};

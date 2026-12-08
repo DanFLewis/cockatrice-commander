@@ -1154,8 +1154,9 @@ TEST_F(ZoneEffectTest, ChangeZoneV2SupportCheck)
     const QString reanimate = "SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | ";
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ P1P1,LIFELINK")),
               QStringList{"param:ChangeZone.WithCounters"}); // a list of counter types
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ Lifelink")),
-              QStringList{"param:ChangeZone.WithCounters"}); // the server does not grant keywords from counters
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ Lifelink")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ Decayed")),
+              QStringList{"param:ChangeZone.WithCounters"}); // the server does not run decayed's rules
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ P1P1 | WithCountersAmount$ X")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | "
