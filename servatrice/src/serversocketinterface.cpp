@@ -1111,11 +1111,9 @@ Response::ResponseCode AbstractServerSocketInterface::cmdSubmitIssueReport(const
 Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const Command_ListSubmissions &cmd,
                                                                          ResponseContainer &rc)
 {
-    // Open to every logged-in user, guests included: the data is only what submitters sent. Only moderators and
-    // admins also see who handled an item.
-    if (!userInfo) {
-        return Response::RespLoginNeeded;
-    }
+    // Public read-only listing (logged-in or unauthenticated): non-moderators only receive
+    // SubmissionQueue::publicPayload (with submitter/handler fields omitted), and unauthenticated callers are
+    // rate-limited per client IP.
     SubmissionQueue *queue = servatrice->getSubmissionQueue();
     if (!queue) {
         return Response::RespInternalError;
@@ -1123,9 +1121,10 @@ Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const C
     if (!queue->isEnabled()) {
         return Response::RespFunctionNotAllowed; // NOT_CONFIGURED
     }
-    const bool manager = SubmissionQueue::canManage(userInfo->user_level());
-    // One allowance per connection (this object lives as long as the session).
-    if (!queue->allowList(QString::number(reinterpret_cast<quintptr>(this), 16))) {
+    const bool manager = userInfo && SubmissionQueue::canManage(userInfo->user_level());
+    const QString limitKey =
+        userInfo ? QString::number(reinterpret_cast<quintptr>(this), 16) : QStringLiteral("anon:") + getAddress();
+    if (!queue->allowList(limitKey)) {
         return Response::RespTooManyRequests;
     }
 
@@ -1134,6 +1133,13 @@ Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const C
                                    : SubmissionQueue::maxListLimit;
     filter.offset = static_cast<int>(qMin<uint32_t>(cmd.offset(), 100000000));
     filter.since = static_cast<qint64>(qMin<uint64_t>(cmd.since(), 4000000000ULL));
+    if (cmd.has_after() && !cmd.after().empty()) {
+        const auto parsed = parseSubmissionCursor(QString::fromStdString(cmd.after()));
+        if (!parsed) {
+            return Response::RespInvalidCommand;
+        }
+        filter.after = *parsed;
+    }
     if (cmd.has_kind()) {
         filter.kind = cmd.kind() == Response_ListSubmissions::ISSUE_REPORT  ? SubmissionKind::IssueReport
                       : cmd.kind() == Response_ListSubmissions::GAP_REPORT ? SubmissionKind::GapReport
@@ -1171,6 +1177,10 @@ Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const C
             out->set_handled_by(item.handledBy.toStdString());
             out->set_handled_at(static_cast<uint64_t>(item.handledAt));
         }
+        out->set_cursor(formatSubmissionCursor(item).toStdString());
+    }
+    if (!list.items.isEmpty()) {
+        re->set_next_cursor(formatSubmissionCursor(list.items.last()).toStdString());
     }
     re->set_more(static_cast<uint32_t>(list.more));
     re->set_total(static_cast<uint32_t>(list.total));

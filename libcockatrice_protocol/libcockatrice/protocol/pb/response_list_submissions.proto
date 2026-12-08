@@ -29,10 +29,16 @@ message Response_ListSubmissions {
         // Who acknowledged it and when (seconds since the epoch); set only when HANDLED and only for moderators/admins.
         optional string handled_by = 7;
         optional uint64 handled_at = 8;
+        // Stable keyset cursor ("<created>:<id>") for incremental fetching; pass to
+        // Command_ListSubmissions.after to fetch only strictly newer items.
+        optional string cursor = 9;
     }
     repeated Item items = 1;
     // Matching items after this page (offset + items.size() .. total).
     optional uint32 more = 2;
     // All items matching the filters, ignoring limit and offset.
     optional uint32 total = 3;
+    // Cursor of the last item in this response (absent when items is empty). Pass as
+    // Command_ListSubmissions.after on the next poll to fetch only unseen items.
+    optional string next_cursor = 4;
 }

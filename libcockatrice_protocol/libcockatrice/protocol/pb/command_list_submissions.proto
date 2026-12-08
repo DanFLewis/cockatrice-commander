@@ -2,9 +2,9 @@ syntax = "proto2";
 import "session_commands.proto";
 import "response_list_submissions.proto";
 
-// Any logged-in user, guests included (the data is not sensitive). Lists items of the submission table, oldest
-// first, with filters and paging. Contains only what the submitter sent plus the submitter's username and the
-// server version: no IPs, emails or internal ids.
+// Public read-only listing (logged-in or unauthenticated). Lists items of the submission table, oldest
+// first, with filters and paging or keyset cursors. Non-moderators receive scrubbed payloads without
+// submitter/handler fields; no IPs, emails or internal ids are ever exposed.
 message Command_ListSubmissions {
     extend SessionCommand {
         optional Command_ListSubmissions ext = 1041;
@@ -24,4 +24,8 @@ message Command_ListSubmissions {
     optional uint64 since = 4;
     // Items to skip (paging); use with limit.
     optional uint32 offset = 5;
+    // Keyset cursor ("<created>:<id>") from a previous Response_ListSubmissions.next_cursor
+    // or Item.cursor. Returns only items strictly after this cursor in (created, id) order;
+    // malformed non-empty values return RespInvalidCommand.
+    optional string after = 6;
 }
