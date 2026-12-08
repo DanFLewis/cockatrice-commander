@@ -147,6 +147,7 @@ set(MOVECARD_STANDARD_TESTS
   proliferate_test
   protection_test
   prowess_test
+  pump_count_terms_test
   pump_defined_test
   pump_params_test
   pump_tail_test

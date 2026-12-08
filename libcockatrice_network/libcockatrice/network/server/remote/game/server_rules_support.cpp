@@ -9,6 +9,7 @@
 
 #include <QHash>
 #include <QSet>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
@@ -528,6 +529,38 @@ bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, 
     return rules::parsePT(card->getBasePT(), power, toughness);
 }
 
+void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &players, const Server_Player *controller)
+{
+    if (!controller) {
+        return;
+    }
+    if (controller->getGame() && controller->getGame()->getAutomateCardEffects()) {
+        board.youAreMonarch =
+            controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) == controller->getPlayerId();
+    }
+    for (const Server_Player *player : players) {
+        if (player->getConceded()) {
+            continue; // out of the game (CR 800.4a)
+        }
+        rules::PlayerStats stats;
+        stats.you = player == controller;
+        const auto size = [player](const char *name) {
+            const Server_CardZone *zone = player->getZones().value(name);
+            return zone ? static_cast<int>(zone->getCards().size()) : 0;
+        };
+        stats.hand = size(ZoneNames::HAND);
+        stats.graveyard = size(ZoneNames::GRAVE);
+        stats.library = size(ZoneNames::DECK);
+        if (const Server_Counter *life = player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+            stats.life = life->getCount();
+        }
+        for (const Server_Counter *counter : player->getCounters()) {
+            stats.counters.insert(counter->getName().toLower(), counter->getCount());
+        }
+        board.playerStats.append(stats);
+    }
+}
+
 /// What counts can see from @p source's side of the table. Face-down permanents carry no types.
 rules::BoardView buildBoard(const QList<Server_Player *> &players,
                             const rules::CardScriptLibrary &library,
@@ -586,6 +619,7 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
             board.oppHandSizes.append(handSize);
         }
     }
+    fillPlayerNumbers(board, players, controller);
     return board;
 }
 

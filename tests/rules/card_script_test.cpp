@@ -1397,8 +1397,10 @@ QStringList reasonsFor(const QString &text, const QMap<QString, QString> &svars 
 
 TEST(CountExpr, AmountsNameAnSvarOrAreInline)
 {
-    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}, {"P", "Targeted$CardPower"},
-                                          {"Q", "Count$xPaid"}, {"L", "Count$ValidLibrary Card.YouOwn"}};
+    const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"},
+                                          {"P", "Targeted$CardPower"},
+                                          {"Q", "Count$xPaid"},
+                                          {"L", "Count$ValidLibrary Land.YouOwn"}};
     BoardView board;
     board.battlefield = {known({"Creature"}), known({"Creature"})};
     EXPECT_EQ(CountExpr::parseAmount("X", svars).evaluate(board), 2);
@@ -1425,6 +1427,7 @@ TEST(CountExpr, AmountsNameAnSvarOrAreInline)
     EXPECT_EQ(converge.evaluate(noX), 2);
     EXPECT_EQ(total.evaluate(noX), 6);
     EXPECT_FALSE(CountExpr::parseAmount("L", svars).isSupported());     // library contents are hidden
+    EXPECT_TRUE(CountExpr::parseAmount("Count$ValidLibrary Card.YouOwn", svars).isSupported()); // only its size
     EXPECT_FALSE(CountExpr::parseAmount("Missing", svars).isSupported());
 }
 

@@ -91,6 +91,9 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
 void applyCopyPt(const Server_Card *card, int &power, int &toughness);
 bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &power, int &toughness);
 
+/// Fills every player's public numbers and whether @p controller is the monarch into @p board.
+void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &players, const Server_Player *controller);
+
 /// What counts and conditions can see from @p source's side of the table: the battlefield, graveyards and
 /// hand sizes. Face-down permanents carry no types.
 rules::BoardView buildBoard(const QList<Server_Player *> &players,
