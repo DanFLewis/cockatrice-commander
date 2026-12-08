@@ -162,6 +162,7 @@ set(MOVECARD_STANDARD_TESTS
   set_state_test
   sick_state_test
   spell_cast_triggers_test
+  spellcast_origins_test
   stack_order_test
   staples1_test
   station_test

@@ -743,9 +743,9 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
             }
         }
         card->setCastInfo(startzone->getName(), taxOwed); // X and the kicker were reset by resetOnZoneChange
-        // Automated card effects: a card cast from its owner's hand or command zone may set off "whenever a spell is
-        // cast" triggers; they are offered once the command is done. A face-down cast, and anything a script does not
-        // describe, offers nothing that names it.
+        // Automated card effects: a card cast from its owner's hand, command zone, graveyard, library or exile may set
+        // off "whenever a spell is cast" triggers; they are offered once the command is done. A face-down cast, and
+        // anything a script does not describe, offers nothing that names it.
         const QString origin = startzone->getName();
         const bool isCastOrigin = origin == ZoneNames::HAND || origin == ZoneNames::COMMAND ||
                                   origin == ZoneNames::GRAVE || origin == ZoneNames::DECK ||
@@ -763,8 +763,10 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     notice.set_reason(why.toStdString());
                     ges.enqueueGameEvent(notice, playerId);
                 }
-                if (origin == ZoneNames::HAND || origin == ZoneNames::COMMAND) {
-                    game->noteCastForChoice(getPlayerId(), card->getId()); // MODES-AT-CAST: asked once the command is done
+                { // SPELLCAST-ORIGINS: a cast from exile (foretell, madness, cascade, discover, adventure), the
+                  // graveyard or the library is a cast just like one from hand or the command zone.
+                    // MODES-AT-CAST: asked once the command is done
+                    game->noteCastForChoice(getPlayerId(), card->getId());
                     TriggerEvent event;
                     event.kind = rules::TriggerSpec::Event::SpellCast;
                     event.subject = card;
