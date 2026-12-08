@@ -92,6 +92,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeMustBlockHandler());
     add(effecthandlers::makeLearnHandler());
     add(effecthandlers::makeConniveHandler());       // API-SMALL-3
+    add(effecthandlers::makeDetainHandler());        // API-SMALL-4
     add(effecthandlers::makeEndureHandler());        // API-SMALL-3
     add(effecthandlers::makeProtectionAllHandler()); // API-SMALL-3
     add(effecthandlers::makeEachDamageHandler());

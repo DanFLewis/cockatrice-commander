@@ -14,6 +14,7 @@ void registerAlterAttributeChecks(EffectRegistry &registry); // ALTER-ATTRIBUTE
 void registerMustBlockChecks(EffectRegistry &registry);
 void registerLearnChecks(EffectRegistry &registry);
 void registerConniveChecks(EffectRegistry &registry);       // API-SMALL-3
+void registerDetainChecks(EffectRegistry &registry);        // API-SMALL-4
 void registerEndureChecks(EffectRegistry &registry);        // API-SMALL-3
 void registerProtectionAllChecks(EffectRegistry &registry); // API-SMALL-3
 void registerEachDamageChecks(EffectRegistry &registry);
@@ -78,6 +79,7 @@ EffectRegistry::EffectRegistry()
     registerAlterAttributeChecks(*this); // ALTER-ATTRIBUTE
     registerMustBlockChecks(*this);
     registerConniveChecks(*this);       // API-SMALL-3
+    registerDetainChecks(*this);        // API-SMALL-4
     registerEndureChecks(*this);        // API-SMALL-3
     registerProtectionAllChecks(*this); // API-SMALL-3
     registerLearnChecks(*this);

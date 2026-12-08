@@ -541,6 +541,28 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
         }
     }
 
+    // API-SMALL-4: Detain (CR 701.35). A detained permanent can't attack or block until the detainer's next turn.
+    // Advisory like the statics above; the detain is an EndOfTurnBuff::detainedBy that lapses when that turn begins.
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.detainedBy < 0) {
+            continue;
+        }
+        const Server_Card *detained = cardOf(game, buff.targetPlayerId, buff.targetCardId);
+        if (!detained) {
+            continue;
+        }
+        for (const CombatAttack &attack : attacks) {
+            if (attack.attackerPlayerId == buff.targetPlayerId && attack.attackerCardId == buff.targetCardId) {
+                ctx.add(buff.targetPlayerId, buff.targetCardId,
+                        QStringLiteral("%1 can't attack because it is detained").arg(nameOf(detained)));
+            }
+            if (attack.blockers.contains({buff.targetPlayerId, buff.targetCardId})) {
+                ctx.add(buff.targetPlayerId, buff.targetCardId,
+                        QStringLiteral("%1 can't block because it is detained").arg(nameOf(detained)));
+            }
+        }
+    }
+
     // COMBAT-REQS: MustBlock ("target creature blocks this creature this turn if able"). Advisory like goad: once
     // blocks are being declared, an untapped creature with an EndOfTurnBuff::mustBlockAttacker* that doesn't block
     // that attacker, while the attacker attacks the creature's controller and could be blocked by it (flying needs
