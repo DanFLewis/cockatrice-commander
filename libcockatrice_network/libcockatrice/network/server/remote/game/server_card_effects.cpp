@@ -4150,8 +4150,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     const int before = p->getLifeTotal();
                     mutators::changeLife(p, ges, step.amount);
                     const int delta = p->getLifeTotal() - before;
-                    if (delta < 0 && step.dealsDamage) {
-                        noteDamage(p, nullptr, -delta);
+                    if (step.amount < 0 && step.dealsDamage) {
+                        // damage is dealt even to a player whose life total can't change
+                        noteDamage(p, nullptr, delta < 0 ? -delta : -step.amount);
                     }
                     if (delta != 0) {
                         ResolveUndoStep undoStep;
@@ -5204,7 +5205,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 break;
             case ResolveUndoStep::Life: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
-                mutators::changeLife(p, ges, -step.lifeDelta);
+                p->changeLife(-step.lifeDelta, ges);
                 break;
             }
             case ResolveUndoStep::Mill: {

@@ -1,4 +1,5 @@
 #include "server_mutators.h"
+#include "server_life_statics.h"
 
 #include "server_abstract_player.h"
 #include "server_card.h"
@@ -148,6 +149,10 @@ setCardDamage(Server_AbstractPlayer *player, GameEventStorage &ges, int cardId, 
 
 void changeLife(Server_Player *player, GameEventStorage &ges, int delta, ResolveUndoStep *undo)
 {
+    // CANT-CHANGE-LIFE: forward changes only. Undo calls Server_Player::changeLife, which nothing locks.
+    if ((delta > 0 && !serverrules::canGainLife(player)) || (delta < 0 && !serverrules::canLoseLife(player))) {
+        delta = 0;
+    }
     if (undo) {
         undo->kind = ResolveUndoStep::Life;
         undo->playerId = player->getPlayerId();

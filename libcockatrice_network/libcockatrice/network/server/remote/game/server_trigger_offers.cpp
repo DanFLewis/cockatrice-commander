@@ -736,11 +736,17 @@ void offerTriggers(Server_Game *game,
                             rules::CardFacts watched = watcherFacts;
                             watched.youControl = watcher.controller == doubler.controller;
                             watched.isSource = watcher.card && watcher.card.data() == doubler.card;
+                            watched.sourceChosenKnown = true; // `ChosenType` is the doubler's own choice
+                            watched.sourceChosenType = doubler.card->getChosenType();
+                            watched.sourceChosenColor = doubler.card->getChosenColor();
                             bool causeOk = true;
                             if (pm == PMode::Entered || pm == PMode::Dying || pm == PMode::Attacks) {
                                 rules::CardFacts cause = subjectFacts;
                                 cause.youControl = subjectController == doubler.controller->getPlayerId();
                                 cause.isSource = subject == doubler.card;
+                                cause.sourceChosenKnown = true;
+                                cause.sourceChosenType = watched.sourceChosenType;
+                                cause.sourceChosenColor = watched.sourceChosenColor;
                                 causeOk = doubler.spec.validCause.matches(cause) == rules::Match::Yes;
                             }
                             if (causeOk && doubler.spec.validCard.matches(watched) == rules::Match::Yes) {
