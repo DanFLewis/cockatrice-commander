@@ -697,9 +697,16 @@ TEST_F(GainControlDurationTest, TheReentryGuardBelongsToOneGame)
     GameConfig config{.creatorInfo = users[0], .gameId = 2, .maxPlayers = 2, .automateCardEffects = true};
     Server_Game other(config, &room);
     other.setProperty("gainControlWhileSourceRunning", true);
+    // This game mid-check skips a nested check; the outer check runs again once the guard is cleared.
+    game->setProperty("gainControlWhileSourceRunning", true);
     moveByCommand(players[0], aladdin, ZoneNames::GRAVE);
+    ASSERT_EQ(tableSize(players[0]), 1);
+    EXPECT_EQ(tableSize(players[1]), 0);
+    game->setProperty("gainControlWhileSourceRunning", QVariant());
+    GameEventStorage ges;
+    game->recomputeStatics(ges);
+    EXPECT_EQ(tableSize(players[0]), 0);
     ASSERT_EQ(tableSize(players[1]), 1);
-    // This game's own guard is cleared once its check is done.
     EXPECT_FALSE(game->property("gainControlWhileSourceRunning").toBool());
 }
 
