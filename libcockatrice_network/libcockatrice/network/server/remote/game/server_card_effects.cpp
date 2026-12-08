@@ -3025,13 +3025,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 const int already = milledSoFar.value(p);
                 const int size = deck ? int(deck->getCards().size()) : 0;
                 const int taken = qMax(0, qMin(amount, size - already));
-                // A graveyard replacer on a milled card: the server can't apply it (the mill undo only
-                // returns cards from the graveyard), so Rest in Peace and the like leave the mill to the player.
+                // A redirect to exile is applied when the step runs. A replacer the server can't apply, a redirect
+                // elsewhere, or a redirected card a later link would look for in the graveyard (RememberMilled)
+                // leaves the mill to the player.
                 for (int i = 0; i < taken; ++i) {
                     const effectsupport::MoveVerdict verdict =
                         moveVerdict(library, players, deck->getCards().at(already + i), p, p, QStringLiteral("Library"),
                                     QStringLiteral("Graveyard"));
-                    if (const Server_Card *replacer = verdict.blocker ? verdict.blocker : verdict.redirector) {
+                    const bool unsupported = rememberMilled || verdict.zone != QLatin1String(ZoneNames::EXILE);
+                    if (const Server_Card *replacer = verdict.blocker ? verdict.blocker
+                                                      : unsupported   ? verdict.redirector
+                                                                      : nullptr) {
                         return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
                     }
                 }
@@ -4167,24 +4171,46 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 for (Server_Player *p : step.players) {
                     Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
                     Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
-                    if (!deck || !grave) {
+                    Server_CardZone *exile = p->getZones().value(ZoneNames::EXILE);
+                    if (!deck || !grave || !exile) {
                         continue;
                     }
                     const int n = qMin(step.amount, static_cast<int>(deck->getCards().size()));
                     ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::Mill;
                     undoStep.playerId = p->getPlayerId();
+                    QMap<const Server_Card *, QList<ResolveSnapshotCard>> redirected; // by redirector
                     for (int i = 0; i < n; ++i) {
-                        const int topId = deck->getCards().at(0)->getId();
+                        Server_Card *milled = deck->getCards().at(0);
+                        // Judged against the board as it is now, card by card.
+                        const effectsupport::MoveVerdict verdict = moveVerdict(
+                            library, players, milled, p, p, QStringLiteral("Library"), QStringLiteral("Graveyard"));
+                        const bool toExile = !verdict.blocker && verdict.zone == QLatin1String(ZoneNames::EXILE);
                         CardToMove top;
                         top.set_card_id(0); // the library is addressed by position, not card id
-                        if (mutators::moveCard(p, ges, deck, {&top}, grave, 0, 0) != Response::RespOk) {
+                        if (mutators::moveCard(p, ges, deck, {&top}, toExile ? exile : grave, 0, 0) !=
+                            Response::RespOk) {
                             break; // record only the cards that actually moved
                         }
-                        undoStep.milledCardIds.append(topId);
+                        // One undo step per run of cards with the same destination, so undoing them in reverse
+                        // order rebuilds the library as it was.
+                        const ResolveUndoStep::Kind kind = toExile ? ResolveUndoStep::MillExile : ResolveUndoStep::Mill;
+                        if (undoStep.kind != kind && !undoStep.milledCardIds.isEmpty()) {
+                            record.steps.append(undoStep);
+                            undoStep.milledCardIds.clear();
+                        }
+                        undoStep.kind = kind;
+                        undoStep.milledCardIds.append(milled->getId());
+                        if (toExile) {
+                            ResolveSnapshotCard named;
+                            named.name = nameOf(milled);
+                            redirected[verdict.redirector].append(named);
+                        }
                     }
                     if (!undoStep.milledCardIds.isEmpty()) {
                         record.steps.append(undoStep);
+                    }
+                    for (auto it = redirected.cbegin(); it != redirected.cend(); ++it) {
+                        notices.append(redirectNotice(it.key(), QString::fromLatin1(ZoneNames::EXILE), it.value()));
                     }
                 }
                 break;
@@ -4763,6 +4789,12 @@ CardIdKey restoredKeyOf(const ResolveUndoStep &step)
                    step.data.value(QStringLiteral("fromId")).toInt());
 }
 
+/// Where a Mill or MillExile step's cards are.
+QString milledZone(const ResolveUndoStep &step)
+{
+    return QString::fromLatin1(step.kind == ResolveUndoStep::MillExile ? ZoneNames::EXILE : ZoneNames::GRAVE);
+}
+
 QString snapZone(const ResolveSnapshotCard &snap)
 {
     return snap.destinationZone.isEmpty() ? QString::fromLatin1(ZoneNames::GRAVE) : snap.destinationZone;
@@ -4775,10 +4807,11 @@ bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
         return true;
     }
     switch (step.kind) {
-        case ResolveUndoStep::Mill: {
+        case ResolveUndoStep::Mill:
+        case ResolveUndoStep::MillExile: {
             QList<int> kept;
             for (int id : step.milledCardIds) {
-                if (!restored.contains(cardKey(step.playerId, QString::fromLatin1(ZoneNames::GRAVE), id))) {
+                if (!restored.contains(cardKey(step.playerId, milledZone(step), id))) {
                     kept.append(id);
                 }
             }
@@ -4815,8 +4848,9 @@ void remapRestoredIds(ResolveUndoStep &step, const QHash<CardIdKey, int> &remap)
     }
     switch (step.kind) {
         case ResolveUndoStep::Mill:
+        case ResolveUndoStep::MillExile:
             for (int &id : step.milledCardIds) {
-                id = remap.value(cardKey(step.playerId, QString::fromLatin1(ZoneNames::GRAVE), id), id);
+                id = remap.value(cardKey(step.playerId, milledZone(step), id), id);
             }
             break;
         case ResolveUndoStep::LeaveBattlefield:
@@ -4997,19 +5031,22 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 }
                 break;
             }
-            case ResolveUndoStep::Mill: {
+            case ResolveUndoStep::Mill:
+            case ResolveUndoStep::MillExile: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 if (!p) {
                     return QStringLiteral("an affected player is no longer in the game");
                 }
-                Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
-                if (!grave || !p->getZones().value(ZoneNames::DECK)) {
+                Server_CardZone *holder = p->getZones().value(milledZone(step));
+                if (!holder || !p->getZones().value(ZoneNames::DECK)) {
                     return QStringLiteral("%1's zones are unavailable").arg(p->getPlayerName());
                 }
                 for (int cardId : step.milledCardIds) {
-                    if (!grave->getCard(cardId)) {
-                        return QStringLiteral("a card milled from %1's library is no longer in their graveyard")
-                            .arg(p->getPlayerName());
+                    if (!holder->getCard(cardId)) {
+                        return QStringLiteral("a card milled from %1's library is no longer in their %2")
+                            .arg(p->getPlayerName(), step.kind == ResolveUndoStep::MillExile
+                                                         ? QStringLiteral("exile")
+                                                         : QStringLiteral("graveyard"));
                     }
                 }
                 break;
@@ -5208,15 +5245,16 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 p->changeLife(-step.lifeDelta, ges);
                 break;
             }
-            case ResolveUndoStep::Mill: {
+            case ResolveUndoStep::Mill:
+            case ResolveUndoStep::MillExile: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
-                Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
+                Server_CardZone *holder = p->getZones().value(milledZone(step));
                 Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
                 // Last milled goes back first, so the first milled card ends up on top again.
                 for (int k = step.milledCardIds.size() - 1; k >= 0; --k) {
                     CardToMove ret;
                     ret.set_card_id(step.milledCardIds.at(k));
-                    mutators::moveCard(p, ges, grave, {&ret}, deck, 0, 0, false);
+                    mutators::moveCard(p, ges, holder, {&ret}, deck, 0, 0, false);
                 }
                 break;
             }
