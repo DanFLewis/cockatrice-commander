@@ -4187,7 +4187,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         const bool toExile = !verdict.blocker && verdict.zone == QLatin1String(ZoneNames::EXILE);
                         CardToMove top;
                         top.set_card_id(0); // the library is addressed by position, not card id
-                        if (mutators::moveCard(p, ges, deck, {&top}, toExile ? exile : grave, 0, 0) != Response::RespOk) {
+                        if (mutators::moveCard(p, ges, deck, {&top}, toExile ? exile : grave, 0, 0) !=
+                            Response::RespOk) {
                             break; // record only the cards that actually moved
                         }
                         // One undo step per run of cards with the same destination, so undoing them in reverse

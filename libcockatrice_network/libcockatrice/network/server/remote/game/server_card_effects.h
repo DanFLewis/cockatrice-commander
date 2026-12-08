@@ -183,7 +183,7 @@ struct ResolveUndoStep
         Life,
         LeaveBattlefield,
         Mill,
-        Handler,     ///< recorded by the EffectHandler of family `handler` (effect_handler.h), which undoes it
+        Handler, ///< recorded by the EffectHandler of family `handler` (effect_handler.h), which undoes it
         Designation,
         Damage,      ///< damage marked on a creature that stayed (cardId, delta)
         CardCounter, ///< a counter put on, removed from or lost by a permanent (cardId, counterId, counterType, delta)
@@ -191,8 +191,8 @@ struct ResolveUndoStep
         Discard, ///< cards moved from playerId's hand to their graveyard (discardedCardIds)
         EotBuff,
         CounterSpell, ///< a spell countered off the stack (countered, counteredStackIndex, counteredGlobalIndex)
-        Counter,   ///< a player counter, commander damage and poison included (playerId, counterId, delta)
-        MillExile, ///< Mill whose cards a graveyard redirect sent to playerId's exile (milledCardIds)
+        Counter,      ///< a player counter, commander damage and poison included (playerId, counterId, delta)
+        MillExile,    ///< Mill whose cards a graveyard redirect sent to playerId's exile (milledCardIds)
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;

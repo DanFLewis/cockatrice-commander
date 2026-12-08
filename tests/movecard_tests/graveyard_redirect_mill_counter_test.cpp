@@ -496,9 +496,9 @@ TEST_F(RedirectMillCounterTest, MillSplitBetweenExileAndGraveyardUndoesInOrder)
         CardToMove move;
         move.set_card_id(card->getId());
         GameEventStorage g;
-        ASSERT_EQ(
-            players[1]->moveCard(g, zone(players[1], ZoneNames::HAND), {&move}, zone(players[1], ZoneNames::DECK), 0, 0),
-            Response::RespOk);
+        ASSERT_EQ(players[1]->moveCard(g, zone(players[1], ZoneNames::HAND), {&move}, zone(players[1], ZoneNames::DECK),
+                                       0, 0),
+                  Response::RespOk);
     }
     const QStringList before = libraryOf(players[1]);
     ASSERT_EQ(before.mid(0, 2), QStringList({"Forest", "Test Insight"}));
