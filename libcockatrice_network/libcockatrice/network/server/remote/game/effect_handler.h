@@ -94,7 +94,8 @@ struct EffectPlanContext
     Server_Card *spell = nullptr;           ///< the spell or offered trigger being resolved, on the caster's stack
     /// SVars of the face being resolved, for amounts such as `NumDmg$ X` (effectsupport::amountOf). When null the
     /// spell's active face is used.
-    const QMap<QString, QString> *svars = nullptr;
+    /// Mutable so a `RollDice | ResultSVar$` link can point it at rolledSvars for the links planned after it.
+    mutable const QMap<QString, QString> *svars = nullptr;
     Server_Card *sourcePermanent = nullptr; ///< an offered trigger's source, if it is still on the battlefield
     /// The permanent whose entering set an offered trigger off (Defined$ TriggeredCard / TriggeredCardLKICopy), or null
     /// when the resolve isn't such a trigger. A view of the offer's TriggerEventRecord::card (spell->getOfferedEvent()).
@@ -159,6 +160,8 @@ struct EffectPlanContext
     /// reports the question, or the refusal for a stale answer, and nothing has changed. Questions are asked in
     /// plan order, so a handler must ask the same ones in the same order every time.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> ask;
+    /// The face's SVars plus the results this resolve's rolls stored; null until one does. Planning-time only.
+    mutable std::shared_ptr<const QMap<QString, QString>> rolledSvars;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.

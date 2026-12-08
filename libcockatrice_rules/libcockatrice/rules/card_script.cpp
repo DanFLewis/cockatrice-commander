@@ -1,6 +1,7 @@
 #include "card_script.h"
 
 #include "class_spec.h"
+#include "dice_spec.h"
 
 namespace rules
 {
@@ -354,6 +355,7 @@ CardScript CardScript::parse(const QString &text)
         }
     }
     for (CardFace &face : script.faces) {
+        declareRollResults(face);
         const QStringList names = face.svars.keys();
         for (const QString &name : names) {
             const ScriptAbility line = ScriptAbility::parse(face.svars.value(name));

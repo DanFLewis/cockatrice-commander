@@ -5,6 +5,9 @@
 // result in RolledValue. This handler only announces it to every player, with the ordinary Event_RollDie the manual
 // roll and coin-flip actions use (a coin is a two-sided die: 1 heads, 2 tails). Undo reverts the effects of the
 // result's sub-ability through their own steps; the roll stays in the log and is never rolled again by an undo.
+//
+// ResultSVar$: the handler also stores the result under that SVar name in the plan context, so the amounts of the
+// links planned after it (`LifeAmount$ Result`, `NumAtt$ +X`, `SVar$Result/Minus.1`) read the number rolled.
 
 #include "../effect_handler.h"
 #include "../server_player.h"
@@ -60,6 +63,12 @@ public:
             return QStringLiteral("this roll has no result to announce; resolve it by hand");
         }
         const rules::DiceSpec dice = rules::DiceSpec::parse(link);
+        if (!dice.resultSVar.isEmpty()) {
+            auto svars = std::make_shared<QMap<QString, QString>>(ctx.svars ? *ctx.svars : QMap<QString, QString>());
+            svars->insert(dice.resultSVar, QStringLiteral("Number$%1").arg(value));
+            ctx.svars = svars.get();
+            ctx.rolledSvars = svars;
+        }
         out.effects.append(std::make_shared<RollEffect>(ctx.caster, dice.sides, value));
         return {};
     }

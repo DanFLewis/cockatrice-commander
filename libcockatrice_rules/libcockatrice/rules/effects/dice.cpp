@@ -28,13 +28,14 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability)
         Q_UNUSED(value);
         static const QSet<QString> shared = {"SubAbility", "Cost", "SpellDescription", "StackDescription", "AILogic",
                                              "PrecostDesc", "Planeswalker", "Ultimate", "InstantSpeed", "LockInText"};
-        static const QSet<QString> dice = {"Sides", "ResultSubAbilities", "Defined", "Amount", rolledParam()};
+        static const QSet<QString> dice = {"Sides",  "ResultSubAbilities", "Defined",
+                                           "Amount", rolledParam(),        "ResultSVar"};
         static const QSet<QString> coin = {"WinSubAbility", "LoseSubAbility", "HeadsSubAbility", "TailsSubAbility",
                                            "NoCall", "Defined", rolledParam()};
         if (shared.contains(key) || (spec.isCoin ? coin : dice).contains(key)) {
             continue;
         }
-        // Everything else (ResultSVar, Modifier, Flipper, FlipUntilYouLose, ValidTgts, Remember*, ...) is manual.
+        // Everything else (Modifier, Flipper, FlipUntilYouLose, ValidTgts, Remember*, ...) is manual.
         veto(key);
     }
     if (ability.has(QStringLiteral("Defined")) && ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
@@ -67,6 +68,12 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability)
         }
         return spec;
     }
+    if (ability.has(QStringLiteral("ResultSVar"))) {
+        spec.resultSVar = ability.param(QStringLiteral("ResultSVar")).trimmed();
+        if (spec.resultSVar.isEmpty()) {
+            veto(QStringLiteral("ResultSVar"));
+        }
+    }
     if (ability.has(QStringLiteral("Sides"))) {
         if (!parseInt(ability.param(QStringLiteral("Sides")), spec.sides) || spec.sides < 2 || spec.sides > 1000) {
             veto(QStringLiteral("Sides"));
@@ -98,6 +105,32 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability)
         spec.ranges.append({low, high, name});
     }
     return spec;
+}
+
+void declareRollResults(CardFace &face)
+{
+    QList<ScriptAbility> links = face.abilities;
+    for (const QString &value : std::as_const(face.svars)) {
+        links.append(ScriptAbility::parse(value));
+    }
+    for (const ScriptAbility &link : std::as_const(links)) {
+        const QString name = link.param(QStringLiteral("ResultSVar")).trimmed();
+        if (link.api == QLatin1String("RollDice") && !name.isEmpty()) {
+            face.svars.insert(rollResultKey(name), name);
+        }
+    }
+}
+
+QMap<QString, QString> withRollResults(const QMap<QString, QString> &svars)
+{
+    QMap<QString, QString> result = svars;
+    const QString prefix = rollResultKey(QString());
+    for (auto it = svars.lowerBound(prefix); it != svars.cend() && it.key().startsWith(prefix); ++it) {
+        if (!result.contains(it.value())) {
+            result.insert(it.value(), QStringLiteral("Number$0"));
+        }
+    }
+    return result;
 }
 
 QString DiceSpec::branchFor(int result) const
