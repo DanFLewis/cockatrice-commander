@@ -280,6 +280,23 @@ void readPicks(AlternativeCostStatic &out)
 }
 } // namespace
 
+bool escapeExilePick(const AltCastSpec &spec, AltCostPick &out)
+{
+    if (spec.kind != AltCastSpec::Escape || spec.exileCount < 1) {
+        return false;
+    }
+    CostPart part;
+    part.kind = QStringLiteral("ExileFromGrave");
+    part.amountText = QString::number(spec.exileCount);
+    part.amount = spec.exileCount;
+    part.selector = spec.exileSelector;
+    part.raw = QStringLiteral("ExileFromGrave<%1/%2>").arg(part.amountText, spec.exileSelector);
+    out = AltCostPick();
+    out.kind = AltCostPick::ExileFromGrave;
+    QStringList reasons;
+    return readPickBody(part, out, reasons, false);
+}
+
 AlternativeCostStatic AlternativeCostStatic::parse(const ScriptAbility &line, const QMap<QString, QString> &svars)
 {
     AlternativeCostStatic out;

@@ -12,6 +12,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "game/server_rules_capabilities.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -23,27 +24,27 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -478,6 +479,50 @@ TEST_F(AltCastTest, EscapeIsPricedWithoutItsExilePartAndStaysInTheGraveyard)
     ASSERT_EQ(resolve(spell, ges), Response::RespOk);
     EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::ALT_CAST_EXILED).isEmpty());
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+}
+
+TEST_F(AltCastTest, EscapeAsksWhichGraveyardCardsToExileAndUndoReturnsThem)
+{
+    startGame();
+    Server_Card *spell = castFromGrave(toGrave(QStringLiteral("Test Escaper")));
+    Server_Card *first = toGrave(QStringLiteral("Test Flasher"));
+    Server_Card *second = toGrave(QStringLiteral("Test Plain Spell"));
+    ASSERT_TRUE(first && second && spell);
+    const int firstId = first->getId();
+    const int secondId = second->getId();
+    addPool("r", 1);
+    Command_PayCost pay;
+    pay.set_card_id(spell->getId());
+    pay.mutable_payment()->set_r(1); // Escape is a cost keyword: the server leaves the choice to the payer
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPayCost(pay, rc, ges), Response::RespOk);
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    EXPECT_EQ(prompt->spec.kind, PromptSpec::PickCards);
+    EXPECT_EQ(prompt->spec.options.size(), 2) << "the other graveyard cards may pay";
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 0) << "nothing moves before the answer";
+
+    Command_PromptResponse answer;
+    answer.set_prompt_id(prompt->promptId);
+    answer.add_option(0);
+    answer.add_option(1);
+    ResponseContainer rcAnswer(0);
+    GameEventStorage answerGes;
+    ASSERT_EQ(players[0]->cmdPromptResponse(answer, rcAnswer, answerGes), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 2);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+    EXPECT_EQ(totalPool(players[0]), 0);
+
+    Command_UndoMana undo;
+    ResponseContainer rcUndo(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoMana(undo, rcUndo, undoGes), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+    EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(firstId), nullptr);
+    EXPECT_NE(zone(players[0], ZoneNames::GRAVE)->getCard(secondId), nullptr);
+    EXPECT_EQ(totalPool(players[0]), 1);
 }
 
 TEST_F(AltCastTest, UnearthPaysReturnsWithHasteAndExilesAtTheEndStep)
