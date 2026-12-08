@@ -19,7 +19,6 @@
 #include <QFile>
 #include <QList>
 #include <QMap>
-#include <QProcessEnvironment>
 #include <QSet>
 #include <QString>
 #include <gtest/gtest.h>
@@ -124,13 +123,6 @@ public:
     }
 };
 
-QString realScript(const QString &file)
-{
-    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
-    QFile f(folder + "/" + file);
-    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
-}
-
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
@@ -140,6 +132,9 @@ const char *kScripts[][2] = {
     {"endurer", "Name:Test Endurer\nManaCost:1 W\nTypes:Creature Human\nPT:1/1\nA:AB$ Endure | Cost$ 0 | Num$ 2\n"},
     {"shield", "Name:Test Shield\nManaCost:1 W\nTypes:Instant\nA:SP$ ProtectionAll | ValidCards$ Creature.YouCtrl | "
                "Gains$ Choice | Choices$ AnyColor\n"},
+    {"thief", "Name:Test Thief\nManaCost:2 U\nTypes:Creature Rogue\nPT:2/2\n"
+              "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DBGain | "
+              "Description$ gain life instead\nSVar:DBGain:DB$ GainLife | LifeAmount$ 1\n"},
 };
 
 std::string makeDeck()
@@ -155,6 +150,7 @@ std::string makeDeck()
     for (int i = 0; i < 12; ++i) {
         deck.addCard("Forest", "main");
     }
+    deck.addCard("Test Thief", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -543,6 +539,29 @@ TEST_F(ApiSmall3Test, ConniveWithAnEmptyHandDiscardsTheDrawnCardWithoutAsking)
     EXPECT_EQ(countIn(players[0], ZoneNames::HAND), int(handBefore.size())) << "drew one card and discarded it again";
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_EQ(idsIn(players[0], ZoneNames::HAND), handBefore);
+}
+
+/// A draw replacement on the battlefield keeps Connive manual, as it keeps the Draw effect manual: nothing is drawn,
+/// nothing is asked.
+TEST_F(ApiSmall3Test, ConniveWithADrawReplacementStaysManual)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    place(players[0], "Test Thief", ZoneNames::TABLE);
+    place(players[0], "Test Ogre", ZoneNames::HAND);
+    Server_Card *spell = place(players[0], "Test Connive", ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
+    const QSet<int> handBefore = idsIn(players[0], ZoneNames::HAND);
+    const int libraryBefore = countIn(players[0], ZoneNames::DECK);
+
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    GameEventStorage ges;
+    players[0]->cmdResolveCard(cmd, rc, ges);
+    EXPECT_EQ(lastPrompt(ges).prompt().options_size(), 0) << "no discard question";
+    EXPECT_EQ(idsIn(players[0], ZoneNames::HAND), handBefore);
+    EXPECT_EQ(countIn(players[0], ZoneNames::DECK), libraryBefore) << "nothing drawn";
+    EXPECT_EQ(plusCounters(bear), 0);
 }
 
 /// Test Endurer's ability: the counters option, then undo; then the token option, then undo.

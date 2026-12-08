@@ -186,8 +186,10 @@ public:
         if (ctx.isLeaving && ctx.isLeaving(subject)) {
             return QStringLiteral("%1 is leaving the battlefield; connive by hand").arg(nameOf(subject));
         }
-        if (const Server_Card *replacer =
-                effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::AddCounterEvent)) {
+        // The draw goes straight to drawCards, so a draw replacement (as for the Draw effect) keeps it manual too.
+        if (const Server_Card *replacer = effectsupport::blockingReplacer(*ctx.library, ctx.players,
+                                                                          rules::ReplacementSpec::AddCounterEvent |
+                                                                              rules::ReplacementSpec::DrawEvent)) {
             return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
         }
         const int counters = effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject, controller,
