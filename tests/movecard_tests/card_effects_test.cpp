@@ -391,7 +391,7 @@ const char *kScripts[][2] = {
     {"volley", "Name:Test Volley\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
                 "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"lash", "Name:Test Lash\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
-              "SVar:X:Count$Devotion.Red\n"},
+              "SVar:X:Count$Chroma.Red\n"},
     {"siphon", "Name:Test Siphon\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ X\n"
                 "SVar:X:PlayerCountOpponents$Amount\n"},
     {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
