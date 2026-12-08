@@ -154,11 +154,11 @@ TEST(ForgeCoverage, Report)
                     }
                     ++tgtLines;
                     const QString value = line.param(QStringLiteral("ValidTgts")).trimmed();
-                    // Audit fix (W10-SELECTOR-BLOCKING-AND-AUDIT): ValidTgts$ may name players. `Player`, `Opponent` and
-                    // `Any` (creature, planeswalker, battle or player) are target nouns the card selector grammar was
-                    // never meant to read, so counting them as gaps buried the real ones. Player-noun alternatives are
-                    // set aside (only the player-meaning properties Opponent / Other / You are allowed on them) and the
-                    // remaining alternatives go through the selector parser.
+                    // Audit fix (W10-SELECTOR-BLOCKING-AND-AUDIT): ValidTgts$ may name players. `Player`, `Opponent`
+                    // and `Any` (creature, planeswalker, battle or player) are target nouns the card selector grammar
+                    // was never meant to read, so counting them as gaps buried the real ones. Player-noun alternatives
+                    // are set aside (only the player-meaning properties Opponent / Other / You are allowed on them) and
+                    // the remaining alternatives go through the selector parser.
                     static const QSet<QString> playerNouns = {"Player", "Opponent", "Any"};
                     static const QSet<QString> playerProps = {"Opponent", "Other", "You"};
                     QStringList cardAlternatives;
