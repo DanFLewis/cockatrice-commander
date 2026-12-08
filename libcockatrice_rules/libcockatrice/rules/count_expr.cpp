@@ -89,8 +89,8 @@ struct CountExpr::Node
         HandCards,            ///< Count$ValidHand <sel>: the cards of your hand matching the selector
         PlayersMoreLands, ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than
                           ///< you
-        PlayerStat, ///< the highest or lowest of one public number (`listProp`) among `listName` players
-        Monarch,    ///< Count$Monarch.A.B
+        PlayerStat,       ///< the highest or lowest of one public number (`listProp`) among `listName` players
+        Monarch,          ///< Count$Monarch.A.B
     };
     struct Op
     {
@@ -1582,7 +1582,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("Compare")) {
         // `Count$Compare Y GE1.5.3`: the SVar (or `X`) on the left, then the test and the two results.
-        static const QRegularExpression form{QStringLiteral("^(\\w+)\\s+(EQ|NE|GE|GT|LE|LT)(-?\\d+)\\.(-?\\w+)\\.(-?\\w+)$")};
+        static const QRegularExpression form{
+            QStringLiteral("^(\\w+)\\s+(EQ|NE|GE|GT|LE|LT)(-?\\d+)\\.(-?\\w+)\\.(-?\\w+)$")};
         const QRegularExpressionMatch m = form.match(arg);
         if (!m.hasMatch()) {
             reasons.append(QStringLiteral("count:Compare"));
@@ -1860,41 +1861,33 @@ bool nodeUsesTarget(const Node &root)
 {
     return anyNode(root, [](const Node &node) {
         return node.kind == Node::TargetPower || node.kind == Node::ParentTargetPower ||
-        (node.kind == Node::ListProp &&
-         (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted"))) ||
-        node.kind == Node::TargetHand;
+               (node.kind == Node::ListProp &&
+                (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted"))) ||
+               node.kind == Node::TargetHand;
     });
 }
 bool nodeUsesParentTarget(const Node &root)
 {
     return anyNode(root, [](const Node &node) {
         return node.kind == Node::ParentTargetPower ||
-        (node.kind == Node::ListProp && node.listName == QLatin1String("ParentTargeted"));
+               (node.kind == Node::ListProp && node.listName == QLatin1String("ParentTargeted"));
     });
 }
 bool nodeUsesTriggerRememberedCmc(const Node &root)
 {
-    return anyNode(root, [](const Node &node) {
-        return node.kind == Node::TriggerRememberedCmc;
-    });
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerRememberedCmc; });
 }
 bool nodeUsesTriggerLifeAmount(const Node &root)
 {
-    return anyNode(root, [](const Node &node) {
-        return node.kind == Node::TriggerLifeAmount;
-    });
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerLifeAmount; });
 }
 bool nodeUsesTriggerDamageAmount(const Node &root)
 {
-    return anyNode(root, [](const Node &node) {
-        return node.kind == Node::TriggerDamageAmount;
-    });
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerDamageAmount; });
 }
 bool nodeUsesTriggerStormCount(const Node &root)
 {
-    return anyNode(root, [](const Node &node) {
-        return node.kind == Node::TriggerStormCount;
-    });
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerStormCount; });
 }
 bool nodeUsesTriggeredCard(const Node &root)
 {
@@ -1904,15 +1897,11 @@ bool nodeUsesTriggeredCard(const Node &root)
 }
 bool nodeUsesTriggeredSpell(const Node &root)
 {
-    return anyNode(root, [](const Node &node) {
-        return node.kind == Node::ListProp && node.triggeredSpell;
-    });
+    return anyNode(root, [](const Node &node) { return node.kind == Node::ListProp && node.triggeredSpell; });
 }
 bool nodeUsesSacrificedThisTurn(const Node &root)
 {
-    return anyNode(root, [](const Node &node) {
-        return node.kind == Node::HistorySacrificed;
-    });
+    return anyNode(root, [](const Node &node) { return node.kind == Node::HistorySacrificed; });
 }
 } // namespace
 
