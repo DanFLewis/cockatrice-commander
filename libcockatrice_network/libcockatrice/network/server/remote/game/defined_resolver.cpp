@@ -9,6 +9,7 @@
 
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -174,6 +175,19 @@ QString resolveCards(const rules::DefinedSpec &spec,
             // EXILED-WITH: read from the ability's source object, which may have left the battlefield since.
             const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
             const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : nullptr;
+            const QList<EffectStatic> entries = ctx.game->getEffectStatics();
+            // A delayed trigger names the object that made it, which may be a spell that is in a graveyard by now.
+            int delayedId = -1;
+            if (offered && ctx.spell->isOfferedTrigger() &&
+                rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
+                const int effectId = rules::effectIdOfOffer(ctx.spell->getOfferedTrigger());
+                for (const EffectStatic &entry : entries) {
+                    if (entry.delayed && entry.id == effectId) {
+                        host = entry.sourceCard;
+                        delayedId = entry.sourceCardId;
+                    }
+                }
+            }
             if (!host && offered && ctx.spell->isOfferedTrigger()) {
                 // A "when this leaves the battlefield" offer names no source permanent: the source is the event's card
                 // in its new zone.
@@ -184,8 +198,7 @@ QString resolveCards(const rules::DefinedSpec &spec,
                 host && host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
             // A host on the battlefield reads only what it exiled as this object; one that left, what its last object
             // to exile anything did (rule 400.7).
-            int hostId = onTable ? host->getId() : -1;
-            const QList<EffectStatic> entries = ctx.game->getEffectStatics();
+            int hostId = delayedId >= 0 ? delayedId : onTable ? host->getId() : -1;
             for (int i = entries.size() - 1; host && i >= 0 && hostId < 0; --i) {
                 if (entries[i].exiledWith && entries[i].sourceCard == host) {
                     hostId = entries[i].sourceCardId;

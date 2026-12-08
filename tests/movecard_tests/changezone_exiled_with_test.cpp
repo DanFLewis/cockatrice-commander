@@ -93,6 +93,11 @@ const char *kScripts[][2] = {
      "SVar:TrigExile:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature.OppCtrl\n"
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigReturn\n"
      "SVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield\n"},
+    {"blink",
+     "Name:Test Blink\nManaCost:2 W\nTypes:Instant\n"
+     "A:SP$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature | SubAbility$ DBDelay\n"
+     "SVar:DBDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End Of Turn | Execute$ TrigReturn\n"
+     "SVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield\n"},
 };
 
 std::string makeDeck()
@@ -100,6 +105,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Jailer", "main");
+        deck.addCard("Test Blink", "main");
     }
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
@@ -365,4 +371,38 @@ TEST_F(ChangeZoneExiledWithTest, WithNoRecordTheReturnStaysManual)
     ASSERT_NE(offer, nullptr);
     EXPECT_NE(resolve(players[0], offer), Response::RespOk);
     EXPECT_EQ(count(1, ZoneNames::EXILE), 1);
+}
+
+TEST_F(ChangeZoneExiledWithTest, ASpellsExileAllIsRecordedForItsDelayedReturn)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *blink = put(players[0], "Test Blink", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], blink), Response::RespOk);
+    ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
+    ASSERT_EQ(count(2, ZoneNames::EXILE), 1);
+    int records = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        records += entry.exiledWith ? 1 : 0;
+    }
+    EXPECT_EQ(records, 2);
+
+    game->setActivePhase(10); // the end step
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::TABLE), 1);
+    EXPECT_EQ(count(2, ZoneNames::TABLE), 1);
+}
+
+TEST_F(ChangeZoneExiledWithTest, UndoOfASpellsExileAllDropsTheRecords)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *blink = put(players[0], "Test Blink", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], blink), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getEffectStatics().size(), 0);
+    EXPECT_EQ(count(1, ZoneNames::TABLE), 1);
 }
