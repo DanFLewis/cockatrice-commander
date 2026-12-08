@@ -129,12 +129,17 @@ const char *kScripts[][2] = {
      "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
      "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Exiled\n"
      "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"forest", "Name:Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
+    {"sievestone",
+     "Name:Test Sievestone\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Sorcery | Destination$ Graveyard | ReplaceWith$ Exiled\n"
+     "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Insight", "Test Counterspell", "Test Churn", "Test Voidstone"}) {
+    for (const char *name : {"Test Insight", "Test Counterspell", "Test Churn", "Test Voidstone", "Test Sievestone"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -454,10 +459,65 @@ TEST_F(RedirectMillCounterTest, CounterspellWithoutARedirectStillUsesTheGraveyar
     EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::GRAVEYARD_REDIRECTED).size(), 0);
 }
 
-TEST_F(RedirectMillCounterTest, MillIsLeftToThePlayerWhileARedirectIsInPlay)
+QStringList libraryOf(Server_Player *player)
+{
+    QStringList names;
+    for (const Server_Card *card : player->getZones().value(ZoneNames::DECK)->getCards()) {
+        names.append(card->getName());
+    }
+    return names;
+}
+
+TEST_F(RedirectMillCounterTest, MillWithARedirectExilesTheCardsAndUndoReturnsThemInOrder)
 {
     startGame();
     put(players[2], "Test Voidstone", ZoneNames::TABLE);
+    const QStringList before = libraryOf(players[1]);
+    Server_Card *spell = put(players[0], "Test Churn", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(libraryOf(players[1]), before.mid(2));
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 2);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(libraryOf(players[1]), before);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+}
+
+TEST_F(RedirectMillCounterTest, MillSplitBetweenExileAndGraveyardUndoesInOrder)
+{
+    startGame();
+    put(players[2], "Test Sievestone", ZoneNames::TABLE);
+    // Library top: a Forest, then the sorcery.
+    for (const char *name : {"Test Insight", "Forest"}) {
+        Server_Card *card = put(players[1], name, ZoneNames::HAND);
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage g;
+        ASSERT_EQ(
+            players[1]->moveCard(g, zone(players[1], ZoneNames::HAND), {&move}, zone(players[1], ZoneNames::DECK), 0, 0),
+            Response::RespOk);
+    }
+    const QStringList before = libraryOf(players[1]);
+    ASSERT_EQ(before.mid(0, 2), QStringList({"Forest", "Test Insight"}));
+    Server_Card *spell = put(players[0], "Test Churn", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Forest"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Insight"), 1);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(libraryOf(players[1]), before);
+}
+
+TEST_F(RedirectMillCounterTest, MillIsLeftToThePlayerWhenTwoRedirectsApply)
+{
+    startGame();
+    put(players[2], "Test Voidstone", ZoneNames::TABLE);
+    put(players[1], "Test Voidstone", ZoneNames::TABLE);
     const int size = count(players[1], ZoneNames::DECK);
     Server_Card *spell = put(players[0], "Test Churn", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
@@ -465,7 +525,6 @@ TEST_F(RedirectMillCounterTest, MillIsLeftToThePlayerWhileARedirectIsInPlay)
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_NE(refusalOf(ges).indexOf("Test Voidstone"), -1);
     EXPECT_EQ(count(players[1], ZoneNames::DECK), size);
-    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
 }
 
 TEST_F(RedirectMillCounterTest, MillWithoutARedirectStillFillsTheGraveyard)

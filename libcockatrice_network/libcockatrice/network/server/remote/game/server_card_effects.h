@@ -191,7 +191,8 @@ struct ResolveUndoStep
         Discard, ///< cards moved from playerId's hand to their graveyard (discardedCardIds)
         EotBuff,
         CounterSpell, ///< a spell countered off the stack (countered, counteredStackIndex, counteredGlobalIndex)
-        Counter, ///< a player counter, commander damage and poison included (playerId, counterId, delta)
+        Counter,   ///< a player counter, commander damage and poison included (playerId, counterId, delta)
+        MillExile, ///< Mill whose cards a graveyard redirect sent to playerId's exile (milledCardIds)
     } kind = Draw;
     int playerId = -1;
     int lifeDelta = 0;
@@ -203,7 +204,7 @@ struct ResolveUndoStep
     QString counterZone;
     int delta = 0;      ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered); Counter: change of playerId's counter
     QList<int> drawnCardIds;
-    QList<int> milledCardIds;   ///< Mill: ids in the graveyard, in the order they were milled (top first)
+    QList<int> milledCardIds;   ///< Mill, MillExile: ids where they went, in the order they were milled (top first)
     bool tappedBefore = false;  ///< Tap: its state before the resolve (it changed to the opposite)
     int designation = 0;        ///< Designation: a Command_SetDesignation::Designation value
     int previousHolder = -1;    ///< Designation: who held it before; playerId is the new holder
