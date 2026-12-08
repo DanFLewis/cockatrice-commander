@@ -852,6 +852,8 @@ TEST(DefinedSpecSupport, TriggeredPlayerNamesAreGatedByTheFieldsTheModeFills)
     EXPECT_FALSE(ok("TriggeredTarget", TriggerSpec::Event::Drawn));
     EXPECT_TRUE(ok("TriggeredPlayer", TriggerSpec::Event::Drawn));
     EXPECT_FALSE(ok("TriggeredPlayer", TriggerSpec::Event::SpellCast));
+    EXPECT_TRUE(ok("TriggeredPlayer", TriggerSpec::Event::Phase));
+    EXPECT_FALSE(ok("TriggeredActivator", TriggerSpec::Event::Phase));
 }
 
 // DISCARD-TRIGGERED: TriggeredTarget names only a damaged player, so a trigger whose ValidTarget$ also takes permanents
