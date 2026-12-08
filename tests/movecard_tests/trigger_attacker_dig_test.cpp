@@ -34,8 +34,8 @@
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -116,16 +116,17 @@ public:
     }
 };
 const char *kScripts[][2] = {
-    {"seeker", "Name:Test Seeker\nManaCost:G\nTypes:Creature Advisor\nPT:1/1\n"
-               "T:Mode$ AttackersDeclared | ValidAttackers$ Bird.YouCtrl | Execute$ TrigDig | TriggerZones$ "
-               "Battlefield\n"
-               "SVar:TrigDig:DB$ Dig | DigNum$ X | ChangeNum$ 1 | Optional$ True | ChangeValid$ Card | DestinationZone$ "
-               "Hand | DestinationZone2$ Library | LibraryPosition2$ 0 | SkipReorder$ True | RememberChanged$ True | "
-               "SubAbility$ DBDig\n"
-               "SVar:DBDig:DB$ Dig | DigNum$ Y | ChangeNum$ Any | ChangeValid$ Land | Tapped$ True | DestinationZone$ "
-               "Battlefield | DestinationZone2$ Graveyard | SubAbility$ DBCleanup\n"
-               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-               "SVar:X:TriggerObjectsAttackers$Amount\nSVar:Y:SVar$X/Minus.Z\nSVar:Z:Remembered$Amount\n"},
+    {"seeker",
+     "Name:Test Seeker\nManaCost:G\nTypes:Creature Advisor\nPT:1/1\n"
+     "T:Mode$ AttackersDeclared | ValidAttackers$ Bird.YouCtrl | Execute$ TrigDig | TriggerZones$ "
+     "Battlefield\n"
+     "SVar:TrigDig:DB$ Dig | DigNum$ X | ChangeNum$ 1 | Optional$ True | ChangeValid$ Card | DestinationZone$ "
+     "Hand | DestinationZone2$ Library | LibraryPosition2$ 0 | SkipReorder$ True | RememberChanged$ True | "
+     "SubAbility$ DBDig\n"
+     "SVar:DBDig:DB$ Dig | DigNum$ Y | ChangeNum$ Any | ChangeValid$ Land | Tapped$ True | DestinationZone$ "
+     "Battlefield | DestinationZone2$ Graveyard | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:TriggerObjectsAttackers$Amount\nSVar:Y:SVar$X/Minus.Z\nSVar:Z:Remembered$Amount\n"},
     {"finch", "Name:Test Finch\nManaCost:W\nTypes:Creature Bird\nPT:1/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
@@ -246,8 +247,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p card from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to,
-                                   int faceDown = -1)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to, int faceDown = -1)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -439,4 +440,3 @@ TEST_F(AttackerCountDigTest, TheCountIsOnlyReadableInAnAttackersDeclaredTrigger)
         EXPECT_TRUE(line.supported) << line.source.toStdString() << " " << line.reasons.join(", ").toStdString();
     }
 }
-

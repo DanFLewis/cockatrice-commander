@@ -1863,7 +1863,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) &&
                 !(link.api == QLatin1String("Play") && link.has(QStringLiteral("ConditionCheckSVar"))) &&
                 // An Optional$ Dig's "may" is its pick, which can take none; declining must not drop the rest.
-                !(link.api == QLatin1String("Dig") && link.param(QStringLiteral("ChangeNum")) != QLatin1String("All"))) {
+                !(link.api == QLatin1String("Dig") &&
+                  link.param(QStringLiteral("ChangeNum")) != QLatin1String("All"))) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::Confirm;
                 const bool forTargetCtrl =

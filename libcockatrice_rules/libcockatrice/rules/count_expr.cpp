@@ -55,7 +55,7 @@ struct CountExpr::Node
         TriggerRememberedCmc,
         TriggerLifeAmount,
         TriggerDamageAmount,
-        TriggerStormCount, ///< TriggerCount$CurrentStormCount
+        TriggerStormCount,    ///< TriggerCount$CurrentStormCount
         TriggerAttackerCount, ///< TriggerObjectsAttackers$Amount
         Compare,
         ListProp,
@@ -1863,17 +1863,16 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         negate = trimmed.startsWith(QLatin1Char('-'));
         trimmed = trimmed.mid(1).trimmed();
     }
-    const bool inlineExpr = trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
-                            trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
-                            trimmed.startsWith(QLatin1String("TriggerRemembered$")) ||
-                            trimmed.startsWith(QLatin1String("TriggerCount$")) ||
-                            trimmed.startsWith(QLatin1String("TriggerObjectsAttackers$")) ||
-                            trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
-                            trimmed.startsWith(QLatin1String("TriggeredSpellAbility$")) ||
-                            trimmed.startsWith(QLatin1String("Number$")) || trimmed.startsWith(QLatin1String("SVar$")) ||
-                            trimmed.startsWith(QLatin1String("Remembered$")) || trimmed.startsWith(QLatin1String("PlayerCount")) ||
-                            trimmed.startsWith(QLatin1String("Sacrificed$")) || trimmed.startsWith(QLatin1String("Discarded$")) ||
-                            trimmed.startsWith(QLatin1String("TargetedPlayer$"));
+    const bool inlineExpr =
+        trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
+        trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
+        trimmed.startsWith(QLatin1String("TriggerRemembered$")) || trimmed.startsWith(QLatin1String("TriggerCount$")) ||
+        trimmed.startsWith(QLatin1String("TriggerObjectsAttackers$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredSpellAbility$")) || trimmed.startsWith(QLatin1String("Number$")) ||
+        trimmed.startsWith(QLatin1String("SVar$")) || trimmed.startsWith(QLatin1String("Remembered$")) ||
+        trimmed.startsWith(QLatin1String("PlayerCount")) || trimmed.startsWith(QLatin1String("Sacrificed$")) ||
+        trimmed.startsWith(QLatin1String("Discarded$")) || trimmed.startsWith(QLatin1String("TargetedPlayer$"));
     CountExpr expr = parse(inlineExpr ? trimmed : QStringLiteral("SVar$") + trimmed, svars);
     if (negate && expr.root) {
         auto wrap = std::make_shared<Node>();

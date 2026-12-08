@@ -701,14 +701,15 @@ void offerTriggers(Server_Game *game,
                         dealtKey = key; // recorded only once the candidate is appended below
                         dealtAmount = event.eventAmount;
                     }
-                    // TriggerObjectsAttackers$Amount: the declaration's attackers this trigger's ValidAttackers$ matches.
+                    // TriggerObjectsAttackers$Amount: the declaration's attackers this trigger's ValidAttackers$
+                    // matches.
                     if (event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
                         event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
-                        dealtAmount = static_cast<int>(
-                            std::count_if(context.declared.cbegin(), context.declared.cend(),
-                                          [&spec](const rules::CardFacts &attacker) {
-                                              return spec.validCard.matches(attacker) == rules::Match::Yes;
-                                          }));
+                        dealtAmount = static_cast<int>(std::count_if(context.declared.cbegin(), context.declared.cend(),
+                                                                     [&spec](const rules::CardFacts &attacker) {
+                                                                         return spec.validCard.matches(attacker) ==
+                                                                                rules::Match::Yes;
+                                                                     }));
                     }
                     if (rule->once != rules::TriggerEventRule::Once::Never) {
                         const QString key =

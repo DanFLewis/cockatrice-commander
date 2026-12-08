@@ -74,7 +74,8 @@ struct BoardView
     /// KW-STORM: the spells cast this turn, by every player, before the spell a SpellCast trigger is about, counted
     /// when that spell was cast (`TriggerCount$CurrentStormCount`); unset outside those triggers.
     std::optional<int> triggerStormCount;
-    /// The attackers an AttackersDeclared trigger matched (`TriggerObjectsAttackers$Amount`); unset outside those triggers.
+    /// The attackers an AttackersDeclared trigger matched (`TriggerObjectsAttackers$Amount`); unset outside those
+    /// triggers.
     std::optional<int> triggerAttackerCount;
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
     /// `CardToughness`, `CardManaCost`); unset when the trigger has none or it has since left.
