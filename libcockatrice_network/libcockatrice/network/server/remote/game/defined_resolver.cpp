@@ -180,7 +180,8 @@ QString resolveCards(const rules::DefinedSpec &spec,
                 const Server_Card *left = ctx.spell->getOfferedEvent().newCardPtr();
                 host = left && left->getName() == ctx.spell->getName() ? left : nullptr;
             }
-            const bool onTable = host && host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+            const bool onTable =
+                host && host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
             // A host on the battlefield reads only what it exiled as this object; one that left, what its last object
             // to exile anything did (rule 400.7).
             int hostId = onTable ? host->getId() : -1;
