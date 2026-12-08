@@ -162,7 +162,8 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
         spec.reasons.append(QStringLiteral("choosecard:defined"));
     }
     const QString zone = link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed();
-    if (zone != QLatin1String("Battlefield")) {
+    spec.exile = zone == QLatin1String("Exile");
+    if (!spec.exile && zone != QLatin1String("Battlefield")) {
         spec.reasons.append(QStringLiteral("choosecard:zone.") + zone);
     }
     spec.choices = link.param(QStringLiteral("Choices")).trimmed();
@@ -173,6 +174,17 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
             spec.reasons.append(QStringLiteral("valid:") + part);
         }
     }
+    if (spec.exile && spec.choices.contains(QLatin1String("IsRemembered"))) {
+        // PLAY-EXILE: the pool is then what this resolve remembered; an alternative outside it would need a second pool.
+        spec.fromRemembered = true;
+        for (const QString &part : spec.choices.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            spec.fromRemembered = spec.fromRemembered && part.contains(QLatin1String("IsRemembered"));
+        }
+        if (!spec.fromRemembered) {
+            spec.reasons.append(QStringLiteral("choosecard:zone.Exile"));
+        }
+    }
+    spec.forgetOthers = link.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True");
     bool ok = true;
     if (link.has(QStringLiteral("Amount"))) {
         spec.amount = link.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
@@ -198,7 +210,8 @@ namespace
 QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> keys = {"Defined",   "ChoiceZone",     "Choices",       "Amount", "MinAmount",
-                                       "Mandatory", "ChoiceTitle",    "RememberChosen", "ImprintChosen", "AILogic"};
+                                       "Mandatory", "ChoiceTitle",    "RememberChosen", "ImprintChosen", "AILogic",
+                                       "ForgetOtherRemembered"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
     reasons.append(ChooseCardSpec::parse(ability).reasons);
     return reasons;

@@ -48,6 +48,9 @@ struct ChooseCardSpec
     bool mandatory = false;
     bool rememberChosen = false;
     bool imprintChosen = false;
+    bool exile = false;          ///< `ChoiceZone$ Exile`
+    bool fromRemembered = false; ///< an exile choice among the cards this resolve remembered (every alternative says so)
+    bool forgetOthers = false;   ///< `ForgetOtherRemembered$`: only the chosen cards stay remembered
     QStringList reasons; ///< why the choice can't be automated; empty when it can
 
     static ChooseCardSpec parse(const ScriptAbility &link);
