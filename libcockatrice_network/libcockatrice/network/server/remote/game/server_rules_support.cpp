@@ -371,6 +371,9 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                 }
             }
         }
+        if (card->getCopyMods().nonLegendary) {
+            facts.types.removeAll(QStringLiteral("Legendary"));
+        }
         const bool creature = facts.types.contains(QStringLiteral("Creature")) ||
                               facts.types.contains(QStringLiteral("Kindred")) ||
                               facts.types.contains(QStringLiteral("Tribal"));
