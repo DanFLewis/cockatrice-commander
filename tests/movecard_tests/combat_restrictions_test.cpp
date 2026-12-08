@@ -1,13 +1,12 @@
 /** @file combat_restrictions_test.cpp
- *  @brief Tests for combatRestrictionIssues(): the advisory issues combat-restriction statics imply. Scripts are
- * made-up cards in Forge syntax.
- *  @ingroup Tests
- */
+*  @brief Tests for combatRestrictionIssues(): the advisory issues combat-restriction statics imply. Scripts are made-up cards in Forge syntax.
+*  @ingroup Tests
+*/
 
 #include "game/game_config.h"
+#include "game/server_combat_restrictions.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
-#include "game/server_combat_restrictions.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -23,24 +22,24 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -324,9 +323,8 @@ protected:
         return nullptr;
     }
 
-    static CombatAttack attack(const Server_Card *attacker,
-                               int attackerPlayer,
-                               int defender,
+
+    static CombatAttack attack(const Server_Card *attacker, int attackerPlayer, int defender,
                                QList<QPair<int, const Server_Card *>> blockers = {})
     {
         CombatAttack result;
@@ -694,24 +692,16 @@ TEST_F(RestrictionTest, HandSizeFixedAndRaiseAdjustCleanupThreshold)
 TEST_F(RestrictionTest, UntapOtherPlayerParsesAndRefusesGates)
 {
     using rules::UntapOtherStatic;
-    EXPECT_TRUE(UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
-                                            "Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl,Land.YouCtrl")))
-                    .isSupported());
-    EXPECT_TRUE(
-        UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
-                                    "Mode$ UntapOtherPlayer | ValidCard$ Permanent.YouCtrl | ValidPlayer$ Opponent")))
-            .isSupported());
-    EXPECT_FALSE(
-        UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
-                                    "Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ Card.Self")))
-            .isSupported());
-    EXPECT_FALSE(
-        UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
-                                    "Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | EffectZone$ Command")))
-            .isSupported());
-    EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(QStringLiteral(
-                                             "Mode$ UntapOtherPlayer | ValidCard$ Creature.Paired+YouCtrl")))
-                     .isSupported());
+    EXPECT_TRUE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
+                    QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl,Land.YouCtrl"))).isSupported());
+    EXPECT_TRUE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
+                    QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Permanent.YouCtrl | ValidPlayer$ Opponent"))).isSupported());
+    EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
+                     QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | IsPresent$ Card.Self"))).isSupported());
+    EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
+                     QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl | EffectZone$ Command"))).isSupported());
+    EXPECT_FALSE(UntapOtherStatic::parse(rules::ScriptAbility::parse(
+                     QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.Paired+YouCtrl"))).isSupported());
 }
 
 TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringOthersTurnOnly)
@@ -907,8 +897,7 @@ TEST_F(RestrictionTest, CanAttackDefenderLetsADefenderDeclare)
     CardToMove move;
     move.set_card_id(reach->getId());
     GameEventStorage ges3;
-    ASSERT_EQ(players[0]->moveCard(ges3, zone(players[0], ZoneNames::TABLE), {&move},
-                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges3, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     Server_Card *wall2 = put(players[0], "Test Wall");
     ASSERT_NE(wall2, nullptr);
@@ -931,13 +920,11 @@ TEST_F(RestrictionTest, UnlessDefenderNegatedMonarchAndFewerCreaturesHold)
     CardToMove move;
     move.set_card_id(negSwamp->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE),
-                                   0, 0),
+    ASSERT_EQ(players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
 
-    // hasFewerCreaturesInPlayThanYou: P1 controls Test Swarm (0 creatures), P0 has 1 bear -> blocked (0 < 1? wait:
-    // defender P1 has 0 < controller P1? Wait: controller is P1!) Put Swarm under P0 so controller=P0 (2 creatures) vs
-    // defender=P1 (0 creatures): 0 < 2 -> allowed; give P1 2 creatures -> blocked.
+    // hasFewerCreaturesInPlayThanYou: P1 controls Test Swarm (0 creatures), P0 has 1 bear -> blocked (0 < 1? wait: defender P1 has 0 < controller P1? Wait: controller is P1!)
+    // Put Swarm under P0 so controller=P0 (2 creatures) vs defender=P1 (0 creatures): 0 < 2 -> allowed; give P1 2 creatures -> blocked.
     put(players[0], "Test Bear");
     Server_Card *swarm = put(players[0], "Test Swarm");
     EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
@@ -945,8 +932,7 @@ TEST_F(RestrictionTest, UnlessDefenderNegatedMonarchAndFewerCreaturesHold)
     put(players[1], "Test Bear");
     EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
     move.set_card_id(swarm->getId());
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
-                                   0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
 
     // isMonarch,IsPoisoned: blocked until defender becomes Monarch.
@@ -976,6 +962,22 @@ TEST_F(RestrictionTest, ConditionalCanAttackDefenderFollowsIsPresent)
     EXPECT_EQ(players[0]->cmdDeclareAttacker(cmd, rc2, ges2), Response::RespOk);
 }
 
+namespace
+{
+/// Puts every card of @p player's hand into the graveyard.
+void emptyHand(Server_Player *player)
+{
+    Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
+    while (!hand->getCards().isEmpty()) {
+        CardToMove move;
+        move.set_card_id(hand->getCards().first()->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(player->moveCard(ges, hand, {&move}, player->getZones().value(ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+}
+} // namespace
+
 TEST_F(RestrictionTest, NamedSelectorsLimitWhoCantAttackOrBlock)
 {
     startGame();
@@ -1004,10 +1006,10 @@ TEST_F(RestrictionTest, PowerAboveTheControllersHandSizeCantAttack)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     put(players[1], "Test Bridge");
-    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
-    put(players[1], "Test Bear", ZoneNames::HAND);
-    put(players[1], "Test Glimmer", ZoneNames::HAND);
+    ASSERT_GE(zone(players[1], ZoneNames::HAND)->getCards().size(), 2);
     EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+    emptyHand(players[1]);
+    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
 }
 
 TEST_F(RestrictionTest, MonarchAndHandGatesApplyOnlyWhileTheyHold)
@@ -1016,12 +1018,16 @@ TEST_F(RestrictionTest, MonarchAndHandGatesApplyOnlyWhileTheyHold)
     Server_Card *bear = put(players[0], "Test Bear");
     put(players[1], "Test Queen");
     put(players[1], "Test Mindful");
-    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1); // empty hand; no monarch yet
-    GameEventStorage ges;
-    game->setDesignationHolder(Command_SetDesignation::MONARCH, players[1]->getPlayerId(), ges);
-    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 2);
-    put(players[1], "Test Glimmer", ZoneNames::HAND);
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+    emptyHand(players[1]);
     EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 1);
+    Command_SetDesignation cmd;
+    cmd.set_designation(Command_SetDesignation::MONARCH);
+    cmd.set_player_id(players[1]->getPlayerId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->cmdSetDesignation(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(issues({attack(bear, 0, 1)}).size(), 2);
 }
 
 TEST_F(RestrictionTest, DefenderGraveyardSizeLetsTheAttackerThrough)

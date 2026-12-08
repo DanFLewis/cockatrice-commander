@@ -17,7 +17,7 @@ bool isTypeWord(const QString &word)
     // Card types, supertypes and subtypes are single capitalised words. Words that name players,
     // spells or other non-card things are not types.
     static const QRegularExpression shape(QStringLiteral("^[A-Z][A-Za-z]*$"));
-    static const QSet<QString> notTypes = {"Player", "Opponent", "You",     "Any",       "Spell",     "Ability",
+    static const QSet<QString> notTypes = {"Player", "Opponent", "You", "Any",   "Spell", "Ability",
                                            "Emblem", "Targeted", "Defined", "Triggered", "Remembered"};
     return shape.match(word).hasMatch() && !notTypes.contains(word);
 }
@@ -35,24 +35,24 @@ Match both(Match a, Match b)
 const QSet<QString> &nonCreatureWords()
 {
     static const QSet<QString> words = {
-        "Basic",         "Legendary",   "Snow",       "World",        "Ongoing",  "Artifact",   "Creature",
-        "Enchantment",   "Instant",     "Land",       "Planeswalker", "Sorcery",  "Battle",     "Kindred",
-        "Tribal",        "Plane",       "Phenomenon", "Scheme",       "Vanguard", "Conspiracy", "Dungeon",
-        "Plains",        "Island",      "Swamp",      "Mountain",     "Forest",   "Equipment",  "Aura",
-        "Saga",          "Vehicle",     "Treasure",   "Food",         "Clue",     "Blood",      "Gold",
-        "Fortification", "Contraption", "Curse",      "Shrine",       "Arcane",   "Trap",       "Adventure",
-        "Lesson",        "Siege",       "Class",      "Case",         "Room",     "Background", "Attraction",
-        "Powerstone",    "Incubator",   "Map",        "Junk",         "Shard",    "Role",       "Desert",
-        "Gate",          "Lair",        "Locus",      "Mine",         "Tower",    "Cave",       "Sphere",
-        "Town",          "Rune",        "Spell",      "Cartouche"};
+        "Basic",     "Legendary", "Snow",      "World",    "Ongoing",  "Artifact",  "Creature",  "Enchantment",
+        "Instant",   "Land",      "Planeswalker", "Sorcery", "Battle", "Kindred",   "Tribal",    "Plane",
+        "Phenomenon", "Scheme",   "Vanguard",  "Conspiracy", "Dungeon", "Plains",   "Island",    "Swamp",
+        "Mountain",  "Forest",    "Equipment", "Aura",     "Saga",     "Vehicle",   "Treasure",  "Food",
+        "Clue",      "Blood",     "Gold",      "Fortification", "Contraption", "Curse", "Shrine", "Arcane",
+        "Trap",      "Adventure", "Lesson",    "Siege",    "Class",    "Case",      "Room",      "Background",
+        "Attraction", "Powerstone", "Incubator", "Map",    "Junk",     "Shard",     "Role",      "Desert",
+        "Gate",      "Lair",      "Locus",     "Mine",     "Tower",    "Cave",      "Sphere",    "Town",
+        "Rune",      "Spell",     "Cartouche"};
     return words;
 }
 
 /// Words that look like types but whose meaning here is not a creature subtype either way.
 bool isUnsureWord(const QString &word)
 {
-    static const QSet<QString> words = {"Token",    "Historic", "Colorless", "Multicolored", "Monocolored", "Colored",
-                                        "Nontoken", "Red",      "Blue",      "Green",        "White",       "Black"};
+    static const QSet<QString> words = {"Token",   "Historic", "Colorless", "Multicolored", "Monocolored",
+                                        "Colored", "Nontoken", "Red",       "Blue",         "Green",
+                                        "White",   "Black"};
     return words.contains(word);
 }
 
@@ -96,9 +96,9 @@ Match hasPermanentType(const CardFacts &card)
 /// anything the server doesn't know (Token, Colorless, subtypes) stay unsupported; Historic is a property of its own.
 const QSet<QString> &typeProps()
 {
-    static const QSet<QString> words = {"Basic",       "Legendary", "Snow",  "World",        "Artifact", "Creature",
-                                        "Enchantment", "Instant",   "Land",  "Planeswalker", "Sorcery",  "Battle",
-                                        "Plains",      "Island",    "Swamp", "Mountain",     "Forest"};
+    static const QSet<QString> words = {"Basic",   "Legendary", "Snow",     "World",  "Artifact", "Creature",
+                                        "Enchantment", "Instant", "Land",   "Planeswalker", "Sorcery", "Battle",
+                                        "Plains",  "Island",    "Swamp",    "Mountain", "Forest"};
     return words;
 }
 
@@ -139,13 +139,7 @@ bool parseCounterProp(const QString &prop, QString &op, int &value, QString &kin
 }
 
 /// `powerGE3`, `toughnessLE2`, `cmcGE4`, or (when @p allowX) `cmcLEX`, `powerGEX`; `powerLTY` also needs @p allowY.
-bool parseNumeric(const QString &prop,
-                  QString &stat,
-                  QString &op,
-                  int &value,
-                  bool &isX,
-                  bool allowX,
-                  bool allowY = true)
+bool parseNumeric(const QString &prop, QString &stat, QString &op, int &value, bool &isX, bool allowX, bool allowY = true)
 {
     static const QRegularExpression shape(QStringLiteral("^(power|toughness|cmc)(GE|LE|EQ|LT|GT)([0-9]+|X|Y)$"));
     const QRegularExpressionMatch m = shape.match(prop);
@@ -448,9 +442,7 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         } else if (prop == QLatin1String("wasDealtDamageThisTurn")) {
             m = !card.dealtDamageKnown ? Match::Unknown : card.dealtDamage ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("equipped") || prop == QLatin1String("!equipped")) {
-            m = !card.equippedKnown                                      ? Match::Unknown
-                : (card.equipped == (prop == QLatin1String("equipped"))) ? Match::Yes
-                                                                         : Match::No;
+            m = !card.equippedKnown ? Match::Unknown : (card.equipped == (prop == QLatin1String("equipped"))) ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("enchanted") || prop == QLatin1String("!enchanted")) {
             m = !card.enchantedKnown                                       ? Match::Unknown
                 : (card.enchanted == (prop == QLatin1String("enchanted"))) ? Match::Yes
@@ -464,9 +456,7 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
                 : card.countersKnown ? (want ? Match::No : Match::Yes)
                                      : Match::Unknown;
         } else if (prop == QLatin1String("Attached") || prop == QLatin1String("!Attached")) {
-            m = !card.attachedKnown                                      ? Match::Unknown
-                : (card.attached == (prop == QLatin1String("Attached"))) ? Match::Yes
-                                                                         : Match::No;
+            m = !card.attachedKnown ? Match::Unknown : (card.attached == (prop == QLatin1String("Attached"))) ? Match::Yes : Match::No;
 
         } else if (prop == QLatin1String("!EquippedBy") || prop == QLatin1String("!EnchantedBy") ||
                    prop == QLatin1String("!AttachedBy")) {
@@ -489,16 +479,16 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
             m = !card.commanderKnown ? Match::Unknown : card.isCommander ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("ChosenType")) {
             // The card has the type its source chose; with nothing chosen it matches nothing.
-            m = !card.sourceChosenKnown           ? Match::Unknown
+            m = !card.sourceChosenKnown ? Match::Unknown
                 : card.sourceChosenType.isEmpty() ? Match::No
                                                   : hasType(card, card.sourceChosenType);
         } else if (prop == QLatin1String("ChosenColor")) {
             // CHOSEN-STATE: the card is of the colour its source chose; with nothing chosen it matches nothing.
-            m = !card.sourceChosenKnown                                             ? Match::Unknown
-                : card.sourceChosenColor.isEmpty()                                  ? Match::No
-                : !card.colorsKnown                                                 ? Match::Unknown
+            m = !card.sourceChosenKnown ? Match::Unknown
+                : card.sourceChosenColor.isEmpty() ? Match::No
+                : !card.colorsKnown                ? Match::Unknown
                 : card.colors.contains(card.sourceChosenColor, Qt::CaseInsensitive) ? Match::Yes
-                                                                                    : Match::No;
+                                                                                     : Match::No;
         } else if (prop == QLatin1String("IsRemembered")) {
             m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("!IsRemembered")) {
@@ -510,15 +500,11 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         } else if (prop == QLatin1String("evoked")) {
             m = !card.evokedKnown ? Match::Unknown : card.evoked ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("wasCastFromHand")) {
-            m = !card.castFromKnown                          ? Match::Unknown
-                : card.castFromZone == QLatin1String("hand") ? Match::Yes
-                                                             : Match::No;
+            m = !card.castFromKnown ? Match::Unknown : card.castFromZone == QLatin1String("hand") ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("wasCastFromYourHand") || prop == QLatin1String("wasCastFromYourHandByYou")) {
-            // A spell comes out of the caster's own hand, so "your hand" and "by you" are the one test: you cast it
-            // from hand.
-            m = !card.castFromKnown                                             ? Match::Unknown
-                : card.castFromZone == QLatin1String("hand") && card.youControl ? Match::Yes
-                                                                                : Match::No;
+            // A spell comes out of the caster's own hand, so "your hand" and "by you" are the one test: you cast it from hand.
+            m = !card.castFromKnown ? Match::Unknown
+                : card.castFromZone == QLatin1String("hand") && card.youControl ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("token")) {
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("Historic")) {
@@ -566,17 +552,17 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
                 } else {
                     const int rhs = isX ? *xValue : number;
                     const bool holds = numOp == QLatin1String("GE")   ? have >= rhs
-                                       : numOp == QLatin1String("LE") ? have <= rhs
-                                       : numOp == QLatin1String("LT") ? have < rhs
-                                       : numOp == QLatin1String("GT") ? have > rhs
-                                                                      : have == rhs;
+                                   : numOp == QLatin1String("LE") ? have <= rhs
+                                   : numOp == QLatin1String("LT") ? have < rhs
+                                   : numOp == QLatin1String("GT") ? have > rhs
+                                                                  : have == rhs;
                     m = holds ? Match::Yes : Match::No;
                 }
             } else if (parseKeywordProp(prop, keyword, flag)) {
                 m = flag ? notType(hasKeywordFact(card, keyword)) : hasKeywordFact(card, keyword);
             } else if (QString op, kind; parseCounterProp(prop, op, number, kind)) {
                 const int have = card.counters.value(kind, 0);
-                const bool holds = op == QLatin1String("GE")   ? have >= number
+                const bool holds = op == QLatin1String("GE") ? have >= number
                                    : op == QLatin1String("LE") ? have <= number
                                                                : have == number;
                 // A counter the server does not track by name may be on the card: without the full picture only a
