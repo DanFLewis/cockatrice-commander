@@ -1,6 +1,7 @@
 // ChangeZoneAll and SacrificeAll: the resolve side. The support side is libcockatrice/rules/effects/zone_all.cpp.
 // Moves every card matching a selector from the battlefield or the graveyards to the battlefield, a graveyard,
-// exile or a hand, chosen from the live zones when the spell resolves. Nothing is asked of the caster.
+// exile, a hand or (then shuffled) a library, chosen from the live zones when the spell resolves. Nothing is asked of
+// the caster.
 
 #include "../../server_response_containers.h"
 #include "../defined_resolver.h"
@@ -223,9 +224,24 @@ QString zoneNamed(rules::ZoneMoveSpec::Zone zone)
             return ZoneNames::HAND;
         case Zone::Battlefield:
             return ZoneNames::TABLE;
+        case Zone::Library:
+            return ZoneNames::DECK;
         default:
             return {};
     }
+}
+
+/// "Shuffle your ... into your library" shuffles even when nothing was there to move: true when every
+/// alternative of @p valid names only the caster's cards.
+bool onlyCastersCards(const QString &valid, bool fromBattlefield)
+{
+    for (const QString &part : valid.split(QLatin1Char(','))) {
+        if (!part.contains(QLatin1String("YouOwn")) &&
+            (fromBattlefield || !part.contains(QLatin1String("YouCtrl")))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 class ZoneAllHandler : public EffectHandler
@@ -288,7 +304,14 @@ public:
         } else {
             const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
             destination = zoneNamed(spec.destination);
-            if (!spec.unsupported.isEmpty() || spec.origins.size() != 1 || destination.isEmpty()) {
+            // ZoneMoveSpec reads Shuffle$ for ChangeZone only. A library is only entered when it is shuffled after.
+            QStringList unsupported = spec.unsupported;
+            unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
+            const bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
+            if (shuffle != (destination == ZoneNames::DECK)) {
+                return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+            }
+            if (!unsupported.isEmpty() || spec.origins.size() != 1 || destination.isEmpty()) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
             fromBattlefield = spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield;
@@ -390,6 +413,23 @@ public:
         out.effects.append(std::make_shared<ZoneAllEffect>(moves, fromBattlefield, gainControl, isSacrifice, destination,
                                                            omitted, auras, ctx.game, ctx.library, ctx.caster,
                                                            ctx.spell ? ctx.spell->getName() : QString()));
+        if (destination == ZoneNames::DECK) {
+            // Each owner of a moved card shuffles once, as do the targeted player and a caster moving their own.
+            QList<Server_Player *> shuffled;
+            if (playerTargeted) {
+                shuffled.append(ctx.targetPlayer);
+            } else if (onlyCastersCards(valid, fromBattlefield)) {
+                shuffled.append(ctx.caster);
+            }
+            for (const Move &m : moves) {
+                if (!shuffled.contains(m.owner)) {
+                    shuffled.append(m.owner);
+                }
+            }
+            for (Server_Player *who : shuffled) {
+                out.effects.append(effecthandlers::makeShuffleEffect(who));
+            }
+        }
         return {};
     }
 
