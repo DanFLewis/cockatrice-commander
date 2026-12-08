@@ -84,6 +84,7 @@ struct CountExpr::Node
         HighestOppControlled, ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent
                               ///< controls
         HighestOppLifeLost,   ///< PlayerCount*Opponents$HighestLifeLostThisTurn
+        HighestAnyLifeLost,   ///< PlayerCountDefinedRegistered$HighestLifeLostThisTurn (any player, incl. eliminated)
         Devotion,             ///< Count$Devotion.<Color>, Count$DevotionDual.<Color>.<Color>: coloured symbols in the
                               ///< mana costs of permanents you control
         HandCards,            ///< Count$ValidHand <sel>: the cards of your hand matching the selector
@@ -735,6 +736,15 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = best;
             }
             break;
+        case Node::HighestAnyLifeLost:
+            if (board.turnHistory) {
+                int best = 0;
+                for (auto it = board.turnHistory->lifeLost.cbegin(); it != board.turnHistory->lifeLost.cend(); ++it) {
+                    best = qMax(best, it.value());
+                }
+                value = best;
+            }
+            break;
         case Node::HighestDiscarded:
             value = board.highestDiscarded;
             break;
@@ -1249,6 +1259,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (head == QLatin1String("PlayerCountOpponents$HighestLifeLostThisTurn") ||
         head == QLatin1String("PlayerCountRegisteredOpponents$HighestLifeLostThisTurn")) {
         node->kind = Node::HighestOppLifeLost;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountDefinedRegistered$HighestLifeLostThisTurn") ||
+        head == QLatin1String("PlayerCountPlayers$HighestLifeLostThisTurn") ||
+        head == QLatin1String("PlayerCountRegisteredPlayers$HighestLifeLostThisTurn")) {
+        node->kind = Node::HighestAnyLifeLost;
         return node;
     }
     static const QRegularExpression playerStatForm{
