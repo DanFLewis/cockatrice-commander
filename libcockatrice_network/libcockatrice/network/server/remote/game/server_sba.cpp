@@ -8,6 +8,7 @@
 #include "server_card_effects.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
+#include "server_mutators.h"
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_capabilities.h"
@@ -143,6 +144,93 @@ QString findingKey(const SbaFinding &finding)
 QString cardKey(int playerId, const Server_Card *card)
 {
     return QStringLiteral("%1:%2:%3").arg(playerId).arg(card->getId()).arg(card->getPT());
+}
+
+/// The ids and values of @p card's counters named @p type.
+QMap<int, int> countersOfType(const Server_Card *card, const QString &type)
+{
+    QMap<int, int> result;
+    for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+        if (card->getCounterType(it.key()) == type) {
+            result.insert(it.key(), it.value());
+        }
+    }
+    return result;
+}
+
+int total(const QMap<int, int> &counters)
+{
+    int sum = 0;
+    for (const int value : counters) {
+        sum += value;
+    }
+    return sum;
+}
+
+QString cancelKey(int playerId, const Server_Card *card)
+{
+    return QStringLiteral("%1:%2:%3:%4")
+        .arg(playerId)
+        .arg(card->getId())
+        .arg(total(countersOfType(card, QStringLiteral("+1/+1"))))
+        .arg(total(countersOfType(card, QStringLiteral("-1/-1"))));
+}
+
+/// CR 704.5q: removes equal numbers of +1/+1 and -1/-1 counters, adding the undo steps to @p record. After an undo the
+/// pair is left alone until its counts change. Returns the controller of the first card changed, or -1.
+int cancelCounters(Server_Game *game,
+                   const rules::CardScriptLibrary &library,
+                   ResolveRecord &record,
+                   GameEventStorage &ges,
+                   bool afterUndo)
+{
+    SbaState &state = game->getSbaState();
+    int firstController = -1;
+    QSet<QString> stillDeclined;
+    for (int pass = 0; pass < 8; ++pass) {
+        bool changed = false;
+        for (const SbaFinding &finding : computeAdvisorySbas(game, library)) {
+            if (finding.kind != SbaFinding::CounterCancel) {
+                continue;
+            }
+            auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(finding.playerId, nullptr));
+            Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+            Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
+            if (!card) {
+                continue;
+            }
+            const QString key = cancelKey(finding.playerId, card);
+            if (afterUndo || state.declinedCancels.contains(key)) {
+                state.declinedCancels.insert(key);
+                stillDeclined.insert(key);
+                continue;
+            }
+            for (const QString &type : {QStringLiteral("+1/+1"), QStringLiteral("-1/-1")}) {
+                int left = finding.amount;
+                const QMap<int, int> counters = countersOfType(card, type);
+                for (auto it = counters.cbegin(); it != counters.cend() && left > 0; ++it) {
+                    const int take = qMin(left, it.value());
+                    ResolveUndoStep step;
+                    step.kind = ResolveUndoStep::CardCounter;
+                    step.playerId = finding.playerId;
+                    if (mutators::setCardCounter(ges, finding.playerId, table, card, it.key(), type, it.value() - take,
+                                                 &step, false)) {
+                        record.steps.append(step);
+                        left -= take;
+                        changed = true;
+                    }
+                }
+            }
+            if (firstController < 0 && changed) {
+                firstController = finding.playerId;
+            }
+        }
+        if (!changed) {
+            break;
+        }
+    }
+    state.declinedCancels = stillDeclined;
+    return firstController;
 }
 
 const Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
@@ -345,6 +433,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     };
     QList<Moved> moved;
     QMap<QString, QString> leftReasons; // "player:card" -> why the server left it
+    const int cancelController = cancelCounters(game, library, record, ges, afterUndo);
     for (int pass = 0; pass < 8; ++pass) {
         QList<QPair<Server_Player *, Server_Card *>> candidates;
         QMap<QString, int> toughnessOfCandidate;
@@ -398,7 +487,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         game->recomputeStatics(ges);
     }
     if (!record.steps.isEmpty()) {
-        record.casterPlayerId = moved.first().controllerId;
+        record.casterPlayerId = moved.isEmpty() ? cancelController : moved.first().controllerId;
         game->pushResolveRecord(record);
         game->offerTriggers(ges); // dies triggers of what just left
     }
@@ -428,7 +517,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             continue;
         }
         if (finding.kind == SbaFinding::CounterCancel) {
-            continue; // no notice type for it; the players see the counters
+            continue; // cancelled above (or the player undid it); no notice type, the players see the counters
         }
         const QString key = findingKey(finding);
         present.insert(key);

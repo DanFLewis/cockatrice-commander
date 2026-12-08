@@ -76,6 +76,8 @@ struct SbaState
     QSet<QString> notified;
     /// Zero-toughness creatures a player undid the move of, as "player:card:P/T"; not moved again until their P/T changes.
     QSet<QString> declined;
+    /// +1/+1 / -1/-1 cancellations a player undid, as "player:card:plus:minus"; not redone until the counts change.
+    QSet<QString> declinedCancels;
     /// Cards whose P/T recomputePtStatics could not fully work out (filled by Server_Game::recomputeStatics).
     QSet<const Server_Card *> ptUncertain;
 };
