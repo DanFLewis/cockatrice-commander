@@ -24,6 +24,7 @@
 
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QStringList>
 #include <QPointer>
 #include <QString>
@@ -288,6 +289,13 @@ struct CardRulesState
     /// event record remembers the count to tell whether the card it names is still the same object. Z: counts the
     /// move, never cleared; R: no (server-only); U: yes (restore() brings the count back with the zone).
     int zoneChanges = 0;
+    /// EXHAUST: the exhaust abilities this object has activated ("A:<index>" or a granted ability's key). Z: cleared by
+    /// any change of zone (a new object); R: no (server-only); U: yes (restore()).
+    QSet<QString> exhausted;
+    /// EXHAUST, on an ability token: what it exhausted, and the source's zoneChanges then, to give the use back if the
+    /// ability is taken back. Z: cleared when the token leaves the stack other than by resolving; U: yes.
+    QString exhaustKey;
+    int exhaustSourceZoneChanges = 0;
 
     /// What Server_Card::resetState() does to the rules fields: a new object as far as the rules are concerned.
     /// @p keepAnnotations keeps the chosen type and colour (a move onto the stack keeps them).
@@ -607,6 +615,24 @@ public:
             rules.activationCounts.remove(abilityIndex);
         } else {
             rules.activationCounts.insert(abilityIndex, now);
+        }
+    }
+    bool isExhausted(const QString &key) const
+    {
+        return rules.exhausted.contains(key);
+    }
+    /// EXHAUST: records that this object activated @p key as ability token @p token.
+    void exhaust(const QString &key, Server_Card *token)
+    {
+        rules.exhausted.insert(key);
+        token->rules.exhaustKey = key;
+        token->rules.exhaustSourceZoneChanges = rules.zoneChanges;
+    }
+    /// EXHAUST: ability token @p token was taken back; this object (unless it is a new one since) may activate again.
+    void unexhaust(const Server_Card *token)
+    {
+        if (!token->rules.exhaustKey.isEmpty() && token->rules.exhaustSourceZoneChanges == rules.zoneChanges) {
+            rules.exhausted.remove(token->rules.exhaustKey);
         }
     }
     bool isActivationCounted() const
