@@ -92,6 +92,7 @@ const char *kScripts[][2] = {
     {"pick", "Name:Test Pick\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature.YouCtrl | SubAbility$ Hit\nSVar:Hit:DB$ Destroy | Defined$ ParentTarget\n"},
     {"yard", "Name:Test Yard\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | SubAbility$ Back\nSVar:Back:DB$ ChangeZone | Defined$ ParentTarget | Origin$ Graveyard | Destination$ Hand\n"},
     {"alone", "Name:Test Alone\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature\n"},
+    {"recall", "Name:Test Recall\nManaCost:1 B\nTypes:Instant\nA:SP$ TargetOnly | ValidTgts$ Creature | RememberObjects$ ThisTargetedCard | SubAbility$ Hit\nSVar:Hit:DB$ Destroy | Defined$ Remembered\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -102,6 +103,7 @@ std::string makeDeck()
     deck.addCard("Test Pick", "main");
     deck.addCard("Test Alone", "main");
     deck.addCard("Test Yard", "main");
+    deck.addCard("Test Recall", "main");
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -271,6 +273,23 @@ TEST_F(TargetOnlyTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TgtZone$ Graveyard")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Artifact | TgtZone$ Battlefield")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TgtZone$ Stack")).isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | RememberObjects$ Targeted")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | RememberObjects$ TargetedController"))
+                     .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Opponent | RememberObjects$ Targeted"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Player | RememberObjects$ Targeted"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ You | RememberObjects$ Targeted"))
+            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(
+                     ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature,Opponent | RememberObjects$ Targeted"))
+                     .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | Origin$ Graveyard")).isEmpty());
 }
 
@@ -337,6 +356,19 @@ TEST_F(TargetOnlyTest, GraveyardTargetResolvesAndUndoes)
     EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(TargetOnlyTest, RememberObjectsCarriesTheTargetToTheNextLink)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Recall", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
 TEST_F(TargetOnlyTest, BattlefieldCardIsNotAGraveyardTarget)
