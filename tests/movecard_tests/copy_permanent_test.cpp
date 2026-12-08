@@ -271,7 +271,12 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ X").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ TriggeredCard").isEmpty());
-    EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion").isEmpty());
+    // A Clone's exceptions are applied as copy mods; a CopyPermanent's are still manual.
+    EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion | AddKeywords$ Haste | SetPower$ 4 | SetToughness$ 4")
+                    .isEmpty());
+    EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | AddKeywords$ Ward:2").isEmpty());
+    EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | NonLegendary$ True").isEmpty());
+    EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | AddKeywords$ Haste").isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn").isEmpty());
 }
 
@@ -382,6 +387,44 @@ TEST_F(CopyTest, CloneBecomesACopyReadsTheCopiedScriptAndUndoRestores)
 
     shell->setCopyOf("No Such Card");
     EXPECT_EQ(serverrules::faceOf(server.library, shell), nullptr); // never falls back to the printed face
+}
+
+TEST_F(CopyTest, CloneAbilityAppliesItsExceptionsAndUndoRestoresThem)
+{
+    startGame();
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+    Server_Card *shell = put(players[0], "Test Shell", ZoneNames::TABLE);
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
+    ASSERT_NE(handler, nullptr);
+    const rules::ScriptAbility link = rules::ScriptAbility::parse(
+        "DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion | AddKeywords$ Haste | SetPower$ 7 | SetToughness$ 6");
+    QList<Server_Player *> live = {players[0], players[1]};
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.sourcePermanent = shell;
+    ctx.players = live;
+    ctx.ask = [&](const PromptSpec &spec, QStringList &keys) {
+        keys = {spec.options.value(0).key};
+        return true;
+    };
+    EffectPlan plan;
+    ASSERT_EQ(handler->plan(link, ctx, plan).toStdString(), std::string());
+    ASSERT_EQ(plan.effects.size(), 1);
+    GameEventStorage ges;
+    QList<ResolveUndoStep> steps;
+    plan.effects.first()->execute(ges, steps);
+    ASSERT_EQ(steps.size(), 1);
+    const CardRulesState::CopyMods &mods = shell->getCopyMods();
+    EXPECT_EQ(mods.addTypes, QStringList{"Illusion"});
+    EXPECT_EQ(mods.addKeywords, QStringList{"Haste"});
+    EXPECT_TRUE(mods.setsPower && mods.setsToughness);
+    EXPECT_EQ(mods.power, 7);
+    EXPECT_EQ(mods.toughness, 6);
+    handler->undo(game, steps.first(), ges);
+    EXPECT_TRUE(shell->getCopyMods().isEmpty());
+    EXPECT_TRUE(shell->getCopyOf().isEmpty());
 }
 
 } // namespace
