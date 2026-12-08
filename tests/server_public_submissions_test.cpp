@@ -15,6 +15,7 @@
 #include <libcockatrice/protocol/pb/command_submit_issue_report.pb.h>
 #include <libcockatrice/protocol/pb/command_submit_priority_deck.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
+#include <libcockatrice/protocol/pb/response_list_submissions.pb.h>
 #include <libcockatrice/protocol/pb/session_commands.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 
@@ -50,12 +51,17 @@ public:
 
     Response::ResponseCode lastResponseCode = Response::RespNothing;
     int lastExtendedSessionCommand = -1;
+    std::string lastAfterCursor;
 
 protected:
     Response::ResponseCode
-    processExtendedSessionCommand(int cmdType, const SessionCommand & /*cmd*/, ResponseContainer & /*rc*/) override
+    processExtendedSessionCommand(int cmdType, const SessionCommand &cmd, ResponseContainer & /*rc*/) override
     {
         lastExtendedSessionCommand = cmdType;
+        if (cmd.HasExtension(Command_ListSubmissions::ext)) {
+            const auto &listCmd = cmd.GetExtension(Command_ListSubmissions::ext);
+            lastAfterCursor = listCmd.has_after() ? listCmd.after() : "";
+        }
         return Response::RespOk;
     }
 
@@ -83,6 +89,25 @@ TEST_F(PreAuthSubmissionsTest, ListSubmissionsAllowedBeforeLogin)
     handler.processCommandContainer(cont);
     EXPECT_EQ(handler.lastExtendedSessionCommand, static_cast<int>(SessionCommand::LIST_SUBMISSIONS));
     EXPECT_EQ(handler.lastResponseCode, Response::RespOk);
+}
+
+TEST_F(PreAuthSubmissionsTest, ListSubmissionsWithCursorAllowedBeforeLogin)
+{
+    CommandContainer cont;
+    cont.set_cmd_id(4);
+    auto *cmd = cont.add_session_command()->MutableExtension(Command_ListSubmissions::ext);
+    cmd->set_after("1796000000:deck-20261206T120000Z-1a2b3c4d");
+
+    handler.processCommandContainer(cont);
+    EXPECT_EQ(handler.lastExtendedSessionCommand, static_cast<int>(SessionCommand::LIST_SUBMISSIONS));
+    EXPECT_EQ(handler.lastAfterCursor, "1796000000:deck-20261206T120000Z-1a2b3c4d");
+    EXPECT_EQ(handler.lastResponseCode, Response::RespOk);
+
+    Response_ListSubmissions resp;
+    resp.set_next_cursor("1796000000:deck-20261206T120000Z-1a2b3c4d");
+    resp.add_items()->set_cursor("1796000000:deck-20261206T120000Z-1a2b3c4d");
+    EXPECT_EQ(resp.next_cursor(), "1796000000:deck-20261206T120000Z-1a2b3c4d");
+    EXPECT_EQ(resp.items(0).cursor(), "1796000000:deck-20261206T120000Z-1a2b3c4d");
 }
 
 TEST_F(PreAuthSubmissionsTest, MutatingSubmissionCommandsStillRequireLogin)

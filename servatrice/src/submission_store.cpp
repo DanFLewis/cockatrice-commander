@@ -1,6 +1,7 @@
 #include "submission_store.h"
 
 #include <QMutexLocker>
+#include <QRegularExpression>
 #include <algorithm>
 
 QString submissionKindName(SubmissionKind kind)
@@ -25,6 +26,37 @@ std::optional<SubmissionKind> submissionKindFromName(const QString &name)
         }
     }
     return std::nullopt;
+}
+
+QString formatSubmissionCursor(qint64 created, const QString &id)
+{
+    return QStringLiteral("%1:%2").arg(created).arg(id);
+}
+
+QString formatSubmissionCursor(const SubmissionItem &item)
+{
+    return formatSubmissionCursor(item.created, item.id);
+}
+
+std::optional<SubmissionCursor> parseSubmissionCursor(const QString &cursor)
+{
+    const int sep = cursor.indexOf(QLatin1Char(':'));
+    if (sep <= 0 || sep + 1 >= cursor.size()) {
+        return std::nullopt;
+    }
+    const QString tsPart = cursor.left(sep);
+    const QString idPart = cursor.mid(sep + 1);
+    static const QRegularExpression tsPattern(QStringLiteral("^\\d{1,12}$"));
+    static const QRegularExpression idPattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$"));
+    if (!tsPattern.match(tsPart).hasMatch() || !idPattern.match(idPart).hasMatch()) {
+        return std::nullopt;
+    }
+    bool ok = false;
+    const qint64 created = tsPart.toLongLong(&ok);
+    if (!ok || created < 0 || created > 4000000000LL) {
+        return std::nullopt;
+    }
+    return SubmissionCursor{created, idPart};
 }
 
 namespace
@@ -63,6 +95,11 @@ QList<SubmissionItem> MemorySubmissionStore::matching(const SubmissionFilter &fi
             continue;
         }
         if (row.created < filter.since) {
+            continue;
+        }
+        if (filter.after &&
+            (row.created < filter.after->created ||
+             (row.created == filter.after->created && row.id <= filter.after->id))) {
             continue;
         }
         out.append(row);

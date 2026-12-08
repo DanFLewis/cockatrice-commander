@@ -10,8 +10,10 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <memory>
 #include <QMap>
+#include <QSet>
 #include <QCoreApplication>
 #include <QLibraryInfo>
+#include <QRegularExpression>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QJsonDocument>
@@ -580,6 +582,9 @@ TEST(SqlSubmissionStoreTest, SqlStrings)
     EXPECT_EQ(s.whereSql(f), " WHERE 1 = 1 AND kind = ? AND created >= ?");
     EXPECT_TRUE(s.selectSql(f).endsWith("ORDER BY created ASC, id ASC LIMIT 10 OFFSET 20"));
     EXPECT_EQ(s.countSql(f), "SELECT COUNT(*) FROM cockatrice_submissions WHERE 1 = 1 AND kind = ? AND created >= ?");
+    f.after = SubmissionCursor{5, "deck-1"};
+    EXPECT_EQ(s.whereSql(f),
+              " WHERE 1 = 1 AND kind = ? AND created >= ? AND (created > ? OR (created = ? AND id > ?))");
 }
 
 class SqliteSubmissionTest : public ::testing::Test
@@ -712,6 +717,122 @@ TEST_F(SqliteSubmissionTest, GapCapDropsOldestPending)
     ASSERT_EQ(gaps.items.size(), 3);
     EXPECT_EQ(gaps.items[0].id, ids[2]);
     EXPECT_EQ(q.list().total, 4);
+}
+
+TEST_F(SubmissionQueueTest, CursorFormatAndParseValidation)
+{
+    const QString cursor = formatSubmissionCursor(1796000000, "deck-20261206T120000Z-1a2b3c4d");
+    EXPECT_EQ(cursor, "1796000000:deck-20261206T120000Z-1a2b3c4d");
+    const auto parsed = parseSubmissionCursor(cursor);
+    ASSERT_TRUE(parsed.has_value());
+    EXPECT_EQ(parsed->created, 1796000000);
+    EXPECT_EQ(parsed->id, "deck-20261206T120000Z-1a2b3c4d");
+
+    for (const char *bad : {"", "1796000000", ":deck-1", "1796000000:", "-5:deck-1", " 10:deck-1",
+                            "10:deck-1 ", "abc:deck-1", "9999999999:deck-1", "10:../evil", "10:a:b"}) {
+        EXPECT_FALSE(parseSubmissionCursor(QString::fromLatin1(bad)).has_value()) << bad;
+    }
+}
+
+TEST_F(SubmissionQueueTest, MemoryStoreCursorFetchesStrictlyUnseenWithoutDroppingSameSecondItems)
+{
+    auto q = make(0);
+    const auto d1 = q.submitDeck(sample(1), t0);
+    const auto d2 = q.submitDeck(sample(2), t0);
+    const auto d3 = q.submitDeck(sample(3), t0);
+    const auto i1 = q.submitIssue(issue(), t0.addSecs(1));
+    ASSERT_EQ(d1.status, Status::Ok);
+    ASSERT_EQ(d2.status, Status::Ok);
+    ASSERT_EQ(d3.status, Status::Ok);
+    ASSERT_EQ(i1.status, Status::Ok);
+
+    QStringList seenIds;
+    std::optional<SubmissionCursor> cursor;
+    for (int step = 0; step < 4; ++step) {
+        SubmissionFilter f;
+        f.limit = 1;
+        f.after = cursor;
+        const SubmissionList page = q.list(f);
+        ASSERT_EQ(page.items.size(), 1);
+        seenIds << page.items.first().id;
+        cursor = parseSubmissionCursor(formatSubmissionCursor(page.items.first()));
+        ASSERT_TRUE(cursor.has_value());
+    }
+    EXPECT_EQ(seenIds.size(), 4);
+    EXPECT_EQ(QSet<QString>(seenIds.cbegin(), seenIds.cend()).size(), 4);
+
+    // Caught up: polling with the last cursor returns nothing.
+    SubmissionFilter doneFilter;
+    doneFilter.after = cursor;
+    const SubmissionList empty = q.list(doneFilter);
+    EXPECT_TRUE(empty.items.isEmpty());
+    EXPECT_EQ(empty.total, 0);
+    EXPECT_EQ(empty.more, 0);
+
+    // Acknowledging an older item and adding a new one yields only the new item.
+    ASSERT_EQ(q.acknowledge({seenIds.first()}, "mod", t0.addSecs(5)).acked, 1);
+    const auto d4 = q.submitDeck(sample(4), t0.addSecs(10));
+    ASSERT_EQ(d4.status, Status::Ok);
+    const SubmissionList next = q.list(doneFilter);
+    ASSERT_EQ(next.items.size(), 1);
+    EXPECT_EQ(next.items.first().id, d4.itemId);
+}
+
+TEST_F(SqliteSubmissionTest, CursorIncrementalFetchAcrossSameSecondAndFilters)
+{
+    ASSERT_TRUE(store->ensureSchema());
+    SubmissionQueue q = queue(0, 10);
+    const auto d1 = q.submitDeck(sample(1), t0);
+    const auto d2 = q.submitDeck(sample(2), t0);
+    const auto i1 = q.submitIssue(issue(), t0);
+    const auto g1 = q.enqueueGap(QJsonObject{{"card", "Sol Ring"}}, t0.addSecs(1));
+    ASSERT_EQ(d1.status, Status::Ok);
+    ASSERT_EQ(d2.status, Status::Ok);
+    ASSERT_EQ(i1.status, Status::Ok);
+    ASSERT_EQ(g1.status, Status::Ok);
+
+    // Incremental fetch across all kinds one item at a time.
+    QStringList seenIds;
+    std::optional<SubmissionCursor> cursor;
+    for (int step = 0; step < 4; ++step) {
+        SubmissionFilter f;
+        f.limit = 1;
+        f.after = cursor;
+        const SubmissionList page = q.list(f);
+        ASSERT_EQ(page.items.size(), 1);
+        EXPECT_EQ(page.total, 4 - step);
+        EXPECT_EQ(page.more, 3 - step);
+        seenIds << page.items.first().id;
+        cursor = parseSubmissionCursor(formatSubmissionCursor(page.items.first()));
+        ASSERT_TRUE(cursor.has_value());
+    }
+    EXPECT_EQ(QSet<QString>(seenIds.cbegin(), seenIds.cend()).size(), 4);
+
+    // Caught up: empty page.
+    SubmissionFilter poll;
+    poll.after = cursor;
+    const SubmissionList caughtUp = q.list(poll);
+    EXPECT_TRUE(caughtUp.items.isEmpty());
+    EXPECT_EQ(caughtUp.total, 0);
+    EXPECT_EQ(caughtUp.more, 0);
+
+    // New item of filtered kind arrives later; kind + after returns only that item.
+    const auto i2 = q.submitIssue(issue(), t0.addSecs(5));
+    ASSERT_EQ(i2.status, Status::Ok);
+    poll.kind = SubmissionKind::IssueReport;
+    const SubmissionList newIssue = q.list(poll);
+    ASSERT_EQ(newIssue.items.size(), 1);
+    EXPECT_EQ(newIssue.items.first().id, i2.itemId);
+
+    // Acknowledged filter also respects after cursor.
+    ASSERT_EQ(q.acknowledge({i1.itemId, i2.itemId}, "mod", t0.addSecs(6)).acked, 2);
+    SubmissionFilter handledAfter;
+    handledAfter.status = SubmissionFilter::Status::Handled;
+    handledAfter.kind = SubmissionKind::IssueReport;
+    handledAfter.after = SubmissionCursor{t0.toSecsSinceEpoch(), i1.itemId};
+    const SubmissionList handledList = q.list(handledAfter);
+    ASSERT_EQ(handledList.items.size(), 1);
+    EXPECT_EQ(handledList.items.first().id, i2.itemId);
 }
 
 } // namespace

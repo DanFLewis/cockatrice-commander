@@ -127,6 +127,9 @@ QString SqlSubmissionStore::whereSql(const SubmissionFilter &filter) const
     if (filter.since > 0) {
         where += QStringLiteral(" AND created >= ?");
     }
+    if (filter.after) {
+        where += QStringLiteral(" AND (created > ? OR (created = ? AND id > ?))");
+    }
     return where;
 }
 
@@ -157,6 +160,11 @@ void bindFilter(QSqlQuery &query, const SubmissionFilter &filter)
     }
     if (filter.since > 0) {
         query.addBindValue(filter.since);
+    }
+    if (filter.after) {
+        query.addBindValue(filter.after->created);
+        query.addBindValue(filter.after->created);
+        query.addBindValue(filter.after->id);
     }
 }
 } // namespace

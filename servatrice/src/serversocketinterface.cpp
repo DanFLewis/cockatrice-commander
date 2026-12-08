@@ -1133,6 +1133,13 @@ Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const C
                                    : SubmissionQueue::maxListLimit;
     filter.offset = static_cast<int>(qMin<uint32_t>(cmd.offset(), 100000000));
     filter.since = static_cast<qint64>(qMin<uint64_t>(cmd.since(), 4000000000ULL));
+    if (cmd.has_after() && !cmd.after().empty()) {
+        const auto parsed = parseSubmissionCursor(QString::fromStdString(cmd.after()));
+        if (!parsed) {
+            return Response::RespInvalidCommand;
+        }
+        filter.after = *parsed;
+    }
     if (cmd.has_kind()) {
         filter.kind = cmd.kind() == Response_ListSubmissions::ISSUE_REPORT  ? SubmissionKind::IssueReport
                       : cmd.kind() == Response_ListSubmissions::GAP_REPORT ? SubmissionKind::GapReport
@@ -1170,6 +1177,10 @@ Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const C
             out->set_handled_by(item.handledBy.toStdString());
             out->set_handled_at(static_cast<uint64_t>(item.handledAt));
         }
+        out->set_cursor(formatSubmissionCursor(item).toStdString());
+    }
+    if (!list.items.isEmpty()) {
+        re->set_next_cursor(formatSubmissionCursor(list.items.last()).toStdString());
     }
     re->set_more(static_cast<uint32_t>(list.more));
     re->set_total(static_cast<uint32_t>(list.total));
