@@ -1415,6 +1415,25 @@ QString sanitizeColorIdentity(const QString &colorIdentity)
     }
     return sanitized;
 }
+
+/**
+ * @brief The banner card's provider id as it fits the 32-character banner_card_provider column.
+ *
+ * A Scryfall card id is a 36-character UUID; cut to 32 it named no card, so the deck list fell back to the card's
+ * name and lost the chosen printing. A UUID is stored as its 32 hex digits without dashes (clients put them back);
+ * any other id is kept as written, bounded to the column.
+ */
+QString compactBannerProvider(const QString &providerId)
+{
+    const QString trimmed = providerId.trimmed();
+    if (trimmed.size() == 36) {
+        const QUuid uuid = QUuid::fromString(trimmed);
+        if (!uuid.isNull()) {
+            return uuid.toString(QUuid::Id128);
+        }
+    }
+    return trimmed.left(32);
+}
 } // namespace
 
 bool AbstractServerSocketInterface::storeDeckVersion(int deckId, const QString &content, const QString &hash)
@@ -1455,7 +1474,7 @@ Response::ResponseCode AbstractServerSocketInterface::cmdDeckUpload(const Comman
     // color identity must come from the client, since the server has no card
     // database to compute it. All values are bounded to the column sizes.
     const QString bannerCardName = deck.getBannerCard().name.left(255);
-    const QString bannerCardProvider = deck.getBannerCard().providerId.left(32);
+    const QString bannerCardProvider = compactBannerProvider(deck.getBannerCard().providerId);
     const QString tagsJson = serializeDeckTags(deck.getTags());
     const QString colorIdentity = sanitizeColorIdentity(nameFromStdString(cmd.color_identity()));
     // Hash the timestamp-free serialisation, the same way DeckSyncManager hashes
