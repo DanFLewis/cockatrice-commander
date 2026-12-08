@@ -45,7 +45,8 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
                     case rules::Match::Yes:
                         if (!spec.tokenAmount.addScript.isEmpty() && !allowAddToken) {
                             if (reason) {
-                                *reason = QStringLiteral("%1 adds a token to this one; create them by hand").arg(holder->getName());
+                                *reason = QStringLiteral("%1 adds a token to this one; create them by hand")
+                                              .arg(holder->getName());
                             }
                             return false;
                         }
@@ -108,7 +109,8 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                     seen.youControl = owner == p;
                     const rules::Match m = spec.tokenAmount.validToken.matches(seen);
                     if (m == rules::Match::Unknown) {
-                        return QStringLiteral("%1 may add a token to this one; create them by hand").arg(holder->getName());
+                        return QStringLiteral("%1 may add a token to this one; create them by hand")
+                            .arg(holder->getName());
                     }
                     matched = matched || m == rules::Match::Yes;
                 }
@@ -116,12 +118,15 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                     continue;
                 }
                 if (!library.findToken(spec.tokenAmount.addScript)) {
-                    return QStringLiteral("%1 adds a token the server has no script for; create them by hand").arg(holder->getName());
+                    return QStringLiteral("%1 adds a token the server has no script for; create them by hand")
+                        .arg(holder->getName());
                 }
-                // The added token takes none of this link's options (enters tapped, attacking, at end of turn, remembered, P/T).
+                // The added token takes none of this link's options (enters tapped, attacking, at end of turn,
+                // remembered, P/T).
                 if (plan.tapped || plan.attacking != rules::TokenEffect::Attacking::None ||
                     plan.atEot != rules::TokenEffect::EndStep::None || plan.rememberTokens || !plan.pt.isEmpty()) {
-                    return QStringLiteral("%1 adds a token to tokens that enter with special instructions; create them by hand")
+                    return QStringLiteral(
+                               "%1 adds a token to tokens that enter with special instructions; create them by hand")
                         .arg(holder->getName());
                 }
                 extras.append({spec.tokenAmount.addScript, spec.tokenAmount.addAmount});
@@ -130,7 +135,8 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         }
     }
     if (total > MAX_TOKENS_PER_RESOLVE) {
-        return QStringLiteral("this spell would create more than %1 tokens; create them by hand").arg(MAX_TOKENS_PER_RESOLVE);
+        return QStringLiteral("this spell would create more than %1 tokens; create them by hand")
+            .arg(MAX_TOKENS_PER_RESOLVE);
     }
     plan.tokens.append(extras);
     plan.total = total;

@@ -1,14 +1,15 @@
 /** @file repl_moved_2_test.cpp
- *  @brief REPLACE-MOVED-2: global "enter tapped" lines and the other Moved/Untap/DamageDone/CreateToken replacement shapes. Made-up cards in Forge syntax.
+ *  @brief REPLACE-MOVED-2: global "enter tapped" lines and the other Moved/Untap/DamageDone/CreateToken replacement
+ * shapes. Made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
 #include "game/effect_support.h"
 #include "game/game_config.h"
-#include "game/server_combat.h"
-#include "game/server_card_effects.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -22,19 +23,19 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -103,19 +104,20 @@ const char *kScripts[][2] = {
     {"rock", "Name:Test Rock\nManaCost:1\nTypes:Artifact\n"},
     {"kismet",
      "Name:Test Kismet\nManaCost:3 W\nTypes:Enchantment\n"
-     "R:Event$ Moved | ValidCard$ Artifact.OppCtrl,Creature.OppCtrl,Land.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped | "
+     "R:Event$ Moved | ValidCard$ Artifact.OppCtrl,Creature.OppCtrl,Land.OppCtrl | Destination$ Battlefield | "
+     "ReplaceWith$ ETBTapped | "
      "ReplacementResult$ Updated | ActiveZones$ Battlefield | Description$ Opponents' permanents enter tapped.\n"
      "SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard\n"},
-    {"orb",
-     "Name:Test Orb\nManaCost:2\nTypes:Artifact\n"
-     "R:Event$ Moved | ValidCard$ Permanent | Destination$ Battlefield | ReplaceWith$ ETBTapped | ReplacementResult$ Updated | "
-     "ActiveZones$ Battlefield | Description$ Permanents enter tapped.\n"
-     "SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard\n"},
-    {"cause",
-     "Name:Test Cause\nManaCost:2\nTypes:Artifact\n"
-     "R:Event$ Moved | ValidCard$ Creature | ValidCause$ LandAbility.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped | "
-     "ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
-     "SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard\n"},
+    {"orb", "Name:Test Orb\nManaCost:2\nTypes:Artifact\n"
+            "R:Event$ Moved | ValidCard$ Permanent | Destination$ Battlefield | ReplaceWith$ ETBTapped | "
+            "ReplacementResult$ Updated | "
+            "ActiveZones$ Battlefield | Description$ Permanents enter tapped.\n"
+            "SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard\n"},
+    {"cause", "Name:Test Cause\nManaCost:2\nTypes:Artifact\n"
+              "R:Event$ Moved | ValidCard$ Creature | ValidCause$ LandAbility.OppCtrl | Destination$ Battlefield | "
+              "ReplaceWith$ ETBTapped | "
+              "ReplacementResult$ Updated | ActiveZones$ Battlefield\n"
+              "SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -274,7 +276,8 @@ TEST_F(ReplaceMoved2Test, TheLineIsGoneOnceItsHolderLeavesTheBattlefield)
     CardToMove move;
     move.set_card_id(kismet->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&move}, zone(players[0], ZoneNames::GRAVE),
+                                   0, 0),
               Response::RespOk);
     EXPECT_FALSE(put(players[1], "Test Bear")->getTapped());
 }

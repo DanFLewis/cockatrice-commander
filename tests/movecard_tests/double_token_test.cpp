@@ -88,20 +88,30 @@ public:
     }
 };
 const char *kScripts[][2] = {
-    {"clues2", "Name:Test Two Clues\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Token | TokenScript$ c_a_clue_draw | TokenAmount$ 2\n"},
-    {"clues60", "Name:Test Sixty Clues\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Token | TokenScript$ c_a_clue_draw | TokenAmount$ 60\n"},
-    {"saps2", "Name:Test Two Saprolings\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | TokenAmount$ 2\n"},
+    {"clues2",
+     "Name:Test Two Clues\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Token | TokenScript$ c_a_clue_draw | TokenAmount$ 2\n"},
+    {"clues60", "Name:Test Sixty Clues\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Token | TokenScript$ c_a_clue_draw | "
+                "TokenAmount$ 60\n"},
+    {"saps2", "Name:Test Two Saprolings\nManaCost:2 G\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | "
+              "TokenAmount$ 2\n"},
     {"invest", "Name:Test Investigate\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Investigate\n"},
-    {"fang", "Name:Test Fang\nManaCost:2 G\nTypes:Creature Elf\nPT:3/3\nR:Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ Add\nSVar:Add:DB$ ReplaceToken | Type$ AddToken | TokenScript$ g_1_1_saproling\n"},
-    {"helm", "Name:Test Helm\nManaCost:2 G\nTypes:Creature Elf\nPT:3/3\nR:Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ You | ValidToken$ Artifact | ReplaceWith$ Add\nSVar:Add:DB$ ReplaceToken | Type$ AddToken | TokenScript$ g_1_1_saproling | Amount$ 2\n"},
-    {"missing", "Name:Test Missing\nManaCost:2 G\nTypes:Creature Elf\nPT:3/3\nR:Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ Add\nSVar:Add:DB$ ReplaceToken | Type$ AddToken | TokenScript$ no_such_token\n"},
+    {"fang", "Name:Test Fang\nManaCost:2 G\nTypes:Creature Elf\nPT:3/3\nR:Event$ CreateToken | ActiveZones$ "
+             "Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ Add\nSVar:Add:DB$ ReplaceToken | Type$ AddToken | "
+             "TokenScript$ g_1_1_saproling\n"},
+    {"helm", "Name:Test Helm\nManaCost:2 G\nTypes:Creature Elf\nPT:3/3\nR:Event$ CreateToken | ActiveZones$ "
+             "Battlefield | ValidPlayer$ You | ValidToken$ Artifact | ReplaceWith$ Add\nSVar:Add:DB$ ReplaceToken | "
+             "Type$ AddToken | TokenScript$ g_1_1_saproling | Amount$ 2\n"},
+    {"missing", "Name:Test Missing\nManaCost:2 G\nTypes:Creature Elf\nPT:3/3\nR:Event$ CreateToken | ActiveZones$ "
+                "Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ Add\nSVar:Add:DB$ ReplaceToken | Type$ AddToken "
+                "| TokenScript$ no_such_token\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Two Clues", "Test Sixty Clues", "Test Two Saprolings", "Test Investigate", "Test Fang", "Test Fang", "Test Helm", "Test Missing"}) {
+    for (const char *name : {"Test Two Clues", "Test Sixty Clues", "Test Two Saprolings", "Test Investigate",
+                             "Test Fang", "Test Fang", "Test Helm", "Test Missing"}) {
         deck.addCard(name, "main");
     }
     // Two of each real replacer, so one can sit on each side of the table.
@@ -282,16 +292,31 @@ TEST(DoubleTokenParse, TheForgeShapesAreApplied)
     // No ValidToken$: every token.
     EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ReplaceWith$ R", twice).kind, ReplacementSpec::TokenAmountLine);
     // Other bodies, player lines, conditions and the Command zone stay manual.
-    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ R", "DB$ ReplaceToken | Type$ AddToken | Amount$ 1 | TokenScript$ c_a_treasure_sac").kind, ReplacementSpec::TokenAmountLine);
-    const ReplacementSpec add = parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ R", "DB$ ReplaceToken | Type$ AddToken | TokenScript$ c_a_food_sac");
+    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ R",
+                    "DB$ ReplaceToken | Type$ AddToken | Amount$ 1 | TokenScript$ c_a_treasure_sac")
+                  .kind,
+              ReplacementSpec::TokenAmountLine);
+    const ReplacementSpec add =
+        parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ R",
+              "DB$ ReplaceToken | Type$ AddToken | TokenScript$ c_a_food_sac");
     EXPECT_EQ(add.kind, ReplacementSpec::TokenAmountLine);
     EXPECT_EQ(add.tokenAmount.factor, 1);
     EXPECT_EQ(add.tokenAmount.addScript, QString("c_a_food_sac"));
     EXPECT_EQ(add.tokenAmount.addAmount, 1);
     EXPECT_TRUE(add.tokenAmount.playerYou);
-    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ReplaceWith$ R", "DB$ ReplaceToken | Type$ AddToken").kind, ReplacementSpec::Unsupported);
-    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ReplaceWith$ R", "DB$ ReplaceToken | Type$ AddToken | Amount$ 0 | TokenScript$ x").kind, ReplacementSpec::Unsupported);
-    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ValidToken$ Treasure | ReplaceWith$ R", twice).kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(
+        parse("Event$ CreateToken | ActiveZones$ Battlefield | ReplaceWith$ R", "DB$ ReplaceToken | Type$ AddToken")
+            .kind,
+        ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ReplaceWith$ R",
+                    "DB$ ReplaceToken | Type$ AddToken | Amount$ 0 | TokenScript$ x")
+                  .kind,
+              ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ValidToken$ Treasure | "
+                    "ReplaceWith$ R",
+                    twice)
+                  .kind,
+              ReplacementSpec::Unsupported);
     EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Command | ReplaceWith$ R | EffectOnly$ True", twice).kind, ReplacementSpec::Unsupported);
     EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.YouCtrl | ReplaceWith$ R | Optional$ True", twice).kind, ReplacementSpec::Unsupported);
 }
