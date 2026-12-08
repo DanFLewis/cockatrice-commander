@@ -459,6 +459,18 @@ TEST_F(SubmissionQueueTest, ListRequestsAreLimitedPerSession)
     }
 }
 
+TEST_F(SubmissionQueueTest, AnonIpRateLimitsAreIndependentPerAddress)
+{
+    SubmissionsConfig cfg;
+    cfg.maxListsPerMinute = 2;
+    SubmissionQueue q(cfg, "Servatrice-test", store);
+    EXPECT_TRUE(q.allowList("anon:1.2.3.4", t0));
+    EXPECT_TRUE(q.allowList("anon:1.2.3.4", t0.addSecs(1)));
+    EXPECT_FALSE(q.allowList("anon:1.2.3.4", t0.addSecs(2)));
+    EXPECT_TRUE(q.allowList("anon:5.6.7.8", t0.addSecs(2)));
+    EXPECT_TRUE(q.allowList("anon:1.2.3.4", t0.addSecs(61)));
+}
+
 TEST_F(SubmissionQueueTest, AckMarksHandledRecordsWhoAndIsIdempotent)
 {
     auto s = make(0);

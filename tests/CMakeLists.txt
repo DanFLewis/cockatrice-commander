@@ -521,6 +521,18 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  server_public_submissions_test
+  SOURCES
+  server_public_submissions_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   server_room_channels_test
   SOURCES
   server_room_channels_test.cpp

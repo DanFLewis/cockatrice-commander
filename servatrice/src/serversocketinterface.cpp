@@ -1111,11 +1111,9 @@ Response::ResponseCode AbstractServerSocketInterface::cmdSubmitIssueReport(const
 Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const Command_ListSubmissions &cmd,
                                                                          ResponseContainer &rc)
 {
-    // Open to every logged-in user, guests included: the data is only what submitters sent. Only moderators and
-    // admins also see who handled an item.
-    if (!userInfo) {
-        return Response::RespLoginNeeded;
-    }
+    // Public read-only listing (logged-in or unauthenticated): non-moderators only receive
+    // SubmissionQueue::publicPayload (with submitter/handler fields omitted), and unauthenticated callers are
+    // rate-limited per client IP.
     SubmissionQueue *queue = servatrice->getSubmissionQueue();
     if (!queue) {
         return Response::RespInternalError;
@@ -1123,9 +1121,10 @@ Response::ResponseCode AbstractServerSocketInterface::cmdListSubmissions(const C
     if (!queue->isEnabled()) {
         return Response::RespFunctionNotAllowed; // NOT_CONFIGURED
     }
-    const bool manager = SubmissionQueue::canManage(userInfo->user_level());
-    // One allowance per connection (this object lives as long as the session).
-    if (!queue->allowList(QString::number(reinterpret_cast<quintptr>(this), 16))) {
+    const bool manager = userInfo && SubmissionQueue::canManage(userInfo->user_level());
+    const QString limitKey =
+        userInfo ? QString::number(reinterpret_cast<quintptr>(this), 16) : QStringLiteral("anon:") + getAddress();
+    if (!queue->allowList(limitKey)) {
         return Response::RespTooManyRequests;
     }
 
