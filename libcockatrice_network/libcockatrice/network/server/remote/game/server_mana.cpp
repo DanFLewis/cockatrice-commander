@@ -1429,7 +1429,8 @@ rules::BoardView costBoard(Server_Game *game,
 
 /// How often @p commander has been cast from the command zone before the cast being priced, read from @p owner's tax
 /// counter; unset when that counter is gone.
-std::optional<int> earlierCommanderCasts(const Server_Player *owner, const Server_Card *commander, const Server_Card *spell)
+std::optional<int>
+earlierCommanderCasts(const Server_Player *owner, const Server_Card *commander, const Server_Card *spell)
 {
     // Moving to the stack already raised the counter; the cast info keeps what was owed before.
     if (commander == spell && spell->getCastFromZone() == QLatin1String(ZoneNames::COMMAND)) {
@@ -1483,7 +1484,7 @@ std::optional<int> costTally(const rules::CostModifier &mod,
             }
             continue;
         }
-        const char *zoneName = name == QLatin1String("Hand")      ? ZoneNames::HAND
+        const char *zoneName = name == QLatin1String("Hand")    ? ZoneNames::HAND
                                : name == QLatin1String("Exile") ? ZoneNames::EXILE
                                                                 : ZoneNames::GRAVE;
         for (const Server_Player *player : serverrules::livePlayers(game)) {
@@ -1569,8 +1570,7 @@ void considerCostStatic(CostChanges &out,
     if (mod.activator == rules::CostModifier::Activator::Opponent && controller == caster) {
         return;
     }
-    rules::CardFacts facts =
-        serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
+    rules::CardFacts facts = serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
     // A commander's owner is tracked, so `Card.IsCommander+YouOwn` can be answered.
     for (const Server_Player *owner : serverrules::livePlayers(game)) {
         if (owner->ownsCommander(spell)) {

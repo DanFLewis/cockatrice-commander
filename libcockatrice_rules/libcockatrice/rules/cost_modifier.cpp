@@ -260,8 +260,8 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             mod.amount = 0;
         }
     }
-    if (mod.amount == 0 && !mod.counted && mod.tally == Tally::None && mod.colors.isEmpty() && mod.addMana.isEmpty() && mod.extraParts.isEmpty() &&
-        mod.reasons.isEmpty()) {
+    if (mod.amount == 0 && !mod.counted && mod.tally == Tally::None && mod.colors.isEmpty() && mod.addMana.isEmpty() &&
+        mod.extraParts.isEmpty() && mod.reasons.isEmpty()) {
         mod.reasons.append(QStringLiteral("no-amount"));
     }
 
