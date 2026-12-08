@@ -491,6 +491,8 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability)
         }
         if (type == QLatin1String("AllBasicLandType")) {
             result.types += basics;
+        } else if (type == QLatin1String("ChosenType")) {
+            result.chosenType = true;
         } else if (type.contains(QLatin1Char(' ')) || type.startsWith(QLatin1String("Chosen")) ||
                    type.startsWith(QLatin1String("All"))) {
             result.unsupported.append(QStringLiteral("type:") + type);

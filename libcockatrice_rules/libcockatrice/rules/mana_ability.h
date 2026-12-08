@@ -98,12 +98,13 @@ struct TypeGrant
     bool present = false; ///< a Continuous static with AddType$
     ValidSelector affected;
     QStringList types;    ///< each type word added, `AllBasicLandType` expanded
+    bool chosenType = false; ///< `AddType$ ChosenType`: also the type the source chose (Server_Card::chosenType)
     int station = 0; ///< SET-PT-STATION: `Station$ N`, the grant holds only while the source has N+ charge counters
     QStringList unsupported;
 
     [[nodiscard]] bool supported() const
     {
-        return present && unsupported.isEmpty() && !types.isEmpty();
+        return present && unsupported.isEmpty() && (!types.isEmpty() || chosenType);
     }
     static TypeGrant parse(const ScriptAbility &ability);
 };

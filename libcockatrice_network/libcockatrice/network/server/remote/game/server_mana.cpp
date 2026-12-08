@@ -2,29 +2,28 @@
 
 #include "effect_support.h"
 #include "server_arrow.h"
-#include "server_combat.h"
 #include "server_card.h"
-#include "server_gap_recorder.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_counter.h"
 #include "server_game.h"
+#include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
-#include <libcockatrice/rules/ability_grant.h>
+#include "server_life_statics.h"
 #include "server_mutators.h"
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
 
 #include <QHash>
-#include <algorithm>
 #include <QSet>
-#include <optional>
-#include <tuple>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/event_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/event_set_counter.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_flip_card.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/event_set_counter.pb.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -33,6 +32,8 @@
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
+#include <optional>
+#include <tuple>
 
 namespace
 {
@@ -705,11 +706,12 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
                 return refused(QStringLiteral("not automated yet (%1)").arg(manaPlan.reasons.join(QStringLiteral(", "))),
                                true);
         }
-        if (ability.lifeCost + manaPlan.payment.life > 0 && player->getLifeTotal() < ability.lifeCost + manaPlan.payment.life) {
+        if (ability.lifeCost + manaPlan.payment.life > 0 &&
+            serverrules::payableLife(player) < ability.lifeCost + manaPlan.payment.life) {
             return refused(QStringLiteral("you do not have the life it costs"));
         }
     }
-    if (ability.lifeCost > 0 && player->getLifeTotal() < ability.lifeCost) {
+    if (ability.lifeCost > 0 && serverrules::payableLife(player) < ability.lifeCost) {
         return refused(QStringLiteral("you have %1 life and it costs %2 to tap").arg(player->getLifeTotal()).arg(ability.lifeCost));
     }
     if (ability.selfDamage > 0) {
@@ -834,7 +836,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
     ManaRecord record;
     record.cardId = card->getId();
     record.cardName = card->getName();
-    record.lifePaid = ability.lifeCost + ability.selfDamage + manaPlan.payment.life;
+    // a player who can't lose life pays none (refused above) and takes the damage without losing any
+    record.lifePaid =
+        serverrules::canLoseLife(player) ? ability.lifeCost + ability.selfDamage + manaPlan.payment.life : 0;
     record.notTapped = !ability.taps;
     record.sacrificed = ability.sacrificesSelf;
     record.riderSvar = ability.riderSvar;
@@ -1276,7 +1280,7 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         addToCounter(player, it.key(), -it.value(), ges);
     }
     if (record.lifePaid != 0) {
-        mutators::changeLife(player, ges, record.lifePaid);
+        player->changeLife(record.lifePaid, ges);
     }
     if (record.foretoldRecorded && record.kind == ManaRecord::PayCost) {
         // FORETELL-PAY: foretelling is undone as a whole: the card goes back to hand (which ends it being foretold).
@@ -1679,7 +1683,7 @@ void applyAltPicks(Server_Game *game,
         if (opponent) {
             mutators::changeLife(opponent, ges, pick.count);
             record.altLifePlayer = opponent->getPlayerId();
-            record.altLifeAmount = pick.count;
+            record.altLifeAmount = pick.count; // payable only if they can gain (checked when offered)
             issues << QStringLiteral("%1 gained %2 life").arg(opponent->getPlayerName()).arg(pick.count);
         }
         return;
@@ -2086,7 +2090,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
                 QList<Server_Player *> opponents;
                 for (Server_Player *other : serverrules::livePlayers(game)) {
-                    if (other != player) {
+                    if (other != player && serverrules::canGainLife(other)) {
                         opponents.append(other);
                     }
                 }
@@ -2561,6 +2565,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (!payNow || request.preview || !ges) {
         result.outcome = CostPayResult::NotPaid;
         return result;
+    }
+
+    if (result.spend.life > 0 && !serverrules::canLoseLife(player)) {
+        return refusedPayment(result, QStringLiteral("your life total can't change, so you can't pay life"));
     }
 
     // Everything checked: tap the sources, spend the mana and life, and record it as one undo step.

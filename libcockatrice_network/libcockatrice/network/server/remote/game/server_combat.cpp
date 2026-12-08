@@ -1820,7 +1820,7 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 break;
             case ResolveUndoStep::Life:
                 if (Server_Player *p = findLivePlayer(game, step.playerId)) {
-                    mutators::changeLife(p, ges, -step.lifeDelta);
+                    p->changeLife(-step.lifeDelta, ges);
                 }
                 break;
             case ResolveUndoStep::Handler:
