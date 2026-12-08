@@ -1060,6 +1060,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool conditionLapsed = false; // TRIG-RECHECK: the trigger's intervening-if is false now; it does nothing
     bool wardOffer = false;
     QString wardCost;
+    Server_Card *resolvedLimitSource = nullptr; // ResolvedLimit$: the watcher whose count this resolution adds to
+    int resolvedLimitKey = 0;
     if (grantedLine.face) {
         if (const QStringList why = rules::checkAbilityChain(face, grantedLine.line); !why.isEmpty()) {
             return QStringLiteral("not automated yet (%1)").arg(why.join(QStringLiteral(", ")));
@@ -1240,6 +1242,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     card->getOfferedTriggerSource());
                 if (gate == rules::Match::No) {
                     conditionLapsed = true;
+                }
+            }
+            // ResolvedLimit$ N: this trigger already resolved N times this turn (offers made together), so it does
+            // nothing; otherwise this resolution is counted once it has run.
+            if (offeredSpec.resolvedLimit > 0 && card->getOfferedTriggerSource()) {
+                resolvedLimitSource = card->getOfferedTriggerSource();
+                resolvedLimitKey = rules::TriggerSpec::resolvedKey(index);
+                if (resolvedLimitSource->getActivationCount(resolvedLimitKey, game->getTurnEpoch()) >=
+                    offeredSpec.resolvedLimit) {
+                    conditionLapsed = true;
+                    resolvedLimitSource = nullptr;
                 }
             }
             const QString execute = face.triggers[index].param(QStringLiteral("Execute")).trimmed();
@@ -4593,6 +4606,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // Offered last, so the board the triggers see is the one after the spell and what died of the damage.
     record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
 
+    if (resolvedLimitSource && !fizzled && resolvedLimitSource->getZone()) {
+        const int epoch = game->getTurnEpoch();
+        resolvedLimitSource->addActivation(resolvedLimitKey, epoch);
+        ResolvedLimitUse use;
+        use.playerId = resolvedLimitSource->getZone()->getPlayer()->getPlayerId();
+        use.zone = resolvedLimitSource->getZone()->getName();
+        use.cardId = resolvedLimitSource->getId();
+        use.key = resolvedLimitKey;
+        use.epoch = epoch;
+        record.resolvedLimitUses.append(use);
+    }
     if (recordOut) {
         *recordOut = std::move(record);
     }
@@ -5227,6 +5251,14 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
 
     // Phase 2: apply exact inverse operations in reverse order. The offers this resolve made go first.
     effectsupport::withdrawOffers(game, record.offeredTokens, ges);
+    for (const ResolvedLimitUse &use : record.resolvedLimitUses) {
+        Server_Player *holder = findLivePlayer(game, use.playerId);
+        Server_CardZone *zone = holder ? holder->getZones().value(use.zone) : nullptr;
+        Server_Card *watcher = zone ? zone->getCard(use.cardId) : nullptr;
+        if (watcher && watcher->getActivationCount(use.key, use.epoch) > 0) {
+            watcher->addActivation(use.key, use.epoch, -1);
+        }
+    }
     Server_Card *spellBack = nullptr; // the spell once it is back on the stack
     QMap<QPair<int, int>, int> leftIds; // (controller, id) of a permanent that left -> the id it has again
     if (record.noSpell) {
