@@ -22,8 +22,17 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     const QStringList tokens = ability.param(QStringLiteral("Produced")).trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
     // `Produced$ Any`: the player picks one colour and all of the mana is that colour.
+    // `Produced$ Combo Any` / `Combo B G`: the player splits the amount among those colours (W10-STAPLES-MANA-AMOUNT).
+    const bool combo = tokens.size() >= 2 && tokens.first() == QLatin1String("Combo");
     bool fixed = !tokens.isEmpty();
-    if (tokens != QStringList{QStringLiteral("Any")}) {
+    if (combo) {
+        const QStringList colours = tokens.mid(1);
+        if (colours != QStringList{QStringLiteral("Any")}) {
+            for (const QString &t : colours) {
+                fixed = fixed && t.size() == 1 && QStringLiteral("WUBRGC").contains(t);
+            }
+        }
+    } else if (tokens != QStringList{QStringLiteral("Any")}) {
         for (const QString &t : tokens) {
             fixed = fixed && t.size() == 1 && QStringLiteral("WUBRGC").contains(t);
         }
@@ -31,14 +40,15 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
     if (!fixed) {
         reasons.append(QStringLiteral("mana-produced:%1").arg(ability.param(QStringLiteral("Produced")).trimmed()));
     }
+    const bool several = tokens.size() > 1 && !combo; // `W U`: one of each, so the amount must be 1
     const QString amount = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
     bool isInt = false;
     const int n = amount.toInt(&isInt);
     if (isInt) {
-        if (n < 0 || (tokens.size() > 1 && n != 1)) {
+        if (n < 0 || (several && n != 1)) {
             reasons.append(QStringLiteral("mana-amount:%1").arg(amount));
         }
-    } else if (tokens.size() > 1 || !svars || !CountExpr::parseAmount(amount, *svars).isSupported()) {
+    } else if (several || !svars || !CountExpr::parseAmount(amount, *svars).isSupported()) {
         reasons.append(QStringLiteral("expr:Mana.Amount"));
     }
     if (ability.has(QStringLiteral("Defined")) && ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
