@@ -32,6 +32,8 @@ struct TokenEffect
     /// `RememberTokens$ True`: later links of the chain read the new tokens as `Defined$ Remembered`. Parsing accepts
     /// it only when every later link that reads them is a `PutCounter` (or the `Cleanup` that forgets them).
     bool rememberTokens = false;
+    /// TOKEN-TAIL: a later link attaches the remembered token (Equipment/Aura to it, or it to this permanent).
+    bool attachesRemembered = false;
     /// `TokenAttacking$`: the tokens enter attacking (rule 508.4) when made during combat.
     enum class Attacking
     {
