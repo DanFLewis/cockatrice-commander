@@ -962,6 +962,28 @@ static void offerAttackTriggers(Server_Game *game,
         events.append(event);
         event.kind = rules::TriggerSpec::Event::AttackersDeclaredOneTarget; // once per attacked player or planeswalker
         events.append(event);
+        // `ValidAttackers$ ...EnchantedBy Aura.YouCtrl`: both batch events again for each controller of an Aura on
+        // this attacker, as the event's source.
+        QList<int> auraControllers;
+        for (const Server_Card *aura : card->getAttachedCards()) {
+            const Server_CardZone *zone = aura->getZone();
+            const rules::CardFace *face = aura->getFaceDown() ? nullptr : serverrules::faceOf(library, aura);
+            if (!face || !zone || !zone->getPlayer() ||
+                !face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Aura"))) {
+                continue;
+            }
+            const int auraController = zone->getPlayer()->getPlayerId();
+            if (!auraControllers.contains(auraController)) {
+                auraControllers.append(auraController);
+            }
+        }
+        for (const int auraController : auraControllers) {
+            event.sourceControllerId = auraController;
+            event.kind = rules::TriggerSpec::Event::AttackersDeclared;
+            events.append(event);
+            event.kind = rules::TriggerSpec::Event::AttackersDeclaredOneTarget;
+            events.append(event);
+        }
     }
     QList<QPair<int, int>> created;
     offerTriggers(game, events, ges, &created);
