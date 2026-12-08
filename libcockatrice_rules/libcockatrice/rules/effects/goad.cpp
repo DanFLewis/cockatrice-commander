@@ -1,9 +1,11 @@
 // Goad: the support side. The resolve side is game/effects/goad_handler.cpp in the network library.
 //
 // "Goad target creature" (CR 701.15): until the goader's next turn the creature attacks each combat if able and
-// attacks a player other than the goader if able. The ability's own permanent or one targeted creature; the
-// default duration only (Duration$ Permanent / AsLongAsInPlay and the like stay manual).
+// attacks a player other than the goader if able. One targeted creature, or the permanents a Defined$ form names
+// (defined_spec.h: Self, Targeted, Remembered, ChosenCard, Imprinted, Valid <selector>...); the default duration only
+// (Duration$ Permanent / AsLongAsInPlay and the like stay manual).
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -25,8 +27,10 @@ QStringList checkGoad(const ScriptAbility &ability, bool playerChosen)
         } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
         }
-    } else if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+    } else if (!ability.has(QStringLiteral("Defined"))) {
         reasons.append(QStringLiteral("defined:Goad"));
+    } else {
+        reasons.append(DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).reasons(ability.api, true));
     }
     return reasons;
 }
