@@ -218,6 +218,13 @@ public:
         }
         EffectStatic entry;
         entry.controllerId = ctx.caster->getPlayerId();
+        if (spec.ownedByTarget) {
+            auto *owner = ctx.targets.size() == 1 ? ctx.targets.first().player : ctx.targetPlayer;
+            if (!owner) {
+                return QStringLiteral("the player this effect belongs to is not known; apply it by hand");
+            }
+            entry.controllerId = owner->getPlayerId();
+        }
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
         QList<MayPlayGrant> mayPlay; // IMPULSE: these are permissions, not statics the computes read
