@@ -14,11 +14,11 @@ namespace
 /// Continuous statics use, so a mode's own known-key list needs no entry for them.
 const QStringList &gateKeys()
 {
-    static const QStringList keys = {"CheckSVar",     "SVarCompare",   "IsPresent",        "PresentCompare",
-                                     "PresentZone",   "Condition",     "IsPresent2",       "PresentCompare2",
-                                     "PresentZone2",  "PresentPlayer", "PresentDefined",   "CheckSecondSVar",
+    static const QStringList keys = {"CheckSVar",         "SVarCompare",    "IsPresent",        "PresentCompare",
+                                     "PresentZone",       "Condition",      "IsPresent2",       "PresentCompare2",
+                                     "PresentZone2",      "PresentPlayer",  "PresentDefined",   "CheckSecondSVar",
                                      "SecondSVarCompare", "CheckThirdSVar", "ThirdSVarCompare", "IsPresent3",
-                                     "PresentCompare3", "PresentZone3"};
+                                     "PresentCompare3",   "PresentZone3",   "PresentPlayer2"};
     return keys;
 }
 
@@ -135,6 +135,11 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
         mode->parse(trigger, spec);
         parseZonesAndResolve(trigger, spec);
         parseGate(trigger, spec);
+        // A phase mode clears phaseReady for a parameter it doesn't read; once the central readers have taken every
+        // such reason back, the trigger can be offered.
+        if (spec.event == TriggerSpec::Event::Phase && spec.unsupported.isEmpty()) {
+            spec.phaseReady = true;
+        }
     } else {
         spec.unsupported.append(QStringLiteral("trigger:") + trigger.api);
     }
