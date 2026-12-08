@@ -9,6 +9,7 @@
 #include "../player_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
+#include "../zone_move_spec.h"
 
 #include <QMap>
 #include <QSet>
@@ -297,14 +298,43 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerC
     return reasons;
 }
 
+/// CHANGEZONE-STATIC: `StaticEffect$ <SVar>` on a move that names its cards (Defined$ or a target) onto the
+/// battlefield: the SVar is a permanent continuous effect on the moved cards (a type, colour, P/T or keyword change).
+/// Any other shape stays manual.
+QStringList staticEffectReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    if (!ability.has(QStringLiteral("StaticEffect"))) {
+        return {};
+    }
+    QStringList reasons;
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    static const QMap<QString, QString> none;
+    (void)ZoneMoveSpec::animateOfStaticEffect(ability.param(QStringLiteral("StaticEffect")).trimmed(),
+                                              svars ? *svars : none, reasons);
+    // The server applies it only to a card moved from the battlefield or a graveyard (zone_handler.cpp), without
+    // Attacking$ or Transformed$.
+    const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+    if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard")) ||
+        ability.has(QStringLiteral("Attacking")) || ability.has(QStringLiteral("Transformed")) ||
+        (!ability.has(QStringLiteral("ValidTgts")) &&
+         (!ability.has(QStringLiteral("Defined")) || defined == QLatin1String("Imprinted") ||
+          defined == QLatin1String("ChosenCard") || defined == QLatin1String("Remembered")))) {
+        reasons.append(QStringLiteral("param:ChangeZone.StaticEffect"));
+    }
+    reasons.removeDuplicates();
+    return reasons;
+}
+
 /// DEFINED-S1: the move names its card with `Defined$` (Self, Targeted, Enchanted, Equipped; defined_spec.h) instead of
 /// an arrow of its own. The card moves out of the battlefield or a graveyard, as for a targeted move.
-QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChosen)
+QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Origin",           "Destination",        "LibraryPosition", "Defined",
                                           "Tapped",           "RememberChanged",    "Imprint",         "Attacking",
-                                          "WithCountersType", "WithCountersAmount", "Shuffle"};
+                                          "WithCountersType", "WithCountersAmount", "Shuffle",         "StaticEffect"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(imprintReasons(ability));
     reasons.append(shuffleReasons(ability)); // CHANGEZONE-V4
     const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
@@ -419,7 +449,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     }
     if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
-        return checkChangeZoneDefined(ability, playerChosen);
+        return checkChangeZoneDefined(ability, playerChosen, svars);
     }
     if (!ability.has(QStringLiteral("ValidTgts")) &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
@@ -471,11 +501,13 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
                                           "LibraryPositionAlternative",
                                           "Tapped",
                                           "Shuffle",
-                                          "TargetsWithDefinedController"};
+                                          "TargetsWithDefinedController",
+                                          "StaticEffect"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    reasons.append(targetsControllerReasons(ability)); // CHANGEZONE-V6
-    reasons.append(graveyardCounterReasons(ability));  // CHANGEZONE-V2
-    reasons.append(shuffleReasons(ability));           // CHANGEZONE-V4
+    reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
+    reasons.append(targetsControllerReasons(ability));   // CHANGEZONE-V6
+    reasons.append(graveyardCounterReasons(ability));    // CHANGEZONE-V2
+    reasons.append(shuffleReasons(ability));             // CHANGEZONE-V4
     reasons.append(tappedReasons(ability));
     reasons.append(alternativeReasons(ability));
     // CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` on a targeted battlefield-to-exile move (an O-Ring); any

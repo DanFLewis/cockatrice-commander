@@ -1,9 +1,11 @@
 #ifndef COCKATRICE_RULES_ZONE_MOVE_SPEC_H
 #define COCKATRICE_RULES_ZONE_MOVE_SPEC_H
 
+#include "animate_spec.h"
 #include "card_script.h"
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -63,7 +65,16 @@ struct ZoneMoveSpec
     bool hidden = false;          ///< `Hidden$ True`: moved without targeting, chosen by a player.
     int libraryPosition = 0;      ///< `LibraryPosition$`: 0 top, -1 bottom, n from the top.
     bool hasLibraryPosition = false;
+    /// CHANGEZONE-STATIC `StaticEffect$ <SVar>`: the continuous effect the moved cards get for as long as they stay
+    /// on the battlefield (the Enduring cycle's "it's an enchantment").
+    QString staticEffect;
     QStringList unsupported;
+
+    /// CHANGEZONE-STATIC: reads the SVar a `StaticEffect$` names (`Mode$ Continuous | Affected$ Card.IsRemembered |
+    /// AddType$ ... | RemoveCardTypes$ True | SetPower$ ... | AddKeyword$ ...`) as the permanent Animate it stands for.
+    /// Anything the animation has no field for is added to @p reasons (`param:ChangeZone.StaticEffect`).
+    static AnimateSpec
+    animateOfStaticEffect(const QString &svarName, const QMap<QString, QString> &svars, QStringList &reasons);
 
     /// Parses a `ChangeZone` or `ChangeZoneAll` link. Other APIs yield `unsupported = {"api:<x>"}`.
     static ZoneMoveSpec parse(const ScriptAbility &ability);

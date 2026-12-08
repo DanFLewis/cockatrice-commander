@@ -29,6 +29,57 @@ bool ZoneMoveSpec::zoneFromName(const QString &name, Zone &out)
     return false;
 }
 
+AnimateSpec
+ZoneMoveSpec::animateOfStaticEffect(const QString &svarName, const QMap<QString, QString> &svars, QStringList &reasons)
+{
+    const QString bad = QStringLiteral("param:ChangeZone.StaticEffect");
+    const ScriptAbility line = svars.contains(svarName) ? ScriptAbility::parse(svars.value(svarName)) : ScriptAbility();
+    if (!line.isValid() || line.kind != QLatin1String("Mode") || line.api != QLatin1String("Continuous") ||
+        line.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.IsRemembered")) {
+        reasons.append(bad);
+        return {};
+    }
+    ScriptAbility animate;
+    animate.kind = QStringLiteral("DB");
+    animate.api = QStringLiteral("Animate");
+    animate.params.append({QStringLiteral("Defined"), QStringLiteral("Self")});
+    animate.params.append({QStringLiteral("Duration"), QStringLiteral("Permanent")});
+    auto list = [](QString v) { return v.replace(QLatin1String(" & "), QLatin1String(",")); };
+    for (const auto &[key, rawValue] : line.params) {
+        const QString value = rawValue.trimmed();
+        if (key == QLatin1String("Mode") || key == QLatin1String("Affected") || key == QLatin1String("Description")) {
+            continue;
+        }
+        if (key == QLatin1String("AddType")) {
+            animate.params.append({QStringLiteral("Types"), list(value)});
+        } else if (key == QLatin1String("AddColor")) {
+            animate.params.append({QStringLiteral("Colors"), list(value)});
+        } else if (key == QLatin1String("SetColor")) {
+            animate.params.append({QStringLiteral("Colors"), list(value)});
+            animate.params.append({QStringLiteral("OverwriteColors"), QStringLiteral("True")});
+        } else if (key == QLatin1String("SetPower")) {
+            animate.params.append({QStringLiteral("Power"), value});
+        } else if (key == QLatin1String("SetToughness")) {
+            animate.params.append({QStringLiteral("Toughness"), value});
+        } else if (key == QLatin1String("AddKeyword")) {
+            animate.params.append({QStringLiteral("Keywords"), value});
+        } else if (key == QLatin1String("RemoveCardTypes") || key == QLatin1String("RemoveSubTypes") ||
+                   key == QLatin1String("RemoveCreatureTypes")) {
+            animate.params.append({key, value});
+        } else {
+            reasons.append(bad); // abilities, triggers, RemoveAllAbilities, names...: stay manual
+            return {};
+        }
+    }
+    const AnimateSpec spec = AnimateSpec::parse(animate, svars);
+    if (!spec.isSupported() || spec.chosenType || spec.powerIsExpr || spec.toughnessIsExpr ||
+        spec.hasPower != spec.hasToughness || !spec.triggers.isEmpty() || !spec.abilities.isEmpty()) {
+        reasons.append(bad);
+        return {};
+    }
+    return spec;
+}
+
 ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
 {
     ZoneMoveSpec spec;
@@ -100,6 +151,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.gainControl);
         } else if (key == QLatin1String("Transformed") && !spec.all) {
             isTrue(key, value, spec.transformed);
+        } else if (key == QLatin1String("StaticEffect") && !spec.all) {
+            spec.staticEffect = value; // CHANGEZONE-STATIC
         } else if (key == QLatin1String("Imprint") && !spec.all) {
             isTrue(key, value, spec.imprint); // CHOSEN-STATE: the moved cards are imprinted on the source
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay") && !spec.all) {
