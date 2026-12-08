@@ -188,12 +188,14 @@ public:
             }
             buff.untilControllerId = ctx.caster->getPlayerId();
         }
-        if (!spec.triggers.isEmpty()) {
-            // The triggers are SVars of the face that granted them; the offer is a token of that card.
+        if (!spec.triggers.isEmpty() || !spec.abilities.isEmpty()) {
+            // The triggers and abilities are SVars of the face that granted them; the offer is a token of that card.
             if (!ctx.spell || ctx.spell->getFaceDown() || !ctx.spell->getActiveFace().isEmpty()) {
-                return QStringLiteral("this Animate grants triggers from a card the server can't name; apply it by hand");
+                return QStringLiteral(
+                    "this Animate grants abilities from a card the server can't name; apply it by hand");
             }
             buff.addTriggers = spec.triggers;
+            buff.addAbilities = spec.abilities; // CONT-GRANTS-5: grantedAbilitiesOf derives them from the buff
             buff.grantProviderId = ctx.spell->getProviderId();
         }
         if (spec.hasPower) {

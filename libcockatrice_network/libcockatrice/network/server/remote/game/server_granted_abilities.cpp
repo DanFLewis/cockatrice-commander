@@ -176,6 +176,40 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
                            rules::ScriptAbility::parse(line.face->svars.value(name))});
         }
     });
+    // CONT-GRANTS-5: an Animate's `Abilities$`. The buff is the grant: it ends with the turn (or its duration), when
+    // the permanent leaves, or when the resolve is undone, and it is game state, so a reconnecting client sees it too.
+    // The grantor face is the animating card's, found by the name the buff keeps.
+    const Server_CardZone *zone = card->getZone();
+    if (zone && zone->getPlayer()) {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.addAbilities.isEmpty() || buff.targetCardId != card->getId() ||
+                buff.targetPlayerId != zone->getPlayer()->getPlayerId() || buff.sourceName.isEmpty()) {
+                continue;
+            }
+            const auto lookup = library.find(buff.sourceName);
+            if (!lookup) {
+                continue;
+            }
+            const int index = lookup.script->faceIndex(buff.sourceName);
+            const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
+            for (const QString &name : buff.addAbilities) {
+                if (!face.svars.contains(name)) {
+                    continue;
+                }
+                const QString key = QStringLiteral("A:%1:%2:%3:%4")
+                                        .arg(buff.targetPlayerId)
+                                        .arg(buff.targetCardId)
+                                        .arg(face.name, name);
+                bool seen = false;
+                for (const GrantedActivatedAbility &have : result) {
+                    seen |= have.key == key;
+                }
+                if (!seen) {
+                    result.append({card, &face, name, key, rules::ScriptAbility::parse(face.svars.value(name))});
+                }
+            }
+        }
+    }
     return result;
 }
 
