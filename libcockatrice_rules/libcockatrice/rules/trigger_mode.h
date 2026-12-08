@@ -48,6 +48,7 @@ struct TriggerContext
     bool damageTargetYours = false;         ///< damaged player is the watcher's controller
     CardFacts damageTarget;                 ///< damaged card, youControl / isSource set for the watcher
     bool damageCombat = false;              ///< combat damage
+    bool damagedBySource = false;           ///< Dies events: the watcher dealt damage to the dead card this turn
     int counterTotal = 0; ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
 };
