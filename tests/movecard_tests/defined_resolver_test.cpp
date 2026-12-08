@@ -856,15 +856,21 @@ TEST(DefinedSpecSupport, TriggeredPlayerNamesAreGatedByTheFieldsTheModeFills)
     EXPECT_FALSE(ok("TriggeredActivator", TriggerSpec::Event::Phase));
 }
 
-// DISCARD-TRIGGERED: TriggeredTarget names only a damaged player, so a trigger whose ValidTarget$ also takes permanents
-// (or names none) stays manual, as does DamageDealtOnce (one offer for everything a source hit).
+// DISCARD-TRIGGERED: as a player, TriggeredTarget names only a damaged player, so a trigger whose ValidTarget$ also
+// takes permanents (or names none) stays manual for a player-only API (LoseLife). DealDamage can also name the damaged
+// permanent. DamageDealtOnce (one offer for everything a source hit) stays manual for both.
 TEST(DefinedSpecSupport, TriggeredTargetNeedsAPlayerOnlyDamageTarget)
 {
-    auto ok = [](const char *trigger) {
+    auto okFor = [](const char *effect, const char *trigger) {
         const auto scope = rules::triggerScopeFor(rules::ScriptAbility::parse(QString::fromLatin1(trigger)));
-        const auto link =
-            rules::ScriptAbility::parse(QStringLiteral("DB$ DealDamage | Defined$ TriggeredTarget | NumDmg$ 1"));
+        const auto link = rules::ScriptAbility::parse(QString::fromLatin1(effect));
         return rules::checkAbilityLink(link, false, nullptr, scope, false).isEmpty();
+    };
+    auto ok = [&okFor](const char *trigger) {
+        return okFor("DB$ LoseLife | Defined$ TriggeredTarget | LifeAmount$ 1", trigger);
+    };
+    auto damageOk = [&okFor](const char *trigger) {
+        return okFor("DB$ DealDamage | Defined$ TriggeredTarget | NumDmg$ 1", trigger);
     };
     EXPECT_TRUE(ok("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ T"));
     EXPECT_TRUE(ok("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Opponent | Execute$ T"));
@@ -873,4 +879,9 @@ TEST(DefinedSpecSupport, TriggeredTargetNeedsAPlayerOnlyDamageTarget)
     EXPECT_FALSE(ok("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Creature | Execute$ T"));
     EXPECT_FALSE(ok("Mode$ DamageDone | ValidSource$ Card.Self | Execute$ T"));
     EXPECT_FALSE(ok("Mode$ DamageDealtOnce | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ T"));
+    EXPECT_TRUE(damageOk("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ T"));
+    EXPECT_TRUE(damageOk("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player,Permanent | Execute$ T"));
+    EXPECT_TRUE(damageOk("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Creature | Execute$ T"));
+    EXPECT_TRUE(damageOk("Mode$ DamageDone | ValidSource$ Card.Self | Execute$ T"));
+    EXPECT_FALSE(damageOk("Mode$ DamageDealtOnce | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ T"));
 }

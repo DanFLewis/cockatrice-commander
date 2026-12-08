@@ -177,6 +177,7 @@ protected:
     Server_Game *game = nullptr;
     Server_Player *players[2] = {};
     ResponseContainer rc{0};
+    bool commanderRules = false; // a player has a command zone only in a commander game
 
     void SetUp() override
     {
@@ -219,7 +220,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commanderRules,
                           .automateCardEffects = true};
         game = new Server_Game(config, room);
         room->addGame(game);
@@ -372,6 +373,7 @@ TEST_F(PhasePresentGateTest, SecondPresenceMustAlsoHold)
 
 TEST_F(PhasePresentGateTest, SourceWaitingInTheCommandZone)
 {
+    commanderRules = true;
     startGame();
     Server_Card *card = inHand(players[0], "Test Waiting Gate");
     ASSERT_NE(card, nullptr);
