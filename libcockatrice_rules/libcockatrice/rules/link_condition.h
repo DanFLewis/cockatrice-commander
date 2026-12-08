@@ -14,19 +14,20 @@ namespace rules
 {
 
 /**
- * RAMP-SEARCH: the `ConditionDefined$` / `ConditionPresent$` / `ConditionCompare$` gate on one chain link ("if you control
- * four or more lands, untap that land"; "put it onto the battlefield if it's a land card"). Only the two readable forms are
- * supported: `ConditionDefined$ Remembered` counts the remembered cards matching the selector; no `ConditionDefined$`
- * counts the permanents on the battlefield matching it (`YouCtrl` and the like are relative to the effect's controller).
- * `ConditionCompare$` is a literal such as `GE4`; the default is `GE1`. Anything else leaves reasons non-empty.
+ * RAMP-SEARCH: the `ConditionDefined$` / `ConditionPresent$` / `ConditionCompare$` gate on one chain link ("if you
+ * control four or more lands, untap that land"; "put it onto the battlefield if it's a land card"). Only the two
+ * readable forms are supported: `ConditionDefined$ Remembered` counts the remembered cards matching the selector; no
+ * `ConditionDefined$` counts the permanents on the battlefield matching it (`YouCtrl` and the like are relative to the
+ * effect's controller). `ConditionCompare$` is a literal such as `GE4`; the default is `GE1`. Anything else leaves
+ * reasons non-empty.
  */
 struct LinkCondition
 {
-    bool present = false;       ///< the link carries a ConditionPresent$
-    bool onRemembered = false;  ///< ConditionDefined$ Remembered: count the remembered cards, not the battlefield
+    bool present = false;      ///< the link carries a ConditionPresent$
+    bool onRemembered = false; ///< ConditionDefined$ Remembered: count the remembered cards, not the battlefield
     ValidSelector selector;
     ConditionCompare compare;
-    QStringList reasons;        ///< why it can't be evaluated (`param:<api>.ConditionPresent` ...)
+    QStringList reasons; ///< why it can't be evaluated (`param:<api>.ConditionPresent` ...)
 
     [[nodiscard]] bool isSupported() const
     {
@@ -93,9 +94,9 @@ struct LinkCondition
  */
 struct LinkGate
 {
-    bool present = false;     ///< the link carries a gate the generic reader owns
+    bool present = false;      ///< the link carries a gate the generic reader owns
     bool onBattlefield = true; ///< no ConditionDefined$: count the battlefield
-    DefinedSpec defined;      ///< ConditionDefined$, when onBattlefield is false
+    DefinedSpec defined;       ///< ConditionDefined$, when onBattlefield is false
     bool parentTarget = false; ///< ConditionDefined$ ParentTarget: the parent link's one card target
     ValidSelector selector;
     ConditionCompare compare;
@@ -160,7 +161,7 @@ struct LinkGate
             out.parentTarget = form == QLatin1String("ParentTarget");
             out.defined = DefinedSpec::parse(form);
             using Kind = DefinedSpec::Kind;
-            static const QList<Kind> readable = {Kind::Self,      Kind::Targeted,   Kind::Enchanted, Kind::Equipped,
+            static const QList<Kind> readable = {Kind::Self,       Kind::Targeted,  Kind::Enchanted,  Kind::Equipped,
                                                  Kind::Remembered, Kind::Triggered, Kind::ChosenCard, Kind::Imprinted};
             if (!out.parentTarget && (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
                 out.reasons.append(prefix + QStringLiteral("ConditionDefined"));

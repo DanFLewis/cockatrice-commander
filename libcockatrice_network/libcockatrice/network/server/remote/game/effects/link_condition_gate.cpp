@@ -6,14 +6,13 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
+#include <QSet>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
-
-#include <QSet>
 
 namespace linkgate
 {
@@ -24,10 +23,8 @@ namespace
 const QString manual = QStringLiteral("this effect's condition can't be checked; resolve it by hand");
 
 /// The cards ConditionDefined$ names, wherever they are. Returns a refusal reason or an empty string.
-QString definedCards(const rules::LinkGate &gate,
-                     const EffectPlanContext &ctx,
-                     QList<Server_Card *> &out,
-                     bool &remembered)
+QString
+definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Server_Card *> &out, bool &remembered)
 {
     using Kind = rules::DefinedSpec::Kind;
     remembered = false;
@@ -122,11 +119,11 @@ QString check(const QList<rules::ScriptAbility> &links, int index, const EffectP
         const rules::EffectCheck *registered = rules::EffectRegistry::instance().find(api);
         effectEarlier = effectEarlier || (api != QLatin1String("TargetOnly") && api != QLatin1String("ChoosePlayer") &&
                                           api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve"));
-        nonMoveEarlier = nonMoveEarlier || (effectEarlier && api != QLatin1String("ChangeZone") &&
-                                            api != QLatin1String("TargetOnly") &&
-                                            api != QLatin1String("ChoosePlayer") && api != QLatin1String("Cleanup") &&
-                                            api != QLatin1String("DamageResolve"));
-        static const QSet<QString> boardApis = {"ChangeZone", "Destroy",  "DestroyAll", "Token",
+        nonMoveEarlier =
+            nonMoveEarlier || (effectEarlier && api != QLatin1String("ChangeZone") &&
+                               api != QLatin1String("TargetOnly") && api != QLatin1String("ChoosePlayer") &&
+                               api != QLatin1String("Cleanup") && api != QLatin1String("DamageResolve"));
+        static const QSet<QString> boardApis = {"ChangeZone", "Destroy",   "DestroyAll", "Token",
                                                 "DealDamage", "DamageAll", "Sacrifice"};
         boardChangedEarlier =
             boardChangedEarlier || boardApis.contains(api) || (registered && registered->changesBoard);
