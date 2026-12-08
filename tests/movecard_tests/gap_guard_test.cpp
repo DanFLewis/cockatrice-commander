@@ -140,6 +140,7 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
         {QStringLiteral("server_player.cpp|event.set_reason(result.reason.toStdString());"), QStringLiteral("activate result, recorded by activate wrapper")},
         {QStringLiteral("server_player.cpp|notice.set_reason(QStringLiteral(\"the alternative cost was not paid: %1\")"), QStringLiteral("player declined to pay; not a gap")},
         {QStringLiteral("server_player.cpp|event.set_reason(\"choose the crew for the Crew cost first (or cancel the activation)\");"), QStringLiteral("Crew cost still unanswered (#427); the player answers or cancels, not a gap")},
+        {QStringLiteral("attach_handler.cpp|notice.set_reason(QStringLiteral(\"fizzled, its target is illegal: %1\").arg(reason).toStdString());"), QStringLiteral("608.3b: the Aura fizzles and is binned by the server; the rule is applied, nothing is left by hand")},
         {QStringLiteral("server_player.cpp|notice.set_reason(refusal.toStdString());"), QStringLiteral("chosen crew is illegal or too weak (#427); the question stays open, not a gap")},
     };
     QStringList bad;
