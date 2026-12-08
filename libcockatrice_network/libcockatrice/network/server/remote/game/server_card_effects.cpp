@@ -3018,7 +3018,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                       "(prompt:after-%1); resolve it by hand")
                     .arg(handChangedBy);
             }
-            bool fetchesFromGraveyardLater = false; // a later link takes cards out of a graveyard to somewhere not exile
+            bool fetchesFromGraveyardLater =
+                false; // a later link takes cards out of a graveyard to somewhere not exile
             for (auto later = linkIndex + 1; later < supportedLinks.size(); ++later) {
                 const rules::ScriptAbility &next = supportedLinks.at(later);
                 fetchesFromGraveyardLater =
@@ -3033,9 +3034,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 const int already = milledSoFar.value(p);
                 const int size = deck ? int(deck->getCards().size()) : 0;
                 const int taken = qMax(0, qMin(amount, size - already));
-                // A redirect to exile, hand or the library's bottom is applied when the step runs; a replacer the server
-                // can't apply, or a redirect to the library's top (the card would still be there to be taken by the
-                // next link), leaves the mill to the player.
+                // A redirect to exile, hand or the library's bottom is applied when the step runs; a replacer the
+                // server can't apply, or a redirect to the library's top (the card would still be there to be taken by
+                // the next link), leaves the mill to the player.
                 for (int i = 0; i < taken; ++i) {
                     Server_Card *top = deck->getCards().at(already + i);
                     const effectsupport::MoveVerdict verdict = moveVerdict(
@@ -4220,9 +4221,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         }
                         // One undo step per run of cards with the same destination, so undoing them in reverse
                         // order rebuilds the library as it was.
-                        const ResolveUndoStep::Kind kind = isRedirected ? ResolveUndoStep::MillExile : ResolveUndoStep::Mill;
+                        const ResolveUndoStep::Kind kind =
+                            isRedirected ? ResolveUndoStep::MillExile : ResolveUndoStep::Mill;
                         const QString zoneName = isRedirected ? verdict.zone : QString();
-                        if ((undoStep.kind != kind || undoStep.data.value(QStringLiteral("zone")).toString() != zoneName) &&
+                        if ((undoStep.kind != kind ||
+                             undoStep.data.value(QStringLiteral("zone")).toString() != zoneName) &&
                             !undoStep.milledCardIds.isEmpty()) {
                             record.steps.append(undoStep);
                             undoStep.milledCardIds.clear();
@@ -4836,7 +4839,8 @@ QString milledZone(const ResolveUndoStep &step)
     return step.data.value(QStringLiteral("zone"), QString::fromLatin1(ZoneNames::EXILE)).toString();
 }
 
-/// Where the milled card @p id sits in @p holder, as a move addresses it: its id, or its position in a library; -1 gone.
+/// Where the milled card @p id sits in @p holder, as a move addresses it: its id, or its position in a library; -1
+/// gone.
 int milledCardRef(const Server_CardZone *holder, int id)
 {
     for (int i = 0; i < int(holder->getCards().size()); ++i) {
@@ -5097,11 +5101,11 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     if (milledCardRef(holder, cardId) < 0) {
                         const QString zoneName = milledZone(step);
                         return QStringLiteral("a card milled from %1's library is no longer in their %2")
-                            .arg(p->getPlayerName(), zoneName == QLatin1String(ZoneNames::EXILE)   ? QStringLiteral("exile")
-                                                     : zoneName == QLatin1String(ZoneNames::HAND) ? QStringLiteral("hand")
-                                                     : zoneName == QLatin1String(ZoneNames::DECK)
-                                                         ? QStringLiteral("library")
-                                                         : QStringLiteral("graveyard"));
+                            .arg(p->getPlayerName(),
+                                 zoneName == QLatin1String(ZoneNames::EXILE)  ? QStringLiteral("exile")
+                                 : zoneName == QLatin1String(ZoneNames::HAND) ? QStringLiteral("hand")
+                                 : zoneName == QLatin1String(ZoneNames::DECK) ? QStringLiteral("library")
+                                                                              : QStringLiteral("graveyard"));
                     }
                 }
                 break;
