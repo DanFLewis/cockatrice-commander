@@ -19,9 +19,11 @@
 #include "choice_handlers.h"
 
 #include <QHash>
+#include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -35,6 +37,8 @@ namespace
 
 const QString kFamily = QStringLiteral("RevealLook");
 constexpr int kMaxRearrange = 20;
+constexpr int kRankKeyStride = 100000; // card ids are per player
+constexpr int kMaxRank = 1000000;
 
 bool isTrue(const rules::ScriptAbility &link, const QString &key)
 {
@@ -391,6 +395,31 @@ private:
         return {};
     }
 
+    /// @p count of @p candidates at random. Every card gets a random rank that is kept on the spell, so planning again
+    /// after a prompt answer picks the same cards instead of drawing anew. The keys are negative: dice rolls count
+    /// from 0.
+    static QList<Server_Card *>
+    pickAtRandom(Server_Card *spell, int playerId, const QList<Server_Card *> &candidates, int count)
+    {
+        QList<QPair<int, Server_Card *>> ranked;
+        for (Server_Card *c : candidates) {
+            const int key = -(playerId * kRankKeyStride + c->getId() + 1);
+            std::optional<int> rank = spell->getRolledResult(key);
+            if (!rank) {
+                rank = static_cast<int>(rng->rand(0, kMaxRank));
+                spell->setRolledResult(key, *rank);
+            }
+            ranked.append({*rank, c});
+        }
+        std::stable_sort(ranked.begin(), ranked.end(),
+                         [](const auto &a, const auto &b) { return a.first < b.first; });
+        QList<Server_Card *> picked;
+        for (const auto &entry : ranked.mid(0, count)) {
+            picked.append(entry.second);
+        }
+        return picked;
+    }
+
     static QString planReveal(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
         QList<Server_Player *> players;
@@ -404,12 +433,14 @@ private:
         const bool revealAll = isTrue(link, QStringLiteral("RevealAll"));
         const bool anyNumber = isTrue(link, QStringLiteral("AnyNumber"));
         const bool optional = isTrue(link, QStringLiteral("Optional"));
+        const bool random = isTrue(link, QStringLiteral("Random"));
         int amount = 1;
         if (!revealAll && !anyNumber &&
             (!effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &amount, QStringLiteral("1")) ||
              amount < 0)) {
             return QStringLiteral("Reveal needs a number of cards the server can read; resolve it by hand");
         }
+        const bool anyCard = !link.has(QStringLiteral("RevealValid"));
         const rules::ValidSelector selector = rules::ValidSelector::parse(link.param(QStringLiteral("RevealValid")));
         if (remember) {
             ctx.remembered->produced = true; // even a reveal of nothing: Remembered$Amount is then 0
@@ -421,8 +452,9 @@ private:
             }
             QList<Server_Card *> candidates;
             for (Server_Card *c : hand->getCards()) {
-                const rules::Match m =
-                    selector.matches(serverrules::factsOf(*ctx.library, c, p == ctx.caster, c == ctx.sourcePermanent));
+                const rules::Match m = anyCard ? rules::Match::Yes
+                                               : selector.matches(serverrules::factsOf(*ctx.library, c, p == ctx.caster,
+                                                                                       c == ctx.sourcePermanent));
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether a card in %1's hand is %2; resolve it by hand")
                         .arg(p->getPlayerName(), link.param(QStringLiteral("RevealValid")));
@@ -440,7 +472,9 @@ private:
             }
             QList<Server_Card *> chosen = candidates;
             const bool free = !revealAll && (anyNumber || optional || most < candidates.size());
-            if (free) {
+            if (random) {
+                chosen = pickAtRandom(ctx.spell, p->getPlayerId(), candidates, most);
+            } else if (free) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::PickCards;
                 spec.responderId = p->getPlayerId();

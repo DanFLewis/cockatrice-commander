@@ -441,9 +441,6 @@ TEST_F(RevealLookTest, RevealSupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | NumCards$ 2")),
               QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | Random$ True"))
-                    .contains(QStringLiteral("param:Random")) ||
-                !checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealValid$ Creature | Random$ True")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Reveal | RevealDefined$ Self")).isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ Reveal | ValidTgts$ Player | RevealAllValid$ Card")).isEmpty());

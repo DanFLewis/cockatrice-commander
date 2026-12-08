@@ -6,10 +6,11 @@
 // `param:RearrangeTopOfLibrary.RearrangePlayer`. RevealHand: the named players show their whole hand to everyone, or
 // (`Look$ True`) only to the caster, and the cards can be remembered for the links after it. Imprinting, remembering
 // the players, an optional reveal and the unless payment stay manual and report `param:RevealHand.<key>`.
-// Reveal: the named player (default the controller) picks cards from their hand that match `RevealValid$` and shows
-// them to everyone: `NumCards$` of them (default 1), `AnyNumber$ True` (none up to all), `Optional$ True` (none or the
-// number) or `RevealAll$ True` (every match, nobody chooses). `RememberRevealed$ True` remembers them. Random picks,
-// `RevealDefined$`, `RevealAllValid$` and the other options stay manual and report `param:Reveal.<key>`.
+// Reveal: the named player (default the controller) picks cards from their hand that match `RevealValid$` (any card
+// without it) and shows them to everyone: `NumCards$` of them (default 1), `AnyNumber$ True` (none up to all),
+// `Optional$ True` (none or the number) or `RevealAll$ True` (every match, nobody chooses). `Random$ True` has the
+// server pick the `NumCards$` instead; combined with one of those three it stays manual. `RememberRevealed$ True`
+// remembers them. `RevealDefined$`, `RevealAllValid$` and the other options stay manual and report `param:Reveal.<key>`.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
@@ -79,15 +80,20 @@ QStringList checkRevealHand(const ScriptAbility &ability, bool playerChosen)
 QStringList checkReveal(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Defined",   "ValidTgts",        "RevealValid", "NumCards", "AnyNumber",
-                                          "RevealAll", "RememberRevealed", "Optional",    "IsCurse"};
+                                          "RevealAll", "RememberRevealed", "Optional",    "IsCurse",  "Random"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    if (!ability.has(QStringLiteral("RevealValid"))) {
-        reasons.append(QStringLiteral("param:Reveal.RevealValid"));
-    }
-    for (const char *key : {"AnyNumber", "RevealAll", "RememberRevealed", "Optional", "IsCurse"}) {
+    for (const char *key : {"AnyNumber", "RevealAll", "RememberRevealed", "Optional", "IsCurse", "Random"}) {
         const QString v = ability.param(QLatin1String(key)).trimmed();
         if (ability.has(QLatin1String(key)) && v != QLatin1String("True") && v != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:Reveal.%1").arg(QLatin1String(key)));
+        }
+    }
+    // A random pick is exactly NumCards$ cards: "any number", "all" or "you may" at random has no rule here.
+    if (ability.param(QStringLiteral("Random")).trimmed() == QLatin1String("True")) {
+        for (const char *key : {"AnyNumber", "RevealAll", "Optional"}) {
+            if (ability.param(QLatin1String(key)).trimmed() == QLatin1String("True")) {
+                reasons.append(QStringLiteral("param:Reveal.Random"));
+            }
         }
     }
     if (ability.has(QStringLiteral("NumCards"))) {
@@ -99,7 +105,7 @@ QStringList checkReveal(const ScriptAbility &ability, bool playerChosen, const Q
             reasons.append(QStringLiteral("expr:Reveal.NumCards"));
         }
     }
-    // Forge's Random, RevealDefined, RevealAllValid, RevealToAll, RevealTitle, PlayerTurn, OptionalDecider and
+    // Forge's RevealDefined, RevealAllValid, RevealToAll, RevealTitle, PlayerTurn, OptionalDecider and
     // BecomeStartingPlayer fall outside `allowed`.
     reasons.removeDuplicates();
     return reasons;
