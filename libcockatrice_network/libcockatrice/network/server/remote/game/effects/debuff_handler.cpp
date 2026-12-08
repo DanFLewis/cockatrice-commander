@@ -3,6 +3,7 @@
 // The permanent loses combat keywords until end of turn (or until its resolver's next turn). The loss is an
 // EndOfTurnBuff::removeKeywords entry that combatKeywordsOf applies after every grant; the buff is dropped with the
 // others at the turn's end or when the permanent leaves the battlefield, and undone by removing it.
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
@@ -10,6 +11,7 @@
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -81,23 +83,33 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        Server_Card *card = nullptr;
-        Server_AbstractPlayer *controller = nullptr;
+        QList<EffectTarget> subjects;
+        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
         if (link.has(QStringLiteral("ValidTgts"))) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
-            card = ctx.targetCard;
-            controller = ctx.targetController;
+            subjects.append({nullptr, ctx.targetCard, ctx.targetController});
+        } else if (!defined.isEmpty() && defined != QLatin1String("Self")) {
+            if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx,
+                                                                     ZoneNames::TABLE, subjects);
+                !reason.isEmpty()) {
+                return reason;
+            }
         } else {
-            card = ctx.sourcePermanent;
+            Server_Card *card = ctx.sourcePermanent;
             if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
                 return QStringLiteral("the permanent is not on the battlefield; do it by hand");
             }
-            controller = card->getZone()->getPlayer();
+            subjects.append({nullptr, card, qobject_cast<Server_Player *>(card->getZone()->getPlayer())});
         }
-        if (!controller || !ctx.caster || (ctx.isLeaving && ctx.isLeaving(card))) {
-            return QStringLiteral("%1 is leaving the battlefield; do it by hand").arg(nameOf(card));
+        for (const EffectTarget &each : subjects) {
+            if (!each.card || !each.controller || !ctx.caster) {
+                return QStringLiteral("the permanent is not on the battlefield; do it by hand");
+            }
+            if (ctx.isLeaving && ctx.isLeaving(each.card)) {
+                return QStringLiteral("%1 is leaving the battlefield; do it by hand").arg(nameOf(each.card));
+            }
         }
         QStringList keywords;
         for (const QString &part :
@@ -110,8 +122,11 @@ public:
         const bool untilNextTurn =
             link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextTurn");
         const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
-        out.effects.append(std::make_shared<GrantEffect>(ctx.game, card, controller, ctx.caster->getPlayerId(), source,
-                                                         keywords, untilNextTurn));
+        for (const EffectTarget &each : subjects) {
+            out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
+                                                             ctx.caster->getPlayerId(), source, keywords,
+                                                             untilNextTurn));
+        }
         return {};
     }
 

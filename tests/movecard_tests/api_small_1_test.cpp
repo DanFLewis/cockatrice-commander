@@ -127,6 +127,9 @@ const char *kScripts[][2] = {
     {"clip", "Name:Test Clip\nManaCost:1 U\nTypes:Instant\nA:SP$ Debuff | ValidTgts$ Creature | Keywords$ Flying\n"},
     {"clip2", "Name:Test Clip Long\nManaCost:1 U\nTypes:Instant\n"
               "A:SP$ Debuff | ValidTgts$ Creature | Keywords$ Flying | Duration$ UntilYourNextTurn\n"},
+    {"clip3", "Name:Test Clip Sub\nManaCost:1 U\nTypes:Instant\n"
+              "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | SubAbility$ DBDebuff\n"
+              "SVar:DBDebuff:DB$ Debuff | Defined$ Targeted | Keywords$ Flying\n"},
     {"mist", "Name:Test Mist\nManaCost:G\nTypes:Instant\nA:SP$ Fog\n"},
     {"goad", "Name:Test Goad\nManaCost:1 R\nTypes:Instant\nA:SP$ Goad | ValidTgts$ Creature\n"},
     {"bat", "Name:Test Bat\nManaCost:1 B\nTypes:Creature Bat\nPT:1/1\nK:Flying\n"},
@@ -140,7 +143,7 @@ std::string makeDeck()
     DeckList deck;
     for (int i = 0; i < 2; ++i) {
         for (const char *name :
-             {"Test Swing", "Test Clip", "Test Clip Long", "Test Mist", "Test Goad", "Test Bat", "Test Ogre"}) {
+             {"Test Swing", "Test Clip", "Test Clip Long", "Test Clip Sub", "Test Mist", "Test Goad", "Test Bat", "Test Ogre"}) {
             deck.addCard(name, "main");
         }
     }
@@ -388,6 +391,10 @@ TEST_F(ApiSmall1Test, SupportCheck)
     EXPECT_TRUE(supported("DB$ Debuff | Defined$ Self | Keywords$ Flying & First Strike"));
     EXPECT_TRUE(supported("DB$ Debuff | ValidTgts$ Creature | Keywords$ Flying | Duration$ UntilYourNextTurn"));
     EXPECT_FALSE(supported("DB$ Debuff | ValidTgts$ Creature | Keywords$ Indestructible"));
+    EXPECT_TRUE(supported("DB$ Debuff | Keywords$ Defender"));
+    EXPECT_TRUE(supported("DB$ Debuff | Defined$ Targeted | Keywords$ Flying"));
+    EXPECT_TRUE(supported("DB$ Debuff | Defined$ TriggeredAttackerLKICopy | Keywords$ Flying"));
+    EXPECT_FALSE(supported("DB$ Debuff | Defined$ Remembered | Keywords$ Flying"));
     EXPECT_FALSE(supported("DB$ Debuff | ValidTgts$ Creature | Keywords$ Flying | Duration$ Permanent"));
     EXPECT_TRUE(supported("SP$ Fog"));
     EXPECT_TRUE(supported("DB$ Goad | ValidTgts$ Creature.OppCtrl"));
@@ -473,6 +480,22 @@ TEST_F(ApiSmall1Test, DebuffUntilYourNextTurnLapsesAtTheCastersNextTurn)
     EXPECT_FALSE(combatKeywordsOf(server.library, bat).contains("Flying"));
     game->setActivePlayer(0);
     EXPECT_TRUE(combatKeywordsOf(server.library, bat).contains("Flying"));
+}
+
+TEST_F(ApiSmall1Test, DebuffOfTheTargetedCreatureFollowsAnEarlierLinkAndUndoes)
+{
+    startGame();
+    Server_Card *bat = place(players[1], "Test Bat", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Clip Sub", ZoneNames::STACK);
+    ASSERT_EQ(aim(players[0], spell, bat), Response::RespOk);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(spell->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_FALSE(combatKeywordsOf(server.library, bat).contains("Flying"));
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_TRUE(combatKeywordsOf(server.library, bat).contains("Flying"));
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 TEST_F(ApiSmall1Test, FogPreventsCombatDamageThisTurnOnlyAndUndoes)
