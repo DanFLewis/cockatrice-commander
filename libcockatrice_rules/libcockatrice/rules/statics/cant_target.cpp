@@ -1,7 +1,7 @@
-#include "static_checks.h"
-
 #include "../cant_target.h"
+
 #include "../life_static.h"
+#include "static_checks.h"
 
 namespace rules
 {

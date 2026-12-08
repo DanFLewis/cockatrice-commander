@@ -10,26 +10,26 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_life_statics.h"
-#include "game/server_rules_support.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <gtest/gtest.h>
 #include <QCoreApplication>
+#include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -101,16 +101,18 @@ const char *kScripts[][2] = {
               "S:Mode$ Continuous | AffectedDefined$ Self | AddType$ ChosenType\n"},
     {"throne", "Name:Test Throne\nManaCost:4\nTypes:Artifact\n"
                "S:Mode$ Panharmonicon | ValidCard$ Creature.Other+YouCtrl+ChosenType\n"},
-    {"herald", "Name:Test Herald\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\n"
-               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigGain\n"
-               "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"herald",
+     "Name:Test Herald\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigGain\n"
+     "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test SetLife", "Test Lock", "Test NoGain", "Test Ward", "Test Mimic", "Test Throne", "Test Herald"}) {
+    for (const char *name :
+         {"Test SetLife", "Test Lock", "Test NoGain", "Test Ward", "Test Mimic", "Test Throne", "Test Herald"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {

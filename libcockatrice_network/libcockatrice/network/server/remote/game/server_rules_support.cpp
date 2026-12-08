@@ -166,8 +166,8 @@ QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server
                 }
                 QStringList types = grant.types;
                 // CHOSEN-TYPE: only a subtype is added; a chosen card type would change what the card-type tests see.
-                static const QStringList cardTypes = {"Artifact", "Battle",  "Creature", "Enchantment", "Instant",
-                                                      "Kindred",  "Land",    "Planeswalker", "Sorcery", "Tribal"};
+                static const QStringList cardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
+                                                      "Kindred",  "Land",   "Planeswalker", "Sorcery",     "Tribal"};
                 if (grant.chosenType && !source->getChosenType().isEmpty() &&
                     !cardTypes.contains(source->getChosenType())) {
                     types.append(source->getChosenType());

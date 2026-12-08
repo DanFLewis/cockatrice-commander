@@ -17,7 +17,6 @@
  *   Free Software Foundation, Inc.,                                       *
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
-#include "server_life_statics.h"
 #include "server_game.h"
 
 #include "../server.h"
@@ -59,6 +58,7 @@
 #include "server_cardzone.h"
 #include "server_etb_counters.h"
 #include "server_gap_recorder.h"
+#include "server_life_statics.h"
 #include "server_mutators.h"
 #include "server_phasing.h"
 #include "server_player.h"
@@ -1674,7 +1674,8 @@ Response::ResponseCode Server_Game::answerEnterTapUnlessLife(const PendingResolv
         return Response::RespOk;
     }
     const bool wantsPay = !keys.isEmpty() && keys.first() == QLatin1String("pay");
-    if (wantsPay && controller->hasLifeCounter() && serverrules::payableLife(controller) >= pending.enterTapUnlessLife) {
+    if (wantsPay && controller->hasLifeCounter() &&
+        serverrules::payableLife(controller) >= pending.enterTapUnlessLife) {
         ResolveRecord record;
         record.noSpell = true;
         record.spellName = card->getName();

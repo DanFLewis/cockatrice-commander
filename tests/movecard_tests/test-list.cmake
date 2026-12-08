@@ -24,8 +24,8 @@ set(MOVECARD_STANDARD_TESTS
   aura_enchant_only_test
   auto_pass_test
   blocking_selector_test
-  cant_change_life_test
   branch_test
+  cant_change_life_test
   cant_target_test
   card_effects_test
   card_eot_buffs_test

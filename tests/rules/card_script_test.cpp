@@ -2294,7 +2294,8 @@ TEST(ScriptSupport, ContinuousLayersAddTypeConditionAddAbility)
         EXPECT_FALSE(reasons(line).vetoedByStatic) << line;
     }
     // A type the server cannot read, or one that depends on a condition, stays manual and says why.
-    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ ChosenType2").vetoReasons.contains("type:ChosenType2"));
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ ChosenType2")
+                    .vetoReasons.contains("type:ChosenType2"));
     EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ Angel | Condition$ Threshold")
                     .vetoReasons.contains("static-param:Continuous.Condition"));
     EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying | Condition$ Blessing").vetoedByStatic);

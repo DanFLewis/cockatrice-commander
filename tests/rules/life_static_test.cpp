@@ -20,17 +20,18 @@ TEST(LifeStaticTest, ReadsWhoAndWhich)
     const auto gain = LifeStatic::parse(ScriptAbility::parse("Mode$ CantGainLife | ValidPlayer$ Player"));
     EXPECT_TRUE(gain.supported() && gain.stopsGain && !gain.stopsLoss);
     EXPECT_EQ(gain.players, LifeStatic::Everyone);
-    EXPECT_FALSE(LifeStatic::parse(ScriptAbility::parse("Mode$ CantGainLife | ValidPlayer$ Player.IsRemembered")).supported());
+    EXPECT_FALSE(
+        LifeStatic::parse(ScriptAbility::parse("Mode$ CantGainLife | ValidPlayer$ Player.IsRemembered")).supported());
     EXPECT_FALSE(LifeStatic::parse(ScriptAbility::parse("Mode$ CantAttack")).present);
 }
 
 TEST(LifeStaticTest, ChosenTypeGrantIsRead)
 {
-    const auto grant = rules::TypeGrant::parse(
-        ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Self | AddType$ ChosenType"));
+    const auto grant =
+        rules::TypeGrant::parse(ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Self | AddType$ ChosenType"));
     EXPECT_TRUE(grant.supported());
     EXPECT_TRUE(grant.chosenType);
-    EXPECT_FALSE(rules::TypeGrant::parse(
-                     ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Self | AddType$ ChosenType2"))
-                     .supported());
+    EXPECT_FALSE(
+        rules::TypeGrant::parse(ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Self | AddType$ ChosenType2"))
+            .supported());
 }

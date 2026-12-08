@@ -7,10 +7,10 @@
 
 #include "effect_static.h"
 
-#include "../life_static.h"
 #include "../combat_restriction.h"
 #include "../effect_registry.h"
 #include "../keyword_grant.h"
+#include "../life_static.h"
 #include "../play_permission_static.h"
 #include "../pt_static.h"
 #include "../replacement_spec.h"
