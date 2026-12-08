@@ -174,10 +174,6 @@ TEST(PlanPayment, UnsupportedCosts)
     EXPECT_EQ(x.reasons, QStringList{"cost:X"});
     EXPECT_TRUE(x.payment.spend.isEmpty());
 
-    const PaymentPlan phyrexian = planPayment(cost("1 BP"), pool(0, 0, 2, 0, 0, 0), 0);
-    EXPECT_EQ(phyrexian.status, PaymentPlan::Unsupported);
-    EXPECT_EQ(phyrexian.reasons, QStringList{"cost:Phyrexian"});
-
     const PaymentPlan sac = planPayment(cost("T Sac<1/CARDNAME>"), ManaPool(), 0);
     EXPECT_EQ(sac.status, PaymentPlan::Unsupported);
     EXPECT_EQ(sac.reasons, QStringList{"cost:Sac"});
@@ -233,4 +229,69 @@ TEST(CheckPayment, NamesTheProblem)
     EXPECT_TRUE(checkPayment(cost("C"), pool(1, 0, 0, 0, 0, 1), pay(pool(1, 0, 0, 0, 0, 0))).startsWith("wrong colour"));
     EXPECT_TRUE(checkPayment(cost("PayLife<2>"), ManaPool(), pay(ManaPool(), 1)).startsWith("wrong life"));
     EXPECT_TRUE(checkPayment(cost("X"), pool(3, 0, 0, 0, 0, 0), pay(pool(3, 0, 0, 0, 0, 0))).contains("cost:X"));
+}
+
+TEST(PlanPayment, PhyrexianShardIsPaidWithColourOrTwoLifeAndNeverForcesLife)
+{
+    // The colour is in the pool: mana or 2 life, the caster picks.
+    const PaymentPlan both = planPayment(cost("1 BP"), pool(0, 0, 1, 0, 1, 0), 0);
+    EXPECT_EQ(both.status, PaymentPlan::NeedsChoice);
+    // Only the life way is payable: still the caster's pick, never taken automatically.
+    const PaymentPlan lifeOnly = planPayment(cost("1 BP"), pool(0, 0, 0, 0, 1, 0), 0);
+    EXPECT_EQ(lifeOnly.status, PaymentPlan::NeedsChoice);
+    // Nothing payable at all.
+    EXPECT_EQ(planPayment(cost("BP 1"), ManaPool(), 0).status, PaymentPlan::Insufficient);
+
+    const Cost c = cost("1 BP");
+    const ManaPool p = pool(0, 0, 1, 0, 1, 0);
+    EXPECT_TRUE(checkPayment(c, p, pay(pool(0, 0, 1, 0, 1, 0))).isEmpty());     // 1 + B, no life
+    EXPECT_TRUE(checkPayment(c, p, pay(pool(0, 0, 0, 0, 1, 0), 2)).isEmpty());  // 1, 2 life
+    EXPECT_FALSE(checkPayment(c, p, pay(pool(0, 0, 0, 0, 1, 0), 0)).isEmpty()); // life owed
+    EXPECT_FALSE(checkPayment(c, p, pay(pool(0, 0, 1, 0, 1, 0), 2)).isEmpty()); // life not owed
+}
+
+TEST(PlanPayment, PhyrexianLifeAddsToCostLifeAndHybridPhyrexianTakesEitherColour)
+{
+    const PaymentPlan plan = planPayment(cost("WP PayLife<1>"), pool(0, 0, 0, 0, 0, 0), 0);
+    ASSERT_EQ(plan.status, PaymentPlan::NeedsChoice);
+    EXPECT_EQ(plan.payment.life, 1); // only the cost's own life is filled in
+    const Cost c = cost("WP PayLife<1>");
+    EXPECT_TRUE(checkPayment(c, ManaPool(), pay(ManaPool(), 3)).isEmpty());
+
+    const Cost hybrid = cost("WUP");
+    EXPECT_EQ(planPayment(hybrid, pool(0, 1, 0, 0, 0, 0), 0).status, PaymentPlan::NeedsChoice);
+    EXPECT_TRUE(checkPayment(hybrid, pool(0, 1, 0, 0, 0, 0), pay(pool(0, 1, 0, 0, 0, 0))).isEmpty());
+    EXPECT_TRUE(checkPayment(hybrid, ManaPool(), pay(ManaPool(), 2)).isEmpty());
+}
+
+TEST(PlanPayment, TwobridShardIsOneColourOrTwoOfAnything)
+{
+    // One W covers it.
+    const PaymentPlan one = planPayment(cost("2W"), pool(1, 0, 0, 0, 0, 0), 0);
+    ASSERT_EQ(one.status, PaymentPlan::Forced);
+    EXPECT_EQ(one.payment.spend, pool(1, 0, 0, 0, 0, 0));
+    // No W: two mana of one type pay.
+    const PaymentPlan two = planPayment(cost("2W"), pool(0, 0, 0, 2, 0, 0), 0);
+    ASSERT_EQ(two.status, PaymentPlan::Forced);
+    EXPECT_EQ(two.payment.spend, pool(0, 0, 0, 2, 0, 0));
+    // A single off-colour mana is a shortfall.
+    EXPECT_EQ(planPayment(cost("2W"), pool(0, 0, 0, 1, 0, 0), 0).status, PaymentPlan::Insufficient);
+    // Both ways are payable: the caster picks.
+    EXPECT_EQ(planPayment(cost("2W"), pool(1, 0, 0, 2, 0, 0), 0).status, PaymentPlan::NeedsChoice);
+
+    const Cost c = cost("2W");
+    EXPECT_TRUE(checkPayment(c, pool(1, 0, 0, 2, 0, 0), pay(pool(1, 0, 0, 0, 0, 0))).isEmpty());
+    EXPECT_TRUE(checkPayment(c, pool(1, 0, 0, 2, 0, 0), pay(pool(0, 0, 0, 2, 0, 0))).isEmpty());
+    EXPECT_EQ(checkPayment(c, pool(0, 0, 0, 3, 0, 0), pay(pool(0, 0, 0, 3, 0, 0))),
+              QStringLiteral("overpaid: pays 3 mana, cost is 2"));
+    EXPECT_FALSE(checkPayment(c, pool(0, 0, 0, 1, 0, 0), pay(pool(0, 0, 0, 1, 0, 0))).isEmpty());
+}
+
+TEST(PlanPayment, SnowShardIsPaidWithAnyManaAndNoted)
+{
+    const PaymentPlan plan = planPayment(cost("S R"), pool(0, 0, 0, 2, 0, 0), 0);
+    ASSERT_EQ(plan.status, PaymentPlan::Forced);
+    EXPECT_EQ(plan.payment.spend, pool(0, 0, 0, 2, 0, 0));
+    EXPECT_EQ(plan.notes.size(), 1);
+    EXPECT_TRUE(planPayment(cost("R"), pool(0, 0, 0, 1, 0, 0), 0).notes.isEmpty());
 }

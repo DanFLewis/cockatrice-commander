@@ -18,6 +18,9 @@ message Command_PayCost {
         optional sint32 card_id = 1 [default = -1];
         optional sint32 ability_index = 2 [default = 0];
         repeated string choice = 3;
+        // A mana ability another permanent grants (AddAbility$) is addressed by the key the response's source
+        // carried; it wins over ability_index.
+        optional string ability_key = 4;
     }
 
     optional sint32 card_id = 1 [default = -1];

@@ -24,6 +24,8 @@ message Response_PayCost {
         optional string produces = 4;
         optional bool choose = 5;
         optional sint32 amount = 6;
+        // Set for a mana ability another permanent grants; send it back as Command_PayCost.Source.ability_key.
+        optional string ability_key = 7;
     }
 
     // A cost-changing static the plan applied (Reduce/RaiseCost on a permanent, or on the spell itself).

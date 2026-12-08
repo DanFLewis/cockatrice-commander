@@ -2230,6 +2230,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         CostPayRequest::Tap tap;
         tap.cardId = source.card_id();
         tap.abilityIndex = source.ability_index();
+        tap.abilityKey = QString::fromStdString(source.ability_key());
         for (const std::string &pick : source.choice()) {
             tap.choice << QString::fromStdString(pick);
         }
@@ -2330,6 +2331,9 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         out->set_card_id(source.cardId);
         out->set_card_name(source.cardName.toStdString());
         out->set_ability_index(source.abilityIndex);
+        if (!source.abilityKey.isEmpty()) {
+            out->set_ability_key(source.abilityKey.toStdString());
+        }
         out->set_produces(source.produces.toStdString());
         out->set_choose(source.choose);
         out->set_amount(source.amount);
