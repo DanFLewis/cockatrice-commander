@@ -556,7 +556,7 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
                 out.targetYou = true;
             } else if (alt == QLatin1String("Player")) {
                 out.targetPlayer = true;
-            } else if (alt == QLatin1String("Opponent")) {
+            } else if (alt == QLatin1String("Opponent") || alt == QLatin1String("Player.Opponent")) {
                 out.targetOpponent = true;
             } else if (alt.startsWith(QLatin1String("Player.")) || alt.startsWith(QLatin1String("Opponent.")) ||
                        holderRelative(alt)) {
@@ -585,12 +585,12 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
     return out;
 }
 
-/// DAMAGE-AMOUNT: a permanent's `Event$ DamageDone | ReplaceWith$ <SVar>` line that doubles the damage or prevents a
-/// literal N of it. Sets @p out and returns true only when the filters and the body are understood.
+/// DAMAGE-AMOUNT: a permanent's `Event$ DamageDone | ReplaceWith$ <SVar>` line that doubles the damage, adds or
+/// prevents a literal N of it, or raises an amount below the holder's power to that power. Sets @p out and returns true only when the filters and the body are understood.
 static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageAmount &out)
 {
     out.filter = parsePrevention(r, true);
-    if (!out.filter.present || !out.filter.permanentSupported()) {
+    if (!out.filter.present) {
         return false;
     }
     const QString body = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
@@ -602,6 +602,18 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         return false;
     }
     const bool prevention = r.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True");
+    // `DamageAmount$ LT<X> | VarValue$ <X>` with X the holder's power is one rule ("less than its power becomes its
+    // power"), so the bound is part of the mode instead of a filter.
+    const QString var = replace.param(QStringLiteral("VarValue")).trimmed();
+    const bool raises = replace.api == QLatin1String("ReplaceEffect") && !var.isEmpty() &&
+                        r.param(QStringLiteral("DamageAmount")).trimmed() == QLatin1String("LT") + var &&
+                        face.svars.value(var).trimmed() == QLatin1String("Count$CardPower");
+    if (raises) {
+        out.filter.permanentReasons.removeAll(QStringLiteral("prevent:DamageAmount"));
+    }
+    if (!out.filter.permanentSupported()) {
+        return false;
+    }
     if (replace.api == QLatin1String("ReplaceEffect")) {
         static const QSet<QString> keys = {"VarName", "VarValue"};
         if (prevention || !onlyKeys(replace, keys) || replace.param(QStringLiteral("VarName")).trimmed() != QLatin1String("DamageAmount")) {
@@ -611,10 +623,21 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         if (!value.startsWith(QLatin1String("ReplaceCount$"))) {
             value = face.svars.value(value).trimmed();
         }
-        if (value != QLatin1String("ReplaceCount$DamageAmount/Twice")) {
+        if (raises) {
+            out.mode = ReplacementSpec::DamageAmount::RaiseToPower;
+            return true;
+        }
+        if (value == QLatin1String("ReplaceCount$DamageAmount/Twice")) {
+            out.mode = ReplacementSpec::DamageAmount::Double;
+            return true;
+        }
+        static const QRegularExpression plus(QStringLiteral("^ReplaceCount\\$DamageAmount/Plus\\.([1-9]\\d*)$"));
+        const QRegularExpressionMatch added = plus.match(value);
+        if (!added.hasMatch()) {
             return false;
         }
-        out.mode = ReplacementSpec::DamageAmount::Double;
+        out.mode = ReplacementSpec::DamageAmount::Plus;
+        out.amount = added.captured(1).toInt();
         return true;
     }
     if (replace.api == QLatin1String("ReplaceDamage")) {
