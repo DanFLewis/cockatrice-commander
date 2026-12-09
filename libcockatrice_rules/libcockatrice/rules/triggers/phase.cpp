@@ -57,9 +57,14 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.player = TriggerSpec::PlayerFilter::Any;
     } else if (who == QLatin1String("You")) {
         spec.player = TriggerSpec::PlayerFilter::You;
-    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent")) {
+    } else if (who == QLatin1String("Opponent") || who == QLatin1String("Player.Opponent") ||
+               who == QLatin1String("Player.Other")) {
+        // Player.Other: any player but the trigger's controller, which is the opponents' phases.
         spec.player = TriggerSpec::PlayerFilter::Opponent;
+    } else if (who == QLatin1String("Player.isMonarch")) {
+        spec.player = TriggerSpec::PlayerFilter::Monarch;
     } else {
+        // Player.EnchantedBy (a Curse's player) is unsupported: the table keeps no record of whom an Aura enchants.
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.ValidPlayer"));
         ready = false;
     }
@@ -103,7 +108,8 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     return spec.phase == context.phase &&
            !(spec.player == TriggerSpec::PlayerFilter::You && !context.controllerIsTurnPlayer) &&
-           !(spec.player == TriggerSpec::PlayerFilter::Opponent && context.controllerIsTurnPlayer);
+           !(spec.player == TriggerSpec::PlayerFilter::Opponent && context.controllerIsTurnPlayer) &&
+           !(spec.player == TriggerSpec::PlayerFilter::Monarch && !context.turnPlayerIsMonarch);
 }
 
 } // namespace
