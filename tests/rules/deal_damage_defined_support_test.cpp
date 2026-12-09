@@ -50,18 +50,19 @@ TEST(DealDamageDefinedTest, CardFormsNeedingNoTriggerAreSupported)
 
 TEST(DealDamageDefinedTest, TriggeredFormsNeedTheMatchingTriggerScope)
 {
-    EXPECT_TRUE(reasons("DB$ DealDamage | Defined$ TriggeredCard | NumDmg$ 2").contains("defined:DealDamage.TriggeredCard"));
     EXPECT_TRUE(
-        reasons("DB$ DealDamage | Defined$ TriggeredAttacker | NumDmg$ 2").contains("defined:DealDamage.TriggeredAttacker"));
+        reasons("DB$ DealDamage | Defined$ TriggeredCard | NumDmg$ 2").contains("defined:DealDamage.TriggeredCard"));
+    EXPECT_TRUE(reasons("DB$ DealDamage | Defined$ TriggeredAttacker | NumDmg$ 2")
+                    .contains("defined:DealDamage.TriggeredAttacker"));
     TriggerScope entered;
     entered.hasTriggeredCard = true;
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DealDamage | Defined$ TriggeredCard | NumDmg$ 2"), false,
-                                  nullptr, entered)
+                                 nullptr, entered)
                     .isEmpty());
     TriggerScope attacked;
     attacked.hasTriggeredAttacker = true;
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DealDamage | Defined$ TriggeredAttacker | NumDmg$ 2"), false,
-                                  nullptr, attacked)
+                                 nullptr, attacked)
                     .isEmpty());
 }
 
@@ -78,8 +79,8 @@ TEST(DealDamageDefinedTest, PlayerFormsStaySupported)
             << form;
     }
     // A form neither a player name nor one of the six card forms stays manual, named.
-    EXPECT_TRUE(
-        reasons("DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 2").contains("defined:DealDamage.TriggeredActivator"));
+    EXPECT_TRUE(reasons("DB$ DealDamage | Defined$ TriggeredActivator | NumDmg$ 2")
+                    .contains("defined:DealDamage.TriggeredActivator"));
 }
 
 TEST(DealDamageDefinedTest, RememberedNeedsAnEarlierProducerInTheSameChain)

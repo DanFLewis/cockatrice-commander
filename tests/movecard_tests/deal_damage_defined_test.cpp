@@ -102,8 +102,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Self Shock", "Test Damage Aura", "Test Damage Equipment", "Test Damage Watcher"}) {
+    for (const char *name : {"Test Self Shock", "Test Damage Aura", "Test Damage Equipment", "Test Damage Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -161,22 +160,22 @@ protected:
     void startGame()
     {
         GameConfig config{.creatorInfo = users[0],
-                           .gameId = 1,
-                           .description = QString(),
-                           .password = QString(),
-                           .maxPlayers = 2,
-                           .gameTypes = QList<int>(),
-                           .onlyBuddies = false,
-                           .onlyRegistered = false,
-                           .spectatorsAllowed = false,
-                           .spectatorsNeedPassword = false,
-                           .spectatorsCanTalk = false,
-                           .spectatorsSeeEverything = false,
-                           .startingLifeTotal = 40,
-                           .shareDecklistsOnLoad = false,
-                           .shufflePlayers = false,
-                           .commanderRules = false,
-                           .automateCardEffects = true};
+                          .gameId = 1,
+                          .description = QString(),
+                          .password = QString(),
+                          .maxPlayers = 2,
+                          .gameTypes = QList<int>(),
+                          .onlyBuddies = false,
+                          .onlyRegistered = false,
+                          .spectatorsAllowed = false,
+                          .spectatorsNeedPassword = false,
+                          .spectatorsCanTalk = false,
+                          .spectatorsSeeEverything = false,
+                          .startingLifeTotal = 40,
+                          .shareDecklistsOnLoad = false,
+                          .shufflePlayers = false,
+                          .commanderRules = false,
+                          .automateCardEffects = true};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
         for (auto *ui : uis) {

@@ -26,8 +26,9 @@ bool resolveDamageDefinedCards(const PlanArmContext &arm,
                                QString &reason)
 {
     // DAMAGE-DEFINED: the card-valued Defined$ forms (DEFINED-S1) DealDamage reads besides Targeted and
-    // TriggeredTarget, which the resolver keeps handling itself (allTargets / triggeredTargetPermanent). script_support.cpp
-    // keeps the chain manual for every other DefinedSpec::Kind, so false here always means "ask damagePlayers instead".
+    // TriggeredTarget, which the resolver keeps handling itself (allTargets / triggeredTargetPermanent).
+    // script_support.cpp keeps the chain manual for every other DefinedSpec::Kind, so false here always means "ask
+    // damagePlayers instead".
     const rules::DefinedSpec spec = rules::DefinedSpec::parse(defined);
     using Kind = rules::DefinedSpec::Kind;
     if (spec.kind != Kind::Self && spec.kind != Kind::Enchanted && spec.kind != Kind::Equipped &&

@@ -141,7 +141,10 @@ bool triggeredTargetPermanent(const PlanArmContext &arm, const QString &defined,
 /// TriggeredAttacker; effects/deal_damage_arm.cpp). False when @p defined is not one of these (the caller falls back
 /// to damagePlayers); true with @p reason set is a refusal, true with @p reason empty hands back the cards to damage
 /// in @p out (possibly none, e.g. an empty Remembered).
-bool resolveDamageDefinedCards(const PlanArmContext &arm, const QString &defined, QList<EffectTarget> &out, QString &reason);
+bool resolveDamageDefinedCards(const PlanArmContext &arm,
+                               const QString &defined,
+                               QList<EffectTarget> &out,
+                               QString &reason);
 /// The lethal-damage pass's leave(): a creature marked by planDyingExile goes to exile (its own step) instead of @p
 /// step's zone.
 QString leaveOrExile(PlanArmContext &arm, Server_Card *creature, Server_Player *battlefield, Step &step);
