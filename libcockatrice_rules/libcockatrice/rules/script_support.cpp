@@ -229,6 +229,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::Drawn:
             scope.hasTriggeredPlayer = true;
+            scope.hasTriggeredCardController = true; // the player who drew (the event's controllerId)
             break;
         case TriggerSpec::Event::SpellCast:
             scope.hasTriggeredCardFacts = true;
@@ -249,6 +250,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardFacts = true;
             scope.hasTriggeredPlayer = true;
             scope.hasTriggeredCardOwner = true;
+            scope.hasTriggeredCardController = true; // the player who discarded/cycled (the event's controllerId)
             break;
         case TriggerSpec::Event::Attacks:
         case TriggerSpec::Event::AttackerBlocked:
@@ -459,6 +461,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
                // DealDamage also takes the damaged permanent (deal_damage_arm.cpp), not only a damaged player.
                (who == QLatin1String("TriggeredTarget") && ability.api == QLatin1String("DealDamage") &&
                 triggerScope.hasTriggeredTargetCard) ||
+               // DRAW-TARGETED-AND-YOU: "you and target opponent each draw"; the targeted player and the caster.
+               (who == QLatin1String("TargetedAndYou") && ability.api == QLatin1String("Draw") &&
+                ability.has(QStringLiteral("ValidTgts"))) ||
                (who == QLatin1String("Targeted") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
                 (ability.api == QLatin1String("LoseLife") || ability.api == QLatin1String("GainLife") ||
                  ability.api == QLatin1String("DealDamage")));
