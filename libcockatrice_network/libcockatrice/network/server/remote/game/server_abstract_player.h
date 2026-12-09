@@ -63,6 +63,7 @@ protected:
     DeckList *deck;
     bool sideboardLocked;
     bool freeformBattlefield = false;
+    bool crossOwnerMoves = false; ///< see CrossOwnerMoves
     QMap<QString, Server_CardZone *> zones;
     bool readyStart;
     int nextCardId;
@@ -169,6 +170,28 @@ public:
 
     virtual void setupZones();
     virtual void clearZones();
+
+    /// While alive, moveCard() may also move a card between two players outside the battlefield. Only for server
+    /// effects that cast another player's card and send it back to its owner (CR 400.3); a client's own command
+    /// never holds one.
+    class CrossOwnerMoves
+    {
+    public:
+        explicit CrossOwnerMoves(Server_AbstractPlayer *_player) : player(_player), previous(_player->crossOwnerMoves)
+        {
+            player->crossOwnerMoves = true;
+        }
+        ~CrossOwnerMoves()
+        {
+            player->crossOwnerMoves = previous;
+        }
+        CrossOwnerMoves(const CrossOwnerMoves &) = delete;
+        CrossOwnerMoves &operator=(const CrossOwnerMoves &) = delete;
+
+    private:
+        Server_AbstractPlayer *player;
+        bool previous;
+    };
 
     Response::ResponseCode moveCard(GameEventStorage &ges,
                                     Server_CardZone *startzone,

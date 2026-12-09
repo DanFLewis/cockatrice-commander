@@ -146,7 +146,12 @@ public:
         }
         Server_CardZone *from = card->getZone();
         Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
-        if (!from || !stack || from->getPlayer() != caster || from == stack) {
+        if (!from || !stack || from == stack) {
+            return;
+        }
+        // CAST-OTHERS: another player's card can be cast only out of their exile.
+        auto *holder = qobject_cast<Server_Player *>(from->getPlayer());
+        if (!holder || (holder != caster && from->getName() != QLatin1String(ZoneNames::EXILE))) {
             return;
         }
         if (!allowedZones.isEmpty() && !allowedZones.contains(from->getName())) {
@@ -160,7 +165,10 @@ public:
         // A library is addressed by position, not by card id.
         CardToMove move;
         move.set_card_id(origin == QLatin1String(ZoneNames::DECK) ? slot : fromId);
-        mutators::moveCard(caster, ges, from, {&move}, stack, stack->getCards().size(), 0);
+        {
+            const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
+            mutators::moveCard(caster, ges, from, {&move}, stack, stack->getCards().size(), 0);
+        }
         if (suspendCast && card && card->getZone() == stack) {
             // KW-SUSPEND (CR 702.62e): a creature cast this way has haste while its caster controls it. Set after the
             // move (a zone change clears it); the Play undo moves the card back, which clears it again.
@@ -175,6 +183,7 @@ public:
         undoStep.data.insert(QStringLiteral("copy"), false);
         undoStep.data.insert(QStringLiteral("origin"), origin);
         undoStep.data.insert(QStringLiteral("fromId"), fromId);
+        undoStep.data.insert(QStringLiteral("originPlayer"), holder->getPlayerId());
         undoStep.data.insert(QStringLiteral("zone"), QString::fromLatin1(ZoneNames::STACK));
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
@@ -434,8 +443,12 @@ public:
             if (cand.isLand) {
                 return QStringLiteral("playing a land (%1) through Play is resolved by hand").arg(nameOf(cand.card));
             }
-            if (!copyCard && cand.owner != ctx.caster) {
-                return QStringLiteral("casting another player's card (%1) directly onto your stack is resolved by hand")
+            // CAST-OTHERS: another player's card is cast only out of their exile; one still in their library is on its
+            // way there through an earlier link (execute() skips it otherwise).
+            const QString at = cand.card->getZone() ? cand.card->getZone()->getName() : QString();
+            if (!copyCard && cand.owner != ctx.caster &&
+                !(at == QLatin1String(ZoneNames::EXILE) || at == QLatin1String(ZoneNames::DECK))) {
+                return QStringLiteral("casting another player's card (%1) from there is resolved by hand")
                     .arg(nameOf(cand.card));
             }
             if (copyCard) {
@@ -465,7 +478,9 @@ public:
         }
         if (!step.data.value(QStringLiteral("copy")).toBool()) {
             const QString origin = step.data.value(QStringLiteral("origin")).toString();
-            if (!p->getZones().value(origin)) {
+            Server_Player *holder = findLivePlayer(
+                game, step.data.value(QStringLiteral("originPlayer"), step.playerId).toInt());
+            if (!holder || !holder->getZones().value(origin)) {
                 return QStringLiteral("a player's zones are unavailable");
             }
         }
@@ -486,11 +501,14 @@ public:
             return;
         }
         const QString origin = step.data.value(QStringLiteral("origin")).toString();
-        Server_CardZone *origZone = p->getZones().value(origin);
+        Server_Player *holder =
+            findLivePlayer(game, step.data.value(QStringLiteral("originPlayer"), step.playerId).toInt());
+        Server_CardZone *origZone = holder ? holder->getZones().value(origin) : nullptr;
         if (!origZone) {
             return;
         }
         const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(origZone->getCards().size()));
+        const Server_AbstractPlayer::CrossOwnerMoves cross(p);
         moveCards(ges, p, stack, {card}, origZone, slot);
     }
 };

@@ -135,6 +135,17 @@ const char *kScripts[][2] = {
                "SVar:TrigExile:DB$ Dig | Defined$ TriggeredTarget | DigNum$ X | ChangeNum$ All | "
                "DestinationZone$ Exile\n"
                "SVar:X:TriggerCount$DamageAmount\n"},
+    {"fangkeeper", "Name:Test Keeper\nManaCost:1 B\nTypes:Creature Zombie\nPT:3/1\n"
+                   "T:Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player | CombatDamage$ True | "
+                   "Execute$ TrigExile\n"
+                   "SVar:TrigExile:DB$ Dig | Defined$ TriggeredTarget | DigNum$ X | ChangeNum$ All | "
+                   "DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBPlay\n"
+                   "SVar:DBPlay:DB$ Play | Valid$ Card.nonLand+IsRemembered+cmcLEX | ValidSA$ Spell | "
+                   "ValidZone$ Exile | WithoutManaCost$ True | Amount$ All | Controller$ You | Optional$ True | "
+                   "SubAbility$ DBCleanup\n"
+                   "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+                   "SVar:X:TriggerCount$DamageAmount\n"},
+    {"nope", "Name:Test Nope\nManaCost:U\nTypes:Instant\nA:SP$ Counter | TargetType$ Spell | ValidTgts$ Card\n"},
     {"pinger", "Name:Test Pinger\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
@@ -145,7 +156,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fang", "Test Pinger", "Test Bear", "Test Ogre", "Test Study", "Test Miller"}) {
+    for (const char *name : {"Test Fang", "Test Pinger", "Test Bear", "Test Ogre", "Test Study", "Test Miller", "Test Keeper", "Test Nope"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -250,6 +261,7 @@ protected:
                         // The server only knows P/T from the client's card database; tests set it.
                         static const QMap<QString, QString> pts = {{"Test Fang", "3/1"},
                                                                    {"Test Miller", "3/1"},
+                                                                   {"Test Keeper", "3/1"},
                                                                    {"Test Pinger", "1/1"},
                                                                    {"Test Bear", "2/2"},
                                                                    {"Test Ogre", "4/4"}};
@@ -407,10 +419,10 @@ protected:
     }
 
     /// Deals the Fang's 3 combat damage, resolves its trigger, says yes, then picks @p picks.
-    Response::ResponseCode swing(const QList<unsigned> &picks)
+    Response::ResponseCode swing(const QList<unsigned> &picks, const QString &attacker = "Test Fang")
     {
         game->setActivePhase(kDeclareAttackers);
-        attack("Test Fang");
+        attack(attacker);
         toDamage();
         EXPECT_EQ(deal(), Response::RespOk);
         const QList<Server_Card *> offered = offers(players[0]);
@@ -494,6 +506,131 @@ TEST_F(PlayDamageDigTest, ExilesTheDamagedPlayersTopCardsAndUndoes)
     EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_EQ(names(players[1], ZoneNames::DECK), library);
+}
+
+TEST_F(PlayDamageDigTest, UndoPutsCastCardsBackInTheLibrary)
+{
+    startGame();
+    stackLibrary(0, {"Test Bear", "Test Pinger", "Test Ogre"});
+    QStringList library = names(players[0], ZoneNames::DECK);
+    library.removeOne("Test Fang");
+    ASSERT_EQ(swing({0, 1}), Response::RespOk);
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(names(players[0], ZoneNames::DECK), library);
+    EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
+}
+
+class CastTheirsTest : public PlayDamageDigTest
+{
+protected:
+    QStringList library;
+
+    /// The Keeper hits player 1, exiles three of their cards and player 0 casts the cards at @p picks.
+    void castTheirs(const QList<unsigned> &picks)
+    {
+        startGame();
+        stackLibrary(1, {"Test Bear", "Test Study", "Test Ogre"});
+        library = names(players[1], ZoneNames::DECK);
+        ASSERT_EQ(swing(picks, "Test Keeper"), Response::RespOk);
+    }
+
+    Server_Card *onStack(const QString &name)
+    {
+        for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            if (card->getName() == name) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+};
+
+TEST_F(CastTheirsTest, CastsTheDamagedPlayersCardsAndUndoes)
+{
+    castTheirs({0, 1});
+    ASSERT_NE(onStack("Test Bear"), nullptr);
+    ASSERT_NE(onStack("Test Study"), nullptr);
+    EXPECT_TRUE(onStack("Test Study")->getAnnotation().contains("Owner: B"));
+    EXPECT_EQ(names(players[1], ZoneNames::EXILE), QStringList({"Test Ogre"}));
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(names(players[1], ZoneNames::DECK), library);
+    EXPECT_TRUE(zone(players[1], ZoneNames::EXILE)->getCards().isEmpty());
+    EXPECT_EQ(onStack("Test Bear"), nullptr);
+}
+
+TEST_F(CastTheirsTest, SorceryGoesToItsOwnersGraveyardAndUndoes)
+{
+    castTheirs({1});
+    Server_Card *spell = onStack("Test Study") ? onStack("Test Study") : onStack("Test Bear");
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(spell->getName(), "Test Study");
+    const int hand = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    ASSERT_EQ(resolve(spell), Response::RespOk);
+    EXPECT_EQ(names(players[1], ZoneNames::GRAVE), QStringList({"Test Study"}));
+    EXPECT_FALSE(names(players[0], ZoneNames::GRAVE).contains("Test Study"));
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1);
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    ASSERT_NE(onStack("Test Study"), nullptr);
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
+    ASSERT_EQ(resolve(onStack("Test Study")), Response::RespOk);
+    EXPECT_EQ(names(players[1], ZoneNames::GRAVE), QStringList({"Test Study"}));
+}
+
+TEST_F(CastTheirsTest, CounteredSpellGoesToItsOwnersGraveyardAndUndoes)
+{
+    castTheirs({1});
+    Server_Card *study = onStack("Test Study");
+    ASSERT_NE(study, nullptr);
+    ASSERT_EQ(cast(players[0], "Test Nope"), Response::RespOk);
+    Server_Card *nope = onStack("Test Nope");
+    ASSERT_NE(nope, nullptr);
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(nope->getId());
+    arrow.set_target_player_id(players[0]->getPlayerId());
+    arrow.set_target_zone(ZoneNames::STACK);
+    arrow.set_target_card_id(study->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    ASSERT_EQ(resolve(nope), Response::RespOk);
+    EXPECT_EQ(names(players[1], ZoneNames::GRAVE), QStringList({"Test Study"}));
+    EXPECT_EQ(names(players[0], ZoneNames::GRAVE), QStringList({"Test Nope"}));
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_NE(onStack("Test Study"), nullptr);
+    EXPECT_NE(onStack("Test Nope"), nullptr);
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().isEmpty());
+}
+
+TEST_F(CastTheirsTest, AClientCommandStillCannotMoveASpellToAnotherPlayer)
+{
+    castTheirs({1});
+    Server_Card *study = onStack("Test Study");
+    ASSERT_NE(study, nullptr);
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::STACK);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(study->getId());
+    cmd->set_target_player_id(players[1]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::GRAVE);
+    GameEventStorage ges;
+    EXPECT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespContextError);
+}
+
+TEST_F(CastTheirsTest, IsFullyAutomated)
+{
+    startGame();
+    const rules::CardScriptLibrary::Lookup found = server.library.find("Test Keeper");
+    ASSERT_NE(found.script, nullptr);
+    const rules::FaceSupport support = rules::checkSupport(found.script->faces.first());
+    for (const rules::AbilitySupport &ability : support.abilities) {
+        EXPECT_TRUE(ability.reasons.isEmpty()) << ability.reasons.join(", ").toStdString();
+    }
 }
 
 } // namespace

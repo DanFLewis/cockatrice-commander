@@ -287,6 +287,7 @@ struct ResolveRecord
     /// card id there.
     QString spellZone;
     int spellMovedCardId = -1;
+    int spellOwnerPlayerId = -1; ///< whose zone the spell went to when it is not the caster's own card (else -1)
     int originalStackIndex = 0;
     int globalStackIndex = -1; ///< slot in the game-wide stack order, bottom to top; -1 if unknown
     ResolveSnapshotCard spellSnapshot;
