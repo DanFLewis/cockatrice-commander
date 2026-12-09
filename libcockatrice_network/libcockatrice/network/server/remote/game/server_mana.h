@@ -18,6 +18,7 @@ class Server_Player;
 namespace rules
 {
 class CardScriptLibrary;
+struct ManaAbility;
 }
 
 /// One reversible mana action by a player, kept in that player's own history (plan-mana-costs.md decision 10).
@@ -92,6 +93,8 @@ struct ManaRecord
     /// TapForMana (MANA-S9): the cost sacrificed the permanent. The step is the resolver's own LeaveBattlefield undo
     /// (state, attachments, place), filled when the move is made; undo puts the permanent back with it.
     bool sacrificed = false;
+    /// MANA-SAC: the cost sacrificed this other permanent (a `Sac<1/Valid>` cost), not the one tapped; -1: none or self.
+    int sacrificedCardId = -1;
     ResolveUndoStep leftStep;
     /// TurnHistory snapshot before a sacrificed mana tap so Command_UndoMana restores it.
     std::shared_ptr<const rules::TurnHistory> turnHistoryBefore;
@@ -112,6 +115,7 @@ struct ManaChoiceOption
     int lifeCost = 0;
     bool sacrificesSelf = false;
     int triggerDamage = 0;
+    QString sacrificeCost; ///< MANA-SAC: the cost also sacrifices another permanent matching this (empty: no)
 };
 
 /// What a tap for mana did or why it did not.
@@ -127,6 +131,8 @@ struct ManaTapResult
     QString reason;
     QStringList options;       ///< letters to choose each mana from
     QList<ManaChoiceOption> detailedOptions; ///< per-option ability index and secondary effects (NeedsChoice)
+    /// MANA-SAC (NeedsChoice): the permanents the ability's `Sac<1/Valid>` cost may sacrifice; send one back.
+    QList<int> sacrificeCandidates;
     int amount = 0;
     int abilityIndex = 0;
     QString abilityKey;        ///< set when the ability is a granted one
@@ -188,6 +194,13 @@ public:
     /// permanent that may change what lands tap for is out (tap() refuses then too).
     QList<ManaSource> sources() const;
 
+    /// MANA-SAC: the permanent a `Sac<1/Valid>` cost sacrifices (Command_TapForMana::sacrifice_card_id); -1: not chosen,
+    /// so check() answers NeedsChoice with the candidates.
+    void setSacrificeChoice(int cardId)
+    {
+        sacrificeChoice = cardId;
+    }
+
     /// Pool counter id for a mana letter (W U B R G C), or -1.
     static int counterIdFor(Server_Player *player, QChar letter);
 
@@ -198,9 +211,13 @@ private:
     /// MANA-SUB: resolves the rider through the generic resolver on a throwaway trigger token, filling record.riderRecord.
     void runRider(ManaTapResult &checked, GameEventStorage &ges) const;
 
+    /// MANA-SAC: the permanents on the player's battlefield @p ability's sacrifice cost may take (never @p source).
+    QList<Server_Card *> sacrificeCandidates(const rules::ManaAbility &ability, const Server_Card *source) const;
+
     Server_Game *game;
     Server_Player *player;
     const rules::CardScriptLibrary &library;
+    int sacrificeChoice = -1;
 };
 
 /// A cost-changing static the planner applied to a spell's cost (CM-S2).

@@ -40,6 +40,11 @@ struct ManaAbility
     StaticCondition condition;      ///< `IsPresent$` / `CheckSVar$` activation condition (verges, conditional dorks)
     bool taps = true;               ///< the cost has `T` (false for `Sac<1/CARDNAME>` alone and the like)
     bool sacrificesSelf = false;    ///< `Sac<1/CARDNAME>` in the cost: the permanent goes to its owner's graveyard
+    /// MANA-SAC: `Sac<1/Valid>` in the cost: the player sacrifices another permanent they control that matches
+    /// sacSelector (picked when they tap: Command_TapForMana::sacrifice_card_id). Empty when the cost has none.
+    QString sacValid;
+    ValidSelector sacSelector;
+    QString sacDescription; ///< the cost's own words (`another Goblin`), empty when it has none
     bool exhaust = false;           ///< EXHAUST-MANA: `Exhaust$ True`, each object may activate it once
     bool hasManaCost = false;       ///< the cost has a mana part (`1 T`): paid from the pool when it is used
     Cost manaCost;                  ///< that mana part alone (no `T`, no parts), for planPayment
