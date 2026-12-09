@@ -43,6 +43,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_v4_test
   changezone_v6_test
   charm_num_test
+  charm_repeat_test
   charm_restriction_test
   choose_test
   class_test

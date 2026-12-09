@@ -1442,9 +1442,11 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         return Response::RespContextError;
     }
     QStringList texts;
-    for (const PromptOption &option : pending.spec.options) {
-        if (keys.contains(option.key)) {
-            texts.append(option.label);
+    for (const QString &key : keys) { // in the order picked, so a repeated mode is listed each time
+        for (const PromptOption &option : pending.spec.options) {
+            if (option.key == key) {
+                texts.append(option.label);
+            }
         }
     }
     game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
@@ -1655,7 +1657,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
         }
     } else {
         for (const quint32 index : cmd.option()) {
-            if (index >= quint32(pending.spec.options.size()) || keys.contains(pending.spec.options[index].key)) {
+            if (index >= quint32(pending.spec.options.size()) || (!pending.spec.repeatable && keys.contains(pending.spec.options[index].key))) {
                 return Response::RespContextError;
             }
             keys.append(pending.spec.options[index].key);
