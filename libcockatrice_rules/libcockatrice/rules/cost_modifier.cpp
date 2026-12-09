@@ -350,6 +350,26 @@ CostModifier CostModifier::fromAffinityKeyword(const QString &line, bool *isAffi
     return mod;
 }
 
+QString CostModifier::castAffinityOf(const ScriptAbility &ability)
+{
+    if (ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous")) {
+        return {};
+    }
+    for (const auto &pair : ability.params) {
+        if (pair.first != QLatin1String("Mode") && pair.first != QLatin1String("AffectedZone") &&
+            pair.first != QLatin1String("AddKeyword") && pair.first != QLatin1String("Affected") &&
+            pair.first != QLatin1String("Description")) {
+            return {};
+        }
+    }
+    if (ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Stack") ||
+        ability.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.CastSa Spell.MayPlaySource")) {
+        return {};
+    }
+    const QString keyword = ability.param(QStringLiteral("AddKeyword")).trimmed();
+    return fromAffinityKeyword(keyword).isSupported() ? keyword : QString();
+}
+
 QList<CostModifier> CostModifier::fromFace(const CardFace &face)
 {
     QList<CostModifier> result;

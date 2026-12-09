@@ -111,6 +111,11 @@ struct CostModifier
     /// line is an Affinity keyword at all. Reasons when the type selector is not understood.
     static CostModifier fromAffinityKeyword(const QString &line, bool *isAffinity = nullptr);
 
+    /// CAST-AFFINITY: `Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Affinity:<Valid> | Affected$ Card.CastSa
+    /// Spell.MayPlaySource` ("if you cast it this way, it has affinity for ..."): the Affinity keyword line a spell cast
+    /// through the same effect's play permission gains. Empty for any other static or an affinity that can't be counted.
+    static QString castAffinityOf(const ScriptAbility &ability);
+
     /// Every ReduceCost/RaiseCost static of a face, in order.
     static QList<CostModifier> fromFace(const CardFace &face);
 };
