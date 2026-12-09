@@ -55,13 +55,22 @@ struct CopySpec
     QString numCopiesText;        ///< the value as written, empty when absent
     CountExpr numCopiesExpr;      ///< set only when numCopiesIsExpr
 
+    /// CopyPermanent `Controller$`: who creates the tokens; empty = the caster. `You`, `Opponent` (each of them),
+    /// `TriggeredCardController`, or `Targeted` / `TargetedPlayer` (the player the ability targets).
+    QString controller;
+    /// True when `Controller$` is the targeted player: `ValidTgts$` then names a player, not what is copied.
+    [[nodiscard]] bool targetsController() const
+    {
+        return controller == QLatin1String("Targeted") || controller == QLatin1String("TargetedPlayer");
+    }
+
     // CopyPermanent token flags.
-    bool tapped = false;    ///< `TokenTapped$ True`
-    bool attacking = false; ///< `TokenAttacking$ True`
-    bool populate = false;  ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
-    QStringList pumpKeywords; ///< `PumpKeywords$ Haste & Flying`, in order
-    QStringList addTypes;     ///< `AddTypes$ Artifact & Legendary`, in order
-    QStringList addKeywords;  ///< `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
+    bool tapped = false;       ///< `TokenTapped$ True`
+    bool attacking = false;    ///< `TokenAttacking$ True`
+    bool populate = false;     ///< `Populate$ True`: copy a creature token the caster controls, chosen on resolution
+    QStringList pumpKeywords;  ///< `PumpKeywords$ Haste & Flying`, in order
+    QStringList addTypes;      ///< `AddTypes$ Artifact & Legendary`, in order
+    QStringList addKeywords;   ///< `AddKeywords$ Haste & Dethrone`, in order (any plain keyword, no parameters)
     bool nonLegendary = false; ///< CopyPermanent `NonLegendary$ True`: "except it isn't legendary"
     /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
@@ -78,9 +87,9 @@ struct CopySpec
     QString targetType;           ///< `TargetType$` (`Spell`, `Activated.YouCtrl,Triggered.YouCtrl`)
 
     // Clone.
-    QString choices;     ///< `Choices$`: the card to copy is chosen, not targeted (`Creature.Other`)
+    QString choices; ///< `Choices$`: the card to copy is chosen, not targeted (`Creature.Other`)
     ValidSelector choicesSelector;
-    QString cloneTarget; ///< `CloneTarget$`: which card becomes the copy; empty = the source card
+    QString cloneTarget;   ///< `CloneTarget$`: which card becomes the copy; empty = the source card
     bool optional = false; ///< `Optional$ True`: "you may"
 
     /// Short reasons for the coverage report, deduplicated, in the order met.
@@ -103,10 +112,10 @@ struct CopySpec
 
 /**
  * A card's own "enters as a copy" replacement (ETB-COPY): `K:ETBReplacement:Copy:<SVar>[:Optional]` where the SVar is a
- * plain `DB$ Clone | Choices$ <selector>` plus the exceptions AddTypes$, AddKeywords$, SetPower$/SetToughness$ (ETB-CLONE-MODS).
- * Only that shape is readable: a mandatory variant with a zone or a condition
- * (`Mandatory:Battlefield:...`), a Clone with Defined$, Duration$, a name or ability change and the like, or an SVar that is not a
- * Clone leaves a reason in `unsupported` and the copy stays manual.
+ * plain `DB$ Clone | Choices$ <selector>` plus the exceptions AddTypes$, AddKeywords$, SetPower$/SetToughness$
+ * (ETB-CLONE-MODS). Only that shape is readable: a mandatory variant with a zone or a condition
+ * (`Mandatory:Battlefield:...`), a Clone with Defined$, Duration$, a name or ability change and the like, or an SVar
+ * that is not a Clone leaves a reason in `unsupported` and the copy stays manual.
  */
 struct EtbCopySpec
 {

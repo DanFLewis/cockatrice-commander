@@ -29,8 +29,8 @@ QString apiName(CopySpec::Api api)
 /// of the spec and not by the copy itself.
 bool isAbilityLevel(const QString &key)
 {
-    static const QSet<QString> keys = {"Cost",       "SubAbility",  "SorcerySpeed", "ActivationLimit",
-                                       "Planeswalker", "Ultimate", "Secondary"};
+    static const QSet<QString> keys = {"Cost",         "SubAbility", "SorcerySpeed", "ActivationLimit",
+                                       "Planeswalker", "Ultimate",   "Secondary"};
     return keys.contains(key);
 }
 
@@ -69,10 +69,10 @@ struct Parser
     bool allowed(const QString &key) const
     {
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
-        static const QSet<QString> permanent = {"NumCopies", "TokenTapped", "TokenAttacking", "PumpKeywords",
-                                                "AddTypes",  "SetPower",    "SetToughness",   "PumpDuration",
-                                                "Populate",  "AddKeywords", "NonLegendary",   "AtEOT"};
-        static const QSet<QString> clone = {"Choices",  "CloneTarget", "Duration", "AddTypes",
+        static const QSet<QString> permanent = {
+            "NumCopies",    "TokenTapped", "TokenAttacking", "PumpKeywords", "AddTypes", "SetPower",  "SetToughness",
+            "PumpDuration", "Populate",    "AddKeywords",    "NonLegendary", "AtEOT",    "Controller"};
+        static const QSet<QString> clone = {"Choices",  "CloneTarget",  "Duration",   "AddTypes",
                                             "SetPower", "SetToughness", "AddKeywords"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
         if (common.contains(key)) {
@@ -192,21 +192,46 @@ struct Parser
         }
     }
 
+    /// Cross-parameter checks of `Controller$`, once every parameter is read.
+    void controller()
+    {
+        const QString &who = spec.controller;
+        if (who.isEmpty()) {
+            return;
+        }
+        bool ok = who == QLatin1String("You") || who == QLatin1String("Opponent");
+        if (who == QLatin1String("TriggeredCardController")) {
+            ok = spec.defined.startsWith(QLatin1String("TriggeredCard")); // so the trigger is known to have a card
+        } else if (spec.targetsController()) {
+            ok = (spec.validTgts == QLatin1String("Player") || spec.validTgts == QLatin1String("Opponent")) &&
+                 !spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted");
+        }
+        if (!ok || spec.populate) {
+            refuse(QStringLiteral("param:%1.Controller").arg(api));
+        }
+    }
+
     void one(const QString &key, const QString &value)
     {
         if (key == QLatin1String("Defined")) {
             defined(value);
         } else if (key == QLatin1String("ValidTgts")) {
             spec.validTgts = value;
-            // COPY-SPELL: a copied ability's source may be a card or an emblem. The server's stack objects all come from
-            // cards, so the Emblem alternative is read as one that never matches rather than as an unknown selector.
+            // COPY-SPELL: a copied ability's source may be a card or an emblem. The server's stack objects all come
+            // from cards, so the Emblem alternative is read as one that never matches rather than as an unknown
+            // selector.
             QString cards = value;
             if (spec.api == CopySpec::Api::CopySpellAbility) {
                 QStringList parts = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
                 parts.removeIf([](const QString &part) { return part.trimmed() == QLatin1String("Emblem"); });
                 cards = parts.join(QLatin1Char(','));
             }
-            validOf(cards, spec.tgts);
+            // A player target (`Controller$ TargetedPlayer`) is not a card selector.
+            if (!spec.targetsController()) {
+                validOf(cards, spec.tgts);
+            }
+        } else if (key == QLatin1String("Controller")) {
+            // already read: ValidTgts$ depends on it
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             int n = 0;
             if (!parseInt(value, n)) {
@@ -295,10 +320,13 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     out = CopySpec();
     out.kind = line.kind;
-    out.api = line.api == QLatin1String("Clone") ? Api::Clone
+    out.api = line.api == QLatin1String("Clone")              ? Api::Clone
               : line.api == QLatin1String("CopySpellAbility") ? Api::CopySpellAbility
                                                               : Api::CopyPermanent;
     Parser p{out, svars, apiName(out.api)};
+    if (out.api == Api::CopyPermanent) {
+        out.controller = line.param(QStringLiteral("Controller")).trimmed();
+    }
     for (const auto &[key, rawValue] : line.params) {
         const QString value = rawValue.trimmed();
         if (isIgnoredParam(key) || isAbilityLevel(key)) {
@@ -311,6 +339,7 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
         p.one(key, value);
     }
     p.targets();
+    p.controller();
     // Something must say what is copied. Clone may name it with Choices$, CopySpellAbility only with Defined$ or a
     // target. POPULATE: `Populate$ True` names it too (a creature token the caster controls, chosen on resolution).
     if (out.defined.isEmpty() && out.validTgts.isEmpty() && out.choices.isEmpty() && !out.populate) {
@@ -341,7 +370,8 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
     EtbCopySpec out;
     for (const QString &keyword : face.keywords) {
         const QStringList parts = keyword.split(QLatin1Char(':'));
-        if (parts.value(0).trimmed() != QLatin1String("ETBReplacement") || parts.value(1).trimmed() != QLatin1String("Copy")) {
+        if (parts.value(0).trimmed() != QLatin1String("ETBReplacement") ||
+            parts.value(1).trimmed() != QLatin1String("Copy")) {
             continue;
         }
         if (out.present) {
@@ -365,8 +395,9 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
         out.unsupported.append(QStringLiteral("etbcopy:not-clone"));
         return out;
     }
-    static const QSet<QString> plain = {"Choices", "Optional", "SpellDescription", "StackDescription", "ChoiceTitle",
-                                           "AddTypes", "AddKeywords", "SetPower", "SetToughness"};
+    static const QSet<QString> plain = {"Choices",          "Optional",    "SpellDescription",
+                                        "StackDescription", "ChoiceTitle", "AddTypes",
+                                        "AddKeywords",      "SetPower",    "SetToughness"};
     for (const auto &param : line.params) {
         if (!plain.contains(param.first) && !param.first.startsWith(QLatin1String("AI"))) {
             const QString reason = QStringLiteral("etbcopy:param:%1").arg(param.first);
