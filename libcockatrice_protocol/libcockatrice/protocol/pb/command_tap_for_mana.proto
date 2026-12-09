@@ -18,4 +18,7 @@ message Command_TapForMana {
     optional string ability_key = 4;
     // One letter (W U B R G C) per mana to choose; a single entry applies to every mana of the ability.
     repeated string choice = 3;
+    // MANA-SAC: the permanent to sacrifice for a `Sac<1/Valid>` cost (Ashnod's Altar). When the ability has such a
+    // cost and this is missing, the server answers needs_choice with sacrifice_candidates and changes nothing.
+    optional sint32 sacrifice_card_id = 5 [default = -1];
 }

@@ -128,6 +128,12 @@ const char *kScripts[][2] = {
     {"mill", "Name:Test Mill\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T tapXType<1/Creature> | Produced$ C\n"},
     {"altar",
      "Name:Test Altar\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C | Amount$ 3\n"},
+    {"ashnod", "Name:Test Ashnod\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
+    {"ptower", "Name:Test PTower\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
+               "A:AB$ Mana | Cost$ T Sac<1/Creature> | Produced$ B | Amount$ 2\n"},
+    {"paltar", "Name:Test PAltar\nManaCost:3\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ Any\n"},
+    {"prospector", "Name:Test Prospector\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"
+                   "A:AB$ Mana | Cost$ Sac<1/Goblin> | Produced$ C\n"},
     {"gate", "Name:Test Gate\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo ColorIdentity\n"},
     {"leader", "Name:Test Leader\nManaCost:1 W U\nTypes:Legendary Creature Human\nPT:2/2\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
@@ -163,7 +169,8 @@ std::string makeDeck()
           "Test Cabal",  "Test Vault", "Test Pain",   "Test Drawland", "Test Verge", "Test Brass", "Test Furnace",
           "Test Altar",  "Test Gate",  "Test Leader", "Test Moon",     "Test Urn",   "Test Fog",   "Test Reflector",
           "Test Cradle", "Test Crypt", "Test Marsh",  "Test Scorch",   "Test Brand", "Test Fount", "Test Bauble",
-          "Test Mill",   "Test Heart", "Test Banner"}) {
+          "Test Mill",   "Test Heart", "Test Banner", "Test Ashnod", "Test PTower", "Test PAltar",
+          "Test Prospector"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -316,11 +323,15 @@ protected:
                       const Server_Card *card,
                       GameEventStorage &ges,
                       int ability = 0,
-                      const QStringList &choice = {})
+                      const QStringList &choice = {},
+                      int sacrifice = -1)
     {
         Command_TapForMana cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         cmd.set_ability_index(ability);
+        if (sacrifice >= 0) {
+            cmd.set_sacrifice_card_id(sacrifice);
+        }
         for (const QString &c : choice) {
             cmd.add_choice(c.toStdString());
         }
@@ -848,6 +859,10 @@ TEST(ManaAbilityTest, ReasonsNameTheCostOrTheForm)
     EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T PayLife<1> | Produced$ Any\n").isEmpty());
     EXPECT_TRUE(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ C\n").isEmpty());
     EXPECT_EQ(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ tapXType<1/Creature> | Produced$ C\n").size(), 1);
+    // MANA-SAC: sacrificing one other permanent the player picks is runnable; X of them is not.
+    EXPECT_TRUE(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n").isEmpty());
+    EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T Sac<1/Creature> | Produced$ B | Amount$ 2\n").isEmpty());
+    EXPECT_EQ(reasons("Name:R\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<X/Artifact> | Produced$ C\n").size(), 1);
     EXPECT_TRUE(reasons("Name:R\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Chosen\n").isEmpty());
     EXPECT_TRUE(reasons("Name:R\nTypes:Creature Elf\nA:AB$ Pump | Cost$ T\n").isEmpty());
 }
@@ -1234,3 +1249,120 @@ TEST_F(ManaTest, ComboWithChosenOffersTheFixedColourAndTheChosenOne)
 }
 
 } // namespace
+
+namespace
+{
+bool inZone(Server_Player *player, const char *zoneName, const QString &name)
+{
+    for (const Server_Card *c : player->getZones().value(zoneName)->getCards()) {
+        if (c->getName() == name) {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+TEST_F(ManaTest, SacrificingAnotherPermanentAsksWhichAndUndoBringsItBack)
+{
+    startGame();
+    Server_Card *ashnod = put(players[0], "Test Ashnod");
+    Server_Card *leader = put(players[0], "Test Leader");
+    put(players[0], "Forest");
+    GameEventStorage ask;
+    const Tapped asked = tap(players[0], ashnod, ask);
+    ASSERT_EQ(asked.code, Response::RespOk);
+    ASSERT_TRUE(asked.response.needs_choice());
+    ASSERT_EQ(asked.response.sacrifice_candidates_size(), 1) << "only the creature; not the altar or the land";
+    EXPECT_EQ(asked.response.sacrifice_candidates(0), leader->getId());
+    ASSERT_EQ(asked.response.detailed_options_size(), 1);
+    EXPECT_EQ(asked.response.detailed_options(0).sacrifice_cost(), "Creature");
+    EXPECT_EQ(totalPool(players[0]), 0) << "nothing changes until the pick";
+
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], ashnod, ges, 0, {}, leader->getId()).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 2);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Leader"));
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Ashnod"));
+    EXPECT_FALSE(ashnod->getTapped());
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Leader"));
+    EXPECT_FALSE(inZone(players[0], ZoneNames::GRAVE, "Test Leader"));
+}
+
+TEST_F(ManaTest, TappingSacrificeLandOffersBothAbilitiesAndUntapsOnUndo)
+{
+    startGame();
+    Server_Card *tower = put(players[0], "Test PTower");
+    Server_Card *elf = put(players[0], "Test Elf");
+    GameEventStorage any;
+    const Tapped offered = tap(players[0], tower, any, -1);
+    ASSERT_EQ(offered.code, Response::RespOk);
+    ASSERT_TRUE(offered.response.needs_choice());
+    bool sacOption = false;
+    for (const auto &opt : offered.response.detailed_options()) {
+        sacOption = sacOption || (opt.ability_index() == 1 && opt.mana() == "B" && opt.amount() == 2 &&
+                                  opt.sacrifice_cost() == "Creature");
+    }
+    EXPECT_TRUE(sacOption) << "the sacrifice ability stays pickable next to the plain one";
+
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], tower, ges, 1, {}, elf->getId()).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 2);
+    EXPECT_TRUE(tower->getTapped());
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Elf"));
+
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_FALSE(tower->getTapped());
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Elf"));
+}
+
+TEST_F(ManaTest, SacrificeChoiceIsCheckedAndColourStillAsked)
+{
+    startGame();
+    Server_Card *paltar = put(players[0], "Test PAltar");
+    GameEventStorage none;
+    const Tapped empty = tap(players[0], paltar, none);
+    EXPECT_EQ(empty.code, Response::RespContextError) << "no creature to sacrifice";
+
+    Server_Card *forest = put(players[0], "Forest");
+    Server_Card *leader = put(players[0], "Test Leader");
+    GameEventStorage wrong;
+    EXPECT_EQ(tap(players[0], paltar, wrong, 0, {}, forest->getId()).code, Response::RespContextError);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Forest"));
+
+    GameEventStorage colour;
+    const Tapped asked = tap(players[0], paltar, colour, 0, {}, leader->getId());
+    ASSERT_EQ(asked.code, Response::RespOk);
+    ASSERT_TRUE(asked.response.needs_choice()) << "the colour is still to pick";
+    EXPECT_EQ(asked.response.detailed_options(0).sacrifice_cost(), "Creature");
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Leader"));
+
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], paltar, ges, 0, {QStringLiteral("R")}, leader->getId()).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Leader"));
+}
+
+TEST_F(ManaTest, AMatchingSourceMaySacrificeItself)
+{
+    startGame();
+    Server_Card *prospector = put(players[0], "Test Prospector");
+    GameEventStorage ask;
+    const Tapped asked = tap(players[0], prospector, ask);
+    ASSERT_TRUE(asked.response.needs_choice());
+    ASSERT_EQ(asked.response.sacrifice_candidates_size(), 1);
+    EXPECT_EQ(asked.response.sacrifice_candidates(0), prospector->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], prospector, ges, 0, {}, prospector->getId()).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "x"), 1);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::GRAVE, "Test Prospector"));
+    GameEventStorage undo;
+    ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
+    EXPECT_TRUE(inZone(players[0], ZoneNames::TABLE, "Test Prospector"));
+}
