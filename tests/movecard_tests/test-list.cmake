@@ -69,6 +69,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_lki_test
   copy_permanent_test
   copy_spell_test
+  copy_triggeredcards_test
   cost_change_test
   cost_paid_lki_test
   counter_defined_test

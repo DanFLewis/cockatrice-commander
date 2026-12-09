@@ -443,6 +443,85 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
     return {};
 }
 
+/// Defined$ TriggeredCards: a Mode$ ChangesZoneAll trigger's own ValidCards$ batch, one token copy of each, all
+/// controlled by the caster (Controller$ is refused by CopySpec::controller for this form). All-or-nothing: if any
+/// matched card is no longer the same live, copyable permanent, the whole effect stays manual so none are skipped.
+QString planTriggeredCardsCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    if (!ctx.spell || !ctx.spell->isOfferedTrigger()) {
+        return QStringLiteral("this CopyPermanent has no triggered cards to copy; copy it by hand");
+    }
+    const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
+    const QList<Server_Card *> cards = event.batchPtrs();
+    if (cards.isEmpty() && !event.batch.isEmpty()) {
+        return QStringLiteral("one of the triggered cards has since left or changed; copy them by hand");
+    }
+    if (cards.isEmpty()) {
+        return {}; // nothing matched this trigger's ValidCards$: no copies
+    }
+    struct Planned
+    {
+        QString name;
+        QString providerId;
+        QString color;
+        QString pt;
+        int numCopies;
+        int row;
+        QString note;
+        CardRulesState::CopyMods mods;
+    };
+    QList<Planned> planned;
+    int total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
+    const CardRulesState::CopyMods mods = modsOf(spec);
+    for (Server_Card *card : cards) {
+        if (ctx.isLeaving && ctx.isLeaving(card)) {
+            return QStringLiteral("%1 is leaving the battlefield; copy it by hand").arg(nameOf(card));
+        }
+        if (const QString reason = copyBlock(*ctx.library, card); !reason.isEmpty()) {
+            return reason;
+        }
+        rules::CardFacts copyFacts = serverrules::factsOf(*ctx.library, card, true);
+        applyMods(copyFacts, mods);
+        copyFacts.youControl = true;
+        copyFacts.tokenKnown = true;
+        copyFacts.isToken = true;
+        copyFacts.tapped = spec.tapped;
+        const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
+        int p = 0;
+        int t = 0;
+        const bool printedPt = face && rules::parsePT(face->pt, p, t);
+        if (mods.setsPower && !printedPt) {
+            return QStringLiteral("%1 has no printed power and toughness to replace; copy it by hand").arg(nameOf(card));
+        }
+        const QString pt = mods.setsPower ? QStringLiteral("%1/%2").arg(mods.power).arg(mods.toughness)
+                           : printedPt    ? face->pt
+                                          : QString();
+        const QString note = mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(card->getName(), mods));
+        int numCopies = spec.numCopies;
+        QString why;
+        if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, ctx.caster, copyFacts, spec.numCopies,
+                                               &numCopies, &why)) {
+            return why;
+        }
+        total += numCopies;
+        if (total > effectsupport::MAX_TOKENS_PER_RESOLVE) {
+            return QStringLiteral("this would create more than %1 tokens; create them by hand")
+                .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
+        }
+        planned.append({card->getName(), card->getProviderId(), card->getColor(), pt, numCopies,
+                       rules::tableGridRow(copyFacts.types), note, mods});
+    }
+    for (const Planned &p : planned) {
+        appendTokens(spec, ctx, out,
+                    std::make_shared<CopyTokensEffect>(ctx.caster, p.name, p.providerId, p.color, p.pt, p.numCopies,
+                                                       spec.tapped, p.row, QString(), QString(), p.note, p.mods));
+    }
+    if (ctx.tokensPlanned) {
+        *ctx.tokensPlanned = total;
+    }
+    return {};
+}
+
 class CopyHandler : public EffectHandler
 {
 public:
@@ -473,6 +552,9 @@ public:
         }
         if (spec.populate) {
             return planPopulate(spec, ctx, out);
+        }
+        if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("TriggeredCards")) {
+            return planTriggeredCardsCopy(spec, ctx, out);
         }
         const bool targeted = !spec.validTgts.isEmpty() && !spec.targetsController(); // a targeted permanent
         Server_Card *source = ctx.sourcePermanent;

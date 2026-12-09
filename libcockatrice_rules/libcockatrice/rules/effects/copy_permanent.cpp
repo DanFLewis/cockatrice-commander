@@ -1,8 +1,10 @@
 // CopyPermanent and Clone: the support side. The resolve side is game/effects/copy_permanent_handler.cpp in the
 // network library. The parsing is rules::CopySpec (COPY-S1a).
 //
-// Supported: `CopyPermanent` of the ability's own permanent (`Defined$ Self`), of one targeted permanent or of a
-// trigger's event card (`TriggeredCard[LKICopy]`; script_support.cpp checks the trigger supplies it), making a
+// Supported: `CopyPermanent` of the ability's own permanent (`Defined$ Self`), of one targeted permanent, of a
+// trigger's event card (`TriggeredCard[LKICopy]`; script_support.cpp checks the trigger supplies it), or of each card
+// in a `Mode$ ChangesZoneAll` trigger's own batch (`Defined$ TriggeredCards`: one token copy per matching card,
+// controlled by the caster; `Controller$` is not supported with it), making a
 // plain integer number of token copies (optionally tapped), or populating (`Populate$ True`: a copy of a creature token
 // the caster controls); `Clone` that makes the ability's own permanent a copy of
 // one permanent, targeted or picked from `Choices$`. A Clone with exceptions (`AddTypes$`, `AddKeywords$`,
