@@ -1,6 +1,7 @@
 # name: TBD Ashling (duplicated from Quynhtessance)
 # commander: Ashling, Rekindled
 # tier: seed
+# votes: 2
 1 Ashling, Rekindled
 1 Aminatou's Augury
 1 Apex of Power

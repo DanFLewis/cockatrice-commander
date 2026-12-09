@@ -1,0 +1,95 @@
+# name: Strefan but weaker and better
+# commander: Strefan, Maurer Progenitor
+# submission: deck-20261209T175652Z-336b2242
+1 Abrade
+1 Bloodletter of Aclazotz
+1 Accursed Duneyard
+1 End the Festivities
+1 Anje, Maid of Dishonor
+1 Phyrexian Arena
+1 Arcane Signet
+1 Arid Mesa
+1 Black Market Connections
+1 Blasphemous Act
+1 Blood Crypt
+1 Bloodline Necromancer
+1 Bloodstained Mire
+1 Bloodthirsty Conqueror
+1 Bloodtithe Harvester
+1 Bojuka Bog
+1 Boltwave
+1 Braids, Arisen Nightmare
+1 Canyon Slough
+1 Castle Locthwain
+1 Chaos Warp
+1 Command Tower
+1 Creeping Bloodsucker
+1 Crossway Troublemakers
+1 Damnation
+1 Deadly Dispute
+1 Defiant Bloodlord
+1 Voldaren Estate
+1 Deflecting Swat
+1 Dragonskull Summit
+1 Enduring Tenacity
+1 Exotic Orchard
+1 Fabled Passage
+1 Feed the Swarm
+1 Fellwar Stone
+1 Florian, Voldaren Scion
+1 Glass-Cast Heart
+1 Graven Cairns
+1 Haunted Ridge
+1 High-Society Hunter
+1 Infernal Grasp
+1 Inspiring Statuary
+1 Jeska's Will
+1 Kamber, the Plunderer
+1 Lightning Greaves
+1 Luxury Suite
+1 Maestros Theater
+1 Malakir Bloodwitch
+1 Malakir Rebirth
+1 Markov Enforcer
+1 Mayhem Devil
+1 Mirkwood Bats
+4 Mountain
+1 New Blood
+1 No Mercy
+1 Olivia, Crimson Bride
+1 Olivia's Attendants
+1 Patron of the Vein
+1 Pointed Discussion
+1 Polluted Delta
+1 Rakdos Carnarium
+1 Rakdos Signet
+1 Raucous Theater
+1 Riveteers Overlook
+1 Sanctum of Stone Fangs
+1 Sheoldred, the Apocalypse
+1 Slagstorm
+1 Smoldering Marsh
+1 Sol Ring
+1 Sorin, Imperious Bloodlord
+1 Spear Spewer
+1 Sulfurous Springs
+6 Swamp
+1 Tainted Peak
+1 Talisman of Indulgence
+1 Thermo-Alchemist
+1 Timothar, Baron of Bats
+1 Toxic Deluge
+1 Untimely Malfunction
+1 Vandalblast
+1 Vein Ripper
+1 Vito, Thorn of the Dusk Rose
+1 Voldaren Epicure
+1 Wheel of Misfortune
+1 Whip of Erebos
+1 Wooded Foothills
+1 Zagras, Thief of Heartbeats
+1 Bloodchief Ascension
+1 City of Brass
+1 Exquisite Blood
+1 Henrika Domnathi
+1 Strefan, Maurer Progenitor
