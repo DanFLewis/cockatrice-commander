@@ -136,6 +136,13 @@ QString planForChoosers(const rules::ScriptAbility &link, const EffectPlanContex
         stopped = true;
         return false;
     };
+    inner.askRevealingDraw = [&](const PromptSpec &spec, QStringList &keys) {
+        if (ctx.askRevealingDraw(spec, keys)) {
+            return true;
+        }
+        stopped = true;
+        return false;
+    };
     for (Server_Player *player : choosers) {
         if (const QString reason = planOne(player, inner); !reason.isEmpty()) {
             return reason;

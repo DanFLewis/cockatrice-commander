@@ -160,6 +160,10 @@ struct EffectPlanContext
     /// reports the question, or the refusal for a stale answer, and nothing has changed. Questions are asked in
     /// plan order, so a handler must ask the same ones in the same order every time.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> ask;
+    /// PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand (still in the library now).
+    const QHash<const Server_Player *, QList<Server_Card *>> *plannedDrawn = nullptr;
+    /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
+    std::function<bool(const PromptSpec &spec, QStringList &keys)> askRevealingDraw;
     /// The face's SVars plus the results this resolve's rolls stored; null until one does. Planning-time only.
     mutable std::shared_ptr<const QMap<QString, QString>> rolledSvars;
 };

@@ -469,6 +469,7 @@ public:
         }
         const int slot = int(hand->getCards().indexOf(card));
         const QString name = card->getName();
+        const int fromId = card->getId(); // an earlier Draw step of this resolve may have recorded it
         moveCards(ges, owner, hand, {card}, to, x);
         if (counterAmount > 0 && !counterType.isEmpty()) {
             // ZONE-COUNTERS: the card lands with counters (a suspend-like move). They are state of this zone visit, so
@@ -487,6 +488,7 @@ public:
         undoStep.playerId = owner->getPlayerId();
         undoStep.cardId = card->getId();
         undoStep.data.insert(QStringLiteral("origin"), QString(ZoneNames::HAND));
+        undoStep.data.insert(QStringLiteral("fromId"), fromId);
         undoStep.data.insert(QStringLiteral("zone"), destination);
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
@@ -1542,7 +1544,11 @@ private:
             selectorX = xv;
         }
         QList<Server_Card *> candidates;
-        for (Server_Card *card : source->getCards()) {
+        QList<Server_Card *> pool = source->getCards();
+        const QList<Server_Card *> drawn =
+            fromHand && ctx.plannedDrawn ? ctx.plannedDrawn->value(caster) : QList<Server_Card *>();
+        pool.append(drawn); // PROMPT-AFTER: "draw a card, then put a land from your hand" may take the drawn one
+        for (Server_Card *card : pool) {
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
             facts.xValue = selectorX;
             facts.ownerKnown = true; // a hand or graveyard holds its owner's cards
@@ -1601,12 +1607,19 @@ private:
                 o.cardId = card->getId();
                 prompt.options.append(o);
             }
+            const bool revealsDrawn = std::any_of(candidates.cbegin(), candidates.cend(),
+                                                  [&](Server_Card *card) { return drawn.contains(card); });
             QStringList keys;
-            if (!ctx.ask(prompt, keys)) {
+            if (!(revealsDrawn ? ctx.askRevealingDraw : ctx.ask)(prompt, keys)) {
                 return {}; // the resolver reports the question, or why the stored answer no longer fits
             }
             for (const QString &key : keys) {
-                Server_Card *picked = source->getCard(key.mid(1).toInt());
+                Server_Card *picked = nullptr;
+                for (Server_Card *card : candidates) {
+                    if (card->getId() == key.mid(1).toInt()) {
+                        picked = card;
+                    }
+                }
                 if (!picked) {
                     return QStringLiteral("the chosen card is no longer in the %1").arg(origin);
                 }

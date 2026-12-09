@@ -210,7 +210,7 @@ public:
 
     bool handles(const rules::ScriptAbility &link) const override
     {
-        return link.api != QLatin1String("Draw") || link.has(QStringLiteral("RememberDrawn"));
+        return link.api != QLatin1String("Draw") || link.has(QStringLiteral("RememberDrawn")) || drawsAbstainers(link);
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -221,8 +221,22 @@ public:
                 return QStringLiteral("%1 needs a player target, not a card").arg(link.api);
             }
             affected.append(ctx.targetPlayer);
-        } else if (ctx.definedPlayers) {
+        } else if (ctx.definedPlayers && !drawsAbstainers(link)) {
             affected = ctx.definedPlayers(link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed());
+        }
+        if (link.api == QLatin1String("Draw") && drawsAbstainers(link)) {
+            // "each opponent who didn't": the opponents who own none of the remembered cards.
+            if (!ctx.remembered || !ctx.remembered->produced || !ctx.definedPlayers) {
+                return QStringLiteral("this draws by what was remembered, which the server doesn't have; "
+                                      "resolve it by hand");
+            }
+            affected = ctx.definedPlayers(QStringLiteral("Opponent"));
+            for (const Server_Card *card : ctx.remembered->cards) {
+                // The cards have not moved yet (or are on their owner's battlefield), so the zone names the owner.
+                if (card && card->getZone()) {
+                    affected.removeAll(card->getZone()->getPlayer());
+                }
+            }
         }
         if (link.api == QLatin1String("Draw")) {
             return planDraw(link, ctx, out, affected);
@@ -278,6 +292,11 @@ public:
     }
 
 private:
+    static bool drawsAbstainers(const rules::ScriptAbility &link)
+    {
+        return link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner");
+    }
+
     static QString planDraw(const rules::ScriptAbility &link,
                             const EffectPlanContext &ctx,
                             EffectPlan &out,
@@ -291,7 +310,7 @@ private:
         if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &amount, QStringLiteral("1"))) {
             return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
         }
-        if (ctx.remembered) {
+        if (ctx.remembered && link.has(QStringLiteral("RememberDrawn"))) {
             ctx.remembered->produced = true;
             for (const Server_Player *p : drawers) {
                 const Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
