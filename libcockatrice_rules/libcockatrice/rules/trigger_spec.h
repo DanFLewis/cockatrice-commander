@@ -65,6 +65,7 @@ struct TriggerSpec
                           ///< triggers/ring_tempts.cpp)
         Transformed,  ///< a double-faced permanent on a battlefield turned to its other face (triggers/transformed.cpp)
         CounterAdded, ///< one counter was put on a permanent, noted once per counter (triggers/counter_added.cpp)
+        ExhaustActivated, ///< a player activated an exhaust ability (Mode$ AbilityCast; triggers/ability_cast.cpp)
     };
     enum class PlayerFilter
     {

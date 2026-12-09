@@ -27,6 +27,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerChangesZoneAllTrigger(*this);
     registerDiscardedTrigger(*this);
     registerCycledTrigger(*this);
+    registerAbilityCastTrigger(*this);
     registerBlocksTrigger(*this);
     registerSacrificedTrigger(*this);
     registerTapsForManaTrigger(*this);

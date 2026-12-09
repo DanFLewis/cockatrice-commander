@@ -111,12 +111,20 @@ const char *kScripts[][2] = {
                "A:AB$ GainLife | Cost$ 1 | LifeAmount$ 1 | Exhaust$ Maybe\n"},
     {"battery", "Name:Test Battery\nManaCost:2\nTypes:Artifact\n"
                 "A:AB$ Mana | Cost$ T | Produced$ G | Amount$ 3 | Exhaust$ True\n"},
+    {"cheerleader", "Name:Test Cheerleader\nManaCost:1 W\nTypes:Creature Test\nPT:1/1\n"
+                    "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated.Exhaust | "
+                    "TriggerZones$ Battlefield | Execute$ TrigLife\n"
+                    "SVar:TrigLife:DB$ GainLife | LifeAmount$ 2\n"},
+    {"returner", "Name:Test Returner\nManaCost:2 G\nTypes:Creature Test\nPT:3/2\n"
+                 "T:Mode$ AbilityCast | ValidActivatingPlayer$ You | ValidSA$ Activated.Exhaust | "
+                 "TriggerZones$ Graveyard | Execute$ TrigReturn\n"
+                 "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pathfinder", "Test Battery"}) {
+    for (const char *name : {"Test Pathfinder", "Test Battery", "Test Cheerleader", "Test Returner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -472,6 +480,89 @@ TEST_F(ExhaustTest, UndoingAnExhaustManaAbilityGivesTheUseBack)
     EXPECT_EQ(totalPool(players[0]), 0);
     EXPECT_EQ(tap(players[0], battery, ges).code, Response::RespOk);
     EXPECT_EQ(totalPool(players[0]), 3);
+}
+
+class ExhaustTriggerTest : public ExhaustTest
+{
+protected:
+    /// Sends @p inner as a client would, so the command's trigger offers are made.
+    template <typename Id, typename Command> Response::ResponseCode send(const Id &id, const Command &inner)
+    {
+        GameCommand wrapped;
+        wrapped.MutableExtension(id)->CopyFrom(inner);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->processGameCommand(wrapped, rc, ges);
+    }
+
+    Response::ResponseCode command(Server_Card *card, int index)
+    {
+        Command_ActivateAbility cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(index);
+        return send(Command_ActivateAbility::ext, cmd);
+    }
+
+    qsizetype stackSize(int player = 0)
+    {
+        return zone(players[player], ZoneNames::STACK)->getCards().size();
+    }
+};
+
+TEST_F(ExhaustTriggerTest, ActivatingAnExhaustAbilityOffersTheTriggerAboveIt)
+{
+    startGame();
+    Server_Card *card = pathfinder();
+    put(players[0], QStringLiteral("Test Cheerleader"));
+    ASSERT_EQ(command(card, 0), Response::RespOk);
+    ASSERT_EQ(stackSize(), 2);
+    const int before = life(players[0]);
+    finish(stackTop());
+    EXPECT_EQ(life(players[0]), before + 2);
+}
+
+TEST_F(ExhaustTriggerTest, AnOrdinaryAbilityOffersNothing)
+{
+    startGame();
+    Server_Card *card = pathfinder();
+    put(players[0], QStringLiteral("Test Cheerleader"));
+    ASSERT_EQ(command(card, 2), Response::RespOk);
+    EXPECT_EQ(stackSize(), 1);
+}
+
+TEST_F(ExhaustTriggerTest, AnotherPlayersActivationOffersNothing)
+{
+    startGame();
+    Server_Card *card = pathfinder();
+    put(players[1], QStringLiteral("Test Cheerleader"));
+    ASSERT_EQ(command(card, 0), Response::RespOk);
+    EXPECT_EQ(stackSize(0), 1);
+    EXPECT_EQ(stackSize(1), 0);
+}
+
+TEST_F(ExhaustTriggerTest, AGraveyardWatcherReturnsItself)
+{
+    startGame();
+    Server_Card *card = pathfinder();
+    Server_Card *returner = put(players[0], QStringLiteral("Test Returner"));
+    move(returner, ZoneNames::TABLE, ZoneNames::GRAVE);
+    ASSERT_EQ(command(card, 0), Response::RespOk);
+    ASSERT_EQ(stackSize(), 2);
+    finish(stackTop());
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+}
+
+TEST_F(ExhaustTriggerTest, AnExhaustManaAbilityTriggersAndUndoWithdrawsTheOffer)
+{
+    startGame();
+    Server_Card *battery = put(players[0], QStringLiteral("Test Battery"));
+    put(players[0], QStringLiteral("Test Cheerleader"));
+    Command_TapForMana tapCommand;
+    tapCommand.set_card_id(battery->getId());
+    ASSERT_EQ(send(Command_TapForMana::ext, tapCommand), Response::RespOk);
+    ASSERT_EQ(stackSize(), 1);
+    ASSERT_EQ(send(Command_UndoMana::ext, Command_UndoMana()), Response::RespOk);
+    EXPECT_EQ(stackSize(), 0);
 }
 
 } // namespace

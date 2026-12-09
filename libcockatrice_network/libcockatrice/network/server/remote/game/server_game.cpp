@@ -1759,6 +1759,7 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::Transformed || event.kind == rules::TriggerSpec::Event::Scry ||
             event.kind == rules::TriggerSpec::Event::Surveil || event.kind == rules::TriggerSpec::Event::RingTempts ||
             event.kind == rules::TriggerSpec::Event::RingTemptsPlayer ||
+            event.kind == rules::TriggerSpec::Event::ExhaustActivated ||
             // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
             event.kind == rules::TriggerSpec::Event::Entered) {
             events.append(event);

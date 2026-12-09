@@ -615,6 +615,7 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         if (Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr) {
             card->exhaust(checked.record.exhaustKey);
+            game->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
         }
     }
     for (auto it = checked.record.counterDeltas.cbegin(); it != checked.record.counterDeltas.cend(); ++it) {
