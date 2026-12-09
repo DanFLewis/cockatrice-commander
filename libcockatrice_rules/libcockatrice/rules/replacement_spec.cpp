@@ -586,7 +586,8 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
 }
 
 /// DAMAGE-AMOUNT: a permanent's `Event$ DamageDone | ReplaceWith$ <SVar>` line that doubles the damage, adds or
-/// prevents a literal N of it, or raises an amount below the holder's power to that power. Sets @p out and returns true only when the filters and the body are understood.
+/// prevents a literal N of it, or raises an amount below the holder's power to that power. Sets @p out and returns true
+/// only when the filters and the body are understood.
 static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, ReplacementSpec::DamageAmount &out)
 {
     out.filter = parsePrevention(r, true);
