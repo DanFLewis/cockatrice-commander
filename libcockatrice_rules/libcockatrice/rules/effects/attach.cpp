@@ -1,13 +1,15 @@
 // Attach: the support side. The resolve side is game/effects/attach_handler.cpp in the network library.
 // The Aura spell (`SP$ Attach` with one battlefield target) and the activated `AB$ Attach` (Equip included, read
-// as one by AttachSpec::equipAsAbility) are automated here; Curses and moving an Aura stay manual.
+// as one by AttachSpec::equipAsAbility) are automated here. CURSE-ATTACH: a plain single-target Attach whose
+// ValidTgts is a player (a Curse's synthetic `K:Enchant:Player`/`Enchant:Opponent`) is automated too, attaching to
+// the player directly; moving an Aura and anything shaped beyond a plain single target stay manual.
 // ATTACH-NONSPELL: a `DB$ Attach` step (a trigger's or an ability's sub-step) attaches what `Object$` names (default:
 // the source permanent) to its one target or to the one card `Defined$` names. ATTACH-PARAMS: `TargetMin$ 0` /
 // `TargetMax$ 1` ("up to one target": none chosen does nothing) and `Object$ Targeted` with a `Defined$` host ("attach
 // up to one target Equipment to CARDNAME") are read too. ATTACH-CHOICES: `Choices$` (with ChoiceTitle$, Optional$,
-// Move$) lets the caster pick the host, or the Aura / Equipment, from a battlefield selector. Several targets, player
-// hosts, another player choosing and RememberAttached$ stay manual. SorcerySpeed$ and ActivationLimit$ are advisory and
-// never enforced.
+// Move$) lets the caster pick the host, or the Aura / Equipment, from a battlefield selector. Several targets, a
+// player host for `DB$ Attach`/`Choices$`, another player choosing and RememberAttached$ stay manual. SorcerySpeed$
+// and ActivationLimit$ are advisory and never enforced.
 
 #include "../attach_spec.h"
 #include "../defined_spec.h"
@@ -119,8 +121,11 @@ QStringList checkAttach(const ScriptAbility &ability, bool playerChosen)
         reasons.append(QStringLiteral("targets:none"));
         return reasons;
     }
-    if (TargetSpec::parse(valid).players != TargetSpec::None) {
-        reasons.append(QStringLiteral("attach:player")); // Curses enchant a player
+    if (TargetSpec::parse(valid).players != TargetSpec::None && !parsed.isSimple()) {
+        // CURSE-ATTACH: a plain single-target Attach with a player ValidTgts (a Curse's synthetic `K:Enchant:Player`/
+        // `Enchant:Opponent` ability, built by effecthandlers::auraSpellLink) attaches to the player directly
+        // (game/effects/attach_handler.cpp AttachToPlayerEffect). Anything shaped differently stays manual.
+        reasons.append(QStringLiteral("attach:player"));
     }
     if (parsed.isCurse) {
         reasons.append(QStringLiteral("attach:curse"));
