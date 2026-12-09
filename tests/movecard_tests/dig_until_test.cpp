@@ -90,13 +90,28 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"dighand", "Name:Test Dig Hand\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Hand | RevealedDestination$ Library | RevealedLibraryPosition$ -1\n"},
-    {"digfield", "Name:Test Dig Field\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Battlefield | RevealedDestination$ Graveyard\n"},
-    {"digrandom", "Name:Test Dig Random\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Hand | RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True\n"},
-    {"dignone", "Name:Test Dig None\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Planeswalker | FoundDestination$ Hand | RevealedDestination$ Graveyard\n"},
-    {"digremember", "Name:Test Dig Remember\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Exile | RevealedDestination$ Graveyard | RememberFound$ True | SubAbility$ DBBack\n"
-                    "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    {"digland", "Name:Test Dig Land\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | ChangeValid$ Card.Land\n"},
+    {"dighand", "Name:Test Dig Hand\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ "
+                "Hand | RevealedDestination$ Library | RevealedLibraryPosition$ -1\n"},
+    {"digfield", "Name:Test Dig Field\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | "
+                 "FoundDestination$ Battlefield | RevealedDestination$ Graveyard\n"},
+    {"digrandom",
+     "Name:Test Dig Random\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Hand | "
+     "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True\n"},
+    {"dignone", "Name:Test Dig None\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Planeswalker | "
+                "FoundDestination$ Hand | RevealedDestination$ Graveyard\n"},
+    {"digremember",
+     "Name:Test Dig Remember\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Exile | "
+     "RevealedDestination$ Graveyard | RememberFound$ True | SubAbility$ DBBack\n"
+     "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | SubAbility$ "
+     "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"digland",
+     "Name:Test Dig Land\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | ChangeValid$ Card.Land\n"},
+    {"digeach", "Name:Test Dig Each\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Defined$ Player | Valid$ Card.Land | "
+                "FoundDestination$ Exile | RevealedDestination$ Graveyard\n"},
+    {"digopp", "Name:Test Dig Opp\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Defined$ Player.Opponent | Valid$ Land "
+               "| RevealedDestination$ Library\n"},
+    {"digtapped", "Name:Test Dig Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Land | FoundDestination$ "
+                  "Battlefield | Tapped$ True | RevealedDestination$ Library | RevealRandomOrder$ True\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -108,7 +123,7 @@ std::string makeDeck(int unscripted = 0)
         deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
     }
     for (const char *name : {"Test Dig Hand", "Test Dig Field", "Test Dig Random", "Test Dig None", "Test Dig Remember",
-                             "Test Dig Land"}) {
+                             "Test Dig Land", "Test Dig Each", "Test Dig Opp", "Test Dig Tapped"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -331,7 +346,7 @@ TEST_F(DigUntilTest, SupportCheck)
                                                     "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True")),
               QStringList{});
     // What stays manual, and why.
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Defined$ Opponent"))
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Defined$ TriggeredTarget"))
                     .contains(QStringLiteral("dig:player")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Amount$ 2"))
                     .contains(QStringLiteral("dig:amount")));
@@ -343,6 +358,13 @@ TEST_F(DigUntilTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | ImprintFound$ True")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | NoMoveRevealed$ True")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | ChangeValid$ Card.Land")), QStringList{});
+    for (const char *who : {"Player", "Opponent", "Player.Opponent"}) {
+        EXPECT_TRUE(
+            checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ DigUntil | Valid$ Land | Defined$ %1").arg(who)))
+                .isEmpty());
+    }
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Land | Tapped$ True"))
+                    .contains(QStringLiteral("param:DigUntil.Tapped")));
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("DigUntil")), nullptr);
 }
 
@@ -437,6 +459,67 @@ TEST_F(DigUntilTest, RememberedFoundCardIsHandedToTheNextLink)
     EXPECT_NE(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[1]), nullptr);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
     EXPECT_NE(players[0]->getZones().value(ZoneNames::GRAVE)->getCard(before[0]), nullptr);
+}
+
+TEST_F(DigUntilTest, EachPlayerDigsTheirOwnLibraryAndOneUndoRestoresAll)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Each");
+    QList<int> before[3];
+    for (int i = 0; i < 3; ++i) {
+        forestAt(players[i], i + 1);
+        before[i] = library(players[i]);
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::DIG_UNTIL).size(), 3);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NE(players[i]->getZones().value(ZoneNames::EXILE)->getCard(before[i][i + 1]), nullptr);
+        EXPECT_EQ(library(players[i]), before[i].mid(i + 2));
+    }
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(library(players[i]), before[i]);
+    }
+}
+
+TEST_F(DigUntilTest, EachOpponentOrdersTheirOwnBottomAndTheCasterIsLeftAlone)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Opp");
+    QList<int> before[3];
+    for (int i = 0; i < 3; ++i) {
+        forestAt(players[i], 2);
+        before[i] = library(players[i]);
+    }
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[1], pendingId(), {0, 1}, second), Response::RespOk);
+    EXPECT_EQ(library(players[1]), before[1]); // nothing moves until every opponent answered
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[2], pendingId(), {1, 0}, done), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before[0]);
+    for (int i = 1; i < 3; ++i) {
+        EXPECT_NE(players[i]->getZones().value(ZoneNames::HAND)->getCard(before[i][2]), nullptr);
+        EXPECT_EQ(library(players[i]).size(), before[i].size() - 1);
+    }
+    EXPECT_EQ(library(players[2]).last(), before[2][0]);
+}
+
+TEST_F(DigUntilTest, FoundCardEntersTapped)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Tapped");
+    forestAt(players[0], 2);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    Server_Card *land = players[0]->getZones().value(ZoneNames::TABLE)->getCard(before[2]);
+    ASSERT_NE(land, nullptr);
+    EXPECT_TRUE(land->getTapped());
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
 }
 
 TEST_F(DigUntilTest, TheTopMovingOnSkipsTheRevealInsteadOfActingOnOtherCards)

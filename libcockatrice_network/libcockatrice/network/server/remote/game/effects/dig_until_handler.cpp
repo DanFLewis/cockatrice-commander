@@ -1,23 +1,25 @@
 // DigUntil: the resolve side. The support side is libcockatrice/rules/effects/dig_until.cpp.
-// The caster reveals cards from the top of their own library until one matches `Valid$`. That card goes to the hand,
-// the battlefield or exile; the other revealed cards go to the bottom of the library, the graveyard or exile. The
-// script says "reveal", so the cards and where they went are public (a DIG_UNTIL notice names them). The bottom order
-// is random when the script says so, otherwise the caster is asked for it through an ORDER_CARDS prompt.
+// Each player `Defined$` names (the caster by default; each player, each opponent) reveals cards from the top of their
+// own library until one matches `Valid$`, in seat order from the active player. That card goes to the hand,
+// the battlefield (tapped with `Tapped$ True`) or exile; the other revealed cards go to the bottom of the library, the
+// graveyard or exile. The script says "reveal", so the cards and where they went are public (a DIG_UNTIL notice names
+// them). The bottom order is random when the script says so, otherwise the revealing player is asked for it through an
+// ORDER_CARDS prompt.
 //
 // Planning reads the library once and changes nothing; execute rechecks that the top of the library is still what was
 // planned and skips (with a notice) if it moved. RememberFound$ / RememberRevealed$ add the cards to the resolve's
-// remembered cards. One undo record puts every card back on top in its first order. At most kMaxRevealed cards are
-// revealed per resolve; a bigger reveal is left to the players (design approach, principle 8).
+// remembered cards. One undo record per player puts their cards back on top in the first order. At most kMaxRevealed
+// cards are revealed per player; a bigger reveal is left to the players (design approach, principle 8).
 
 #include "../effect_handler.h"
-#include <libcockatrice/rules/gap_report.h>
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-#include "../server_mutators.h"
+#include "defined_choosers.h"
 
 #include <QVariant>
 #include <algorithm>
@@ -26,6 +28,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -39,7 +42,7 @@ namespace
 
 const QString kFamily = QStringLiteral("DigUntil");
 
-/// The most cards one DigUntil reveals; a longer reveal stays manual.
+/// The most cards one player reveals for a DigUntil; a longer reveal stays manual.
 constexpr int kMaxRevealed = 60;
 /// The most revealed cards the server can't check that one dig asks its player about, one prompt each; past that the
 /// dig is mostly by hand anyway.
@@ -127,6 +130,7 @@ struct DigResult
     QString restZone;          ///< ZoneNames of the rest's destination (the library: the bottom)
     QList<int> restOrder;      ///< the rest in the order they go to the bottom, first the highest; empty when random
     bool random = false;       ///< shuffle the rest's order when they go to the bottom
+    bool tapped = false;       ///< the found card enters the battlefield tapped
 };
 
 class DigUntilEffect : public PlannedEffect
@@ -164,6 +168,10 @@ public:
             found = moveFromLibrary(player, ges, result.foundId, foundTo, 0);
             if (found && result.foundZone == QLatin1String(ZoneNames::TABLE)) {
                 game->applyEnterReplacements(ges);
+                const Server_Card *entered = foundTo->getCard(result.foundId);
+                if (result.tapped && entered && !entered->getTapped()) {
+                    mutators::setCardTapped(player, ges, result.foundId, true, false);
+                }
             }
         }
         QList<int> order = result.restOrder.isEmpty() ? rest : result.restOrder;
@@ -245,8 +253,27 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        // The revealing players are read like a DefinedPlayer$ (defined_choosers.h): live players, in seat order.
+        rules::ScriptAbility who = link;
+        if (link.has(QStringLiteral("Defined"))) {
+            who.params.prepend({QStringLiteral("DefinedPlayer"), link.param(QStringLiteral("Defined"))});
+        }
+        const QString reason =
+            effecthandlers::planForChoosers(who, ctx, [&](Server_Player *player, const EffectPlanContext &inner) {
+                return planOne(link, player, inner, out);
+            });
+        if (reason.isEmpty() && ctx.remembered &&
+            (link.has(QStringLiteral("RememberFound")) || link.has(QStringLiteral("RememberRevealed")))) {
+            ctx.remembered->produced = true;
+        }
+        return reason;
+    }
+
+    /// One player's reveal from their own library.
+    static QString
+    planOne(const rules::ScriptAbility &link, Server_Player *player, const EffectPlanContext &ctx, EffectPlan &out)
+    {
         const QString manual = QStringLiteral("this reveal is not resolved by the server yet");
-        Server_Player *player = ctx.caster;
         Server_CardZone *deck = player ? player->getZones().value(ZoneNames::DECK) : nullptr;
         if (!deck) {
             return QStringLiteral("the library is unavailable");
@@ -263,6 +290,8 @@ public:
         result.foundZone = zoneOf(foundForge);
         result.restZone = zoneOf(restForge);
         result.random = link.param(QStringLiteral("RevealRandomOrder")).trimmed() == QLatin1String("True");
+        result.tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
+        const bool mine = player == ctx.caster; // "you" in Valid$ is the caster, whoever's library this is
 
         Server_Card *found = nullptr;
         QList<Server_Card *> revealed;
@@ -271,9 +300,9 @@ public:
             if (revealed.size() >= kMaxRevealed) {
                 return QStringLiteral("this would reveal more than %1 cards; resolve it by hand").arg(kMaxRevealed);
             }
-            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine, false);
             facts.ownerKnown = true; // a library is its owner's
-            facts.youOwn = true;
+            facts.youOwn = mine;
             rules::Match m = selector.matches(facts);
             if (m == rules::Match::Unknown) {
                 // The server can't read this card: it is revealed anyway, so its player says whether it is the one.
@@ -378,9 +407,6 @@ public:
                 for (Server_Card *card : revealed) {
                     ctx.remembered->cards.append(card);
                 }
-            }
-            if (link.has(QStringLiteral("RememberFound")) || link.has(QStringLiteral("RememberRevealed"))) {
-                ctx.remembered->produced = true;
             }
         }
         out.effects.append(std::make_shared<DigUntilEffect>(ctx.game, ctx.caster, result, nameOf(ctx.spell)));
