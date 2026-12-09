@@ -304,7 +304,7 @@ TEST_F(DrawThenLandTest, EachPlayerMayPutALandAndOpponentsWhoDidNotDraw)
     Event_PromptRequest second;
     answer(players[0], request, true, &second); // the caster puts the drawn land
     Event_PromptRequest third;
-    answer(players[1], second, true, &third); // the first opponent puts one too
+    answer(players[1], second, true, &third);  // the first opponent puts one too
     answer(players[2], third, false, nullptr); // the second declines
 
     EXPECT_EQ(count(players[0], ZoneNames::TABLE), 1);
