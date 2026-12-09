@@ -91,7 +91,8 @@ struct EffectStaticSpec
     /// permission (advisory) on the remembered cards, in the server's PlayPermissionBook.
     QStringList mayPlay;
     /// CAST-AFFINITY: the statics among @ref statics that give a keyword to a spell cast through @ref mayPlay's
-    /// permission (CostModifier::castAffinityOf). Not run as statics: the server notes the keyword beside each permission.
+    /// permission (CostModifier::castAffinityOf). Not run as statics: the server notes the keyword beside each
+    /// permission.
     QStringList castKeywords;
     /// FX-S4: `RememberObjects$` (Targeted, Self, Remembered or RememberedCard), the cards the effect's statics read as
     /// `IsRemembered`. Empty when the link remembers nothing.

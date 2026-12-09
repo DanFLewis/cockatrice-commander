@@ -266,7 +266,8 @@ public:
         QStringList castKeywords;
         for (const QString &name : spec.statics) {
             if (spec.castKeywords.contains(name)) {
-                castKeywords.append(rules::CostModifier::castAffinityOf(rules::ScriptAbility::parse(svars->value(name))));
+                castKeywords.append(
+                    rules::CostModifier::castAffinityOf(rules::ScriptAbility::parse(svars->value(name))));
                 continue;
             }
             if (!spec.mayPlay.contains(name)) {

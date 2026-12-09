@@ -29,15 +29,16 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/land_play_static.h>
@@ -122,6 +123,7 @@ const char *kScripts[][2] = {
 /// No real Forge scripts are read here.
 const char *kForgeCards[][2] = {
     {"a/act_on_impulse.txt", "Act on Impulse"},
+    {"c/chiss_goria_forge_tyrant.txt", "Chiss-Goria, Forge Tyrant"},
 };
 
 bool loadForgeScript(rules::CardScriptLibrary &library, const char *relative)
@@ -392,6 +394,18 @@ TEST_F(MayPlayLimitTest, UndoTakesBackTheCastAffinity)
     ASSERT_FALSE(game->getPlayBook().allCastKeywords().isEmpty());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(game->getPlayBook().allCastKeywords().isEmpty());
+}
+
+TEST_F(MayPlayLimitTest, TheRealScriptWithACastAffinityIsSupported)
+{
+    if (!forgeLoaded) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    const auto found = server.library.find("Chiss-Goria, Forge Tyrant");
+    ASSERT_TRUE(found);
+    for (const auto &ability : rules::checkSupport(found.script->faces.first()).abilities) {
+        EXPECT_TRUE(ability.reasons.isEmpty()) << ability.reasons.join(' ').toStdString();
+    }
 }
 
 int main(int argc, char **argv)
