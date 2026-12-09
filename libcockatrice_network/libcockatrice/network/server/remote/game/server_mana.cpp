@@ -841,33 +841,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
                 opt.mana = QString(c);
                 opt.amount = amount;
                 opt.selfDamage = ability.selfDamage;
-       // MANA-SAC: no pick yet: send the candidates (and the option, so a multi-ability prompt can offer it).
-    if (!ability.sacValid.isEmpty() && !victim) {
-        ManaTapResult r;
-        r.status = ManaTapResult::NeedsChoice;
-        r.amount = produced.size();
-        r.abilityIndex = abilityIndex;
-        r.abilityKey = isGranted(ability) ? ability.source : QString();
-        r.restricted = ability.restricted;
-        for (Server_Card *candidate : sacCandidates) {
-            r.sacrificeCandidates.append(candidate->getId());
-        }
-        const bool uniform = !produced.isEmpty() && produced == QString(produced.size(), produced.at(0));
-        ManaChoiceOption opt;
-        opt.abilityIndex = abilityIndex;
-        opt.abilityKey = r.abilityKey;
-        opt.mana = uniform ? produced.left(1) : produced;
-        opt.amount = uniform ? static_cast<int>(produced.size()) : 1;
-        opt.lifeCost = ability.lifeCost;
-        opt.selfDamage = ability.selfDamage;
-        opt.sacrificeCost = ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription;
-        r.options << opt.mana;
-        r.detailedOptions.append(opt);
-        return r;
-    }
-    const int sacrificedId = victim ? victim->getId() : -1;
-
-             opt.lifeCost = ability.lifeCost;
+                opt.lifeCost = ability.lifeCost;
                 opt.sacrificesSelf = ability.sacrificesSelf;
                 opt.triggerDamage = trigDmg;
                 opt.sacrificeCost = ability.sacValid.isEmpty()
@@ -910,6 +884,32 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
         bonus += kinds;
     }
     produced += bonus;
+
+    // MANA-SAC: no pick yet: send the candidates (and the option, so a multi-ability prompt can offer it).
+    if (!ability.sacValid.isEmpty() && !victim) {
+        ManaTapResult r;
+        r.status = ManaTapResult::NeedsChoice;
+        r.amount = produced.size();
+        r.abilityIndex = abilityIndex;
+        r.abilityKey = isGranted(ability) ? ability.source : QString();
+        r.restricted = ability.restricted;
+        for (Server_Card *candidate : sacCandidates) {
+            r.sacrificeCandidates.append(candidate->getId());
+        }
+        const bool uniform = !produced.isEmpty() && produced == QString(produced.size(), produced.at(0));
+        ManaChoiceOption opt;
+        opt.abilityIndex = abilityIndex;
+        opt.abilityKey = r.abilityKey;
+        opt.mana = uniform ? produced.left(1) : produced;
+        opt.amount = uniform ? static_cast<int>(produced.size()) : 1;
+        opt.lifeCost = ability.lifeCost;
+        opt.selfDamage = ability.selfDamage;
+        opt.sacrificeCost = ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription;
+        r.options << opt.mana;
+        r.detailedOptions.append(opt);
+        return r;
+    }
+    const int sacrificedId = victim ? victim->getId() : -1;
 
     ManaRecord record;
     record.cardId = card->getId();
