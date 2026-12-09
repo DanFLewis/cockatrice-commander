@@ -306,7 +306,7 @@ namespace
 bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QString &source, ManaAbility &mana)
 {
     static const QStringList vetoed = {QStringLiteral("ActivationLimit"), QStringLiteral("Activation"),
-                                       QStringLiteral("ActivationZone")};
+                                       QStringLiteral("ActivationZone"), QStringLiteral("Exhaust")};
     const CostShape shape = costShape(ability);
     if (!shape.blocker.isEmpty()) {
         return false; // only the cost parts costShape() reads make a mana ability the server runs

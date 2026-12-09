@@ -289,6 +289,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                            .arg(restriction.limit),
                        false);
     }
+    const QString exhaustKey = QStringLiteral("A:%1").arg(abilityIndex);
+    if (restriction.exhaust && source->isExhausted(exhaustKey)) {
+        // EXHAUST (CR 702.177): once per object; play by hand still works.
+        return refused(result, QStringLiteral("%1 already used that exhaust ability").arg(source->getName()), false);
+    }
     rules::Cost loyaltyCost;
     bool loyaltyOnly = false;
     if (loyaltyAbility) {
@@ -338,6 +343,9 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     if (restriction.limit > 0) {
         source->addActivation(abilityIndex, epoch);
         token->setActivationCounted(true, epoch); // given back if the token is declined (Server_Player::onCardBeingMoved)
+    }
+    if (restriction.exhaust) {
+        source->exhaust(exhaustKey, token);
     }
     if (loyaltyAbility || restriction.sorcerySpeed) {
         // Advisory only: the ability is on the stack either way.
@@ -393,6 +401,10 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         !forbidden.isEmpty()) {
         return refused(result, forbidden, false);
     }
+    const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(granted.line);
+    if (restriction.exhaust && source->isExhausted(key)) {
+        return refused(result, QStringLiteral("%1 already used that exhaust ability").arg(source->getName()), false);
+    }
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {
         return refused(result, QStringLiteral("there is no stack to put the ability on"), true);
@@ -405,7 +417,10 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     token->setActiveFace(source->getActiveFace());
     token->setOfferedTriggerSvar(grantedAbilityToken(*granted.face, granted.svar));
     result.token = token;
-    if (rules::ActivationRestriction::parse(granted.line).sorcerySpeed) {
+    if (restriction.exhaust) {
+        source->exhaust(key, token);
+    }
+    if (restriction.sorcerySpeed) {
         const int phase = game->getActivePhase();
         bool otherOnStack = false;
         for (const StackRef &ref : game->getStackOrder()) {

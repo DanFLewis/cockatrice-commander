@@ -608,6 +608,21 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             }
             // The token's own flag is cleared with the rest of the zone-change state (Server_Card::resetOnZoneChange).
         }
+        // EXHAUST: taken back by hand gives the use back. A removal while something else resolves is a counter, and a
+        // countered ability stays exhausted.
+        if (!card->isResolving() && startzone->getName() == ZoneNames::STACK &&
+            targetzone->getName() != ZoneNames::STACK && card->getOfferedTriggerSource()) {
+            bool countered = false;
+            for (Server_AbstractPlayer *p : game->getPlayers().values()) {
+                Server_CardZone *stackZone = p->getZones().value(ZoneNames::STACK);
+                for (const Server_Card *other : stackZone ? stackZone->getCards() : QList<Server_Card *>()) {
+                    countered |= other != card && other->isResolving();
+                }
+            }
+            if (!countered) {
+                card->getOfferedTriggerSource()->unexhaust(card);
+            }
+        }
         // A card that leaves the battlefield (or goes to another player's) loses its until-end-of-turn buffs
         if (startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
             game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId());
