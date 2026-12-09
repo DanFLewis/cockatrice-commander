@@ -11,6 +11,7 @@
 // (except a trigger's event card that has left: last-known information, see lkiSource),
 // so those copies are made by hand; a card never becomes a copy of something the server has no script for.
 
+#include "../defined_resolver.h"
 #include "../effect_handler.h"
 #include "../effect_support.h"
 #include "token_replace.h"
@@ -27,6 +28,7 @@
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -470,7 +472,7 @@ public:
         if (spec.populate) {
             return planPopulate(spec, ctx, out);
         }
-        const bool targeted = !spec.validTgts.isEmpty();
+        const bool targeted = !spec.validTgts.isEmpty() && !spec.targetsController(); // a targeted permanent
         Server_Card *source = ctx.sourcePermanent;
         Server_Card *copied = nullptr;
         bool lastKnown = false; // COPY-LKI: copied is read from the event's record, wherever the card is now
@@ -509,8 +511,21 @@ public:
                     return reason;
                 }
             }
-            // DOUBLE-TOKEN: the copies are tokens created under the caster's control.
-            int numCopies = spec.numCopies;
+            // COPY-CONTROLLER: who creates the tokens, so who owns and controls them (CR 111.2).
+            QList<Server_Player *> controllers{ctx.caster};
+            if (spec.targetsController()) {
+                if (!ctx.targeted || !ctx.targetPlayer) {
+                    return QStringLiteral("this effect needs a player as its target");
+                }
+                controllers = {ctx.targetPlayer};
+            } else if (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")) {
+                controllers.clear();
+                if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(spec.controller),
+                                                                           ctx, controllers);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+            }
             rules::CardFacts copiedFacts =
                 lastKnown ? *ctx.spell->getOfferedEvent().cardLki : serverrules::factsOf(*ctx.library, copied, true);
             const CardRulesState::CopyMods mods = modsOf(spec);
@@ -524,35 +539,37 @@ public:
                 return QStringLiteral("%1 has no printed power and toughness to replace; copy it by hand")
                     .arg(nameOf(copied));
             }
-            {
+            const QString pt = mods.setsPower ? QStringLiteral("%1/%2").arg(mods.power).arg(mods.toughness)
+                               : printedPt    ? face->pt
+                                              : QString();
+            const QString note =
+                mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(copied->getName(), mods));
+            // DOUBLE-TOKEN: each controller's own replacements change how many they create.
+            for (Server_Player *controller : controllers) {
+                int numCopies = spec.numCopies;
                 rules::CardFacts copyFacts = copiedFacts;
                 copyFacts.youControl = true;
                 copyFacts.tokenKnown = true;
                 copyFacts.isToken = true;
                 copyFacts.tapped = spec.tapped;
                 QString why;
-                if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, ctx.caster, copyFacts, spec.numCopies,
+                if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, controller, copyFacts, spec.numCopies,
                                                        &numCopies, &why)) {
                     return why;
                 }
+                const int already = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
+                if (already + numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
+                    return QStringLiteral("this would create more than %1 tokens; create them by hand")
+                        .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
+                }
+                if (ctx.tokensPlanned) {
+                    *ctx.tokensPlanned = already + numCopies;
+                }
+                appendTokens(spec, ctx, out,
+                             std::make_shared<CopyTokensEffect>(
+                                 controller, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies,
+                                 spec.tapped, rules::tableGridRow(copiedFacts.types), QString(), QString(), note, mods));
             }
-            const int already = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
-            if (already + numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
-                return QStringLiteral("this would create more than %1 tokens; create them by hand")
-                    .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
-            }
-            if (ctx.tokensPlanned) {
-                *ctx.tokensPlanned = already + numCopies;
-            }
-            const QString pt = mods.setsPower ? QStringLiteral("%1/%2").arg(mods.power).arg(mods.toughness)
-                               : printedPt    ? face->pt
-                                              : QString();
-            const QString note =
-                mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(copied->getName(), mods));
-            appendTokens(spec, ctx, out,
-                         std::make_shared<CopyTokensEffect>(
-                             ctx.caster, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies,
-                             spec.tapped, rules::tableGridRow(copiedFacts.types), QString(), QString(), note, mods));
             return {};
         }
 

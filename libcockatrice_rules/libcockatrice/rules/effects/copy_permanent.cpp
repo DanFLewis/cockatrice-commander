@@ -8,7 +8,8 @@
 // one permanent, targeted or picked from `Choices$`. A Clone with exceptions (`AddTypes$`, `AddKeywords$`,
 // `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods. A CopyPermanent's exceptions (`NonLegendary$`,
 // `AddTypes$`, `AddKeywords$`, `SetPower$` with `SetToughness$`) are copy mods on the tokens. `AtEOT$
-// Exile|Sacrifice|Destroy` acts on the tokens at the next end step. `PumpKeywords$`, attacking tokens, other
+// Exile|Sacrifice|Destroy` acts on the tokens at the next end step. `Controller$` (see CopySpec::controller) says who
+// creates the tokens. `PumpKeywords$`, attacking tokens, other
 // durations), computed counts, `CloneTarget$` and CopySpellAbility stay manual. The handler also refuses, per resolve,
 // sources that are face down, tokens, copies or not on the battlefield.
 
@@ -33,7 +34,7 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     if (spec.duration != CopySpec::Duration::Permanent) {
         reasons.append(QStringLiteral("duration:%1").arg(ability.api));
     }
-    if (targeted && spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
+    if (targeted && !spec.targetsController() && spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
         reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, spec.defined));
     }
     if (spec.targetMin > 1 || spec.targetMax > 1) {
@@ -42,7 +43,7 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     if (spec.api == CopySpec::Api::CopyPermanent) {
         if (spec.populate && (targeted || !spec.defined.isEmpty())) {
             reasons.append(QStringLiteral("param:CopyPermanent.Populate"));
-        } else if (!targeted && spec.defined != QLatin1String("Self") && !spec.populate &&
+        } else if ((!targeted || spec.targetsController()) && spec.defined != QLatin1String("Self") && !spec.populate &&
                    !spec.defined.startsWith(QLatin1String("TriggeredCard"))) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }

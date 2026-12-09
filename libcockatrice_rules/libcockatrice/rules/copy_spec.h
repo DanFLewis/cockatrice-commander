@@ -55,6 +55,15 @@ struct CopySpec
     QString numCopiesText;        ///< the value as written, empty when absent
     CountExpr numCopiesExpr;      ///< set only when numCopiesIsExpr
 
+    /// CopyPermanent `Controller$`: who creates the tokens; empty = the caster. `You`, `Opponent` (each of them),
+    /// `TriggeredCardController`, or `Targeted` / `TargetedPlayer` (the player the ability targets).
+    QString controller;
+    /// True when `Controller$` is the targeted player: `ValidTgts$` then names a player, not what is copied.
+    [[nodiscard]] bool targetsController() const
+    {
+        return controller == QLatin1String("Targeted") || controller == QLatin1String("TargetedPlayer");
+    }
+
     // CopyPermanent token flags.
     bool tapped = false;    ///< `TokenTapped$ True`
     bool attacking = false; ///< `TokenAttacking$ True`
