@@ -70,22 +70,37 @@ def _names(v):
     return [str(x) for x in v] if isinstance(v, list) else [str(v)]
 
 
+def _unwrap_report(rep):
+    if not isinstance(rep, dict):
+        return None
+    if isinstance(rep.get("payload"), dict):
+        if rep.get("kind") not in (None, "gap", "gap_report"):
+            return None
+        inner = dict(rep["payload"])
+        if rep.get("id") and not inner.get("id"):
+            inner["id"] = rep["id"]
+        return inner
+    return rep
+
+
 def _reports(source):
     """Yield (default_game_key, report_dict) from a directory of <id>.json files, a single JSON export file
     (an array of payload objects, as the submissions web page offers for download), or an already loaded list."""
     if isinstance(source, list):
-        for i, rep in enumerate(source):
-            if isinstance(rep, dict):
+        for i, raw in enumerate(source):
+            rep = _unwrap_report(raw)
+            if rep is not None:
                 yield str(rep.get("id") or "item-%d" % i), rep
         return
     if os.path.isdir(source):
         for path in sorted(glob.glob(os.path.join(source, "*.json"))):
             try:
                 with open(path, encoding="utf-8") as f:
-                    rep = json.load(f)
+                    raw = json.load(f)
             except (OSError, ValueError):
                 continue
-            if isinstance(rep, dict):
+            rep = _unwrap_report(raw)
+            if rep is not None:
                 yield os.path.splitext(os.path.basename(path))[0], rep
         return
     try:
@@ -97,8 +112,9 @@ def _reports(source):
         data = data.get("items") if isinstance(data.get("items"), list) else [data]
     if not isinstance(data, list):
         return
-    for i, rep in enumerate(data):
-        if isinstance(rep, dict):
+    for i, raw in enumerate(data):
+        rep = _unwrap_report(raw)
+        if rep is not None:
             yield str(rep.get("id") or "item-%d" % i), rep
 
 
@@ -107,7 +123,7 @@ def load_groups(source):
     single JSON export file (array of gap_report payloads). Items of other kinds in an export are skipped."""
     groups = {}
     for default_game, rep in _reports(source):
-        if rep.get("kind") not in (None, "gap_report"):
+        if rep.get("kind") not in (None, "gap", "gap_report"):
             continue
         game = str(rep.get("game_key") or default_game)
         # Report-level keys (older files / other producers); the server writes `deck_key` and `player_key` per gap

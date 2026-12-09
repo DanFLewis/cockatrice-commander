@@ -140,6 +140,30 @@ class ExportFile(Base):
         args = ["--gaps-dir", self.gaps] + self.args[2:]
         self.assertEqual(tg.main(args, FakeGh()), 0)
 
+    def test_unwraps_fetch_submissions_envelope_and_webatrice_export_wrapper(self):
+        inbox_gap = {
+            "id": "gap-env-1",
+            "kind": "gap",
+            "created": 1700000000,
+            "payload": {
+                "kind": "gap_report",
+                "game_key": "gk-env",
+                "gaps": [{"code": "x:9", "card": "Sol Ring", "count": 2}],
+            },
+        }
+        inbox_deck = {"id": "deck-env-1", "kind": "deck", "payload": {"deck_name": "Should skip"}}
+        with open(os.path.join(self.gaps, "gap-env-1.json"), "w", encoding="utf-8") as f:
+            json.dump(inbox_gap, f)
+        with open(os.path.join(self.gaps, "deck-env-1.json"), "w", encoding="utf-8") as f:
+            json.dump(inbox_deck, f)
+        g_dir = tg.load_groups(self.gaps)
+        self.assertEqual(set(g_dir), {("x:9", "Sol Ring")})
+        self.assertEqual(g_dir[("x:9", "Sol Ring")]["games"], {"gk-env"})
+
+        exp_path = self.write_export({"exportedAt": "2026-12-08T00:00:00Z", "total": 2, "items": [inbox_gap, inbox_deck]}, "webatrice.json")
+        g_exp = tg.load_groups(exp_path)
+        self.assertEqual(set(g_exp), {("x:9", "Sol Ring")})
+
 
 class Classify(Base):
     def test_three_classes(self):
