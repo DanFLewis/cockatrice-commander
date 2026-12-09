@@ -159,32 +159,34 @@ bool extraGatesHold(Context &ctx, const rules::CombatRestriction &restriction, c
     return gate.holds(count);
 }
 
-/// Whether @p attack's defender matches @p restriction's Target$ filter (as seen from @p controllerId).
+/// Whether @p attack's defender matches @p restriction's Target$ filter: `You` (as seen from @p controllerId) or
+/// any of its permanent/planeswalker/battle selectors, judged against the attacked card as seen from @p source's
+/// controller (so `OppCtrl` reads correctly when the defender isn't @p controllerId's own permanent).
 bool defenderMatches(Context &ctx,
                      const rules::CombatRestriction &restriction,
                      const CombatAttack &attack,
-                     int controllerId)
+                     int controllerId,
+                     const Server_Card *source,
+                     const serverrules::EffectStaticSource *effect = nullptr)
 {
     using R = rules::CombatRestriction;
-    if (restriction.defenderMask == R::AnyDefender) {
+    if (restriction.defenderMask == R::AnyDefender && restriction.defenderSelectors.isEmpty()) {
         return true;
-    }
-    if (attack.defenderPlayerId != controllerId) {
-        return false;
     }
     if (attack.defenderCardId < 0) {
-        return (restriction.defenderMask & R::ControllerPlayer) != 0;
+        return attack.defenderPlayerId == controllerId && (restriction.defenderMask & R::ControllerPlayer) != 0;
     }
-    if ((restriction.defenderMask & R::ControllerPermanent) != 0) {
-        return true;
+    if (restriction.defenderSelectors.isEmpty()) {
+        return false;
     }
-    if ((restriction.defenderMask & R::ControllerPlaneswalker) != 0) {
-        const Server_Card *defenderCard = cardOf(ctx.game, attack.defenderPlayerId, attack.defenderCardId);
-        if (!defenderCard || defenderCard->getFaceDown()) {
-            return false;
+    const Server_Card *defenderCard = cardOf(ctx.game, attack.defenderPlayerId, attack.defenderCardId);
+    if (!defenderCard || defenderCard->getFaceDown()) {
+        return false;
+    }
+    for (const rules::ValidSelector &selector : restriction.defenderSelectors) {
+        if (matches(ctx, selector, defenderCard, source, attack.defenderPlayerId, controllerId, effect)) {
+            return true;
         }
-        const rules::CardFacts facts = serverrules::factsOf(ctx.library, defenderCard, true, false);
-        return facts.typesKnown && facts.types.contains(QStringLiteral("Planeswalker"));
     }
     return false;
 }
@@ -417,7 +419,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                                  passesCardTests(ctx, restriction, attacker, controllerId);
                     switch (restriction.kind) {
                         case R::CantAttack:
-                            if (attackerMatches && defenderMatches(ctx, restriction, attack, controllerId) &&
+                            if (attackerMatches &&
+                                defenderMatches(ctx, restriction, attack, controllerId, source, holder.effect) &&
                                 !unlessDefenderAllows(ctx, restriction, attack, controller, source)) {
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                                         QStringLiteral("%1 can't attack because of %2")
@@ -439,7 +442,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                             }
                             break;
                         case R::AttackCost:
-                            if (attackerMatches && defenderMatches(ctx, restriction, attack, controllerId)) {
+                            if (attackerMatches &&
+                                defenderMatches(ctx, restriction, attack, controllerId, source, holder.effect)) {
                                 ctx.add(attack.attackerPlayerId, attack.attackerCardId,
                                         QStringLiteral("pay %1 to attack with %2 (%3)")
                                             .arg(describeCost(restriction.cost), nameOf(attacker), nameOf(source)));
