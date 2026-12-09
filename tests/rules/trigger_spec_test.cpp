@@ -141,7 +141,7 @@ TEST(TriggerSpecPhase, UnsupportedShapesKeepAReason)
         {"Phase$ Upkeep | IsPresent$ Creature | PresentZone$ Hand", "trigger-param:Phase.PresentZone"},
         {"Phase$ Upkeep | IsPresent$ Creature | PresentCompare$ XX1", "trigger-param:Phase.PresentCompare"},
         {"Phase$ Upkeep | OptionalDecider$ Opponent", "trigger-param:Phase.OptionalDecider"},
-        {"Phase$ Upkeep | ValidPlayer$ Player.Other", "trigger-param:Phase.ValidPlayer"},
+        {"Phase$ Upkeep | ValidPlayer$ Player.EnchantedBy", "trigger-param:Phase.ValidPlayer"},
         {"Phase$ Upkeep | TriggerZones$ Hand", "trigger-param:Phase.TriggerZones"},
     };
     for (const auto &[p, reason] : cases) {
@@ -217,7 +217,7 @@ TEST(TriggerSpecPhase, OtherParametersAreNotReady)
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | TriggerZones$ Hand").phaseReady);
     EXPECT_TRUE(phaseSpec("Phase$ Upkeep | TriggerZones$ Graveyard").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | Bogus$ 1").phaseReady);
-    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | ValidPlayer$ Player.Other").phaseReady);
+    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | ValidPlayer$ Player.EnchantedBy").phaseReady);
 }
 
 TEST(TriggerSpecPhase, ChangesZoneAndOtherModesUnchanged)
