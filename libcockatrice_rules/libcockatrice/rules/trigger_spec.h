@@ -75,7 +75,8 @@ struct TriggerSpec
     };
 
     Event event = Event::None;
-    int phase = -1; ///< Phase triggers: Cockatrice phase number (Upkeep 1, Draw 2, Main1 3, BeginCombat 4, EndCombat 8, Main2 9, End 10)
+    int phase = -1; ///< Phase triggers: Cockatrice phase number (Upkeep 1, Draw 2, Main1 3, BeginCombat 4, EndCombat 8,
+                    ///< Main2 9, End 10)
     PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
     /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
@@ -137,22 +138,25 @@ struct TriggerSpec
     {
         return watchZones.isEmpty() ? zone == QLatin1String("table") : watchZones.contains(zone);
     }
-    bool selfOnly = false; ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
-    ValidSelector validCard; ///< `ValidCard$`, judged against the card that entered or died
+    bool selfOnly = false;      ///< `ValidCard$ Card.Self` exactly: only the card itself can set it off
+    ValidSelector validCard;    ///< `ValidCard$`, judged against the card that entered or died
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     bool damagedBySource =
         false; ///< ChangesZone (dies): `DamagedBy` lifted out of `ValidCard$`; this turn's damage from the watcher
     bool staticCleanup = false; ///< ChangesZone: `Static$ True` bookkeeping (a Cleanup-only chain, checked by
                                 ///< checkTrigger); never offered
-    ValidSelector validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
+    ValidSelector
+        validBlocker; ///< AttackerBlocked / AttackerBlockedByCreature: `ValidBlocker$`, judged against the blocker
     ValidSelector validBlocked; ///< Blocks: `ValidBlocked$`, judged against the attacker the creature blocks
-    bool staticMana = false; ///< TapsForMana: `Static$ True`, a triggered mana ability the mana path resolves at once (never offered)
+    bool staticMana =
+        false; ///< TapsForMana: `Static$ True`, a triggered mana ability the mana path resolves at once (never offered)
     QString produced; ///< TapsForMana: `Produced$` mana letters (WUBRGC) the tap must have added; empty for any
     TargetsFilter targetsValid; ///< SpellCast triggers: `TargetsValid$`, judged against each target as it is chosen
     bool hasTargetsValid = false;
     SpellFilter spellFilter; ///< SpellCast triggers: `ValidCard$`, judged against the spell (colours included)
     PlayerFilter activator = PlayerFilter::Any; ///< SpellCast triggers: `ValidActivatingPlayer$`, who cast it
-    /// SpellCast triggers: `PlayerTurn$ True` (only on your turn) or `OpponentTurn$ True`; the server compares with activePlayer.
+    /// SpellCast triggers: `PlayerTurn$ True` (only on your turn) or `OpponentTurn$ True`; the server compares with
+    /// activePlayer.
     enum class TurnFilter
     {
         Any,
@@ -164,17 +168,19 @@ struct TriggerSpec
     /// matching `spellFilter` the activator has cast this turn (including the spell being cast).
     bool hasCastCount = false;
     ConditionCompare castCountCompare;
-    bool optional = false; ///< SpellCast triggers: `OptionalDecider$ You`
-    QString execute;       ///< SpellCast triggers: the `Execute$` SVar name
+    bool optional = false;        ///< SpellCast triggers: `OptionalDecider$ You`
+    QString execute;              ///< SpellCast triggers: the `Execute$` SVar name
     ScriptAbility executeAbility; ///< SpellCast triggers: that SVar parsed, set by parseSpellCastTrigger
-    QString mode;          ///< the Mode$ value, or "(unparsed)"
+    QString mode;                 ///< the Mode$ value, or "(unparsed)"
     QStringList unsupported;
     /// Attacks / AttackersDeclared triggers: the parsed shape. Its own `unsupported` reasons are folded into
     /// `unsupported` next to the `trigger:<Mode>` gate, which keeps the trigger manual.
     AttacksSpec attacks;
-    /// DamageDone / DamageDoneOnce triggers: the parsed shape (triggers/damage_done.h); the server offers it from the combat damage deal and the Damage effect.
+    /// DamageDone / DamageDoneOnce triggers: the parsed shape (triggers/damage_done.h); the server offers it from the
+    /// combat damage deal and the Damage effect.
     DamageDoneSpec damageDone;
-    /// ChangesZone (ZoneChanged) / ChangesZoneAll triggers: `Origin$` and `Destination$` as zone names ("table", "grave", ...); empty means any.
+    /// ChangesZone (ZoneChanged) / ChangesZoneAll triggers: `Origin$` and `Destination$` as zone names ("table",
+    /// "grave", ...); empty means any.
     QStringList originZones;
     QStringList destinationZones;
     /// CounterAddedOnce: `CounterType$` as the server names it ("+1/+1", "loyalty"); empty for any kind.
