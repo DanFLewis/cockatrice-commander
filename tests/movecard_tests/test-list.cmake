@@ -93,6 +93,7 @@ set(MOVECARD_STANDARD_TESTS
   double_token_test
   draw_numcards_test
   draw_params_test
+  draw_then_land_test
   durations_pump_test
   earthbend_permanent_creature_test
   effect_handler_test

@@ -2803,7 +2803,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         plannedDamage[c] += amount;
     };
-    handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) { return ask(spec, keys); };
+    bool shownDraw = false; // a hand pick offered a planned draw: later questions of this plan keep it revealed
+    handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) {
+        if (ask(spec, keys)) {
+            return true;
+        }
+        prompts.revealsDraw = shownDraw && prompts.needed.valid;
+        return false;
+    };
+    handlerContext.askRevealingDraw = [&](const PromptSpec &spec, QStringList &keys) {
+        if (prompts.truncateAtReveal && prompts.wouldAsk()) {
+            prompts.truncated = true; // the caster never answered: keep the draw, leave the rest to the players
+            halted = true;
+            return false;
+        }
+        shownDraw = true;
+        return handlerContext.ask(spec, keys);
+    };
     // TARGET-DAMAGE-SOURCE: +1/+1 and -1/-1 counters the chain plans to put on a card change the power an amount reads.
     handlerContext.plannedPowerDelta = [&steps](const Server_Card *c) {
         int delta = 0;
@@ -2836,6 +2852,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // PROMPT-AFTER: the cards earlier Draw links of this plan will put into each hand, in draw order, so a later
     // Discard can ask about them before anything has moved (the library's top cards are known to the server).
     QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
+    handlerContext.plannedDrawn = &plannedDrawn;
     // RESOLVER-SPLIT: what the Pump and Discard/Sacrifice plan arms (effects/*_arm.cpp) read and change.
     const std::function<QList<Server_Player *>(const QString &)> definedPlayersFn = definedPlayers;
     const std::function<bool(const PromptSpec &, QStringList &)> askFn = ask;
@@ -2990,6 +3007,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             EffectPlan plan;
             if (const QString reason = handler->plan(link, handlerContext, plan); !reason.isEmpty()) {
                 return reason;
+            }
+            if (prompts.truncated) {
+                break;
             }
             if (halted) {
                 return prompts.refusal; // the handler asked a question; empty when cursor->needed holds it
@@ -4955,6 +4975,17 @@ bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
             step.leftBattlefield = kept;
             return !any || !kept.isEmpty();
         }
+        case ResolveUndoStep::Draw: {
+            QList<int> kept; // PROMPT-AFTER: a drawn card a later link moved on is put back in hand first
+            for (int id : step.drawnCardIds) {
+                if (!restored.contains(cardKey(step.playerId, QString::fromLatin1(ZoneNames::HAND), id))) {
+                    kept.append(id);
+                }
+            }
+            const bool any = kept.size() != step.drawnCardIds.size();
+            step.drawnCardIds = kept;
+            return !any || !kept.isEmpty();
+        }
         case ResolveUndoStep::Handler:
             return !restored.contains(cardKey(step.playerId, step.data.value(QStringLiteral("zone")).toString(), step.cardId));
         case ResolveUndoStep::CardCounter:
@@ -4972,6 +5003,11 @@ void remapRestoredIds(ResolveUndoStep &step, const QHash<CardIdKey, int> &remap)
         return;
     }
     switch (step.kind) {
+        case ResolveUndoStep::Draw:
+            for (int &id : step.drawnCardIds) {
+                id = remap.value(cardKey(step.playerId, QString::fromLatin1(ZoneNames::HAND), id), id);
+            }
+            break;
         case ResolveUndoStep::Mill:
         case ResolveUndoStep::MillExile:
             for (int &id : step.milledCardIds) {

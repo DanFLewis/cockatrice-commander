@@ -678,6 +678,10 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             !ability.has(QStringLiteral("SacValid")) && value.trimmed() == QLatin1String("Self")) {
             continue; // no SacValid$: the Defined card (Self) is what is sacrificed
         }
+        if (key == QLatin1String("Defined") && ability.api == QLatin1String("Draw") &&
+            value.trimmed() == QLatin1String("OppNonRememberedOwner")) {
+            continue; // the opponents owning no remembered card; checkChain wants an earlier link that remembers
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
             !playerSupported(value.trimmed())) {
             reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
@@ -1255,6 +1259,11 @@ void checkChain(const CardFace &face,
         if (defined.needsRemembered() && !flow.remembers && ability.api != QLatin1String("ChangeZone")) {
             reasons.append(QStringLiteral("defined:%1.Remembered-without-producer").arg(ability.api));
         }
+    }
+    if (ability.api == QLatin1String("Draw") &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner") &&
+        !flow.remembers) {
+        reasons.append(QStringLiteral("defined:Draw.Remembered-without-producer"));
     }
     for (const auto &[key, value] : ability.params) {
         // RememberDamaged fills no Remembered list (DAMAGE-PARAMS reads the damage directly), so it is no producer.
