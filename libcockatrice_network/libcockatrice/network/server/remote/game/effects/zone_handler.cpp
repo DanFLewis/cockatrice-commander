@@ -454,9 +454,10 @@ public:
                     int _x,
                     bool _tapped,
                     QString _counterType = QString(),
-                    int _counterAmount = 0)
+                    int _counterAmount = 0,
+                    int _depth = 0)
         : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), tapped(_tapped),
-          counterType(std::move(_counterType)), counterAmount(_counterAmount)
+          counterType(std::move(_counterType)), counterAmount(_counterAmount), depth(_depth)
     {
     }
 
@@ -493,6 +494,7 @@ public:
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
         undoStep.data.insert(QStringLiteral("bottom"), x == -1);
+        undoStep.data.insert(QStringLiteral("depth"), depth);
         undoSteps.append(undoStep);
     }
 
@@ -505,6 +507,7 @@ private:
     bool tapped;
     QString counterType;
     int counterAmount;
+    int depth; ///< library moves: how many cards of the same move end up beyond this one
 };
 
 /// KW-NINJUTSU (`Attacking$ True`): the card that just entered the battlefield joins the combat attacking the defender
@@ -888,6 +891,11 @@ public:
             (pickLink && (spec.untilHostLeaves || (playerPick && (spec.gainControl || spec.transformed))))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
+        // Only the picks and the library search ask for an order.
+        if (spec.reorder && (!picking || !spec.defined.isEmpty() || destination != QLatin1String(ZoneNames::DECK) ||
+                             origin == QLatin1String(ZoneNames::TABLE))) {
+            return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
         // ORIGIN-ALT: only the caster's own library search reads the extra zones.
         if (!spec.originAlternatives.isEmpty() &&
             (ctx.targeted || !spec.defined.isEmpty() || origin != QLatin1String(ZoneNames::DECK) ||
@@ -1244,8 +1252,10 @@ public:
         const QString name = step.data.value(QStringLiteral("name")).toString();
         if (zoneName == QLatin1String(ZoneNames::DECK)) {
             const QList<Server_Card *> &cards = to->getCards();
-            const int idx = step.data.value(QStringLiteral("bottom")).toBool() ? int(cards.size()) - 1 : 0;
-            if (idx < 0 || cards.at(idx)->getName() != name) {
+            // Several cards put there together are checked where each one lies; undo() takes them back last first.
+            const int depth = step.data.value(QStringLiteral("depth")).toInt();
+            const int idx = step.data.value(QStringLiteral("bottom")).toBool() ? int(cards.size()) - 1 - depth : depth;
+            if (idx < 0 || idx >= cards.size() || cards.at(idx)->getName() != name) {
                 return QStringLiteral("%1 is no longer at its expected position in %2's library")
                     .arg(name, owner->getPlayerName());
             }
@@ -1571,14 +1581,31 @@ private:
                                 link.param(QStringLiteral("Optional")).trimmed().isEmpty();
         const int most = qMin(wanted, int(candidates.size()));
         QList<Server_Card *> chosen;
-        if (mustChoose && candidates.size() <= wanted) {
-            chosen = candidates;
-        } else {
-            Server_Player *decider = nullptr;
+        const bool forced = mustChoose && candidates.size() <= wanted;
+        Server_Player *decider = nullptr;
+        if (!forced || (spec.reorder && candidates.size() > 1)) {
             if (const QString reason = effecthandlers::chooserFor(link, ctx, caster, decider); !reason.isEmpty()) {
                 return reason;
             }
-            const bool own = decider == caster;
+        }
+        const bool own = decider == caster;
+        auto optionFor = [&](const Server_Card *card) {
+            PromptOption o;
+            o.key = QStringLiteral("c%1").arg(card->getId());
+            o.label = card->getName();
+            o.playerId = caster->getPlayerId();
+            o.zoneName = origin;
+            o.cardId = card->getId();
+            return o;
+        };
+        auto askAbout = [&](const PromptSpec &prompt, const QList<Server_Card *> &shown, QStringList &keys) {
+            const bool revealsDrawn =
+                std::any_of(shown.cbegin(), shown.cend(), [&](Server_Card *card) { return drawn.contains(card); });
+            return (revealsDrawn ? ctx.askRevealingDraw : ctx.ask)(prompt, keys);
+        };
+        if (forced) {
+            chosen = candidates;
+        } else {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
             prompt.responderId = decider->getPlayerId(); // only the chooser gets the options
@@ -1599,18 +1626,10 @@ private:
                           .arg(what, where, x == -1 ? QStringLiteral("on the bottom of") : QStringLiteral("on top of"),
                                own ? QStringLiteral("your") : QStringLiteral("their"));
             for (const Server_Card *card : candidates) {
-                PromptOption o;
-                o.key = QStringLiteral("c%1").arg(card->getId());
-                o.label = card->getName();
-                o.playerId = caster->getPlayerId();
-                o.zoneName = origin;
-                o.cardId = card->getId();
-                prompt.options.append(o);
+                prompt.options.append(optionFor(card));
             }
-            const bool revealsDrawn = std::any_of(candidates.cbegin(), candidates.cend(),
-                                                  [&](Server_Card *card) { return drawn.contains(card); });
             QStringList keys;
-            if (!(revealsDrawn ? ctx.askRevealingDraw : ctx.ask)(prompt, keys)) {
+            if (!askAbout(prompt, candidates, keys)) {
                 return {}; // the resolver reports the question, or why the stored answer no longer fits
             }
             for (const QString &key : keys) {
@@ -1631,6 +1650,36 @@ private:
                 return QStringLiteral("more cards were chosen than the effect allows");
             }
         }
+        // `Reorder$ True`: the chooser orders them, the first the highest in the library.
+        if (spec.reorder && chosen.size() > 1) {
+            PromptSpec order;
+            order.kind = PromptSpec::OrderCards;
+            order.responderId = decider->getPlayerId();
+            order.min = order.max = int(chosen.size());
+            order.text = QStringLiteral("Put the cards %1 %2 library in any order (first is %3)")
+                             .arg(x == -1 ? QStringLiteral("on the bottom of") : QStringLiteral("on top of"),
+                                  own ? QStringLiteral("your") : QStringLiteral("their"),
+                                  x == -1 ? QStringLiteral("highest") : QStringLiteral("on top"));
+            for (const Server_Card *card : chosen) {
+                order.options.append(optionFor(card));
+            }
+            QStringList keys;
+            if (!askAbout(order, chosen, keys)) {
+                return {};
+            }
+            QList<Server_Card *> ordered;
+            for (const QString &key : keys) {
+                for (Server_Card *card : chosen) {
+                    if (card->getId() == key.mid(1).toInt() && !ordered.contains(card)) {
+                        ordered.append(card);
+                    }
+                }
+            }
+            if (ordered.size() != chosen.size()) {
+                return QStringLiteral("the chosen order doesn't list every card");
+            }
+            chosen = ordered;
+        }
         for (Server_Card *card : chosen) {
             if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
                 return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
@@ -1646,7 +1695,13 @@ private:
                 }
             }
         }
+        // Each card put on top covers the one before it, so the first of the order moves last.
+        if (spec.reorder && x == 0) {
+            std::reverse(chosen.begin(), chosen.end());
+        }
+        int depth = int(chosen.size());
         for (Server_Card *card : chosen) {
+            --depth;
             if (spec.rememberChanged && ctx.remembered) {
                 ctx.remembered->cards.append(card);
             }
@@ -1654,7 +1709,8 @@ private:
                 moved->append(card);
             }
             if (fromHand) {
-                out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, caster, destination, x, spec.tapped));
+                out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, caster, destination, x,
+                                                                     spec.tapped, QString(), 0, depth));
             } else {
                 out.effects.append(std::make_shared<LeaveRememberedEffect>(ctx.game, card, caster, origin, destination,
                                                                            x, spec.tapped));

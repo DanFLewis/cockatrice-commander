@@ -206,6 +206,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             } else {
                 refuse(QStringLiteral("expr:ChangeZone.ChangeNum"));
             }
+        } else if (key == QLatin1String("Reorder")) {
+            isTrue(key, value, spec.reorder);
         } else if (key == QLatin1String("LibraryPosition")) {
             bool ok = false;
             const int n = value.toInt(&ok);

@@ -227,9 +227,10 @@ QStringList
 checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {
-        "Origin", "Destination",     "LibraryPosition", "ChangeNum",      "ChangeType", "Mandatory",    "Tapped",
-        "Hidden", "RememberChanged", "SelectPrompt",    "ChangeTypeDesc", "Imprint",    "DefinedPlayer"};
+        "Origin", "Destination",     "LibraryPosition", "ChangeNum",      "ChangeType", "Mandatory",     "Tapped",
+        "Hidden", "RememberChanged", "SelectPrompt",    "ChangeTypeDesc", "Imprint",    "DefinedPlayer", "Reorder"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    reasons.append(reorderReasons(ability));
     reasons.append(chooserReasons(ability, false));
     reasons.append(playerTargetPickReasons(ability));
     reasons.append(definedPlayerReasons(ability));
@@ -264,9 +265,10 @@ QStringList
 checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {
-        "Origin", "Destination",     "LibraryPosition", "ChangeNum",      "ChangeType", "Mandatory",    "Tapped",
-        "Hidden", "RememberChanged", "SelectPrompt",    "ChangeTypeDesc", "Imprint",    "DefinedPlayer"};
+        "Origin", "Destination",     "LibraryPosition", "ChangeNum",      "ChangeType", "Mandatory",     "Tapped",
+        "Hidden", "RememberChanged", "SelectPrompt",    "ChangeTypeDesc", "Imprint",    "DefinedPlayer", "Reorder"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    reasons.append(reorderReasons(ability));
     reasons.append(chooserReasons(ability, false));
     reasons.append(playerTargetPickReasons(ability));
     reasons.append(definedPlayerReasons(ability));
