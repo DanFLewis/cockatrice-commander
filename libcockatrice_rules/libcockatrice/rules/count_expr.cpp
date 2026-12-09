@@ -79,6 +79,7 @@ struct CountExpr::Node
         HistoryVoid,       ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
         HistoryLeftGrave,  ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
         HistoryLifeLost,   ///< Count$LifeYouLostThisTurn
+        HistoryNonCombatDamage, ///< Count$NonCombatDamageThisTurn <source> Any
         HistoryMorbid,     ///< Count$Morbid.A.B: a creature died this turn
         HistoryEntered,    ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
         HistoryCast,       ///< Count$ThisTurnCast_<Valid>
@@ -872,6 +873,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->lifeLost.value(board.viewerId, 0);
             }
             break;
+        case Node::HistoryNonCombatDamage:
+            if (board.turnHistory) {
+                value = board.turnHistory->countNonCombatDamage(node.selector, board.viewerId);
+            }
+            break;
         case Node::HistoryLeftGrave:
             if (board.turnHistory) {
                 value = board.turnHistory->countMoves(QString(), QStringLiteral("grave"), node.selector, board.viewerId);
@@ -1537,6 +1543,20 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("LifeYouLostThisTurn") && arg.isEmpty()) {
         node->kind = Node::HistoryLifeLost;
+        return node;
+    }
+    if (keyword == QLatin1String("NonCombatDamageThisTurn")) {
+        // `Count$NonCombatDamageThisTurn Card.Red+YouCtrl Any`: the sources, then what was damaged. The history does
+        // not keep the damaged side, so only `Any` is counted.
+        const QStringList parts = arg.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() != 2 || parts.at(1) != QLatin1String("Any")) {
+            reasons.append(QStringLiteral("count:NonCombatDamageThisTurn"));
+            return nullptr;
+        }
+        node->kind = Node::HistoryNonCombatDamage;
+        if (!parseCountSelector(parts.at(0), false, *node, reasons)) {
+            return nullptr;
+        }
         return node;
     }
     if (keyword == QLatin1String("LeftGraveyardThisTurn") && !arg.isEmpty()) {
