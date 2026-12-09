@@ -95,8 +95,11 @@ struct EffectStaticSpec
     /// permission.
     QStringList castKeywords;
     /// FX-S4: `RememberObjects$` (Targeted, Self, Remembered or RememberedCard), the cards the effect's statics read as
-    /// `IsRemembered`. Empty when the link remembers nothing.
+    /// `IsRemembered`. `TriggeredPlayer` instead remembers the triggering event's player, read as `ControlledBy
+    /// Remembered` (@ref remembersPlayer). Empty when the link remembers nothing.
     QString rememberObjects;
+    /// True when @ref rememberObjects is `TriggeredPlayer`: the link remembers a player, not a card.
+    bool remembersPlayer = false;
     /// `ExileOnMoved$ Zone`: the effect ends when a remembered card leaves that zone. `ForgetOnMoved$ Zone`: that card
     /// is dropped from the remembered set instead. Zone is Battlefield, Exile or Graveyard; empty when absent.
     QString exileOnMoved;

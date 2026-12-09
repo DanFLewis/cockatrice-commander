@@ -106,6 +106,7 @@ set(MOVECARD_STANDARD_TESTS
   earthbend_permanent_creature_test
   effect_handler_test
   effect_static_combat_test
+  effect_static_remember_combat_test
   effect_static_test
   enchanted_player_spec_test
   equip_effect_test

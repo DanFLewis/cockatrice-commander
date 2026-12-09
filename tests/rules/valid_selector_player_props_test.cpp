@@ -42,6 +42,16 @@ TEST(ValidSelectorPlayerProps, ControlledByTriggeredPlayer)
     EXPECT_EQ(test("Creature.ControlledBy TriggeredPlayer", c), Match::Yes);
 }
 
+TEST(ValidSelectorPlayerProps, ControlledByRemembered)
+{
+    CardFacts c = creature();
+    EXPECT_EQ(test("Creature.ControlledBy Remembered", c), Match::Unknown);
+    c.rememberedPlayerKnown = true;
+    EXPECT_EQ(test("Creature.ControlledBy Remembered", c), Match::No);
+    c.controlledByRememberedPlayer = true;
+    EXPECT_EQ(test("Creature.ControlledBy Remembered", c), Match::Yes);
+}
+
 TEST(ValidSelectorPlayerProps, Modified)
 {
     CardFacts c = creature();

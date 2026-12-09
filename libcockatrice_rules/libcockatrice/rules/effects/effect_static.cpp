@@ -227,10 +227,16 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if (spec.rememberObjects == QLatin1String("ThisTargetedCard")) {
         spec.rememberObjects = QStringLiteral("Targeted");
     }
-    static const QSet<QString> rememberForms = {"Targeted", "Self", "Remembered", "RememberedCard"};
+    static const QSet<QString> rememberForms = {"Targeted", "Self", "Remembered", "RememberedCard", "TriggeredPlayer"};
     static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard"};
     if (link.has(QStringLiteral("RememberObjects")) && !rememberForms.contains(spec.rememberObjects)) {
         spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
+    }
+    // FX-S4-PLAYER: `TriggeredPlayer` remembers the triggering event's player, not a card; ExileOnMoved/ForgetOnMoved
+    // (a card leaving a zone) and a card target to carry forward (ValidTgts/Targeted) make no sense on it.
+    spec.remembersPlayer = spec.rememberObjects == QLatin1String("TriggeredPlayer");
+    if (spec.remembersPlayer && (link.has(QStringLiteral("ExileOnMoved")) || link.has(QStringLiteral("ForgetOnMoved")))) {
+        spec.reasons.append(QStringLiteral("param:Effect.ExileOnMoved.remembers-player"));
     }
     if (spec.rememberObjects == QLatin1String("Targeted")) {
         if (!link.has(QStringLiteral("ValidTgts"))) {
@@ -396,10 +402,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         spec.statics.append(name);
         spec.abilities.append(ability);
-        if ((svars.value(name).contains(QLatin1String("IsRemembered")) ||
-             svars.value(name).contains(QLatin1String("ExiledWithSource"))) &&
-            spec.rememberObjects.isEmpty()) {
-            spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembering this link never made
+        const QString &staticSvar = svars.value(name);
+        if ((staticSvar.contains(QLatin1String("IsRemembered")) || staticSvar.contains(QLatin1String("ExiledWithSource"))) &&
+            (spec.rememberObjects.isEmpty() || spec.remembersPlayer)) {
+            spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembered card this link never made
+        }
+        if (staticSvar.contains(QLatin1String("ControlledBy Remembered")) && !spec.remembersPlayer) {
+            spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembered player this link never made
         }
         // IMPULSE: `MayPlay$ True` on the remembered cards (impulse draw). Advisory: it becomes a stored play permission.
         const PlayPermissionStatic permission = PlayPermissionStatic::parse(ability);

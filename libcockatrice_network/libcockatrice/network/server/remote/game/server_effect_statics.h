@@ -48,6 +48,10 @@ struct EffectStatic
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
     bool remembers = false;             ///< the effect has a remembered set (it may have emptied)
+    /// FX-S4-PLAYER: `RememberObjects$ TriggeredPlayer`: the effect remembers a player (the triggering event's
+    /// player), read by its static as `ControlledBy Remembered`, instead of a card.
+    bool remembersPlayer = false;
+    QList<int> rememberedPlayers; ///< FX-S4-PLAYER: the player ids @ref remembersPlayer remembered
     // DELAY-S1: a delayed trigger. Its one trigger is offered once, at the named moment, and the entry then waits for
     // that offer to leave the stack. It outlives its source card moving (found by object, never dereferenced unless found).
     bool delayed = false;
@@ -85,6 +89,8 @@ struct EffectStaticSource
     QString description;                   ///< "Card name: what it does", for the game state
     bool remembers = false;                     ///< FX-S4: the static reads `IsRemembered` from @ref remembered
     QList<const Server_Card *> remembered = {}; ///< the remembered cards still in their zones
+    bool remembersPlayer = false;    ///< FX-S4-PLAYER: the static reads `ControlledBy Remembered` from @ref rememberedPlayers
+    QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
 };
 
 /// Whether the card @p object names is still in its watched zone of a live player.

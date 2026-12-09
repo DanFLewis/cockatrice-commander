@@ -302,6 +302,18 @@ public:
             out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry));
             return {};
         }
+        if (spec.remembersPlayer) {
+            // FX-S4-PLAYER: the effect remembers the triggering event's player (no card list to carry).
+            const int playerId = ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEventPlayer() : -1;
+            if (playerId < 0) {
+                return QStringLiteral(
+                    "this effect remembers the triggering player, which is not known here; apply it by hand");
+            }
+            entry.remembersPlayer = true;
+            entry.rememberedPlayers = {playerId};
+            out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry));
+            return {};
+        }
 
         // FX-S4: which cards the effect remembers.
         QList<Server_Card *> cards;

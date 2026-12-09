@@ -54,6 +54,12 @@ void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, c
         facts.rememberedKnown = true;
         facts.isRemembered = source.remembered.contains(card);
     }
+    if (source.remembersPlayer) {
+        const Server_CardZone *zone = card ? card->getZone() : nullptr;
+        facts.rememberedPlayerKnown = true;
+        facts.controlledByRememberedPlayer =
+            zone && zone->getPlayer() && source.rememberedPlayers.contains(zone->getPlayer()->getPlayerId());
+    }
 }
 
 void markTriggerRemembered(rules::CardFacts &facts,
@@ -101,10 +107,16 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
                 what = ability.api;
             }
             EffectStaticSource source{controller, card, face, ability, QStringLiteral("%1: %2").arg(card->getName(), what),
-                                      entry.remembers, {}};
+                                      entry.remembers, {}, entry.remembersPlayer, {}};
             for (const RememberedObject &object : entry.remembered) {
                 if (rememberedObjectPresent(game, object)) {
                     source.remembered.append(object.card);
+                }
+            }
+            for (int playerId : entry.rememberedPlayers) {
+                auto *rememberedPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(playerId, nullptr));
+                if (rememberedPlayer && !rememberedPlayer->getConceded()) {
+                    source.rememberedPlayers.append(playerId);
                 }
             }
             sources.append(source);
