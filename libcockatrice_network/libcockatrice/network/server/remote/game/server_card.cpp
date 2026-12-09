@@ -119,6 +119,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (fromZone != toZone) {
         ++zoneChanges; // a new object (rule 400.7)
         vanishedTargets = 0;
+        exhausted.clear(); // EXHAUST: the new object has activated nothing
     }
     // KW-MADNESS: waiting in exile ends with any move; a madness cast lasts while the card stays on the stack.
     if (!toStack || (fromZone != toZone && madness == 1)) {
@@ -180,6 +181,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (activationCounted && !resolving && fromZone == ZoneNames::STACK && !toStack) {
         activationCounted = false;
         activationCountedEpoch = -1;
+    }
+    if (!resolving && fromZone == ZoneNames::STACK && !toStack) {
+        exhaustKey.clear();
     }
 }
 
