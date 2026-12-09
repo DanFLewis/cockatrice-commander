@@ -90,3 +90,13 @@ TEST(PhaseGateMeasure, UnmeasurableRejectsTriggeredPlayerOutsideAPhaseGate)
     EXPECT_FALSE(gate.unmeasurable(svars).isEmpty());
     EXPECT_TRUE(gate.unmeasurable(svars, true).isEmpty());
 }
+
+TEST(PhaseGateMeasure, TriggeredPlayerEffectAmountStaysManual)
+{
+    // Black Vise shape: the gate path fills the turn player's hand, the resolving effect's board does not.
+    const QStringList reasons = reasonsFor(QStringLiteral(
+        "Name:T\nManaCost:1\nTypes:Artifact\n"
+        "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ Go\n"
+        "SVar:Go:DB$ DealDamage | Defined$ TriggeredPlayer | NumDmg$ X\nSVar:X:TriggeredPlayer$CardsInHand\n"));
+    EXPECT_FALSE(reasons.isEmpty()) << "an effect amount reading TriggeredPlayer$ must not count as automated";
+}
