@@ -74,23 +74,23 @@ struct CountExpr::Node
         HistoryAttackers,    ///< Count$AttackersDeclared
         HistoryAttackersAll, ///< PlayerCountPlayers$AttackersDeclared: creatures declared as attackers by every player
         Party, ///< Count$Party: how many of Cleric, Rogue, Warrior, Wizard your creatures can fill, one creature each
-        CastFromHand,      ///< Count$wasCastFromYourHandByYou.A.B
-        HistoryRevolt,     ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
-        HistoryVoid,       ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
-        HistoryLeftGrave,  ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
-        HistoryLifeLost,   ///< Count$LifeYouLostThisTurn
+        CastFromHand,     ///< Count$wasCastFromYourHandByYou.A.B
+        HistoryRevolt,    ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
+        HistoryVoid,      ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
+        HistoryLeftGrave, ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
+        HistoryLifeLost,  ///< Count$LifeYouLostThisTurn
         HistoryNonCombatDamage, ///< Count$NonCombatDamageThisTurn <source> Any
-        HistoryMorbid,     ///< Count$Morbid.A.B: a creature died this turn
-        HistoryEntered,    ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
-        HistoryCast,       ///< Count$ThisTurnCast_<Valid>
-        HistorySacrificed, ///< PlayerCount*$SacrificedThisTurn <Valid>
-        HighestOppControlled, ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent
-                              ///< controls
-        HighestOppLifeLost,   ///< PlayerCount*Opponents$HighestLifeLostThisTurn
-        HighestAnyLifeLost,   ///< PlayerCountDefinedRegistered$HighestLifeLostThisTurn (any player, incl. eliminated)
-        Devotion,             ///< Count$Devotion.<Color>, Count$DevotionDual.<Color>.<Color>: coloured symbols in the
-                              ///< mana costs of permanents you control
-        HandCards,            ///< Count$ValidHand <sel>: the cards of your hand matching the selector
+        HistoryMorbid,          ///< Count$Morbid.A.B: a creature died this turn
+        HistoryEntered,         ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
+        HistoryCast,            ///< Count$ThisTurnCast_<Valid>
+        HistorySacrificed,      ///< PlayerCount*$SacrificedThisTurn <Valid>
+        HighestOppControlled,   ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent
+                                ///< controls
+        HighestOppLifeLost,     ///< PlayerCount*Opponents$HighestLifeLostThisTurn
+        HighestAnyLifeLost,     ///< PlayerCountDefinedRegistered$HighestLifeLostThisTurn (any player, incl. eliminated)
+        Devotion,               ///< Count$Devotion.<Color>, Count$DevotionDual.<Color>.<Color>: coloured symbols in the
+                                ///< mana costs of permanents you control
+        HandCards,              ///< Count$ValidHand <sel>: the cards of your hand matching the selector
         PlayersMoreLands, ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than
                           ///< you
         PlayerStat,       ///< the highest or lowest of one public number (`listProp`) among `listName` players

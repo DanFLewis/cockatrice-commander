@@ -1,6 +1,6 @@
 #include "set_state_spec.h"
-#include "defined_spec.h"
 
+#include "defined_spec.h"
 #include "script_support.h"
 #include "static_condition.h"
 
@@ -136,8 +136,8 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
                                           "ConditionDefined", "ConditionCheckSVar", "ConditionSVarCompare",
                                           "TargetMin", "TargetMax", "Name", "Primary", "Secondary",
                                           "SecondaryType", "Tapped", "Attacking"};
-    // CheckSVar$ / SVarCompare$ on an activated ability is its activation condition, measured and enforced by the server
-    // when it is activated. On any other link nothing reads it, so it stays manual.
+    // CheckSVar$ / SVarCompare$ on an activated ability is its activation condition, measured and enforced by the
+    // server when it is activated. On any other link nothing reads it, so it stays manual.
     const bool activationGate = line.kind == QLatin1String("AB") && line.has(QStringLiteral("CheckSVar"));
     for (const auto &[key, rawValue] : line.params) {
         const QString value = rawValue.trimmed();

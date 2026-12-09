@@ -21,7 +21,8 @@ QStringList check(const QString &line, const QString &count)
 
 TEST(SetStateGate, ActivatedConditionIsSupportedOnlyWhenMeasurable)
 {
-    const QString line = "AB$ SetState | Cost$ 2 R T | CheckSVar$ X | SVarCompare$ GE4 | Defined$ Self | Mode$ Transform";
+    const QString line =
+        "AB$ SetState | Cost$ 2 R T | CheckSVar$ X | SVarCompare$ GE4 | Defined$ Self | Mode$ Transform";
     EXPECT_EQ(check(line, kCount), QStringList{});
     EXPECT_FALSE(check(line, "Count$NoSuchThing").isEmpty());
     // Without the face's SVars nothing can be said about the count.
