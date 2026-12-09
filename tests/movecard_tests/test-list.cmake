@@ -106,6 +106,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_handler_test
   effect_static_combat_test
   effect_static_test
+  enchanted_player_spec_test
   equip_effect_test
   etb_copy_test
   effect_etb_test
