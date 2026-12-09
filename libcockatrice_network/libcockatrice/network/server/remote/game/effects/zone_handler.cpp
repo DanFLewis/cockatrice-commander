@@ -1599,8 +1599,8 @@ private:
             return o;
         };
         auto askAbout = [&](const PromptSpec &prompt, const QList<Server_Card *> &shown, QStringList &keys) {
-            const bool revealsDrawn = std::any_of(shown.cbegin(), shown.cend(),
-                                                  [&](Server_Card *card) { return drawn.contains(card); });
+            const bool revealsDrawn =
+                std::any_of(shown.cbegin(), shown.cend(), [&](Server_Card *card) { return drawn.contains(card); });
             return (revealsDrawn ? ctx.askRevealingDraw : ctx.ask)(prompt, keys);
         };
         if (forced) {
@@ -1709,8 +1709,8 @@ private:
                 moved->append(card);
             }
             if (fromHand) {
-                out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, caster, destination, x, spec.tapped,
-                                                                     QString(), 0, depth));
+                out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, caster, destination, x,
+                                                                     spec.tapped, QString(), 0, depth));
             } else {
                 out.effects.append(std::make_shared<LeaveRememberedEffect>(ctx.game, card, caster, origin, destination,
                                                                            x, spec.tapped));

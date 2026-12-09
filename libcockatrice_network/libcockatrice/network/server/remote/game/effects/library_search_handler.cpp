@@ -424,9 +424,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
             order.kind = PromptSpec::OrderCards;
             order.responderId = searcher->getPlayerId();
             order.min = order.max = int(chosenCards.size());
-            order.text = spec.libraryPosition == -1
-                             ? QStringLiteral("Put the cards on the bottom of your library in any order (first is highest)")
-                             : QStringLiteral("Put the cards on top of your library in any order (first is on top)");
+            order.text =
+                spec.libraryPosition == -1
+                    ? QStringLiteral("Put the cards on the bottom of your library in any order (first is highest)")
+                    : QStringLiteral("Put the cards on top of your library in any order (first is on top)");
             for (const PromptOption &option : prompt.options) {
                 if (keys.contains(option.key)) {
                     order.options.append(option);
