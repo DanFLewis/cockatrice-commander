@@ -13,6 +13,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/gap_report.h>
 
 using effecthandlers::findLivePlayer;
 
@@ -64,6 +65,7 @@ public:
         step.data.insert(QStringLiteral("pool"), flat);
         undoSteps.append(step);
         if (!restrictedBy.isNull()) {
+            rules::reportGap(QStringLiteral("manual:mana-restriction"), restrictedBy);
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
             notice.set_card_name(restrictedBy.isEmpty() ? std::string("Mana") : restrictedBy.toStdString());
