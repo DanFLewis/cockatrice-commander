@@ -203,6 +203,14 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
             return scope.hasTriggeredAttackerController;
         case PlayerSpec::Kind::TriggeredTarget:
             return scope.hasTriggeredTarget;
+        // ENCHANTED-PLAYER: like DefinedSpec's Enchanted/Equipped (card form), these don't depend on the trigger
+        // scope; the resolver names nobody when the source isn't actually attached (definedresolver::resolvePlayers).
+        case PlayerSpec::Kind::EnchantedPlayer:
+        case PlayerSpec::Kind::EnchantedController:
+        case PlayerSpec::Kind::EnchantedOwner:
+        case PlayerSpec::Kind::EquippedController:
+        case PlayerSpec::Kind::EquippedOwner:
+            return true;
         default:
             return false;
     }

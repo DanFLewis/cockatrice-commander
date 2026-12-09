@@ -5,6 +5,7 @@ set(MOVECARD_STANDARD_TESTS
   activate_ability_test
   activation_zone_test
   active_face_test
+  add_phase_test
   alt_cost_test
   alter_attribute_test
   alter_repeat_test
@@ -107,6 +108,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_static_combat_test
   effect_static_remember_combat_test
   effect_static_test
+  enchanted_player_spec_test
   equip_effect_test
   etb_copy_test
   effect_etb_test
