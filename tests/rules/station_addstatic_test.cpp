@@ -32,11 +32,11 @@ TEST(StationAddStaticTest, KeywordPtAndLandPlayGrantsAreSupported)
 
 TEST(StationAddStaticTest, PlayPermissionGrantStaysManual)
 {
-    EXPECT_FALSE(reasonsOf(QStringLiteral(
-                     "S:Mode$ Continuous | AffectedDefined$ Self | Station$ 8 | AddStaticAbility$ Cast\n"
-                     "SVar:Cast:Mode$ Continuous | Affected$ Permanent.nonLand+YouOwn | MayPlay$ True | "
-                     "AffectedZone$ Graveyard\n"))
-                     .isEmpty());
+    EXPECT_FALSE(
+        reasonsOf(QStringLiteral("S:Mode$ Continuous | AffectedDefined$ Self | Station$ 8 | AddStaticAbility$ Cast\n"
+                                 "SVar:Cast:Mode$ Continuous | Affected$ Permanent.nonLand+YouOwn | MayPlay$ True | "
+                                 "AffectedZone$ Graveyard\n"))
+            .isEmpty());
 }
 
 TEST(StationAddStaticTest, GrantWithoutStationStaysManual)

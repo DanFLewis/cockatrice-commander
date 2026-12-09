@@ -1,9 +1,9 @@
 #include "pt_static.h"
 
-#include <QSet>
-
 #include "keyword_grant.h"
 #include "script_support.h"
+
+#include <QSet>
 
 namespace rules
 {
@@ -58,8 +58,8 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     if (!ability.isValid() || ability.api != QLatin1String("Continuous")) {
         return result;
     }
-    const QStringList ptKeys = {QStringLiteral("AddPower"), QStringLiteral("AddToughness"),
-                                QStringLiteral("SetPower"), QStringLiteral("SetToughness")};
+    const QStringList ptKeys = {QStringLiteral("AddPower"), QStringLiteral("AddToughness"), QStringLiteral("SetPower"),
+                                QStringLiteral("SetToughness")};
     bool touchesPt = false;
     for (const QString &key : ptKeys) {
         touchesPt = touchesPt || ability.has(key);
@@ -83,36 +83,34 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     QStringList definedWhy;
     const QString definedSelector =
         hasDefined && !result.defining ? continuousAffectedSelector(ability, definedWhy) : QString();
-    result.affected = ValidSelector::parse(result.defining       ? QStringLiteral("Card.Self")
-                                           : hasDefined          ? definedSelector
-                                           : ability.has(QStringLiteral("Affected"))
-                                               ? ability.param(QStringLiteral("Affected"))
-                                               : QStringLiteral("Card"));
-    static const QSet<QString> additiveKeys = {"Affected",    "AffectedDefined", "AddPower",
-                                               "AddToughness", "AddKeyword",    "AffectedZone", "CheckSVar",
-                                               "SVarCompare",  "IsPresent",       "PresentCompare",
-                                               "PresentZone",  "AddType",       "Condition",
-                                               "CanBlockAmount", "CanBlockAny",   "Station",       "AddAbility",
-                                               "AddTrigger"}; // CanBlock*, AddType, Add{Ability,Trigger}: other readers
+    result.affected =
+        ValidSelector::parse(result.defining                           ? QStringLiteral("Card.Self")
+                             : hasDefined                              ? definedSelector
+                             : ability.has(QStringLiteral("Affected")) ? ability.param(QStringLiteral("Affected"))
+                                                                       : QStringLiteral("Card"));
+    static const QSet<QString> additiveKeys = {
+        "Affected",     "AffectedDefined", "AddPower",    "AddToughness",   "AddKeyword",
+        "AffectedZone", "CheckSVar",       "SVarCompare", "IsPresent",      "PresentCompare",
+        "PresentZone",  "AddType",         "Condition",   "CanBlockAmount", "CanBlockAny",
+        "Station",      "AddAbility",      "AddTrigger"}; // CanBlock*, AddType, Add{Ability,Trigger}: other readers
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
                                                "SetToughness"};
     // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It
     // can't also add (AddPower$ belongs to 7c, a later sublayer of the same line) and may be gated by `Station$ N`.
     const bool sets =
         !result.defining && (ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")));
-    static const QSet<QString> setKeys = {"Affected",   "AffectedDefined", "SetPower",    "SetToughness",
-                                          "AddKeyword", "AffectedZone",    "CheckSVar",   "SVarCompare",
-                                          "IsPresent",  "PresentCompare",  "PresentZone", "AddType",
-                                          "Condition",  "Station",         "EffectZone",  "AddAbility",
-                                          "AddTrigger"};
+    static const QSet<QString> setKeys = {
+        "Affected",  "AffectedDefined", "SetPower",   "SetToughness",   "AddKeyword",  "AffectedZone",
+        "CheckSVar", "SVarCompare",     "IsPresent",  "PresentCompare", "PresentZone", "AddType",
+        "Condition", "Station",         "EffectZone", "AddAbility",     "AddTrigger"};
     if (sets && (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")))) {
         return result;
     }
     const QSet<QString> &allowed = result.defining ? definingKeys : sets ? setKeys : additiveKeys;
     for (const auto &[key, value] : ability.params) {
         // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
-        const bool stationGrant = key == QLatin1String("AddStaticAbility") && !result.defining &&
-                                  ability.has(QStringLiteral("Station"));
+        const bool stationGrant =
+            key == QLatin1String("AddStaticAbility") && !result.defining && ability.has(QStringLiteral("Station"));
         if (!isIgnoredParam(key) && !allowed.contains(key) && !stationGrant) {
             return result;
         }

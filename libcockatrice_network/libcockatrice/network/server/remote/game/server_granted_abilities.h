@@ -95,8 +95,8 @@ struct GrantedTriggerSet
  * trigger exists exactly as long as the static is on and @p card is in its affected set. Only grants
  * `AbilityGrant::triggerOnly` accepts are read; a line whose gate or selector can't be decided grants nothing.
  */
-GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
-
+GrantedTriggerSet
+grantedTriggersOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// An activated ability a static gives a permanent right now (CONT-ADDABILITY).
 struct GrantedActivatedAbility

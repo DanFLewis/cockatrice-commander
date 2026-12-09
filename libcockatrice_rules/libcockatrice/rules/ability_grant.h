@@ -23,10 +23,10 @@ struct AbilityGrant
     bool present = false; ///< a Continuous static with AddAbility$, AddTrigger$, AddStaticAbility$ or AddSVar$
     ValidSelector affected;
     StaticCondition condition;
-    QStringList abilities; ///< SVar names from AddAbility$ (split on " & ")
-    QStringList triggers;  ///< SVar names from AddTrigger$
-    QStringList statics;   ///< SVar names from AddStaticAbility$
-    QStringList addSvars;  ///< names from AddSVar$; fine when each is an SVar of the grantor face
+    QStringList abilities;   ///< SVar names from AddAbility$ (split on " & ")
+    QStringList triggers;    ///< SVar names from AddTrigger$
+    QStringList statics;     ///< SVar names from AddStaticAbility$
+    QStringList addSvars;    ///< names from AddSVar$; fine when each is an SVar of the grantor face
     QStringList unsupported; ///< stable reasons
     /// GRANTED-ABILITIES S2: the grant adds only `AB$ Mana` lines the mana path can run for the affected permanent
     /// (no triggers, statics, SVars, riders or conditions), so the server runs it.
@@ -47,8 +47,9 @@ struct AbilityGrant
     /// `Station$ N` threshold holds: keywords, P/T or land plays, on an `AffectedDefined$ Self` Station line.
     bool stationStatics = false;
     /// CONT-GRANTS-2: the server runs every part of the grant: each AddAbility$ line is a mana or activated line its
-    /// reader runs, each AddTrigger$ line passes, AddStaticAbility$ only as stationStatics (mixed grants included). AddSVar$ is fine
-    /// beside them: the granted lines are always read from the grantor face, where those SVars already are.
+    /// reader runs, each AddTrigger$ line passes, AddStaticAbility$ only as stationStatics (mixed grants included).
+    /// AddSVar$ is fine beside them: the granted lines are always read from the grantor face, where those SVars already
+    /// are.
     bool runs = false;
 
     [[nodiscard]] bool supported() const
@@ -69,7 +70,8 @@ constexpr bool kManaGrantsRun = true;
 /// CONT-ADDTRIGGER turns on the second case: a grant whose lines are all triggers (`AbilityGrant::triggerOnly`).
 constexpr bool kTriggerGrantsRun = true;
 
-/// CONT-ADDABILITY turns on the third case: a grant whose lines are all activated abilities (`AbilityGrant::activatedOnly`).
+/// CONT-ADDABILITY turns on the third case: a grant whose lines are all activated abilities
+/// (`AbilityGrant::activatedOnly`).
 constexpr bool kActivatedGrantsRun = true;
 
 /// CONT-GRANTS-2: whether the activate path pays @p costText for a granted ability: a cost v1 pays, or one with a

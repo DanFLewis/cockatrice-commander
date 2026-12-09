@@ -1,9 +1,9 @@
 #include "keyword_grant.h"
 
+#include "script_support.h"
+
 #include <QRegularExpression>
 #include <QSet>
-
-#include "script_support.h"
 
 namespace rules
 {
@@ -41,7 +41,7 @@ QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &un
         } else if ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped") ||
                     defined == QLatin1String("Attached")) &&
                    !affected.contains(QLatin1Char(','))) {
-            const QString attached = defined == QLatin1String("Enchanted") ? QStringLiteral("EnchantedBy")
+            const QString attached = defined == QLatin1String("Enchanted")  ? QStringLiteral("EnchantedBy")
                                      : defined == QLatin1String("Equipped") ? QStringLiteral("EquippedBy")
                                                                             : QStringLiteral("AttachedBy");
             const QString base = hasAffected ? affected : QStringLiteral("Card");
@@ -71,12 +71,12 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QStrin
     }
     result.present = true;
 
-    static const QSet<QString> allowed = {"Affected",     "AffectedDefined", "AddKeyword",     "AddPower",
-                                          "AddToughness", "AffectedZone",    "EffectZone",     "CheckSVar",
-                                          "SVarCompare",  "IsPresent",       "PresentCompare", "PresentZone",
-                                          "Condition",    "AddType",         "SetPower",       "SetToughness",
-                                          "Station",      "CanBlockAmount",  "CanBlockAny",    "AddAbility",
-                                          "AddTrigger"}; // other readers judge CanBlock*, AddType, Set*, Add{Ability,Trigger}
+    static const QSet<QString> allowed = {
+        "Affected",    "AffectedDefined", "AddKeyword",  "AddPower",     "AddToughness",   "AffectedZone",
+        "EffectZone",  "CheckSVar",       "SVarCompare", "IsPresent",    "PresentCompare", "PresentZone",
+        "Condition",   "AddType",         "SetPower",    "SetToughness", "Station",        "CanBlockAmount",
+        "CanBlockAny", "AddAbility",      "AddTrigger"}; // other readers judge CanBlock*, AddType, Set*,
+                                                         // Add{Ability,Trigger}
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =

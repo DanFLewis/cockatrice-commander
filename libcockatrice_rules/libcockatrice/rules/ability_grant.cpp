@@ -37,10 +37,9 @@ bool grantsMore(const ScriptAbility &line)
 /// P/T statics, land plays). Anything else (types, play permissions, control) is not expanded, so it stays manual.
 bool readAsLiveStatic(const ScriptAbility &line)
 {
-    static const QSet<QString> read = {"Affected",       "AffectedDefined", "AffectedZone", "AddKeyword",
-                                       "AddPower",       "AddToughness",    "Condition",    "CheckSVar",
-                                       "SVarCompare",    "IsPresent",       "PresentCompare",
-                                       "PresentZone",    "AdjustLandPlays"};
+    static const QSet<QString> read = {
+        "Affected",  "AffectedDefined", "AffectedZone", "AddKeyword",     "AddPower",    "AddToughness",   "Condition",
+        "CheckSVar", "SVarCompare",     "IsPresent",    "PresentCompare", "PresentZone", "AdjustLandPlays"};
     if (line.kind != QLatin1String("Mode") || line.api != QLatin1String("Continuous")) {
         return false;
     }
@@ -67,12 +66,11 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     }
     result.present = true;
 
-    static const QSet<QString> allowed = {"Affected",   "AffectedDefined", "AddAbility",     "AddTrigger",
-                                          "AddStaticAbility", "AddSVar",   "AddKeyword",     "AddPower",
-                                          "AddToughness", "AddType",       "AffectedZone",   "EffectZone",
-                                          "CheckSVar",  "SVarCompare",     "IsPresent",      "PresentCompare",
-                                          "PresentZone", "Condition",       "Station",        "SetPower",
-                                          "SetToughness"}; // the Add* / Set* of other grants are judged by theirs
+    static const QSet<QString> allowed = {
+        "Affected",   "AffectedDefined", "AddAbility",   "AddTrigger",     "AddStaticAbility", "AddSVar",
+        "AddKeyword", "AddPower",        "AddToughness", "AddType",        "AffectedZone",     "EffectZone",
+        "CheckSVar",  "SVarCompare",     "IsPresent",    "PresentCompare", "PresentZone",      "Condition",
+        "Station",    "SetPower",        "SetToughness"}; // the Add* / Set* of other grants are judged by theirs
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);

@@ -1,7 +1,6 @@
 #include "mana_ability.h"
 
 #include "cost.h"
-
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -150,7 +149,8 @@ struct CostShape
 };
 
 /// A mana ability the server runs costs a mix of `T`, a plain mana part, `PayLife<N>` for a fixed N and
-/// `Sac<1/CARDNAME>`. Anything else (tapping another permanent, discarding, exiling from a graveyard...) names its part.
+/// `Sac<1/CARDNAME>`. Anything else (tapping another permanent, discarding, exiling from a graveyard...) names its
+/// part.
 CostShape costShape(const ScriptAbility &ability)
 {
     CostShape shape;
@@ -181,7 +181,8 @@ CostShape costShape(const ScriptAbility &ability)
         manaOnly.empty = false;
         const QStringList reasons = manaOnly.unsupportedReasons();
         if (!cost.mana.valid || !reasons.isEmpty()) {
-            shape.blocker = reasons.isEmpty() ? QStringLiteral("mana") : reasons.first().mid(QStringLiteral("cost:").size());
+            shape.blocker =
+                reasons.isEmpty() ? QStringLiteral("mana") : reasons.first().mid(QStringLiteral("cost:").size());
             return shape;
         }
         shape.hasMana = true;
@@ -225,14 +226,14 @@ bool parseSelfDamageSubAbility(const ScriptAbility &ability, const QMap<QString,
     return true;
 }
 
-/// MANA-SUB: true when the `SubAbility$` chain starting at SVar @p name is one the generic resolver runs at once with no
-/// questions asked: only effects with nothing to choose or target (they would have to be answered after the mana is
+/// MANA-SUB: true when the `SubAbility$` chain starting at SVar @p name is one the generic resolver runs at once with
+/// no questions asked: only effects with nothing to choose or target (they would have to be answered after the mana is
 /// already added), judged by the same checks as any ability chain.
 bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSelf)
 {
     static const QSet<QString> apis = {"GainLife", "LoseLife", "Draw", "DealDamage", "PutCounter", "Poison", "Effect"};
     static const QStringList questions = {"ValidTgts", "Optional", "OptionalDecider", "UnlessCost", "TargetMin",
-                                          "TargetMax", "Choices",  "ChooseCounter", "TgtPrompt"};
+                                          "TargetMax", "Choices",  "ChooseCounter",   "TgtPrompt"};
     QString next = name;
     for (int depth = 0; !next.isEmpty(); ++depth) {
         if (depth > 8 || !face.svars.contains(next)) {
@@ -376,8 +377,8 @@ ManaAbility parseGrantedMana(const CardFace &grantor, const ScriptAbility &line,
     return mana;
 }
 
-QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraTypes,
-                                 const QList<GrantedManaLine> &granted)
+QList<ManaAbility>
+manaAbilities(const CardFace &face, const QStringList &extraTypes, const QList<GrantedManaLine> &granted)
 {
     QList<ManaAbility> result = manaAbilities(face, extraTypes);
     for (const GrantedManaLine &line : granted) {
@@ -436,10 +437,9 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability)
     }
     result.present = true;
     // All but Station: other readers (KeywordGrant, PtStatic).
-    static const QSet<QString> allowed = {"Affected",   "AffectedDefined", "AddType",  "AffectedZone",
-                                          "EffectZone", "AddKeyword",      "AddPower", "AddToughness",
-                                          "SetPower",   "SetToughness",    "Station",  "AddAbility",
-                                          "AddTrigger"};
+    static const QSet<QString> allowed = {
+        "Affected",     "AffectedDefined", "AddType",      "AffectedZone", "EffectZone", "AddKeyword", "AddPower",
+        "AddToughness", "SetPower",        "SetToughness", "Station",      "AddAbility", "AddTrigger"};
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =
@@ -469,7 +469,8 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability)
             selector = QStringLiteral("Card.Self");
         } else if ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
                    !affected.contains(QLatin1Char(','))) {
-            attached = defined == QLatin1String("Enchanted") ? QStringLiteral("EnchantedBy") : QStringLiteral("EquippedBy");
+            attached =
+                defined == QLatin1String("Enchanted") ? QStringLiteral("EnchantedBy") : QStringLiteral("EquippedBy");
             const QString base = hasAffected ? affected : QStringLiteral("Card");
             selector = base + (base.contains(QLatin1Char('.')) ? QStringLiteral("+") : QStringLiteral(".")) + attached;
         } else {
@@ -516,7 +517,8 @@ QList<ManaBonus> manaBonuses(const CardFace &face)
         if (trigger.kind != QLatin1String("Mode") || trigger.api != QLatin1String("TapsForMana")) {
             continue;
         }
-        const ScriptAbility effect = ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
+        const ScriptAbility effect =
+            ScriptAbility::parse(face.svars.value(trigger.param(QStringLiteral("Execute")).trimmed()));
         const bool reflected = effect.api == QLatin1String("ManaReflected");
         if (!effect.isValid() || (effect.api != QLatin1String("Mana") && !reflected) ||
             effect.kind == QLatin1String("Mode")) {
