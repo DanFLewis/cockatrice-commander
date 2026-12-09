@@ -24,6 +24,9 @@ namespace rules
  * `MayPlayLimit$ 1` on remembered cards ("cast one of them") is read into `limit`. Only an Effect's static can honour
  * it (the server groups the stored permissions); the same word on a card's own static stays manual.
  * `AffectedZone$ Exile,Stack` is the Exile permission: the Stack half only keeps Forge's effect on the cast spell.
+ * `ExiledWithSource` in the selector is read the same as `IsRemembered` for `MayPlayLimit$`: both name the cards an
+ * Effect is tracking. `cmcLEX` (and other `X` numeric tests) are read too; the server binds `X` from SVar X when the
+ * static belongs to an Effect, so they only ever match there.
  *
  * `TopLibrary` in the selector is read out of it: it sets `topOnly` and the selector is left with the rest.
  * "You" in the selector means the host's controller; for a card in a graveyard or exile the server judges

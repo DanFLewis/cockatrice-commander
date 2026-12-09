@@ -151,10 +151,10 @@ void flagUnknownParams(const ScriptAbility &line, const QStringList &known, Cont
     }
 }
 
-ControlSpec parseGainControl(const ScriptAbility &line, bool allowX)
+ControlSpec parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec::Api api = ControlSpec::Api::GainControl)
 {
     ControlSpec s;
-    s.api = ControlSpec::Api::GainControl;
+    s.api = api;
     s.kind = line.kind;
     flagUnknownParams(line,
                       {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("NewController"),
@@ -312,6 +312,9 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
     }
     if (line.api == QLatin1String("GainControl")) {
         return parseGainControl(line, allowX);
+    }
+    if (line.api == QLatin1String("GainControlVariant")) {
+        return parseGainControl(line, allowX, ControlSpec::Api::GainControlVariant);
     }
     if (line.api == QLatin1String("ExchangeControl")) {
         return parseExchangeControl(line);

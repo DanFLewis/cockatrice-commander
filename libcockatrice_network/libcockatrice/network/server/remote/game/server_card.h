@@ -361,6 +361,12 @@ private:
 
     Server_Card *parentCard;
     QList<Server_Card *> attachedCards;
+    /// CURSE-ATTACH: the id of the player this permanent enchants (a Curse's `K:Enchant:Player`/`Enchant:Opponent`),
+    /// -1 when it enchants no player. Mutually exclusive with parentCard (a permanent enchants a card or a player,
+    /// never both). Z: any zone change (cleared the same way parentCard is: a move to a different zone name);
+    /// R: attach_player_id, with attach_card_id left at its default (-1) to tell a player-attach from a card one;
+    /// U: no, the Attach handler's own undo step puts it back (as for parentCard, which Command_AttachCard restores).
+    int enchantedPlayerId = -1;
     Server_Card *stashedCard;
     // Automated card effects, server-only (not in ServerInfo_Card): a token on a stack that stands for one of
     // its source card's triggers. offeredTrigger indexes the source face's triggers, or is -1 for any other card.
@@ -768,6 +774,17 @@ public:
     const QList<Server_Card *> &getAttachedCards() const
     {
         return attachedCards;
+    }
+    /// CURSE-ATTACH: the player this permanent enchants, or -1.
+    int getEnchantedPlayerId() const
+    {
+        return enchantedPlayerId;
+    }
+    /// CURSE-ATTACH: sets the player this permanent enchants (-1: none). Does not touch parentCard; callers that
+    /// attach to a player instead of a card are expected not to have one set.
+    void setEnchantedPlayerId(int playerId)
+    {
+        enchantedPlayerId = playerId;
     }
 
     void setId(int _id)

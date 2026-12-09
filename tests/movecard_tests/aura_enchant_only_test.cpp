@@ -350,24 +350,51 @@ TEST_F(AuraEnchantOnlyTest, AnIllegalDrawnTargetIsTheUsualRefusalAndTheAuraStays
     EXPECT_TRUE(ownBear->getAttachedCards().isEmpty());
 }
 
-TEST_F(AuraEnchantOnlyTest, NoArrowAndAnEnchantPlayerAuraStayManual)
+TEST_F(AuraEnchantOnlyTest, NoArrowLeavesTheAuraOnTheBattlefieldUnattached)
 {
     startGame();
-    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *aura = put(players[0], "Test Aura", ZoneNames::STACK);
     const int auraId = aura->getId();
     ASSERT_EQ(resolve(players[0], aura), Response::RespOk); // no target drawn: it enters, the players attach it
     Server_Card *onTable = zone(players[0], ZoneNames::TABLE)->getCard(auraId);
     ASSERT_NE(onTable, nullptr);
     EXPECT_EQ(onTable->getParentCard(), nullptr);
+}
 
+TEST_F(AuraEnchantOnlyTest, ResolvingACurseAttachesToTheTargetedPlayerAndUndoPutsItBack)
+{
+    // W14-CURSE-ATTACH: `K:Enchant:Player`/`Enchant:Opponent` (a Curse) attaches to a player directly, not a card.
+    startGame();
     Server_Card *curse = put(players[0], "Test Player Aura", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], curse, players[1]), Response::RespOk);
     const int curseId = curse->getId();
     ASSERT_EQ(resolve(players[0], curse), Response::RespOk);
-    ASSERT_NE(zone(players[0], ZoneNames::TABLE)->getCard(curseId), nullptr);
-    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(curseId)->getParentCard(), nullptr);
-    EXPECT_TRUE(bear->getAttachedCards().isEmpty());
+
+    Server_Card *onTable = zone(players[0], ZoneNames::TABLE)->getCard(curseId);
+    ASSERT_NE(onTable, nullptr);
+    EXPECT_EQ(onTable->getParentCard(), nullptr); // attached to a player, not a card
+    EXPECT_EQ(onTable->getEnchantedPlayerId(), players[1]->getPlayerId());
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(curseId), nullptr);
+    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().first()->getEnchantedPlayerId(), -1);
+}
+
+TEST_F(AuraEnchantOnlyTest, WithAutomationOffACurseStaysManual)
+{
+    startGame(false);
+    Server_Card *curse = put(players[0], "Test Player Aura", ZoneNames::STACK);
+    const int curseId = curse->getId();
+    ASSERT_EQ(arrow(players[0], curse, players[1]), Response::RespOk);
+    resolve(players[0], curse); // whatever it answers, it must not attach on its own
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    if (Server_Card *stillOnStack = stack->getCard(curseId)) {
+        EXPECT_EQ(stillOnStack->getEnchantedPlayerId(), -1);
+    } else {
+        EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(curseId)->getEnchantedPlayerId(), -1);
+    }
 }
 
 TEST_F(AuraEnchantOnlyTest, TheAttachmentSurvivesAReconnect)
@@ -406,6 +433,43 @@ TEST_F(AuraEnchantOnlyTest, TheAttachmentSurvivesAReconnect)
     }
     EXPECT_TRUE(sawAttached);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(auraId)->getParentCard(), bear);
+}
+
+TEST_F(AuraEnchantOnlyTest, ACurseAttachmentSurvivesAReconnect)
+{
+    startGame();
+    Server_Card *curse = put(players[0], "Test Player Aura", ZoneNames::STACK);
+    const int curseId = curse->getId();
+    ASSERT_EQ(arrow(players[0], curse, players[1]), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], curse), Response::RespOk);
+
+    ResponseContainer rc(1);
+    game->createGameJoinedEvent(players[1], rc, true);
+    bool sawAttached = false;
+    for (const auto &item : rc.getPostResponseQueue()) {
+        if (item.first != ServerMessage::GAME_EVENT_CONTAINER) {
+            continue;
+        }
+        const auto *gec = static_cast<const GameEventContainer *>(item.second);
+        for (int i = 0; i < gec->event_list_size(); ++i) {
+            if (!gec->event_list(i).HasExtension(Event_GameStateChanged::ext)) {
+                continue;
+            }
+            const auto &state = gec->event_list(i).GetExtension(Event_GameStateChanged::ext);
+            for (const auto &player : state.player_list()) {
+                for (const auto &zoneInfo : player.zone_list()) {
+                    for (const auto &card : zoneInfo.card_list()) {
+                        if (card.id() == curseId && zoneInfo.name() == ZoneNames::TABLE) {
+                            // Attached to a player directly: attach_card_id stays at its -1 default.
+                            sawAttached =
+                                card.attach_player_id() == players[1]->getPlayerId() && card.attach_card_id() == -1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    EXPECT_TRUE(sawAttached);
 }
 
 TEST_F(AuraEnchantOnlyTest, WithAutomationOffNothingIsAttached)

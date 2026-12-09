@@ -39,6 +39,25 @@ TEST(PlayPermissionStatic, OneCastAmongRememberedCardsIsReadAndExileStackIsExile
     EXPECT_EQ(p.zone, QStringLiteral("Exile"));
 }
 
+TEST(PlayPermissionStatic, OneCastAmongCardsExiledWithSourceIsRead)
+{
+    const PlayPermissionStatic p = permission("Mode$ Continuous | AffectedZone$ Exile | MayPlay$ True | "
+                                              "Affected$ Card.nonLand+cmcLEX+ExiledWithSource+ThisTurnEntered | "
+                                              "MayPlayLimit$ 1 | MayPlayWithoutManaCost$ True");
+    EXPECT_TRUE(p.isSupported()) << p.reasons.join(',').toStdString();
+    EXPECT_EQ(p.limit, 1);
+    EXPECT_TRUE(p.affected.usesX());
+}
+
+TEST(PlayPermissionStatic, MixingRememberedAndExiledWithSourceAlternativesIsRead)
+{
+    const PlayPermissionStatic p = permission("Mode$ Continuous | AffectedZone$ Exile | MayPlay$ True | "
+                                              "Affected$ Instant.IsRemembered,Sorcery.ExiledWithSource | "
+                                              "MayPlayLimit$ 1");
+    EXPECT_TRUE(p.isSupported()) << p.reasons.join(',').toStdString();
+    EXPECT_EQ(p.limit, 1);
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);

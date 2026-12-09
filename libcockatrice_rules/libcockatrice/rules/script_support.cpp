@@ -12,6 +12,7 @@
 #include "defined_spec.h"
 #include "dice_spec.h"
 #include "effect_registry.h"
+#include "effects/fixed_tokens.h"
 #include "etb_counter.h"
 #include "hand_size_static.h"
 #include "keyword_grant.h"
@@ -99,10 +100,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // run VoteTiedAbility$, or each tied one). Vote counts (StoreVoteNum$), secret, card and player votes stay
         // manual.
         {"Vote", {"Defined", "Choices", "VoteTiedAbility"}},
-        // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); TwoPiles
+        // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); Defined$
+        // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
         // UnchosenPile$ on each pile.
-        {"Clash", {"WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog"}},
+        {"Clash", {"Defined", "WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog", "ClashResults"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
           "StackDescription", "PileStep"}},
@@ -294,6 +296,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::Scry:
         case TriggerSpec::Event::Surveil:
+        case TriggerSpec::Event::Clashed:
         case TriggerSpec::Event::Phase: // the turn player whose phase began (controllerId of the phase event)
             scope.hasTriggeredPlayer = true;
             break;
@@ -384,7 +387,11 @@ bool amountIsComputable(const ScriptAbility &ability, const QString &key, const 
     const bool sacrificeAmount = ability.api == QLatin1String("Sacrifice") && key == QLatin1String("Amount");
     // W11-UNTAP-PARAMS: "untap up to X lands" reads its Amount the same way.
     const bool untapAmount = ability.api == QLatin1String("Untap") && key == QLatin1String("Amount");
-    if (!svars || !(computedAmountParams().contains(key) || sacrificeAmount || untapAmount)) {
+    // TOKEN-AMOUNT-EXPR: a fixed-token API's amount (`Investigate | Num$X`) is planned through the same Token
+    // planner as `Token | TokenAmount$`, so it reads a computed amount the same way.
+    const FixedTokenMaker *fixedMaker = fixedTokenMaker(ability.api);
+    const bool fixedTokenAmount = fixedMaker && key == QLatin1String(fixedMaker->amountParam);
+    if (!svars || !(computedAmountParams().contains(key) || sacrificeAmount || untapAmount || fixedTokenAmount)) {
         return false;
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
@@ -1651,6 +1658,17 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                 amountIsComputable(ability, QStringLiteral("Amount"), ability.param(QStringLiteral("Amount")), svars,
                                    triggerScope, hasTarget)) {
                 registeredReasons.removeAll(QStringLiteral("expr:Untap.Amount"));
+            }
+        }
+        // TOKEN-AMOUNT-EXPR: a fixed-token API's computed amount (`Investigate | Num$X`) stands when the board or
+        // trigger fills every value the amount reads, the same gate `Token | TokenAmount$` uses.
+        if (const FixedTokenMaker *fixedMaker = fixedTokenMaker(ability.api)) {
+            const QString amountReason = QStringLiteral("expr:%1.%2").arg(ability.api, fixedMaker->amountParam);
+            if (registeredReasons.contains(amountReason) &&
+                amountIsComputable(ability, QLatin1String(fixedMaker->amountParam),
+                                   ability.param(QString::fromLatin1(fixedMaker->amountParam)), svars, triggerScope,
+                                   hasTarget)) {
+                registeredReasons.removeAll(amountReason);
             }
         }
         // PUTCOUNTER-EACH: the triggering card, and its last-known counters, exist only where the event hands them over.

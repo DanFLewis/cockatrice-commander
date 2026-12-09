@@ -153,6 +153,13 @@ const char *kScripts[][2] = {
     {"archon", "Name:Test Archon\nManaCost:6 W W W\nTypes:Creature Archon\nPT:5/6\nS:Mode$ CantAttack | ValidCard$ "
                "Creature | Target$ You\n"},
     {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Test\nLoyalty:3\n"},
+    // TARGET-SELECTOR: Target$ as a generic permanent/planeswalker ValidCard$ selector (Jace.YouCtrl-style,
+    // Planeswalker.OppCtrl), not just the literal You / Planeswalker.YouCtrl / Permanent.YouCtrl.
+    {"jaceguard", "Name:Test Jace Guard\nManaCost:1 U\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | "
+                  "Target$ Jace.YouCtrl\n"},
+    {"jacewalker", "Name:Test Jace Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Jace\nLoyalty:5\n"},
+    {"oppwatch", "Name:Test Opp Watch\nManaCost:1 U\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | "
+                 "Target$ Planeswalker.OppCtrl\n"},
     {"tower", "Name:Test Tower\nManaCost:no cost\nTypes:Land\nS:Mode$ Continuous | Affected$ You | SetMaxHandSize$ "
               "Unlimited\nA:AB$ Mana | Cost$ T | Produced$ C\n"},
     {"globallib", "Name:Test Global Library\nManaCost:4 U\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Player | "
@@ -207,7 +214,7 @@ std::string makeDeck()
           "Test Gift",      "Test Prison",         "Test Annex",      "Test Archon",   "Test Walker",
           "Test Tower",     "Test Global Library", "Test Small Hand", "Test Shrink",   "Test Muse",
           "Test Self Rock", "Test Gated Muse",     "Battering Wurm",  "Aura Gnarlid",  "Cynical Loner",
-          "Test Glimmer"}) {
+          "Test Glimmer",   "Test Jace Guard",     "Test Jace Walker", "Test Opp Watch"}) {
         deck.addCard(name, "main");
     }
     for (const char *name :
@@ -623,6 +630,49 @@ TEST_F(RestrictionTest, TargetYouAndPlaneswalkerTaxesBoth)
 
     // Attacking P2: not taxed.
     EXPECT_TRUE(issues({attack(bear, 0, 2)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, TargetJaceYouCtrlBlocksOnlyThatPlaneswalker)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Jace Guard");
+    Server_Card *jaceWalker = put(players[1], "Test Jace Walker");
+    Server_Card *plainWalker = put(players[1], "Test Walker");
+
+    // Attacking P1's Jace planeswalker: blocked (Target$ Jace.YouCtrl).
+    CombatAttack onJace = attack(bear, 0, 1);
+    onJace.defenderCardId = jaceWalker->getId();
+    const auto jaceIssues = issues({onJace});
+    ASSERT_EQ(jaceIssues.size(), 1);
+    EXPECT_TRUE(jaceIssues[0].reason.contains("Test Jace Guard"));
+
+    // Attacking P1's non-Jace planeswalker: not blocked.
+    CombatAttack onPlain = attack(bear, 0, 1);
+    onPlain.defenderCardId = plainWalker->getId();
+    EXPECT_TRUE(issues({onPlain}).isEmpty());
+
+    // Attacking P1 directly: Target$ Jace.YouCtrl names no player, so not blocked.
+    EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, TargetPlaneswalkerOppCtrlReadsFromTheAttackedPlaneswalkersController)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Opp Watch");
+    Server_Card *theirWalker = put(players[1], "Test Walker"); // P1's own planeswalker: not an opponent's.
+    Server_Card *otherWalker = put(players[2], "Test Walker");  // P2's planeswalker: an opponent of P1.
+
+    CombatAttack onOwn = attack(bear, 0, 1);
+    onOwn.defenderCardId = theirWalker->getId();
+    EXPECT_TRUE(issues({onOwn}).isEmpty());
+
+    CombatAttack onOpp = attack(bear, 0, 2);
+    onOpp.defenderCardId = otherWalker->getId();
+    const auto oppIssues = issues({onOpp});
+    ASSERT_EQ(oppIssues.size(), 1);
+    EXPECT_TRUE(oppIssues[0].reason.contains("Test Opp Watch"));
 }
 
 TEST_F(RestrictionTest, CantAttackTargetYouBlocksOnlyController)
