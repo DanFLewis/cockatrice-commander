@@ -1,9 +1,9 @@
 // DigUntil: the support side. The resolve side is game/effects/dig_until_handler.cpp in the network library.
-// The caster reveals cards from the top of their own library until one matches `Valid$`; that card goes to the hand,
-// the battlefield or exile, and the other revealed cards go to the bottom of the library (in a random order when the
-// script says so, otherwise in an order the caster picks), the graveyard or exile. A card that says "reveal" shows its
+// The caster, each player or each opponent (`Defined$`) reveals cards from the top of their own library until one
+// matches `Valid$`; that card goes to the hand, the battlefield (tapped with `Tapped$ True`) or exile, and the other revealed cards go to the bottom of the library (in a random order when the
+// script says so, otherwise in an order that player picks), the graveyard or exile. A card that says "reveal" shows its
 // cards to everyone, so these cards are public. `RememberFound$` / `RememberRevealed$` feed `Defined$ Remembered`.
-// Another player's library, several cards (`Amount$`), `NoMoveRevealed$`, imprinting, control changes and the other
+// Targeted and trigger-named players, several cards (`Amount$`), `NoMoveRevealed$`, imprinting, control changes and the other
 // destinations stay manual and report `param:` / `dig:` reasons.
 
 #include "../effect_registry.h"
@@ -21,11 +21,12 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"Valid",          "ValidDescription", "FoundDestination", "RevealedDestination",
                                           "RevealedLibraryPosition", "RevealRandomOrder", "RememberFound",
-                                          "RememberRevealed", "Amount",        "Defined"};
+                                          "RememberRevealed", "Amount",        "Defined",          "Tapped"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-    if (defined != QLatin1String("You")) {
-        reasons.append(QStringLiteral("dig:player")); // another player's library: not yet
+    static const QSet<QString> players = {"You", "Player", "Opponent", "Player.Opponent"};
+    if (!players.contains(defined)) {
+        reasons.append(QStringLiteral("dig:player")); // a targeted or trigger-named player: not yet
     }
     if (ability.has(QStringLiteral("Amount")) && ability.param(QStringLiteral("Amount")).trimmed() != QLatin1String("1")) {
         reasons.append(QStringLiteral("dig:amount"));
@@ -38,6 +39,10 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen)
     const QString found = ability.param(QStringLiteral("FoundDestination"), QStringLiteral("Hand")).trimmed();
     if (found != QLatin1String("Hand") && found != QLatin1String("Battlefield") && found != QLatin1String("Exile")) {
         reasons.append(QStringLiteral("dig:found-destination"));
+    }
+    if (ability.has(QStringLiteral("Tapped")) && (ability.param(QStringLiteral("Tapped")).trimmed() != QLatin1String("True") ||
+                                                  found != QLatin1String("Battlefield"))) {
+        reasons.append(QStringLiteral("param:DigUntil.Tapped"));
     }
     const QString rest = ability.param(QStringLiteral("RevealedDestination"), QStringLiteral("Library")).trimmed();
     if (rest != QLatin1String("Library") && rest != QLatin1String("Graveyard") && rest != QLatin1String("Exile")) {
