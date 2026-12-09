@@ -33,29 +33,40 @@ struct ZoneMoveSpec
         Any ///< `Any` / `All`, origin only.
     };
 
-    bool all = false;             ///< ChangeZoneAll: every matching card, no choice.
-    QList<Zone> origins;          ///< `Origin$ Graveyard,Hand`; empty when the script gives none.
+    bool all = false;    ///< ChangeZoneAll: every matching card, no choice.
+    QList<Zone> origins; ///< `Origin$ Graveyard,Hand`; empty when the script gives none.
     Zone destination = Zone::Battlefield;
     bool hasDestination = false;
-    bool attacking = false;       ///< KW-NINJUTSU `Attacking$ True`: enters attacking the defender the returned attacker had.
-    bool tapped = false;          ///< `Tapped$ True`: enters tapped.
-    bool reorder = false;         ///< `Reorder$ True`: the chooser orders the cards put into the library.
-    bool shuffle = false;         ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
-    bool gainControl = false;     ///< `GainControl$ True`: the caster controls it on the battlefield.
-    QString changeType;           ///< `ChangeType$` selector, unparsed (see valid_selector.h).
-    QString chooser;              ///< W13 `Chooser$` (ChangeZone only): who picks; empty is the zone's own player.
-    int changeNum = 1;            ///< `ChangeNum$` when an integer, else 1.
+    bool attacking = false; ///< KW-NINJUTSU `Attacking$ True`: enters attacking the defender the returned attacker had.
+    bool tapped = false;    ///< `Tapped$ True`: enters tapped.
+    bool reorder = false;   ///< `Reorder$ True`: the chooser orders the cards put into the library.
+    bool shuffle = false;   ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
+    bool gainControl = false; ///< `GainControl$ True`: the caster controls it on the battlefield.
+    QString changeType;       ///< `ChangeType$` selector, unparsed (see valid_selector.h).
+    QString chooser;          ///< W13 `Chooser$` (ChangeZone only): who picks; empty is the zone's own player.
+    int changeNum = 1;        ///< `ChangeNum$` when an integer, else 1.
     bool hasChangeNum = false;
-    QString defined;              ///< `Defined$` reference (`Self`, `Enchanted`, `Targeted`...), unparsed.
-    bool transformed = false;     ///< `Transformed$ True`: enters the battlefield with its back face up (ChangeZone only).
+    QString defined;          ///< `Defined$` reference (`Self`, `Enchanted`, `Targeted`...), unparsed.
+    bool transformed = false; ///< `Transformed$ True`: enters the battlefield with its back face up (ChangeZone only).
+    /// FACEDOWN: `FaceDown$ True` (ChangeZone only): the card enters the battlefield face down (CR 708.2a), a 2/2
+    /// with no text or types unless `FaceDownPower$` / `FaceDownToughness$` / `FaceDownSetType$` say otherwise.
+    bool faceDown = false;
+    bool hasFaceDownPower = false; ///< `FaceDownPower$` given (an integer); 2 is Forge's default when it is absent.
+    int faceDownPower = 0;
+    bool hasFaceDownToughness = false; ///< `FaceDownToughness$` given; always with `FaceDownPower$` (both or neither).
+    int faceDownToughness = 0;
     bool rememberChanged = false; ///< `RememberChanged$ True`: later links of the resolve read the moved cards.
-    bool rememberTargets = false; ///< `RememberTargets$ True` (ChangeZone only): the targeted cards are remembered, as `RememberChanged$`.
-    bool imprint = false;         ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
-    bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone only): exiled until the source leaves the battlefield.
+    bool rememberTargets =
+        false; ///< `RememberTargets$ True` (ChangeZone only): the targeted cards are remembered, as `RememberChanged$`.
+    bool imprint =
+        false; ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
+    bool untilHostLeaves =
+        false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone only): exiled until the source leaves the battlefield.
     /// CHANGEZONE-V6 `TargetsWithDefinedController$` (ChangeZone only): the named player(s) must control (own, for a
     /// card outside the battlefield) every target; a PlayerSpec form or `ParentTarget`. Empty when not given.
     QString targetsController;
-    QString withCountersType;     ///< `WithCountersType$` (Forge counter name, upper-cased): counters the moved card lands with.
+    QString withCountersType; ///< `WithCountersType$` (Forge counter name, upper-cased): counters the moved card lands
+                              ///< with.
     int withCountersAmount =
         0; ///< `WithCountersAmount$` (an integer >= 1); 1 when only the type is given (Forge's default).
     /// CHANGEZONE-V2: `AlternativeDecider$ TargetedOwner | DestinationAlternative$ Library |
@@ -64,8 +75,8 @@ struct ZoneMoveSpec
     QString alternativeDecider;
     bool hasAlternative = false; ///< `DestinationAlternative$` read (only `Library` is accepted).
     int libraryPositionAlternative = 0;
-    bool hidden = false;          ///< `Hidden$ True`: moved without targeting, chosen by a player.
-    int libraryPosition = 0;      ///< `LibraryPosition$`: 0 top, -1 bottom, n from the top.
+    bool hidden = false;     ///< `Hidden$ True`: moved without targeting, chosen by a player.
+    int libraryPosition = 0; ///< `LibraryPosition$`: 0 top, -1 bottom, n from the top.
     bool hasLibraryPosition = false;
     /// CHANGEZONE-STATIC `StaticEffect$ <SVar>`: the continuous effect the moved cards get for as long as they stay
     /// on the battlefield (the Enduring cycle's "it's an enchantment").

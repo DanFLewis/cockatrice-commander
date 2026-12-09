@@ -372,6 +372,8 @@ class LeaveGraveyardEffect : public PlannedEffect
 public:
     /// @p _taker, when set and not the owner, is who gets the card on the battlefield (`GainControl$ True`).
     /// @p _counterType / @p _counterAmount (CHANGEZONE-V2): counters the card enters the battlefield with.
+    /// @p _faceDown (FACEDOWN): the card enters face down (CR 708.2a); @p _hasFaceDownPT, when set, gives it a custom
+    /// P/T instead of the usual 2/2 (`FaceDownPower$`/`FaceDownToughness$`).
     LeaveGraveyardEffect(Server_Game *_game,
                          Server_Card *_card,
                          Server_Player *_owner,
@@ -380,9 +382,14 @@ public:
                          Server_Player *_taker = nullptr,
                          QString _counterType = QString(),
                          int _counterAmount = 0,
-                         bool _tapped = false)
+                         bool _tapped = false,
+                         bool _faceDown = false,
+                         bool _hasFaceDownPT = false,
+                         int _faceDownPower = 0,
+                         int _faceDownToughness = 0)
         : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), taker(_taker),
-          counterType(std::move(_counterType)), counterAmount(_counterAmount), tapped(_tapped)
+          counterType(std::move(_counterType)), counterAmount(_counterAmount), tapped(_tapped), faceDown(_faceDown),
+          hasFaceDownPT(_hasFaceDownPT), faceDownPower(_faceDownPower), faceDownToughness(_faceDownToughness)
     {
     }
 
@@ -396,7 +403,26 @@ public:
         }
         const int slot = int(grave->getCards().indexOf(card));
         const QString name = card->getName();
-        moveCards(ges, owner, grave, {card}, to, x);
+        if (faceDown) {
+            // FACEDOWN: bypass moveCards() (effect_support.h), which has no way to set face_down; mirrors
+            // manifest_handler.cpp's direct mutators::moveCard call for the same reason.
+            CardToMove move;
+            move.set_card_id(card->getId());
+            move.set_face_down(true);
+            const bool toTable = destination == QLatin1String(ZoneNames::TABLE);
+            mutators::moveCard(owner, ges, grave, {&move}, to, x, toTable ? kAutoTableRow : 0);
+            if (toTable && hasFaceDownPT) {
+                // The player's own number: recomputePtStatics (server_pt_statics.cpp) leaves a ptOverride card
+                // alone, so it does not reset this to Forge's hardcoded face-down 2/2.
+                const QString ptString =
+                    QString::number(faceDownPower) + QLatin1Char('/') + QString::number(faceDownToughness);
+                enterer->setCardAttrHelper(ges, enterer->getPlayerId(), to->getName(), card->getId(), AttrPT, ptString);
+                card->setBasePT(ptString);
+                card->setPtOverride(true);
+            }
+        } else {
+            moveCards(ges, owner, grave, {card}, to, x);
+        }
         if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
             // CHANGEZONE-V2: "return it with a +1/+1 counter on it". The counters are state of this battlefield
             // visit, so undo needs no step of its own: moving the card back to the graveyard clears them.
@@ -443,6 +469,10 @@ private:
     QString counterType;
     int counterAmount;
     bool tapped;
+    bool faceDown;
+    bool hasFaceDownPT;
+    int faceDownPower;
+    int faceDownToughness;
 };
 
 /// A card leaves the caster's hand for the battlefield or the library. Undo records the destination and the card's
@@ -1057,6 +1087,12 @@ public:
               origin != QLatin1String(ZoneNames::GRAVE)))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
+        // FACEDOWN: only the graveyard-to-battlefield path below turns the card face down.
+        if (spec.faceDown &&
+            (origin != QLatin1String(ZoneNames::GRAVE) || destination != QLatin1String(ZoneNames::TABLE) ||
+             spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered"))) {
+            return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
         if (spec.transformed && (spec.defined != QLatin1String("Remembered") || ctx.targeted)) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
@@ -1254,7 +1290,8 @@ public:
             } else if (origin == QLatin1String(ZoneNames::GRAVE)) {
                 if (const QString reason = planFromGraveyard(
                         ctx, each.card, each.controller, destination, x, out, spec.gainControl ? ctx.caster : nullptr,
-                        spec.withCountersType, spec.withCountersAmount, spec.tapped);
+                        spec.withCountersType, spec.withCountersAmount, spec.tapped, spec.faceDown,
+                        spec.hasFaceDownPower, spec.faceDownPower, spec.faceDownToughness);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -2140,7 +2177,11 @@ private:
                                      Server_Player *taker = nullptr,
                                      const QString &counterType = QString(),
                                      int counterAmount = 0,
-                                     bool tapped = false)
+                                     bool tapped = false,
+                                     bool faceDown = false,
+                                     bool hasFaceDownPT = false,
+                                     int faceDownPower = 0,
+                                     int faceDownToughness = 0)
     {
         Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
         if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::GRAVE) || !grave ||
@@ -2158,7 +2199,9 @@ private:
                                                 QStringLiteral("Graveyard"), forgeZone(destination))) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
         }
-        if (destination == QLatin1String(ZoneNames::TABLE)) {
+        // FACEDOWN: a face-down permanent's printed face has no triggers or statics while it is face down (CR
+        // 708.2a), so the usual entersBattlefieldReason checks (which read the printed face) do not apply.
+        if (destination == QLatin1String(ZoneNames::TABLE) && !faceDown) {
             if (const QString reason = entersBattlefieldReason(ctx, card); !reason.isEmpty()) {
                 return reason;
             }
@@ -2168,7 +2211,8 @@ private:
                 .arg(taker->getPlayerName(), nameOf(card));
         }
         out.effects.append(std::make_shared<LeaveGraveyardEffect>(ctx.game, card, owner, destination, x, taker,
-                                                                  counterType, counterAmount, tapped));
+                                                                  counterType, counterAmount, tapped, faceDown,
+                                                                  hasFaceDownPT, faceDownPower, faceDownToughness));
         return {};
     }
 };
