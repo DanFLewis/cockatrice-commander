@@ -31,7 +31,15 @@ struct PlayerSpec
         TriggeredCardOwner,          ///< the owner of the triggering card
         TriggeredDefendingPlayer,    ///< the player (or planeswalker controller) an attacker is attacking
         TriggeredAttackerController, ///< the controller of the attacking creature
-        TriggeredTarget              ///< the player a DamageDone trigger's damage went to
+        TriggeredTarget,             ///< the player a DamageDone trigger's damage went to
+        /// ENCHANTED-PLAYER: `EnchantedPlayer`, a Curse's directly-attached player (enchantedPlayerId, PR #665).
+        /// Forge's card scripts use this only on `K:Enchant:Player` Auras; one never also has a host permanent
+        /// (server_card.h's enchantedPlayerId and parentCard are mutually exclusive), so there is no fallback.
+        EnchantedPlayer,
+        EnchantedController, ///< the controller of the permanent the source (an Aura) is attached to
+        EnchantedOwner,       ///< the owner of the permanent the source (an Aura) is attached to
+        EquippedController,   ///< the controller of the permanent the source (an Equipment) is attached to
+        EquippedOwner         ///< the owner of the permanent the source (an Equipment) is attached to
     };
 
     Kind kind = Kind::Unsupported;

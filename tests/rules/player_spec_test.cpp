@@ -20,6 +20,11 @@ TEST(PlayerSpecTest, ReadsEveryFormTheResolverKnows)
     EXPECT_EQ(PlayerSpec::parse("TriggeredDefendingPlayer").kind, Kind::TriggeredDefendingPlayer);
     EXPECT_EQ(PlayerSpec::parse("TriggeredAttackerController").kind, Kind::TriggeredAttackerController);
     EXPECT_EQ(PlayerSpec::parse("TriggeredTarget").kind, Kind::TriggeredTarget);
+    EXPECT_EQ(PlayerSpec::parse("EnchantedPlayer").kind, Kind::EnchantedPlayer);
+    EXPECT_EQ(PlayerSpec::parse("EnchantedController").kind, Kind::EnchantedController);
+    EXPECT_EQ(PlayerSpec::parse("EnchantedOwner").kind, Kind::EnchantedOwner);
+    EXPECT_EQ(PlayerSpec::parse("EquippedController").kind, Kind::EquippedController);
+    EXPECT_EQ(PlayerSpec::parse("EquippedOwner").kind, Kind::EquippedOwner);
 }
 
 TEST(PlayerSpecTest, RememberedPlayerCarriesTheIterationId)
@@ -49,4 +54,6 @@ TEST(PlayerSpecTest, OnlyTheTriggeredKindsReadTheOffer)
     EXPECT_TRUE(PlayerSpec::parse("TriggeredCardOwner").usesTriggered());
     EXPECT_FALSE(PlayerSpec::parse("You").usesTriggered());
     EXPECT_FALSE(PlayerSpec::parse("ChosenPlayer").usesTriggered());
+    EXPECT_FALSE(PlayerSpec::parse("EnchantedPlayer").usesTriggered());
+    EXPECT_FALSE(PlayerSpec::parse("EnchantedController").usesTriggered());
 }

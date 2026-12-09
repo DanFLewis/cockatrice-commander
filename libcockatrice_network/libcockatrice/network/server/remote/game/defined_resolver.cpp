@@ -1,5 +1,6 @@
 #include "defined_resolver.h"
 
+#include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
@@ -260,6 +261,13 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         }
     };
     auto byId = [&](int id) { one(effecthandlers::findLivePlayer(ctx.game, id)); };
+    // ENCHANTED-PLAYER: the host permanent the source (an Aura or Equipment) is attached to, or null when it isn't
+    // attached to a permanent (a Curse enchanting a player directly, or detached mid-chain).
+    auto host = [&]() -> Server_Card * { return ctx.sourcePermanent ? ctx.sourcePermanent->getParentCard() : nullptr; };
+    auto controllerOf = [&](Server_Card *card) -> Server_Player * {
+        Server_CardZone *zone = card ? card->getZone() : nullptr;
+        return zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+    };
     // Triggered*: the offer token's record; resolve reads the token, so nothing here is stored.
     const Server_Card *offer = ctx.spell;
     switch (spec.kind) {
@@ -320,6 +328,29 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
                 byId(offer->getOfferedEvent().damagedPlayer);
             }
             return {};
+        // ENCHANTED-PLAYER: EnchantedPlayer reads the Curse's own field directly (K:Enchant:Player never also sets
+        // parentCard); EnchantedController/EnchantedOwner and EquippedController/EquippedOwner read the host
+        // permanent's current controller/owner (K:Enchant:<permanent type> / Equipment, the common case).
+        case Kind::EnchantedPlayer:
+            if (ctx.sourcePermanent) {
+                byId(ctx.sourcePermanent->getEnchantedPlayerId());
+            }
+            return {};
+        case Kind::EnchantedController:
+        case Kind::EquippedController:
+            one(controllerOf(host()));
+            return {};
+        case Kind::EnchantedOwner:
+        case Kind::EquippedOwner: {
+            Server_Card *hostCard = host();
+            Server_Player *controller = controllerOf(hostCard);
+            Server_Player *owner = nullptr;
+            if (hostCard && controller) {
+                effectsupport::findOwner(ctx.game, hostCard, controller, owner);
+            }
+            one(owner);
+            return {};
+        }
         case Kind::You:
         case Kind::Each:
         case Kind::Opponents:
