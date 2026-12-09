@@ -334,7 +334,8 @@ public:
                                        : (api == QLatin1String("Scry") ? QStringLiteral("ScryNum") : QStringLiteral("Amount"));
         int count = 0;
         bool ok = effectsupport::amountOf(link, countKey, ctx, &count);
-        if (!ok || count < 1) {
+        // A computed Dig count may come to nothing ("the rest of them" after taking the only one).
+        if (!ok || count < (isDig ? 0 : 1)) {
             return QStringLiteral("%1 needs a number of cards the server can read; resolve it by hand").arg(api);
         }
         if (count > kMaxLook) {
@@ -411,19 +412,31 @@ public:
                 return QStringLiteral("Dig puts another player's cards where the server doesn't; resolve it by hand");
             }
             const QString yours = chooser == p ? QStringLiteral("your") : p->getPlayerName() + QStringLiteral("'s");
-            const int n = qMin(count, int(deck->getCards().size()));
+            // The top cards as they will be once the earlier links have taken theirs out of the library.
+            QList<Server_Card *> looked;
+            QList<int> positions;
+            for (int i = 0; i < deck->getCards().size() && looked.size() < count; ++i) {
+                Server_Card *card = deck->getCards().at(i);
+                if (!ctx.remembered || !ctx.remembered->movedFromLibrary.contains(card)) {
+                    looked.append(card);
+                    positions.append(i);
+                }
+            }
+            const int n = int(looked.size());
             if (n == 0) {
+                if (isDig && remember && ctx.remembered) {
+                    ctx.remembered->produced = true;
+                }
                 continue; // nothing to look at
             }
             LookResult result;
             result.player = p;
-            QList<Server_Card *> looked = deck->getCards().mid(0, n);
             QHash<QString, Server_Card *> byKey;
             QHash<int, int> positionById;
             for (int i = 0; i < looked.size(); ++i) {
                 result.looked.append(looked[i]->getId());
                 byKey.insert(keyOf(looked[i]), looked[i]);
-                positionById.insert(looked[i]->getId(), i);
+                positionById.insert(looked[i]->getId(), positions[i]);
             }
             // The option's card id is the card's place in the library, since the prompt looks cards up in the
             // hidden library by position; the key is the card's id, which stays valid for the stored answers.
@@ -607,6 +620,14 @@ public:
                     place(c->getId(), restZone, restOnTop);
                 } else {
                     result.top.append(c->getId());
+                }
+            }
+            if (ctx.remembered) {
+                for (Server_Card *c : looked) {
+                    const int id = c->getId();
+                    if (!result.top.contains(id) && !result.bottom.contains(id)) {
+                        ctx.remembered->movedFromLibrary.insert(c);
+                    }
                 }
             }
             result.api = api;

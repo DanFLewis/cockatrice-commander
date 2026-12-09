@@ -237,9 +237,11 @@ struct ReplacementSpec
         {
             Double,
             PreventN,
+            Plus,
+            RaiseToPower, ///< less than the holder's power (`DamageAmount$ LTX`) becomes that power
         };
         Mode mode = Double;
-        int amount = 0; ///< PreventN: how much of the damage is prevented
+        int amount = 0; ///< PreventN: how much of the damage is prevented; Plus: how much is added
         Prevention filter;
     } damageAmount;
 

@@ -1869,7 +1869,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                  link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
                  !link.has(QStringLiteral("ValidTgts")));
             if (linkCheck.isEmpty() && link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
-                !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) && !askedByHandler) {
+                !(link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("SacValid"))) && !askedByHandler &&
+                // An Optional$ Dig's "may" is its pick, which can take none; declining must not drop the rest.
+                !(link.api == QLatin1String("Dig") &&
+                  link.param(QStringLiteral("ChangeNum")) != QLatin1String("All"))) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::Confirm;
                 const bool forTargetCtrl =
@@ -3484,6 +3487,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 if (!hurtPlayers.isEmpty()) {
                     reason = damagePlayers(hurtPlayers);
+                }
+            } else if (Target hit; resolvearms::triggeredTargetPermanent(armContext, defined, hit)) {
+                if (hit.card) {
+                    reason = damageCard(hit.card, hit.controller, amount);
                 }
             } else {
                 reason = damagePlayers(definedPlayers(defined));

@@ -20,6 +20,7 @@ set(MOVECARD_STANDARD_TESTS
   attach_nonspell_test
   attached_by_static_test
   attached_by_trigger_test
+  attackers_declared_aura_test
   attacks_triggers_test
   aura_enchant_only_test
   auto_pass_test
@@ -46,6 +47,7 @@ set(MOVECARD_STANDARD_TESTS
   class_test
   block_count_test
   combat_damage_test
+  combat_damage_toughness_test
   combat_restrictions_test
   combat_test
   combat_triggers_test
@@ -70,6 +72,8 @@ set(MOVECARD_STANDARD_TESTS
   cumulative_upkeep_test
   cycling_test
   damage_amount_test
+  damage_amount_trigger_test
+  damage_plus_replacement_test
   damage_dealt_once_test
   damage_done_offers_test
   damage_exile_test
@@ -99,6 +103,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_etb_test
   etb_counters_test
   event_triggers_test
+  exhaust_test
   evoke_test
   explore_test
   expr_count_2_test
@@ -139,6 +144,7 @@ set(MOVECARD_STANDARD_TESTS
   manifest_test
   manual_token_trigger_test
   may_look_at_test
+  may_play_limit_test
   minigames2_test
   morph_test
   multi_targets_test
@@ -167,6 +173,7 @@ set(MOVECARD_STANDARD_TESTS
   pump_params_test
   pump_tail_test
   reconnect_test
+  reducecost_amount_test
   regenerate_test
   remembered_play_test
   repeat_each_test
@@ -211,6 +218,7 @@ set(MOVECARD_STANDARD_TESTS
   token_etb_test
   token_pump_test
   token_row_test
+  trigger_attacker_dig_test
   trigger_gates_3_test
   trigger_gates_test
   trigger_modes_3_test

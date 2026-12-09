@@ -253,7 +253,12 @@ TEST(TriggerSpecPhase, CheckSupportChecksTheExecuteChain)
     const auto triggered = supportOf("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | Execute$ TrigLose\n"
                                      "SVar:TrigLose:DB$ LoseLife | Defined$ TriggeredPlayer | LifeAmount$ 1\n");
     ASSERT_EQ(triggered.size(), 1);
-    EXPECT_FALSE(triggered[0].supported) << "the player whose upkeep it is can't be named yet";
+    EXPECT_TRUE(triggered[0].supported) << triggered[0].reasons.join(", ").toStdString();
+
+    const auto noCard = supportOf("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | Execute$ TrigLose\n"
+                                  "SVar:TrigLose:DB$ LoseLife | Defined$ TriggeredCardController | LifeAmount$ 1\n");
+    ASSERT_EQ(noCard.size(), 1);
+    EXPECT_FALSE(noCard[0].supported) << "a phase trigger has no triggering card";
 }
 
 TEST(TriggerSpecBlocks, BlockModesParseTheirEventsAndFilters)

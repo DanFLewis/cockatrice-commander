@@ -81,13 +81,16 @@ page shows them.
    field), and a deck identical to one still pending is refused. Limits: name 100 characters, commander 200, URL 300
    (http/https only), notes 1000, 1 to 250 card lines (count 1-99, name 100), control characters stripped. At most
    `max_per_day` (default 5) per account per kind; the count is kept in memory, so a restart resets it.
-2. **Reading.** `Command_ListSubmissions` is open to every logged-in user, guests included, and returns only what the
-   submitter sent plus the server version. For everyone but moderators and admins the submitter's name is removed
-   (no username, IPs, emails or internal ids): an item is `kind`, `id`, `created`, `status` and the body.
-   Filters: `kind`, `status` (default pending), `since`; paging with `limit` (default and hard cap 50, larger values
-   are clamped) and `offset`. Each session may send 30 list requests a minute (`[submissions] max_lists_per_minute`,
+2. **Reading.** `Command_ListSubmissions` is public and works without login (logged-in or unauthenticated); it
+   returns only what the submitter sent plus the server version. For everyone but moderators and admins the submitter's
+   name is removed (no username, IPs, emails or internal ids): an item is `kind`, `id`, `created`, `cursor`, `status`
+   and the body. Filters: `kind`, `status` (default pending), `since`, `after` (`<created>:<id>` keyset cursor for
+   strictly unseen items); paging with `limit` (default and hard cap 50, larger values are clamped) and `offset`. Each
+   session (or IP for unauthenticated callers) may send 30 list requests a minute (`[submissions] max_lists_per_minute`,
    optional, 0 = off); beyond that the server answers "too many requests". Issue reports (`Command_SubmitIssueReport`) and the
    server's gap reports are stored the same way and are listed publicly too (a second web page).
+   For incremental agent polling from the CLI without login or a browser:
+   `python scripts/fetch_submissions.py --url wss://host:port/servatrice --state-file submissions-state.json --out-dir inbox`.
 3. **Acknowledging.** `Command_AckSubmissions` (a moderator command, so the account needs moderator or admin level)
    marks items handled and records who and when. Acknowledging an unknown or already handled id changes nothing.
 4. **An agent with a moderator account** opens the web page logged in, reads or downloads the items, files issues
@@ -107,7 +110,7 @@ as a folder of `<id>.json` files, then compare them with the plan, the deck audi
 
 ```
 python scripts/triage_gaps.py --gaps export.json --out triage.md          # dry run: report only (a folder works too)
-python scripts/triage_gaps.py --pull ws://host:4747/servatrice --out triage.md   # read pending gap reports as a guest
+python scripts/triage_gaps.py --pull ws://host:4747/servatrice --cursor-file gap-cursor.json --out triage.md   # incremental pre-auth pull
 python scripts/triage_gaps.py --gaps export.json --out triage.md --file   # file issues, comment on grown ones
 ```
 

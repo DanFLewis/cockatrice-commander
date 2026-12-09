@@ -5,6 +5,7 @@
 #include "server_abstract_player.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -82,8 +83,8 @@ void addStaticPermissions(Server_Game *game,
         return;
     }
     // A static grants to the controller of its host: the player whose battlefield it is on, else the owner.
-    for (const QString &hostZoneName : {QString(ZoneNames::TABLE), QString(ZoneNames::GRAVE), QString(ZoneNames::EXILE),
-                                        QString(ZoneNames::DECK)}) {
+    for (const QString &hostZoneName :
+         {QString(ZoneNames::TABLE), QString(ZoneNames::GRAVE), QString(ZoneNames::EXILE), QString(ZoneNames::DECK)}) {
         const Server_CardZone *hostZone = host->getZones().value(hostZoneName, nullptr);
         if (!hostZone) {
             continue;
@@ -107,7 +108,7 @@ void addStaticPermissions(Server_Game *game,
             std::optional<rules::BoardView> board; // built only for a gated static, once per host
             for (const rules::ScriptAbility &ability : face->statics) {
                 const rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
-                if (!spec.isSupported() || !hostZoneMatches(spec.effectZone, hostZoneName)) {
+                if (!spec.isSupported() || spec.limit > 0 || !hostZoneMatches(spec.effectZone, hostZoneName)) {
                     continue;
                 }
                 if (spec.condition.conditional) {
@@ -166,8 +167,23 @@ void pruneGrants(Server_Game *game, QList<PlayPermission> &grants, int &lastEpoc
     const int epoch = game->getTurnHistoryEpoch();
     const bool turnBegan = epoch != lastEpoch;
     lastEpoch = epoch;
+    // A limited group is spent once one of its cards is cast or played (it is on the stack or the battlefield). A card
+    // in two groups spends the first only. A card that leaves any other way takes just its own permission.
+    QSet<int> spent;
+    QSet<const QObject *> counted;
+    for (const PlayPermission &g : grants) {
+        const auto *card = qobject_cast<const Server_Card *>(g.card.data());
+        if (g.limitGroup > 0 && card && !counted.contains(card) && card->getZone() &&
+            (card->getZone()->getName() == ZoneNames::STACK || card->getZone()->getName() == ZoneNames::TABLE)) {
+            spent.insert(g.limitGroup);
+            counted.insert(card);
+        }
+    }
     QList<PlayPermission> kept;
     for (PlayPermission g : grants) {
+        if (spent.contains(g.limitGroup)) {
+            continue;
+        }
         if (g.duration == PlayDuration::UntilEndOfYourNextTurn && turnBegan && g.epoch != epoch) {
             if (g.started) {
                 continue; // the permitted player's turn that began after the grant has ended
@@ -199,7 +215,18 @@ ServerInfo_PlayState stateOf(Server_Game *game, const rules::CardScriptLibrary &
     const auto history = game->getTurnHistory();
     state.set_lands_played(history ? history->landPlays.value(playerId, 0) : 0);
     state.set_max_land_plays(maxLandPlays(game, playerId));
+    QSet<QString> listed; // a card in two limited groups is still listed once
     for (const PlayPermission &p : playPermissionsOf(game, library, playerId)) {
+        const QString key = QStringLiteral("%1/%2/%3/%4/%5")
+                                .arg(p.cardPlayerId)
+                                .arg(p.zone)
+                                .arg(p.cardId)
+                                .arg(p.sourcePlayerId)
+                                .arg(p.sourceCardId);
+        if (listed.contains(key)) {
+            continue;
+        }
+        listed.insert(key);
         auto *out = state.add_permissions();
         out->set_card_player_id(p.cardPlayerId);
         out->set_zone(p.zone.toStdString());
@@ -217,7 +244,8 @@ void PlayPermissionBook::remove(const PlayPermission &grant)
     for (int i = grants.size() - 1; i >= 0; --i) {
         const PlayPermission &g = grants[i];
         if (g.playerId == grant.playerId && g.cardPlayerId == grant.cardPlayerId && g.zone == grant.zone &&
-            g.cardId == grant.cardId && g.sourcePlayerId == grant.sourcePlayerId && g.sourceCardId == grant.sourceCardId) {
+            g.cardId == grant.cardId && g.sourcePlayerId == grant.sourcePlayerId &&
+            g.sourceCardId == grant.sourceCardId) {
             grants.removeAt(i);
         }
     }
@@ -228,7 +256,9 @@ void PlayPermissionBook::add(const PlayPermission &grant)
     for (PlayPermission &existing : grants) {
         if (existing.playerId == grant.playerId && existing.cardPlayerId == grant.cardPlayerId &&
             existing.zone == grant.zone && existing.cardId == grant.cardId &&
-            existing.sourcePlayerId == grant.sourcePlayerId && existing.sourceCardId == grant.sourceCardId) {
+            existing.sourcePlayerId == grant.sourcePlayerId && existing.sourceCardId == grant.sourceCardId &&
+            (existing.limitGroup > 0) == (grant.limitGroup > 0) &&
+            (grant.limitGroup == 0 || existing.limitGroup == grant.limitGroup)) {
             existing = grant;
             return;
         }
@@ -268,6 +298,17 @@ int maxLandPlays(Server_Game *game, int playerId)
                 extra += spec.extra;
             }
         }
+    }
+    // The statics of an Effect lasting this turn ("you may play an additional land this turn").
+    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, *library)) {
+        const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(effect.ability);
+        if (!spec.isSupported() || !effect.controller || !spec.affects(effect.controller->getPlayerId() == playerId)) {
+            continue;
+        }
+        if (spec.unlimited) {
+            return kUnlimitedLandPlays;
+        }
+        extra += spec.extra;
     }
     return 1 + extra;
 }

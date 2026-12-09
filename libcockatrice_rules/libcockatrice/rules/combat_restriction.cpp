@@ -54,6 +54,8 @@ void extractCardTests(ScriptAbility &ability, QList<CombatRestriction::CardTest>
                 test.value = prop.mid(10);
             } else if (prop == QLatin1String("EnchantedBy Aura.YouCtrl")) {
                 test.test = Test::EnchantedByYourAura;
+            } else if (prop == QLatin1String("powerLTtoughness")) {
+                test.test = Test::ToughnessAbovePower;
             } else {
                 kept.append(raw);
                 continue;
@@ -163,7 +165,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
                 result.reasons.append(QStringLiteral("param:") + key);
             }
         }
-        const QString affectedZone = ability.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")).trimmed();
+        const QString affectedZone =
+            ability.param(QStringLiteral("AffectedZone"), QStringLiteral("Battlefield")).trimmed();
         if (!ability.has(QStringLiteral("Affected")) || affectedZone != QLatin1String("Battlefield")) {
             result.reasons.append(QStringLiteral("param:Affected"));
         }
@@ -236,11 +239,18 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.kind = IgnoreDefender;
         attackerKey = QStringLiteral("ValidCard");
         allowed.insert(QStringLiteral("ValidCard"));
+    } else if (mode == QLatin1String("CombatDamageToughness")) {
+        result.kind = ToughnessDamage;
+        attackerKey = QStringLiteral("ValidCard");
+        allowed.insert(QStringLiteral("ValidCard"));
     } else {
         return result;
     }
 
     ScriptAbility rest = ability;
+    if (result.kind == ToughnessDamage) {
+        extractCardTests(rest, result.cardTests);
+    }
     if (result.kind == CantAttack || result.kind == CantBlock) {
         extractCardTests(rest, result.cardTests);
         extractZoneGate(rest, result.zoneGate);
@@ -268,7 +278,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.reasons.append(QStringLiteral("param:") + key);
     }
     if (ability.has(QStringLiteral("UnlessDefender")) && result.kind == CantAttack) {
-        const QStringList parts = ability.param(QStringLiteral("UnlessDefender")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        const QStringList parts =
+            ability.param(QStringLiteral("UnlessDefender")).split(QLatin1Char(','), Qt::SkipEmptyParts);
         if (parts.isEmpty()) {
             result.reasons.append(QStringLiteral("unless:"));
         }

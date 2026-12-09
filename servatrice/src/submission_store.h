@@ -30,6 +30,20 @@ struct SubmissionItem
     QString payloadJson; ///< the full stored item, compact JSON
 };
 
+/// Keyset cursor representing a strict position in the canonical (created ASC, id ASC) order.
+/// Serialized form is "<created>:<id>" (e.g. "1796000000:deck-20261206T120000Z-1a2b3c4d").
+struct SubmissionCursor
+{
+    qint64 created = 0;
+    QString id;
+};
+
+/// Formats a canonical "<created>:<id>" cursor.
+QString formatSubmissionCursor(qint64 created, const QString &id);
+QString formatSubmissionCursor(const SubmissionItem &item);
+/// Parses "<created>:<id>"; returns std::nullopt on malformed timestamps or invalid ids.
+std::optional<SubmissionCursor> parseSubmissionCursor(const QString &cursor);
+
 struct SubmissionFilter
 {
     enum class Status
@@ -41,6 +55,7 @@ struct SubmissionFilter
     std::optional<SubmissionKind> kind;
     Status status = Status::Pending;
     qint64 since = 0; ///< created >= since
+    std::optional<SubmissionCursor> after; ///< strictly after (created, id)
     int limit = 50;
     int offset = 0;
 };

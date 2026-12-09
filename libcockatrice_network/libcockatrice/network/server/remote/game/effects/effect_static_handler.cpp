@@ -8,8 +8,8 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"
-#include "../server_play_permissions.h"
 #include "../server_game.h"
+#include "../server_play_permissions.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -31,7 +31,8 @@ EffectStatic entryOf(const ResolveUndoStep &step)
     entry.sourcePlayerId = step.data.value(QStringLiteral("sourcePlayerId")).toInt();
     entry.sourceCardId = step.cardId;
     entry.statics = step.data.value(QStringLiteral("svar")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
-    entry.replacements = step.data.value(QStringLiteral("replacements")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    entry.replacements =
+        step.data.value(QStringLiteral("replacements")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     entry.id = step.data.value(QStringLiteral("effectId")).toInt();
     entry.triggers = step.data.value(QStringLiteral("triggers")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     entry.permanent = step.data.value(QStringLiteral("permanent")).toBool();
@@ -39,11 +40,17 @@ EffectStatic entryOf(const ResolveUndoStep &step)
     return entry; // the remembered set is not part of an entry's identity: the id is
 }
 
-/// IMPULSE: how a play permission (a stored grant) is carried in an undo step: "player,cardPlayer,zone,card,srcPlayer,srcCard".
+/// IMPULSE: how a play permission (a stored grant) is carried in an undo step:
+/// "player,cardPlayer,zone,card,srcPlayer,srcCard".
 QString grantKey(const serverrules::PlayPermission &g)
 {
     return QStringLiteral("%1,%2,%3,%4,%5,%6")
-        .arg(g.playerId).arg(g.cardPlayerId).arg(g.zone).arg(g.cardId).arg(g.sourcePlayerId).arg(g.sourceCardId);
+        .arg(g.playerId)
+        .arg(g.cardPlayerId)
+        .arg(g.zone)
+        .arg(g.cardId)
+        .arg(g.sourcePlayerId)
+        .arg(g.sourceCardId);
 }
 
 serverrules::PlayPermission grantOfKey(const QString &key)
@@ -77,7 +84,10 @@ public:
 
     /// FX-S4: the cards the effect remembers, each watched in the zone it is in once the earlier links have run. A card
     /// that is not in the zone ExileOnMoved / ForgetOnMoved names is not watched at all: it has already moved.
-    EffectStaticEffect(Server_Game *_game, const EffectStatic &_entry, const QList<Server_Card *> &_cards, const QString &_zone)
+    EffectStaticEffect(Server_Game *_game,
+                       const EffectStatic &_entry,
+                       const QList<Server_Card *> &_cards,
+                       const QString &_zone)
         : game(_game), entry(_entry), cards(_cards), watchedZone(_zone)
     {
     }
@@ -130,6 +140,10 @@ private:
     {
         QList<serverrules::PlayPermission> out;
         const Server_Card *source = serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+        QList<int> groups; // one per limited static, shared by the cards it grants
+        for (const MayPlayGrant &m : mayPlay) {
+            groups.append(m.spec.limit > 0 ? game->getPlayBook().newLimitGroup() : 0);
+        }
         for (const RememberedObject &object : entry.remembered) {
             const Server_Card *card = serverrules::findCardByObject(game, object.card);
             const Server_CardZone *zone = card ? card->getZone() : nullptr;
@@ -137,12 +151,15 @@ private:
                 continue;
             }
             const int owner = zone->getPlayer()->getPlayerId();
-            for (const MayPlayGrant &m : mayPlay) {
-                const QString wanted = m.spec.zone == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE) : QString(ZoneNames::EXILE);
+            for (int i = 0; i < mayPlay.size(); ++i) {
+                const MayPlayGrant &m = mayPlay[i];
+                const QString wanted =
+                    m.spec.zone == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE) : QString(ZoneNames::EXILE);
                 if (zone->getName() != wanted) {
                     continue;
                 }
-                rules::CardFacts facts = serverrules::factsOf(*library, card, owner == entry.controllerId, false, false, source);
+                rules::CardFacts facts =
+                    serverrules::factsOf(*library, card, owner == entry.controllerId, false, false, source);
                 facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
                 facts.youOwn = owner == entry.controllerId;
                 facts.rememberedKnown = true;
@@ -156,10 +173,15 @@ private:
                 g.zone = zone->getName();
                 g.cardId = card->getId();
                 g.sourcePlayerId = entry.sourcePlayerId;
-                g.sourceCardId = -1; // outlives its source card (a spell goes to the graveyard): the card's zone is the limit
+                g.sourceCardId =
+                    -1; // outlives its source card (a spell goes to the graveyard): the card's zone is the limit
                 g.sourceZone = QString();
                 g.duration = m.duration;
                 g.epoch = game->getTurnHistoryEpoch();
+                g.limitGroup = groups[i];
+                if (g.limitGroup > 0) {
+                    g.card = const_cast<Server_Card *>(card);
+                }
                 out.append(g);
             }
         }
@@ -269,8 +291,9 @@ public:
             cards.append(self);
         } else { // Remembered, RememberedCard: what an earlier link of this resolve remembered
             if (!ctx.remembered || !ctx.remembered->produced) {
-                return QStringLiteral("this effect uses cards remembered by another effect, which the server doesn't keep; "
-                                      "apply it by hand");
+                return QStringLiteral(
+                    "this effect uses cards remembered by another effect, which the server doesn't keep; "
+                    "apply it by hand");
             }
             cards = ctx.remembered->cards;
         }
@@ -300,7 +323,8 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->removeEffectStatic(entryOf(step));
-        const QStringList grants = step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts);
+        const QStringList grants =
+            step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts);
         for (const QString &key : grants) {
             game->getPlayBook().remove(grantOfKey(key)); // IMPULSE: the permissions this effect gave
         }

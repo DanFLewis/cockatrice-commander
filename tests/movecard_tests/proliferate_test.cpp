@@ -89,6 +89,11 @@ public:
 
 const char *kScripts[][2] = {
     {"prolif", "Name:Test Proliferate\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Proliferate\n"},
+    {"many", "Name:Test Many\nManaCost:U\nTypes:Sorcery\nA:SP$ Proliferate | Amount$ X\n"
+             "SVar:X:Count$Valid Planeswalker.YouCtrl$PlaneswalkerType\n"},
+    {"jace", "Name:Test Jace\nManaCost:U\nTypes:Legendary Planeswalker Jace\nLoyalty:3\n"},
+    {"gideon",
+     "Name:Test Gideon\nManaCost:W\nTypes:Legendary Planeswalker Creature Gideon Soldier\nPT:2/2\nLoyalty:3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -96,6 +101,10 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Proliferate", "main");
+    deck.addCard("Test Many", "main");
+    deck.addCard("Test Jace", "main");
+    deck.addCard("Test Jace", "main");
+    deck.addCard("Test Gideon", "main");
     for (int i = 0; i < 30; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -256,9 +265,18 @@ TEST_F(ProliferateTest, SupportCheck)
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Proliferate")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Proliferate")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Proliferate | Amount$ 2")).isEmpty()); // repeat stays manual
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Proliferate | Amount$ 2")), QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Proliferate | Amount$ X")).isEmpty()); // no SVar to read
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Proliferate | Bogus$ 1")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Proliferate")), nullptr);
+    // A whole "proliferate once per planeswalker type" activated ability is automated.
+    const rules::CardScript types = rules::CardScript::parse(
+        "Name:Test Types\nManaCost:1 G U\nTypes:Creature Wizard\nPT:2/4\n"
+        "A:AB$ Proliferate | Cost$ W U B R G T | Amount$ X\n"
+        "SVar:X:Count$Valid Planeswalker.YouCtrl$PlaneswalkerType\n");
+    const rules::FaceSupport support = rules::checkSupport(types.faces.at(0));
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_EQ(support.abilities.first().reasons, QStringList{});
 }
 
 TEST_F(ProliferateTest, GivesOneMoreOfEachKindToPickedPermanentsAndPlayersAndUndoes)
@@ -330,3 +348,41 @@ TEST_F(ProliferateTest, NothingWithCountersAsksNothing)
 }
 
 } // namespace
+
+TEST_F(ProliferateTest, AsksOncePerPlaneswalkerTypeAndUndoesTheTotal)
+{
+    startGame();
+    // Two Jaces are one type; the creature planeswalker adds Gideon, and its Soldier is not a planeswalker type.
+    put(players[0], "Test Jace", ZoneNames::TABLE);
+    put(players[0], "Test Jace", ZoneNames::TABLE);
+    put(players[0], "Test Gideon", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    counters(bear, "charge", 1);
+    Server_Counter *energy = makeCounter(players[0], "energy", 3);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Many", ZoneNames::STACK), ges), Response::RespOk);
+    const Event_PromptRequest first = requestOf(ges);
+    const int n = first.prompt().options_size();
+    ASSERT_GE(n, 2);
+    const unsigned last = n - 1; // the energy player
+    unsigned bearOption = 0;
+    for (int i = 0; i < n; ++i) {
+        if (first.prompt().options(i).card_id() == bear->getId()) {
+            bearOption = i;
+        }
+    }
+
+    GameEventStorage second;
+    ASSERT_EQ(answer(players[0], first.prompt().prompt_id(), {bearOption, last}, second), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("charge")), 1); // nothing changes until every round is answered
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], requestOf(second).prompt().prompt_id(), {bearOption}, done), Response::RespOk);
+    EXPECT_EQ(requestOf(done).prompt().options_size(), 0); // two types, so two questions
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("charge")), 3);
+    EXPECT_EQ(energy->getCount(), 4);
+
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("charge")), 1);
+    EXPECT_EQ(energy->getCount(), 3);
+}

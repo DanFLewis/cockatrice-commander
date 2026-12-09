@@ -55,7 +55,8 @@ struct CountExpr::Node
         TriggerRememberedCmc,
         TriggerLifeAmount,
         TriggerDamageAmount,
-        TriggerStormCount, ///< TriggerCount$CurrentStormCount
+        TriggerStormCount,    ///< TriggerCount$CurrentStormCount
+        TriggerAttackerCount, ///< TriggerObjectsAttackers$Amount
         Compare,
         ListProp,
         SourceCounters,
@@ -69,6 +70,7 @@ struct CountExpr::Node
         HistoryLifeGained,   ///< Count$LifeYouGainedThisTurn
         HistoryOppLifeLost,  ///< Count$LifeOppsLostThisTurn
         HistoryDrew,         ///< Count$YouDrewThisTurn
+        HistoryOppsDrew,     ///< PlayerCountOpponents$CardsDrawn: cards your opponents drew this turn
         HistoryAttackers,    ///< Count$AttackersDeclared
         HistoryAttackersAll, ///< PlayerCountPlayers$AttackersDeclared: creatures declared as attackers by every player
         Party, ///< Count$Party: how many of Cleric, Rogue, Warrior, Wizard your creatures can fill, one creature each
@@ -84,6 +86,7 @@ struct CountExpr::Node
         HighestOppControlled, ///< PlayerCountOpponents$HighestValid <Valid>: most matching permanents one opponent
                               ///< controls
         HighestOppLifeLost,   ///< PlayerCount*Opponents$HighestLifeLostThisTurn
+        HighestAnyLifeLost,   ///< PlayerCountDefinedRegistered$HighestLifeLostThisTurn (any player, incl. eliminated)
         Devotion,             ///< Count$Devotion.<Color>, Count$DevotionDual.<Color>.<Color>: coloured symbols in the
                               ///< mana costs of permanents you control
         HandCards,            ///< Count$ValidHand <sel>: the cards of your hand matching the selector
@@ -233,6 +236,23 @@ const QStringList &cardTypeWords()
     return words;
 }
 
+/// The planeswalker types (CR 205.3j), which tell them apart from the creature types of a planeswalker that is also a
+/// creature.
+const QSet<QString> &planeswalkerTypes()
+{
+    static const QSet<QString> words = {
+        "Ajani",   "Aminatou", "Angrath",   "Arlinn",  "Ashiok",  "Bahamut",    "Basri",   "Bolas",        "Calix",
+        "Chandra", "Comet",    "Dack",      "Dakkon",  "Daretti", "Davriel",    "Dellian", "Dihada",       "Domri",
+        "Dovin",   "Ellywick", "Elminster", "Elspeth", "Estrid",  "Freyalise",  "Garruk",  "Gideon",       "Grist",
+        "Guff",    "Huatli",   "Jace",      "Jared",   "Jaya",    "Jeska",      "Kaito",   "Karn",         "Kasmina",
+        "Kaya",    "Kiora",    "Koth",      "Liliana", "Lolth",   "Lukka",      "Minsc",   "Mordenkainen", "Nahiri",
+        "Narset",  "Niko",     "Nissa",     "Nixilis", "Oko",     "Quintorius", "Ral",     "Rowan",        "Saheeli",
+        "Samut",   "Sarkhan",  "Serra",     "Sivitri", "Sorin",   "Szat",       "Tamiyo",  "Tasha",        "Teferi",
+        "Teyo",    "Tezzeret", "Tibalt",    "Tyvar",   "Ugin",    "Urza",       "Venser",  "Vivien",       "Vraska",
+        "Vronos",  "Will",     "Windgrace", "Wrenn",   "Xenagos", "Yanggu",     "Yanling", "Zariel"};
+    return words;
+}
+
 std::optional<int> countCards(const Node &node, const BoardView &board)
 {
     QSet<QString> namesSeen;
@@ -305,6 +325,23 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
                 }
                 continue;
             }
+            if (node.distinctProp == QLatin1String("PlaneswalkerType")) {
+                if (!card.typesKnown || card.typesMutable) {
+                    return false;
+                }
+                if (!card.types.contains(QLatin1String("Planeswalker"))) {
+                    continue;
+                }
+                // A subtype newer than the list still counts unless the card is a creature too.
+                const bool creature = card.types.contains(QLatin1String("Creature"));
+                for (const QString &word : card.types) {
+                    if (planeswalkerTypes().contains(word) ||
+                        (!creature && !isCardTypeWord(word) && subtypeOwner(word) == QLatin1String("Creature"))) {
+                        typesSeen.insert(word);
+                    }
+                }
+                continue;
+            }
             if (!node.distinctProp.isEmpty()) {
                 const bool cmc = node.distinctProp == QLatin1String("CardManaCost");
                 if (cmc ? !card.cmcKnown : !card.powerKnown) {
@@ -347,7 +384,7 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
     if (node.distinctProp == QLatin1String("CardNames")) {
         return static_cast<int>(namesSeen.size());
     }
-    if (node.distinctProp == QLatin1String("CreatureType")) {
+    if (node.distinctProp == QLatin1String("CreatureType") || node.distinctProp == QLatin1String("PlaneswalkerType")) {
         return static_cast<int>(typesSeen.size());
     }
     if (!node.distinctProp.isEmpty()) {
@@ -735,6 +772,15 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = best;
             }
             break;
+        case Node::HighestAnyLifeLost:
+            if (board.turnHistory) {
+                int best = 0;
+                for (auto it = board.turnHistory->lifeLost.cbegin(); it != board.turnHistory->lifeLost.cend(); ++it) {
+                    best = qMax(best, it.value());
+                }
+                value = best;
+            }
+            break;
         case Node::HighestDiscarded:
             value = board.highestDiscarded;
             break;
@@ -775,6 +821,15 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::HistoryDrew:
             if (board.turnHistory) {
                 value = board.turnHistory->drawn.value(board.viewerId, 0);
+            }
+            break;
+        case Node::HistoryOppsDrew:
+            if (board.turnHistory) {
+                int total = 0;
+                for (int id : board.opponentIds) {
+                    total += board.turnHistory->drawn.value(id, 0);
+                }
+                value = total;
             }
             break;
         case Node::HistoryAttackers:
@@ -920,6 +975,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::TriggerStormCount:
             value = board.triggerStormCount;
+            break;
+        case Node::TriggerAttackerCount:
+            value = board.triggerAttackerCount;
             break;
         case Node::Compare: {
             const std::optional<int> tested = evaluateNode(*node.ref, board);
@@ -1157,6 +1215,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::TriggerStormCount;
         return node;
     }
+    if (head == QLatin1String("TriggerObjectsAttackers$Amount")) {
+        node->kind = Node::TriggerAttackerCount;
+        return node;
+    }
     if (head.startsWith(QLatin1String("TriggeredCard$"))) {
         // TRIG-CTX-b: one value read from the permanent that set the trigger off (`TriggeredCard$CardPower`).
         const QString prop = head.mid(14).trimmed();
@@ -1251,6 +1313,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::HighestOppLifeLost;
         return node;
     }
+    if (head == QLatin1String("PlayerCountDefinedRegistered$HighestLifeLostThisTurn") ||
+        head == QLatin1String("PlayerCountPlayers$HighestLifeLostThisTurn") ||
+        head == QLatin1String("PlayerCountRegisteredPlayers$HighestLifeLostThisTurn")) {
+        node->kind = Node::HighestAnyLifeLost;
+        return node;
+    }
     static const QRegularExpression playerStatForm{
         QStringLiteral("^PlayerCount(Players|Opponents|RegisteredOpponents)\\$(Highest|Lowest)"
                        "(LifeTotal|CardsInHand|CardsInGraveyard|CardsInLibrary|Counters\\.(?:Poison|Energy|Experience|Ticket))$")};
@@ -1263,6 +1331,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("PlayerCountPlayers$AttackersDeclared")) {
         node->kind = Node::HistoryAttackersAll;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountOpponents$CardsDrawn")) {
+        node->kind = Node::HistoryOppsDrew;
         return node;
     }
     if (head == QLatin1String("PlayerCountOpponents$Amount")) {
@@ -1755,6 +1827,18 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         return node;
     }
+    // `Count$Valid Planeswalker.YouCtrl$PlaneswalkerType`: how many different planeswalker types there are.
+    if (arg.endsWith(QLatin1String("$PlaneswalkerType")) && plain) {
+        selectorText = arg.left(arg.size() - 17).trimmed();
+        node->distinctProp = QStringLiteral("PlaneswalkerType");
+        if (selectorText.isEmpty() || !parseCountSelector(selectorText, false, *node, reasons)) {
+            if (selectorText.isEmpty()) {
+                reasons.append(QStringLiteral("valid:") + arg);
+            }
+            return nullptr;
+        }
+        return node;
+    }
     // `Count$Valid Creature.YouCtrl$CardPower`: the total power, toughness or mana value of the matching permanents.
     for (const char *prop : {"CardPower", "CardToughness", "CardManaCost"}) {
         const QString suffix = QLatin1Char('$') + QLatin1String(prop);
@@ -1855,16 +1939,16 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         negate = trimmed.startsWith(QLatin1Char('-'));
         trimmed = trimmed.mid(1).trimmed();
     }
-    const bool inlineExpr = trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
-                            trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
-                            trimmed.startsWith(QLatin1String("TriggerRemembered$")) ||
-                            trimmed.startsWith(QLatin1String("TriggerCount$")) ||
-                            trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
-                            trimmed.startsWith(QLatin1String("TriggeredSpellAbility$")) ||
-                            trimmed.startsWith(QLatin1String("Number$")) || trimmed.startsWith(QLatin1String("SVar$")) ||
-                            trimmed.startsWith(QLatin1String("Remembered$")) || trimmed.startsWith(QLatin1String("PlayerCount")) ||
-                            trimmed.startsWith(QLatin1String("Sacrificed$")) || trimmed.startsWith(QLatin1String("Discarded$")) ||
-                            trimmed.startsWith(QLatin1String("TargetedPlayer$"));
+    const bool inlineExpr =
+        trimmed.startsWith(QLatin1String("Count$")) || trimmed.startsWith(QLatin1String("Targeted$")) ||
+        trimmed.startsWith(QLatin1String("ParentTargeted$")) ||
+        trimmed.startsWith(QLatin1String("TriggerRemembered$")) || trimmed.startsWith(QLatin1String("TriggerCount$")) ||
+        trimmed.startsWith(QLatin1String("TriggerObjectsAttackers$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredCard$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredSpellAbility$")) || trimmed.startsWith(QLatin1String("Number$")) ||
+        trimmed.startsWith(QLatin1String("SVar$")) || trimmed.startsWith(QLatin1String("Remembered$")) ||
+        trimmed.startsWith(QLatin1String("PlayerCount")) || trimmed.startsWith(QLatin1String("Sacrificed$")) ||
+        trimmed.startsWith(QLatin1String("Discarded$")) || trimmed.startsWith(QLatin1String("TargetedPlayer$"));
     CountExpr expr = parse(inlineExpr ? trimmed : QStringLiteral("SVar$") + trimmed, svars);
     if (negate && expr.root) {
         auto wrap = std::make_shared<Node>();
@@ -1931,6 +2015,10 @@ bool nodeUsesTriggerStormCount(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerStormCount; });
 }
+bool nodeUsesTriggerAttackerCount(const Node &root)
+{
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerAttackerCount; });
+}
 bool nodeUsesTriggeredCard(const Node &root)
 {
     return anyNode(root, [](const Node &node) {
@@ -1975,6 +2063,11 @@ bool CountExpr::usesTriggerDamageAmount() const
 bool CountExpr::usesTriggerStormCount() const
 {
     return root && nodeUsesTriggerStormCount(*root);
+}
+
+bool CountExpr::usesTriggerAttackerCount() const
+{
+    return root && nodeUsesTriggerAttackerCount(*root);
 }
 
 bool CountExpr::usesTriggeredCard() const

@@ -962,6 +962,28 @@ static void offerAttackTriggers(Server_Game *game,
         events.append(event);
         event.kind = rules::TriggerSpec::Event::AttackersDeclaredOneTarget; // once per attacked player or planeswalker
         events.append(event);
+        // `ValidAttackers$ ...EnchantedBy Aura.YouCtrl`: both batch events again for each controller of an Aura on
+        // this attacker, as the event's source.
+        QList<int> auraControllers;
+        for (const Server_Card *aura : card->getAttachedCards()) {
+            const Server_CardZone *zone = aura->getZone();
+            const rules::CardFace *face = aura->getFaceDown() ? nullptr : serverrules::faceOf(library, aura);
+            if (!face || !zone || !zone->getPlayer() ||
+                !face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Aura"))) {
+                continue;
+            }
+            const int auraController = zone->getPlayer()->getPlayerId();
+            if (!auraControllers.contains(auraController)) {
+                auraControllers.append(auraController);
+            }
+        }
+        for (const int auraController : auraControllers) {
+            event.sourceControllerId = auraController;
+            event.kind = rules::TriggerSpec::Event::AttackersDeclared;
+            events.append(event);
+            event.kind = rules::TriggerSpec::Event::AttackersDeclaredOneTarget;
+            events.append(event);
+        }
     }
     QList<QPair<int, int>> created;
     offerTriggers(game, events, ges, &created);
@@ -1104,16 +1126,22 @@ namespace
 
 using Plan = Response_CombatDamagePlan;
 
-/// The creature's power from its displayed P/T ("3/4"), or false when it can't be read ("*/2", empty).
-bool powerOf(const Server_Card *card, int &power)
+/// The combat damage the creature assigns, from its displayed P/T ("3/4"): its power, or its toughness under a
+/// CombatDamageToughness static (rule 510.1a). False when the number it needs can't be read ("*/2", empty).
+bool combatDamageOf(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
+                    const Server_Card *card,
+                    int playerId,
+                    int &amount)
 {
-    static const QRegularExpression pt(QStringLiteral("^\\s*(-?\\d+)\\s*/\\s*(-?\\d+)\\s*$"));
+    static const QRegularExpression pt(QStringLiteral("^\\s*(-?\\d+|\\*)\\s*/\\s*(-?\\d+|\\*)\\s*$"));
     const QRegularExpressionMatch m = pt.match(card->getPT());
     if (!m.hasMatch()) {
         return false;
     }
-    power = m.captured(1).toInt();
-    return true;
+    bool ok = false;
+    amount = m.captured(combatAssignsToughness(game, library, card, playerId) ? 2 : 1).toInt(&ok);
+    return ok;
 }
 
 Server_Card *tableCard(Server_Game *game, int playerId, int cardId)
@@ -1449,7 +1477,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 continue;
             }
             int blockerPower = 0;
-            if (!powerOf(blockerCard, blockerPower)) {
+            if (!combatDamageOf(game, library, blockerCard, blocker.first, blockerPower)) {
                 refuse(QStringLiteral("%1 has no usable power (P/T \"%2\"); send the damage by hand")
                            .arg(nameOf(blockerCard), blockerCard->getPT()),
                        blocker.first, blocker.second);
@@ -1467,7 +1495,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
             continue;
         }
         int power = 0;
-        if (!powerOf(card, power)) {
+        if (!combatDamageOf(game, library, card, pid, power)) {
             refuse(QStringLiteral("%1 has no usable power (P/T \"%2\"); send the damage by hand")
                        .arg(nameOf(card), card->getPT()),
                    pid, cid);
@@ -1620,7 +1648,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 continue;
             }
             int power = 0;
-            if (!powerOf(blocker, power)) {
+            if (!combatDamageOf(game, library, blocker, key.first, power)) {
                 refuse(QStringLiteral("%1 has no usable power (P/T \"%2\"); send the damage by hand")
                            .arg(nameOf(blocker), blocker->getPT()),
                        key.first, key.second);

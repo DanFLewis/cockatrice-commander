@@ -212,6 +212,7 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
     return (!expr.usesTriggerLifeAmount() || scope.hasLifeAmount) &&
            (!expr.usesTriggerDamageAmount() || scope.hasDamageAmount) &&
            (!expr.usesTriggerStormCount() || scope.hasStormCount) &&
+           (!expr.usesTriggerAttackerCount() || scope.hasAttackerCount) &&
            (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
            (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell);
 }
@@ -257,7 +258,11 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredAttackerController = true;
             scope.hasTriggeredCardController = true;
             break;
+        case TriggerSpec::Event::AttackersDeclared:
+            scope.hasAttackerCount = true;
+            break;
         case TriggerSpec::Event::AttackersDeclaredOneTarget:
+            scope.hasAttackerCount = true;
             // One offer per attacked target: it names the target and the attacking player, but no single attacker.
             scope.hasTriggeredDefendingPlayer = true;
             scope.hasTriggeredAttackerController = true;
@@ -450,6 +455,9 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
     auto playerSupported = [&](const QString &who) {
         return definedPlayerSupported(who, triggerScope) ||
                (who == QLatin1String("TargetedController") && targetAvailable) ||
+               // DealDamage also takes the damaged permanent (deal_damage_arm.cpp), not only a damaged player.
+               (who == QLatin1String("TriggeredTarget") && ability.api == QLatin1String("DealDamage") &&
+                triggerScope.hasTriggeredTargetCard) ||
                (who == QLatin1String("Targeted") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
                 (ability.api == QLatin1String("LoseLife") || ability.api == QLatin1String("GainLife") ||
                  ability.api == QLatin1String("DealDamage")));
@@ -460,7 +468,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue; // PLAYER-PROTECTION: read by isPlayerProtectionPump
         }
         if (ability.kind != QLatin1String("AB") &&
-            (key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed"))) {
+            (key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed") ||
+             key == QLatin1String("Exhaust"))) {
             // ACTIVATION-LIMIT: enforced only where an activated ability is activated
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             continue;
@@ -1338,7 +1347,8 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     // the trigger manual, and the final-chapter offer judges its own ActivationLimit$.
     const bool chapter =
         spec.event == TriggerSpec::Event::ChapterResolved || spec.event == TriggerSpec::Event::ChapterTriggered;
-    for (const QString &key : {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed")}) {
+    for (const QString &key :
+         {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed"), QStringLiteral("Exhaust")}) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') + key;
         const bool counted =
             key == QLatin1String("ActivationLimit") && spec.activationLimit > 0; // offers counted per turn
@@ -1516,6 +1526,14 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker) ||
             (named.usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard)) {
             triggeredReasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, named.form));
+        }
+    }
+    // The matched-attacker count exists only in an AttackersDeclared trigger's chain, whichever parameter reads it.
+    if (svars && !triggerScope.hasAttackerCount) {
+        for (const auto &[key, value] : ability.params) {
+            if (!isInteger(value) && CountExpr::parseAmount(value, *svars).usesTriggerAttackerCount()) {
+                triggeredReasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
+            }
         }
     }
     const EffectCheck *registered = EffectRegistry::instance().find(ability.api);
@@ -1727,6 +1745,14 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
             r.reasons.append(QStringLiteral("param:%1.ActivationLimit").arg(ability.api));
         }
     }
+    if (ability.has(QStringLiteral("Exhaust"))) {
+        if (ability.param(QStringLiteral("Exhaust")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+            0) {
+            r.exhaust = true;
+        } else {
+            r.reasons.append(QStringLiteral("param:%1.Exhaust").arg(ability.api));
+        }
+    }
     return r;
 }
 
@@ -1738,7 +1764,7 @@ bool isIgnoredParam(const QString &key)
                                           "Planeswalker", "Ultimate",
                                           // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
                                           // activated (server_abilities.cpp); values judged by ActivationRestriction
-                                          "ActivationLimit", "SorcerySpeed",
+                                          "ActivationLimit", "SorcerySpeed", "Exhaust",
                                           // RING-VENTURE: a dungeon room's name and the rooms it leads to,
                                           // read by the Venture handler from the dungeon token script
                                           "RoomName", "NextRoom"};
@@ -1853,12 +1879,11 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 entry.reasons.append(QStringLiteral("keyword:Saddle.power"));
             }
         } else if (entry.family == QLatin1String("Station")) {
-            // KW-STATION: the activated ability `AB$ Station`. The `Station$ N` threshold statics stay manual.
+            // KW-STATION: the activated ability `AB$ Station`. Its `Station$ N` statics are judged as `S:` lines.
             entry.recognised = true;
             if (!AttachSpec::isStation(line)) {
                 entry.reasons.append(QStringLiteral("keyword:Station.shape"));
             }
-            entry.reasons.append(QStringLiteral("keyword:Station-threshold"));
         } else if (line.trimmed() == QLatin1String("Cascade")) {
             // KW-CASCADE: CardScript::parse expands the keyword into a synthetic SpellCast trigger (Card.Self) running
             // `DB$ Cascade`, which the `T:` and effect checks judge like any other trigger.

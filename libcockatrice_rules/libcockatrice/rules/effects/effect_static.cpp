@@ -10,6 +10,7 @@
 #include "../combat_restriction.h"
 #include "../effect_registry.h"
 #include "../keyword_grant.h"
+#include "../land_play_static.h"
 #include "../life_static.h"
 #include "../play_permission_static.h"
 #include "../pt_static.h"
@@ -451,6 +452,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         if (LifeStatic::parse(ability).supported()) {
             usable = true; // CANT-CHANGE-LIFE: read by serverrules::canGainLife / canLoseLife
+        }
+        if (LandPlayStatic::parse(ability).isSupported()) {
+            usable = true; // "you may play an additional land this turn": read by serverrules::maxLandPlays
         }
         if (!usable && !anyReason) {
             spec.reasons.append(QStringLiteral("static:mode.") + ability.api);

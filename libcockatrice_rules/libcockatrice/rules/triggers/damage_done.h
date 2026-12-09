@@ -43,12 +43,17 @@ struct DamageDoneSpec
     DamageParty source;   ///< `ValidSource$`
     DamageParty target;   ///< `ValidTarget$`
     Combat combat = Combat::Any;
+    QString amountCompare; ///< `DamageAmount$` operator (EQ, NE, GE, GT, LE, LT); empty when absent
+    int amountOperand = 0; ///< `DamageAmount$` number
     bool optional = false; ///< `OptionalDecider$ You`
     QString execute;       ///< the `Execute$` SVar name
 
     /// Stable reasons (`trigger-valid:...`, `trigger-param:<Mode>.<Key>`, `trigger-zone:...`); empty when every
     /// parameter is understood. Does not include the `trigger:<Mode>` gate TriggerSpec adds.
     QStringList unsupported;
+
+    /// True when @p amount passes `DamageAmount$` (or none was written).
+    [[nodiscard]] bool amountMatches(int amount) const;
 
     static DamageDoneSpec parse(const ScriptAbility &trigger);
 };

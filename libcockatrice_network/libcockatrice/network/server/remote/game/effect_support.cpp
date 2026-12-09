@@ -294,6 +294,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         board.triggerLifeAmount = ctx.spell->getOfferedEventAmount();
         board.triggerDamageAmount = ctx.spell->getOfferedEventAmount(); // gated by the trigger's TriggerScope
         board.triggerStormCount = ctx.spell->getOfferedEventAmount();   // SpellCast: spells cast before it (KW-STORM)
+        board.triggerAttackerCount = ctx.spell->getOfferedEventAmount(); // AttackersDeclared: matched attackers
     }
     // TRIG-CTX-b: the permanent that set an Entered trigger off, read live while it is still face-up on a battlefield.
     if (ctx.spell) {
@@ -1248,6 +1249,8 @@ int replacedDamageAmount(Server_Game *game,
     }
     int preventN = 0;
     int doublings = 0;
+    int plus = 0;
+    QList<int> floors; // the powers of the "less than its power becomes its power" lines
     QString by;
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *holderPlayer = qobject_cast<Server_Player *>(each);
@@ -1261,21 +1264,63 @@ int replacedDamageAmount(Server_Game *game,
                                     sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer())) {
                     continue;
                 }
-                if (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN) {
-                    preventN += spec.damageAmount.amount;
-                    by = holder->getName();
-                } else {
-                    ++doublings;
+                switch (spec.damageAmount.mode) {
+                    case rules::ReplacementSpec::DamageAmount::PreventN:
+                        preventN += spec.damageAmount.amount;
+                        by = holder->getName();
+                        break;
+                    case rules::ReplacementSpec::DamageAmount::Double:
+                        ++doublings;
+                        break;
+                    case rules::ReplacementSpec::DamageAmount::Plus:
+                        plus += spec.damageAmount.amount;
+                        break;
+                    case rules::ReplacementSpec::DamageAmount::RaiseToPower: {
+                        const rules::CardFacts facts = serverrules::factsOf(library, holder, true, true, false, holder);
+                        if (facts.powerKnown) {
+                            floors.append(facts.power);
+                        }
+                        break;
+                    }
                 }
             }
         }
     }
     // The affected player orders the replacements, so the server takes the order that deals the least: what is
-    // prevented comes off first, then the rest is doubled once per doubling line.
-    const int stopped = qMin(amount, preventN);
-    int result = amount - stopped;
-    for (int i = 0; i < doublings && result > 0; ++i) {
-        result *= 2;
+    // prevented comes off first, then the rest is doubled once per doubling line, then added to. A raise to a
+    // permanent's power applies either first (so prevention comes off the raised amount) or last (when the others
+    // may lift the damage past it); damage already prevented in full is never raised.
+    std::sort(floors.begin(), floors.end(), std::greater<int>());
+    const auto apply = [&](bool raiseFirst, int *stoppedOut) {
+        int dealt = amount;
+        QList<int> left = floors;
+        if (raiseFirst && !left.isEmpty() && dealt < left.first()) {
+            dealt = left.takeFirst();
+        }
+        *stoppedOut = qMin(dealt, preventN);
+        dealt -= *stoppedOut;
+        for (int i = 0; i < doublings && dealt > 0; ++i) {
+            dealt *= 2;
+        }
+        if (dealt > 0) {
+            dealt += plus;
+        }
+        for (const int power : left) {
+            if (dealt > 0 && dealt < power) {
+                dealt = power;
+            }
+        }
+        return dealt;
+    };
+    int stopped = 0;
+    int result = apply(false, &stopped);
+    if (!floors.isEmpty()) {
+        int stoppedRaised = 0;
+        const int raised = apply(true, &stoppedRaised);
+        if (raised < result) {
+            result = raised;
+            stopped = stoppedRaised;
+        }
     }
     if (prevented) {
         *prevented = stopped;

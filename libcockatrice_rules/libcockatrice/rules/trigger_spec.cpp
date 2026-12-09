@@ -86,13 +86,22 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     copy.kind = QStringLiteral("Mode");
     copy.api = QStringLiteral("Continuous");
     QStringList present;
-    // A source that waits in the command zone (an Eminence ability) asks `IsPresent$ Card.StrictlySelf` /
-    // `PresentZone$ Command`: the watcher is a card in that zone, so the test is already met.
-    const bool selfInCommand = trigger.param(QStringLiteral("IsPresent")).trimmed() == QLatin1String("Card.StrictlySelf") &&
-                               trigger.param(QStringLiteral("PresentZone")).trimmed() == QLatin1String("Command") &&
-                               !trigger.has(QStringLiteral("PresentCompare")) && spec.watchZones.contains(QStringLiteral("command"));
+    // A source that waits in the command zone or in exile asks `IsPresent$ Card.Self` (or StrictlySelf) /
+    // `PresentZone$`. The board the gate measures has neither zone, so the server compares the source's zone.
+    const QString selector = trigger.param(QStringLiteral("IsPresent")).trimmed();
+    const QString zone = trigger.param(QStringLiteral("PresentZone")).trimmed();
+    if ((selector == QLatin1String("Card.Self") || selector == QLatin1String("Card.StrictlySelf")) &&
+        !trigger.has(QStringLiteral("PresentCompare")) && !trigger.has(QStringLiteral("PresentPlayer")) &&
+        !trigger.has(QStringLiteral("PresentDefined"))) {
+        if (zone == QLatin1String("Command")) {
+            spec.selfZone = QStringLiteral("command");
+        } else if (zone == QLatin1String("Exile")) {
+            spec.selfZone = QStringLiteral("rfg");
+        }
+    }
     for (const auto &param : trigger.params) {
-        if (selfInCommand && (param.first == QLatin1String("IsPresent") || param.first == QLatin1String("PresentZone"))) {
+        if (!spec.selfZone.isEmpty() &&
+            (param.first == QLatin1String("IsPresent") || param.first == QLatin1String("PresentZone"))) {
             continue;
         }
         if (gateKeys().contains(param.first)) {
@@ -100,10 +109,10 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
             present.append(param.first);
         }
     }
+    if (!spec.selfZone.isEmpty()) {
+        removeUnsupported(spec, {QStringLiteral("IsPresent"), QStringLiteral("PresentZone")});
+    }
     if (present.isEmpty()) {
-        if (selfInCommand) {
-            removeUnsupported(spec, {QStringLiteral("IsPresent"), QStringLiteral("PresentZone")});
-        }
         return;
     }
     spec.gate = StaticCondition::parseParams(copy);
@@ -146,6 +155,10 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
         mode->parse(trigger, spec);
         parseZonesAndResolve(trigger, spec);
         parseGate(trigger, spec);
+        // The server asks about the gate only when it is conditional; these two are judged there, beside it.
+        if (!spec.selfZone.isEmpty() || spec.designation != DesignationCondition::None) {
+            spec.gate.conditional = true;
+        }
         // A phase mode clears phaseReady for a parameter it doesn't read; once the central readers have taken every
         // such reason back, the trigger can be offered.
         if (spec.event == TriggerSpec::Event::Phase && spec.unsupported.isEmpty()) {

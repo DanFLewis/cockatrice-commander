@@ -306,7 +306,7 @@ namespace
 bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QString &source, ManaAbility &mana)
 {
     static const QStringList vetoed = {QStringLiteral("ActivationLimit"), QStringLiteral("Activation"),
-                                       QStringLiteral("ActivationZone")};
+                                       QStringLiteral("ActivationZone"), QStringLiteral("Exhaust")};
     const CostShape shape = costShape(ability);
     if (!shape.blocker.isEmpty()) {
         return false; // only the cost parts costShape() reads make a mana ability the server runs
@@ -438,7 +438,8 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability)
     // All but Station: other readers (KeywordGrant, PtStatic).
     static const QSet<QString> allowed = {"Affected",   "AffectedDefined", "AddType",  "AffectedZone",
                                           "EffectZone", "AddKeyword",      "AddPower", "AddToughness",
-                                          "SetPower",   "SetToughness",    "Station"};
+                                          "SetPower",   "SetToughness",    "Station",  "AddAbility",
+                                          "AddTrigger"};
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);

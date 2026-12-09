@@ -82,6 +82,23 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
     return {};
 }
 
+bool triggeredTargetPermanent(const PlanArmContext &arm, const QString &defined, Target &out)
+{
+    if (defined != QLatin1String("TriggeredTarget") || !arm.card || !arm.card->isOfferedTrigger() ||
+        arm.card->getOfferedEvent().damagedCardZoneChanges < 0) {
+        return false;
+    }
+    // A permanent that moved since is a new object (rule 400.7): the record then names nothing.
+    Server_Card *hit = arm.card->getOfferedEvent().damagedCardPtr();
+    Server_CardZone *zone = hit ? hit->getZone() : nullptr;
+    auto *controller = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+    if (controller && zone->getName() == QLatin1String(ZoneNames::TABLE) && serverrules::exists(hit)) {
+        out.card = hit;
+        out.controller = controller;
+    }
+    return true;
+}
+
 QString leaveOrExile(PlanArmContext &arm, Server_Card *creature, Server_Player *battlefield, Step &step)
 {
     if (!arm.dyingExile.contains(creature)) {
