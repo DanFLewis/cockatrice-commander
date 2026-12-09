@@ -37,6 +37,10 @@ struct CardFacts
     /// player; controlledByTriggeredDefender is then whether this card's controller is that player.
     bool triggeredDefenderKnown = false;
     bool controlledByTriggeredDefender = false;
+    /// `ControlledBy TriggeredPlayer`: triggeredPlayerKnown is true for an offered trigger (almost every one carries
+    /// the event's player); controlledByTriggeredPlayer is then whether this card's controller is that player.
+    bool triggeredPlayerKnown = false;
+    bool controlledByTriggeredPlayer = false;
     /// `modified`: the card has a counter, or an Equipment or Aura its controller controls is attached to it.
     bool modifiedKnown = false;
     bool modified = false;
@@ -91,6 +95,11 @@ struct CardFacts
     /// but when an Effect's own static is judged, which makes the property unanswerable.
     bool rememberedKnown = false;
     bool isRemembered = false;
+    /// `ExiledWithSource`: the card is in exile because the selector's source put it there. exiledWithSourceKnown is
+    /// false everywhere but when an Effect's remembered-card MayPlay grant is judged for a card now sitting in exile,
+    /// which makes the property unanswerable.
+    bool exiledWithSourceKnown = false;
+    bool exiledWithSource = false;
     /// Counters on the card by Forge name (`P1P1`, `LORE`, upper case); only counters registered by name appear.
     QMap<QString, int> counters;
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.

@@ -342,6 +342,8 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "ChosenColor",
                                         "IsRemembered",
                                         "!IsRemembered",
+                                        "ExiledWithSource",
+                                        "!ExiledWithSource",
                                         "StrictlyOther",
                                         "inZoneStack",
                                         "TargetedPlayerCtrl",
@@ -349,6 +351,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "Historic",
                                         "ControlledBy TriggeredTarget",
                                         "ControlledBy TriggeredDefendingPlayer",
+                                        "ControlledBy TriggeredPlayer",
                                         "modified",
                                         "!modified"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
@@ -432,6 +435,9 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         } else if (prop == QLatin1String("ControlledBy TriggeredTarget")) {
             // Controlled by the player a DamageDone trigger's damage went to; unanswerable anywhere else.
             m = !card.triggeredTargetKnown ? Match::Unknown : card.controlledByTriggeredTarget ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ControlledBy TriggeredPlayer")) {
+            // Controlled by an offered trigger's event player; unanswerable outside a trigger's resolve.
+            m = !card.triggeredPlayerKnown ? Match::Unknown : card.controlledByTriggeredPlayer ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("OppOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {
@@ -501,6 +507,10 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
             m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("!IsRemembered")) {
             m = !card.rememberedKnown ? Match::Unknown : card.isRemembered ? Match::No : Match::Yes;
+        } else if (prop == QLatin1String("ExiledWithSource")) {
+            m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("!ExiledWithSource")) {
+            m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("nonToken") || prop == QLatin1String("!token")) {
             m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("kicked")) {

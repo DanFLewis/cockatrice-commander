@@ -14,6 +14,7 @@
 #include "../server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/event_reverse_turn.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
@@ -157,6 +158,103 @@ public:
         card->setChosenColor(step.data.value(kColor).toString());
         p->setCardAttrHelper(ges, step.playerId, ZoneNames::TABLE, step.cardId, AttrAnnotation,
                              step.data.value(kBeforeNote).toString());
+    }
+};
+
+const QString kDirectionFamily = QStringLiteral("ChooseDirection");
+const QString kReversed = QStringLiteral("reversed"); ///< whether this choice toggled the game's direction
+
+/// CHOOSE-DIRECTION: flips Server_Game::turnOrderReversed when the caster picks "reverse". The game holds this as
+/// one flag, so picking "keep" (and, on undo, picking "reverse" again) leaves it alone.
+class ChooseDirectionEffect : public PlannedEffect
+{
+public:
+    ChooseDirectionEffect(Server_Game *_game, int _playerId, bool _reverse)
+        : game(_game), playerId(_playerId), reverse(_reverse)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        if (reverse) {
+            game->reverseTurnOrder();
+            Event_ReverseTurn event;
+            event.set_reversed(game->isTurnOrderReversed());
+            ges.enqueueGameEvent(event, playerId);
+        }
+        ResolveUndoStep step;
+        step.kind = ResolveUndoStep::Handler;
+        step.handler = kDirectionFamily;
+        step.playerId = playerId;
+        step.data.insert(kReversed, reverse);
+        undoSteps.append(step);
+    }
+
+private:
+    Server_Game *game;
+    int playerId;
+    bool reverse;
+};
+
+/// CHOOSE-DIRECTION: offers the caster a two-way pick between keeping the current direction and reversing it.
+class ChooseDirectionHandler : public EffectHandler
+{
+public:
+    QString family() const override
+    {
+        return kDirectionFamily;
+    }
+
+    QStringList apis() const override
+    {
+        return {QStringLiteral("ChooseDirection")};
+    }
+
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        const rules::ChooseDirectionSpec spec = rules::ChooseDirectionSpec::parse(link);
+        if (!spec.reasons.isEmpty()) {
+            return QStringLiteral("ChooseDirection can't be done by the server (%1); choose a direction by hand")
+                .arg(spec.reasons.join(QStringLiteral(", ")));
+        }
+        if (!ctx.caster) {
+            return QStringLiteral("the player who chooses a direction is not known here; choose by hand");
+        }
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickMode;
+        prompt.min = 1;
+        prompt.max = 1;
+        prompt.text = QStringLiteral("Choose a direction for the rest of the game");
+        PromptOption keep;
+        keep.key = QStringLiteral("keep");
+        keep.label = QStringLiteral("Keep the current direction");
+        PromptOption reverse;
+        reverse.key = QStringLiteral("reverse");
+        reverse.label = QStringLiteral("Reverse turn order");
+        prompt.options = {keep, reverse};
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {};
+        }
+        const bool reversePicked = keys.value(0) == QLatin1String("reverse");
+        out.effects.append(std::make_shared<ChooseDirectionEffect>(ctx.game, ctx.caster->getPlayerId(), reversePicked));
+        return {};
+    }
+
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
+    {
+        return {};
+    }
+
+    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    {
+        if (!step.data.value(kReversed).toBool()) {
+            return;
+        }
+        game->reverseTurnOrder();
+        Event_ReverseTurn event;
+        event.set_reversed(game->isTurnOrderReversed());
+        ges.enqueueGameEvent(event, step.playerId);
     }
 };
 
@@ -451,6 +549,11 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeChooseHandler()
 std::shared_ptr<const EffectHandler> effecthandlers::makeChooseCardHandler()
 {
     return std::make_shared<ChooseCardHandler>();
+}
+
+std::shared_ptr<const EffectHandler> effecthandlers::makeChooseDirectionHandler()
+{
+    return std::make_shared<ChooseDirectionHandler>();
 }
 
 std::shared_ptr<PlannedEffect> effecthandlers::makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards)

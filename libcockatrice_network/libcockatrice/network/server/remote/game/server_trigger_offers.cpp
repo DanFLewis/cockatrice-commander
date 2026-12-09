@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/panharmonicon_static.h>
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/utility/string_limits.h>
@@ -572,10 +573,13 @@ void offerTriggers(Server_Game *game,
                 // A player drew or gained life: no card is named, only whose it happened to.
                 context.subjectIsController = event.controllerId == watcher.controller->getPlayerId();
                 context.drawNumber = event.kind == rules::TriggerSpec::Event::Drawn ? event.eventAmount : -1;
+                context.clashWon = event.kind == rules::TriggerSpec::Event::Clashed && event.eventAmount == 1;
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
             } else if (rule->subjectless) {
                 // No card moved: there is no subject to judge, only whose turn it is.
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
+                context.turnPlayerIsMonarch = event.turnPlayerId >= 0 &&
+                                              game->getDesignationHolder(Command_SetDesignation::MONARCH) == event.turnPlayerId;
             } else {
                 const bool isSource = watcher.effectId >= 0
                                           ? false // an effect is not a permanent: nothing is its "Self"

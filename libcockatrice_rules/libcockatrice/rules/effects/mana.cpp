@@ -1,7 +1,8 @@
 // Mana (SP$ Mana / DB$ Mana): the support side. The resolve side is game/effects/mana_handler.cpp in the network
 // library. The spell's or trigger's controller adds fixed mana to their pool, or mana of one chosen colour
-// (`Produced$ Any`, picked through a prompt, amount computed as for any other effect); restricted or persistent
-// mana, mana for another player and conditions stay manual.
+// (`Produced$ Any`, picked through a prompt, amount computed as for any other effect). `RestrictValid$` mana is added
+// like any other, as for mana abilities: the pool does not track what it may be spent on, and the resolve says so.
+// Persistent mana, mana for another player and conditions stay manual.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
@@ -14,7 +15,7 @@ namespace
 
 QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Produced"};
+    static const QSet<QString> allowed = {"Produced", "RestrictValid"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Amount") || pair.first == QLatin1String("Defined");

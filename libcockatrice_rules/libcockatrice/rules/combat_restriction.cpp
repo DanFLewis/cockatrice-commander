@@ -346,13 +346,16 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
             const QString part = rawPart.trimmed();
             if (part == QLatin1String("You")) {
                 result.defenderMask |= ControllerPlayer;
-            } else if (part == QLatin1String("Planeswalker.YouCtrl")) {
-                result.defenderMask |= ControllerPlaneswalker;
-            } else if (part == QLatin1String("Permanent.YouCtrl")) {
-                result.defenderMask |= ControllerPermanent;
-            } else {
-                result.reasons.append(QStringLiteral("defender:") + part);
+                continue;
             }
+            // A permanent/planeswalker/battle selector (ValidCard$ syntax): `Planeswalker.YouCtrl`,
+            // `Jace.YouCtrl`, `Card.Self`, `Permanent.OppCtrl`, matched against the attacked card's facts.
+            const ValidSelector selector = ValidSelector::parse(part);
+            if (!selector.isSupported()) {
+                result.reasons.append(QStringLiteral("defender:") + part);
+                continue;
+            }
+            result.defenderSelectors.append(selector);
         }
     }
     if (result.kind == MustAttack && ability.has(QStringLiteral("MustAttack"))) {

@@ -1,0 +1,82 @@
+# name: balrog1
+# commander: The Balrog, Durin's Bane
+# submission: deck-20261208T205319Z-59281847
+1 Academy Manufactor
+1 Beamtown Beatstick
+1 Bedevil
+1 Blasphemous Act
+1 Blasphemous Edict
+1 Blightstep Pathway
+1 Blood Crypt
+1 Blood Money
+1 Bloodstained Mire
+1 Bojuka Bog
+1 Bonehoard Dracosaur
+1 Burnt Offering
+1 Cast into the Fire
+1 Chaos Warp
+1 Command Tower
+1 Crime Novelist
+1 Culling the Weak
+1 Dark Ritual
+1 Deadly Dispute
+1 Decadent Dragon // Expensive Taste
+1 Demonic Tutor
+1 Descent into Avernus
+1 Dockside Chef
+1 Dragonskull Summit
+1 Evereth, Viceroy of Plunder
+1 Fable of the Mirror-Breaker
+1 Fake Your Own Death
+1 Feed the Swarm
+1 Fling
+1 Glóin, Dwarf Emissary
+1 Goldspan Dragon
+1 Grim Hireling
+1 Haunted Ridge
+1 Impulsive Pilferer
+1 Juri, Master of the Revue
+1 Kalain, Reclusive Painter
+1 Lobelia Sackville-Baggins
+1 Luxury Suite
+1 Mayhem Devil
+1 Mines of Moria
+1 Mirkwood Bats
+1 Nasty End
+1 Orthion, Hero of Lavabrink
+1 Phyrexian Altar
+1 Phyrexian Tower
+1 Pitiless Plunderer
+1 Plaguecrafter
+1 Professional Face-Breaker
+1 Rain of Riches
+1 Rakdos Signet
+1 Rankle and Torbran
+1 Revel in Riches
+1 Rogue's Passage
+1 Seize the Spoils
+1 Sheoldred's Edict
+1 Sol Ring
+1 Soul Shatter
+1 Spiteful Banditry
+1 Sulfurous Springs
+1 Terminate
+1 The Eldest Reborn
+1 There and Back Again
+1 Torment of Hailfire
+1 Treasure Map
+1 Treasure Vault
+1 Vampiric Tutor
+1 Victimize
+1 Village Rites
+1 Visions of Ruin
+1 Warren Soultrader
+1 Xorn
+1 Arcane Signet
+1 Ashnod's Altar
+1 Talisman of Indulgence
+1 The Reaver Cleaver
+1 The Balrog of Moria
+12 Mountain
+11 Swamp
+1 The Balrog, Durin's Bane

@@ -63,9 +63,13 @@ public:
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         Server_CardZone *hand = controller->getZones().value(ZoneNames::HAND);
         Server_CardZone *grave = controller->getZones().value(ZoneNames::GRAVE);
+        // CR 701.44: the revealed card is public, so unlike a private library look (Scry/Dig), card_id/card_name
+        // name the actual card revealed (not the exploring creature) once we know it; every recipient gets the
+        // same notice (enqueueGameEvent's default sends to both the private player and everyone else).
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-        notice.set_card_name(subject ? subject->getName().toStdString() : std::string("Explore"));
+        notice.set_card_name(kFamily.toStdString());
+        notice.set_card_id(-1);
         notice.set_zone_name(ZoneNames::DECK);
         if (!deck || !hand || !grave) {
             return;
@@ -79,6 +83,10 @@ public:
                                   .toStdString());
             ges.enqueueGameEvent(notice, controller->getPlayerId());
             return;
+        }
+        if (top) {
+            notice.set_card_id(top->getId());
+            notice.set_card_name(top->getName().toStdString());
         }
         QString what = QStringLiteral("explore");
         int movedCardId = -1;

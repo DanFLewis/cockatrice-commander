@@ -2086,7 +2086,9 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         choice << QString::fromStdString(pick);
     }
     const QString cardName = card->getFaceDown() ? QString() : card->getName();
-    const ManaTapResult result = ManaTapper(game, this, *library).tap(card, cmd.ability_index(), choice, ges,
+    ManaTapper tapper(game, this, *library);
+    tapper.setSacrificeChoice(cmd.sacrifice_card_id()); // MANA-SAC
+    const ManaTapResult result = tapper.tap(card, cmd.ability_index(), choice, ges,
                                                                        QString::fromStdString(cmd.ability_key()));
 
     auto *re = new Response_TapForMana;
@@ -2098,6 +2100,9 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     re->set_restriction_not_tracked(result.restricted);
     for (const QString &option : result.options) {
         re->add_options(option.toStdString());
+    }
+    for (const int candidate : result.sacrificeCandidates) {
+        re->add_sacrifice_candidates(candidate);
     }
     for (const ManaChoiceOption &opt : result.detailedOptions) {
         Response_TapForMana::Option *pb = re->add_detailed_options();
@@ -2112,6 +2117,9 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         }
         if (opt.lifeCost > 0) {
             pb->set_life_cost(opt.lifeCost);
+        }
+        if (!opt.sacrificeCost.isEmpty()) {
+            pb->set_sacrifice_cost(opt.sacrificeCost.toStdString());
         }
         if (opt.sacrificesSelf) {
             pb->set_sacrifices_self(true);

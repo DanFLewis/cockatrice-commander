@@ -30,6 +30,12 @@ message Response_TapForMana {
         optional sint32 trigger_damage = 7 [default = 0];
         // Set when this option is a granted ability; send it back as Command_TapForMana.ability_key.
         optional string ability_key = 8;
+        // MANA-SAC: the option's cost also sacrifices another permanent (the cost's words, e.g. "Creature");
+        // choosing it is answered with sacrifice_candidates.
+        optional string sacrifice_cost = 9;
     }
     repeated Option detailed_options = 7;
+    // MANA-SAC: with needs_choice, the ids of the permanents on the sender's battlefield the ability may sacrifice.
+    // Send one back as Command_TapForMana.sacrifice_card_id (with the same ability_index / ability_key and choice).
+    repeated sint32 sacrifice_candidates = 9;
 }

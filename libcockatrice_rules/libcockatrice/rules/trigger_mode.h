@@ -16,6 +16,7 @@ struct TriggerContext
 {
     int phase = -1;                         ///< Phase events: Cockatrice phase number that began
     bool controllerIsTurnPlayer = false;    ///< Phase events: the watcher's controller is the turn player
+    bool turnPlayerIsMonarch = false;       ///< Phase events: the turn player holds the monarch designation
     CardFacts facts;                        ///< Entered / Dies / Attacks events: the card as the watcher sees it
     SpellFacts spell;                       ///< SpellCast events: the spell, with youControl set for the watcher
     bool casterIsController = false;        ///< SpellCast events: the watcher's controller cast the spell
@@ -52,6 +53,7 @@ struct TriggerContext
     bool damagedBySource = false;           ///< Dies events: the watcher dealt damage to the dead card this turn
     int counterTotal = 0; ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
+    bool clashWon = false; ///< Clashed events: whether the player this event is about won the clash
 };
 
 /// How one server event kind is matched against a parsed TriggerSpec of that kind, and how the server gathers the
@@ -150,6 +152,7 @@ void registerCounterAddedOnceTrigger(TriggerModeRegistry &registry);
 void registerRingTemptsTrigger(TriggerModeRegistry &registry);
 void registerTransformedTrigger(TriggerModeRegistry &registry);
 void registerCounterAddedTrigger(TriggerModeRegistry &registry);
+void registerClashedTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 

@@ -1,0 +1,94 @@
+# name: Bumi BDG
+# commander: Bumi, Unleashed
+# submission: deck-20261209T020033Z-6ebfa49a
+1 Court of Garenbrig
+1 Disciple of Freyalise
+1 Druid Class
+1 Earth Rumble
+1 Earth Surge
+1 Earthbending Lesson
+1 Earthbending Student
+1 Embodiment of Fury
+1 Flopsie, Bumi's Buddy
+1 Harabaz Druid
+1 Haru, Hidden Talent
+1 Origin of Metalbending
+1 Rocky Rebuke
+1 Sundering Eruption
+1 The Boulder, Ready to Rumble
+1 Toph, Greatest Earthbender
+1 Toph, the Blind Bandit
+1 Unnatural Restoration
+1 Wings of Hubris
+1 The Ozolith
+1 Conjurer's Closet
+1 Herd Heirloom
+1 Key to the City
+1 Lightning Greaves
+1 Sol Ring
+1 The Great Henge
+1 Whispersilk Cloak
+1 Ashaya, Soul of the Wild
+1 Badgermole Cub
+1 Blossoming Tortoise
+1 Bristly Bill, Spine Sower
+1 Bumi, Eclectic Earthbender
+1 Cankerbloom
+1 Dryad Arbor
+1 Halana and Alena, Partners
+1 Kalonian Hydra
+1 Kodama of the West Tree
+1 Kozilek, the Broken Reality
+1 Llanowar Loamspeaker
+1 Primal Adversary
+1 Sylvan Advocate
+1 Toph, Earthbending Master
+1 Toph, Hardheaded Teacher
+1 Towering Viewpoint
+1 Colossal Majesty
+1 Earthbender Ascension
+1 Leyline of Abundance
+1 Sylvan Library
+1 Tale of Katara and Toph
+1 Terrasymbiosis
+1 The Legend of Kyoshi
+1 Awakening of Vitu-Ghazi
+1 Beast Within
+1 Chaos Warp
+1 Redirect Lightning
+1 Volt Charge
+1 Abstergo Entertainment
+1 Arena of Glory
+1 Ba Sing Se
+1 Boseiju, Who Endures
+1 Cinder Glade
+1 Command Beacon
+1 Command Tower
+1 Commercial District
+1 Crawling Barrens
+1 Den of the Bugbear
+1 Fabled Passage
+1 Karn's Bastion
+1 Lair of the Hydra
+1 Mutavault
+1 Prismatic Vista
+1 Raging Ravine
+1 Reliquary Tower
+1 Restless Ridgeline
+1 Rockfall Vale
+1 Rogue's Passage
+1 Rootbound Crag
+1 Soulstone Sanctuary
+1 Stomping Ground
+1 Wooded Foothills
+1 Yavimaya, Cradle of Growth
+1 Nissa, Who Shakes the World
+1 Nissa, Worldwaker
+1 Awaken the Woods
+1 Sylvan Awakening
+1 Wheel of Misfortune
+3 Mountain
+7 Forest
+1 Fanatic of Rhonas
+1 Staff of Titania
+1 Boompile

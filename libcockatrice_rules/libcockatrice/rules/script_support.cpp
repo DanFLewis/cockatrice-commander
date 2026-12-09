@@ -12,6 +12,7 @@
 #include "defined_spec.h"
 #include "dice_spec.h"
 #include "effect_registry.h"
+#include "effects/fixed_tokens.h"
 #include "etb_counter.h"
 #include "hand_size_static.h"
 #include "keyword_grant.h"
@@ -99,10 +100,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // run VoteTiedAbility$, or each tied one). Vote counts (StoreVoteNum$), secret, card and player votes stay
         // manual.
         {"Vote", {"Defined", "Choices", "VoteTiedAbility"}},
-        // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); TwoPiles
+        // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); Defined$
+        // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
         // UnchosenPile$ on each pile.
-        {"Clash", {"WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog"}},
+        {"Clash", {"Defined", "WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog", "ClashResults"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
           "StackDescription", "PileStep"}},
@@ -215,7 +217,10 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggerAttackerCount() || scope.hasAttackerCount) &&
            (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
            (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell) &&
-           (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer);
+           (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer) &&
+           // TriggeredPlayer$ hand/life is filled in only for a Phase trigger's gate (phaseGateHolds), never on the
+           // board an effect amount or condition resolves against, so there it stays manual.
+           !expr.usesTriggeredPlayer();
 }
 
 TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
@@ -291,6 +296,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::Scry:
         case TriggerSpec::Event::Surveil:
+        case TriggerSpec::Event::Clashed:
         case TriggerSpec::Event::Phase: // the turn player whose phase began (controllerId of the phase event)
             scope.hasTriggeredPlayer = true;
             break;
@@ -378,7 +384,11 @@ bool amountIsComputable(const ScriptAbility &ability, const QString &key, const 
     const bool sacrificeAmount = ability.api == QLatin1String("Sacrifice") && key == QLatin1String("Amount");
     // W11-UNTAP-PARAMS: "untap up to X lands" reads its Amount the same way.
     const bool untapAmount = ability.api == QLatin1String("Untap") && key == QLatin1String("Amount");
-    if (!svars || !(computedAmountParams().contains(key) || sacrificeAmount || untapAmount)) {
+    // TOKEN-AMOUNT-EXPR: a fixed-token API's amount (`Investigate | Num$X`) is planned through the same Token
+    // planner as `Token | TokenAmount$`, so it reads a computed amount the same way.
+    const FixedTokenMaker *fixedMaker = fixedTokenMaker(ability.api);
+    const bool fixedTokenAmount = fixedMaker && key == QLatin1String(fixedMaker->amountParam);
+    if (!svars || !(computedAmountParams().contains(key) || sacrificeAmount || untapAmount || fixedTokenAmount)) {
         return false;
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
@@ -1382,7 +1392,10 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     }
     // The intervening-if gate (CheckSVar$, IsPresent$, ...) is judged from the board: its SVar and any compare operand must be expressions the
     // evaluator reads. What it can't (a this-turn history count) keeps the trigger manual behind this reason.
-    if (spec.gate.conditional && spec.gate.isSupported() && !spec.gate.unmeasurable(face.svars).isEmpty()) {
+    // Only a Phase gate is measured with the turn player's hand and life filled in (phaseGateHolds); elsewhere a
+    // TriggeredPlayer$ count would read as unknown, so it stays unmeasurable.
+    if (spec.gate.conditional && spec.gate.isSupported() &&
+        !spec.gate.unmeasurable(face.svars, spec.event == TriggerSpec::Event::Phase).isEmpty()) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') +
                                (spec.gate.hasSVarCheck ? QStringLiteral("CheckSVar") : QStringLiteral("PresentCompare"));
         if (!reasons.contains(reason)) {
@@ -1639,6 +1652,17 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
                 registeredReasons.removeAll(QStringLiteral("expr:Untap.Amount"));
             }
         }
+        // TOKEN-AMOUNT-EXPR: a fixed-token API's computed amount (`Investigate | Num$X`) stands when the board or
+        // trigger fills every value the amount reads, the same gate `Token | TokenAmount$` uses.
+        if (const FixedTokenMaker *fixedMaker = fixedTokenMaker(ability.api)) {
+            const QString amountReason = QStringLiteral("expr:%1.%2").arg(ability.api, fixedMaker->amountParam);
+            if (registeredReasons.contains(amountReason) &&
+                amountIsComputable(ability, QLatin1String(fixedMaker->amountParam),
+                                   ability.param(QString::fromLatin1(fixedMaker->amountParam)), svars, triggerScope,
+                                   hasTarget)) {
+                registeredReasons.removeAll(amountReason);
+            }
+        }
         // PUTCOUNTER-EACH: the triggering card, and its last-known counters, exist only where the event hands them over.
         if (ability.api == QLatin1String("PutCounter") &&
             ability.param(QStringLiteral("EachFromSource")).trimmed().startsWith(QLatin1String("TriggeredCard")) &&
@@ -1738,7 +1762,9 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
                                          "Shroud", // PUMP-PARAMS: targeting reads a granted Shroud
                                          // COMBAT-STATICS: evasion a Pump grants; combat flags it on the attacker
                                          // like a printed one (server_combat.cpp refreshIssues).
-                                         "Fear", "Intimidate", "Skulk", "Shadow", "Horsemanship"};
+                                         "Fear", "Intimidate", "Skulk", "Shadow", "Horsemanship",
+                                         // PUMP-PROTECT-EACH-COLOR: ProtectionSpec reads it from the granted list.
+                                         "Protection from each color"};
     QStringList result;
     for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();
