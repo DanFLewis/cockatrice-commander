@@ -38,6 +38,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_chooser_test
   changezone_duration_test
   changezone_exiled_with_test
+  changezone_reorder_test
   changezone_static_test
   changezone_v4_test
   changezone_v6_test

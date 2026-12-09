@@ -418,10 +418,46 @@ QString planSearchBy(const rules::ScriptAbility &link,
         if (chosenCards.size() > wanted) {
             return QStringLiteral("more cards were chosen than the search allows");
         }
+        // `Reorder$ True`: "shuffle and put those cards on top in any order": the first of the order is the highest.
+        if (spec.reorder && mode == SearchMode::Position && chosenCards.size() > 1) {
+            PromptSpec order;
+            order.kind = PromptSpec::OrderCards;
+            order.responderId = searcher->getPlayerId();
+            order.min = order.max = int(chosenCards.size());
+            order.text = spec.libraryPosition == -1
+                             ? QStringLiteral("Put the cards on the bottom of your library in any order (first is highest)")
+                             : QStringLiteral("Put the cards on top of your library in any order (first is on top)");
+            for (const PromptOption &option : prompt.options) {
+                if (keys.contains(option.key)) {
+                    order.options.append(option);
+                }
+            }
+            QStringList orderKeys;
+            if (!ctx.ask(order, orderKeys)) {
+                return {};
+            }
+            QList<Server_Card *> ordered;
+            for (const QString &key : orderKeys) {
+                for (Server_Card *card : chosenCards) {
+                    if (card->getId() == key.mid(1).toInt() && !ordered.contains(card)) {
+                        ordered.append(card);
+                    }
+                }
+            }
+            if (ordered.size() != chosenCards.size()) {
+                return QStringLiteral("the chosen order doesn't list every card");
+            }
+            chosenCards = ordered;
+        }
     }
     QList<int> chosenIds;
     for (Server_Card *chosen : chosenCards) {
-        chosenIds.append(chosen->getId());
+        // Each card put on top covers the one before it, so the first of the order moves last.
+        if (spec.reorder && mode == SearchMode::Position && spec.libraryPosition == 0) {
+            chosenIds.prepend(chosen->getId());
+        } else {
+            chosenIds.append(chosen->getId());
+        }
         if (mode != SearchMode::Move) {
             continue; // the card stays in the library: nothing leaves it
         }
@@ -437,7 +473,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
         }
     }
     // ORIGIN-ALT: "reveal it": a restricted search of several zones to the hand names what it took.
+    // "Reveal them, then shuffle and put those cards on top": a restricted search that orders its finds names them.
     const bool reveal = paramTrue(link, QStringLiteral("Reveal")) ||
+                        (spec.reorder && mode == SearchMode::Position && valid != QLatin1String("Card")) ||
                         (!spec.originAlternatives.isEmpty() && destination == QLatin1String(ZoneNames::HAND) &&
                          valid != QLatin1String("Card"));
     if (ctx.remembered) {

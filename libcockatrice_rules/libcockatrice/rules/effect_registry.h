@@ -84,6 +84,10 @@ QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QSt
 /// when the face's X SVar is an amount the server can work out at resolve (effectsupport::evalAmount).
 QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
+/// `Reorder$ True` on a pick or search that puts cards on the top or bottom of a library: the chooser orders them.
+/// Empty when the link has no Reorder$ or has that shape.
+QStringList reorderReasons(const ScriptAbility &ability);
+
 /// RAMP-SEARCH: the reasons a `ChangeZone` of `Defined$ Remembered` out of the caster's library can't be automated
 /// (effects/library_search.cpp). Empty when the server can resolve it.
 QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, bool playerChosen);

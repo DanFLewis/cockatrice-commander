@@ -85,13 +85,28 @@ bool laterLinkShuffles(const ScriptAbility &ability, const QMap<QString, QString
 
 } // namespace
 
+QStringList reorderReasons(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("Reorder"))) {
+        return {};
+    }
+    const QString position = ability.param(QStringLiteral("LibraryPosition"), QStringLiteral("0")).trimmed();
+    if (ability.param(QStringLiteral("Reorder")).trimmed() != QLatin1String("True") ||
+        ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") ||
+        (position != QLatin1String("0") && position != QLatin1String("-1"))) {
+        return {QStringLiteral("param:ChangeZone.Reorder")};
+    }
+    return {};
+}
+
 QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen,
                                        const QMap<QString, QString> *svars)
 {
     static const QSet<QString> base = {"Origin",        "Destination",     "ChangeType",      "ChangeNum",
                                        "Tapped",        "Reveal",          "Shuffle",         "ShuffleNonMandatory",
                                        "Hidden",        "Mandatory",       "SelectPrompt",    "ChangeTypeDesc",
-                                       "DefinedPlayer", "RememberChanged", "LibraryPosition", "NoLooking"};
+                                       "DefinedPlayer", "RememberChanged", "LibraryPosition", "NoLooking",
+                                       "Reorder"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
@@ -100,6 +115,7 @@ QStringList checkChangeZoneFromLibrary(const ScriptAbility &ability, bool player
         allowed.insert(QStringLiteral("Optional"));
     }
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    reasons.append(reorderReasons(ability));
     if (alternatives) {
         const QString to = ability.param(QStringLiteral("Destination")).trimmed();
         bool zonesOk = true;
