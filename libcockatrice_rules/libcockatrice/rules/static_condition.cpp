@@ -354,13 +354,16 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
     return result;
 }
 
-QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars) const
+QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars, bool triggeredPlayerKnown) const
 {
     QStringList missing;
     const auto check = [&](const QString &name) {
         const CountExpr expr = CountExpr::parseAmount(name, svars);
         if (!expr.isSupported()) {
             missing.append(expr.unsupported.isEmpty() ? QStringList{QStringLiteral("count:?")} : expr.unsupported);
+        } else if (!triggeredPlayerKnown && expr.usesTriggeredPlayer()) {
+            // TriggeredPlayer$ hand/life is only filled in for a Phase trigger gate; anywhere else it reads unknown.
+            missing.append(QStringLiteral("count:TriggeredPlayer"));
         }
     };
     if (hasSVarCheck && !svarName.isEmpty()) {
@@ -379,7 +382,7 @@ QStringList StaticCondition::unmeasurable(const QMap<QString, QString> &svars) c
         check(presentCompare.operandSVar);
     }
     if (secondPresence) {
-        missing.append(secondPresence->unmeasurable(svars));
+        missing.append(secondPresence->unmeasurable(svars, triggeredPlayerKnown));
     }
     return missing;
 }
