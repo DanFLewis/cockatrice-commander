@@ -5,6 +5,7 @@
 #include "server_abstract_player.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -268,6 +269,17 @@ int maxLandPlays(Server_Game *game, int playerId)
                 extra += spec.extra;
             }
         }
+    }
+    // The statics of an Effect lasting this turn ("you may play an additional land this turn").
+    for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, *library)) {
+        const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(effect.ability);
+        if (!spec.isSupported() || !effect.controller || !spec.affects(effect.controller->getPlayerId() == playerId)) {
+            continue;
+        }
+        if (spec.unlimited) {
+            return kUnlimitedLandPlays;
+        }
+        extra += spec.extra;
     }
     return 1 + extra;
 }

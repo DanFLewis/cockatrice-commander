@@ -9,7 +9,9 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_keyword_statics.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "game/server_pt_statics.h"
 #include "game/server_rules_support.h"
@@ -85,7 +87,7 @@ public:
 
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kReal[] = {"a/atmospheric_greenhouse.txt", "a/aettir_and_priwen.txt", "s/student_of_warfare.txt",
-                       "b/belt_of_giant_strength.txt"};
+                       "b/belt_of_giant_strength.txt", "h/hearthhull_the_worldseed.txt"};
 
 QString realScript(const QString &file)
 {
@@ -98,7 +100,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Atmospheric Greenhouse", "Aettir and Priwen", "Student of Warfare",
-                             "Belt of Giant Strength", "Test Bear", "Test Bear"}) {
+                             "Belt of Giant Strength", "Test Bear", "Test Bear",
+                             "Hearthhull, the Worldseed"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -254,6 +257,35 @@ TEST_F(SetPtTest, StationThresholdSetsPtTypeAndKeywords)
     recompute();
     EXPECT_EQ(ship->getPT(), QString());
     EXPECT_FALSE(serverrules::grantedTypesOf(server.library, ship).contains("Creature"));
+}
+
+/// Hearthhull: STATION 2+ grants an activated ability, STATION 8+ a body, keywords and a triggered ability.
+TEST_F(SetPtTest, StationThresholdsGrantAbilitiesAndTriggers)
+{
+    startGame();
+    Server_Card *ship = put(players[0], "Hearthhull, the Worldseed", ZoneNames::TABLE);
+    ASSERT_NE(ship, nullptr);
+    setCounter(ship, "charge", 1);
+    recompute();
+    EXPECT_TRUE(grantedAbilitiesOf(game, server.library, ship).isEmpty());
+
+    setCounter(ship, "charge", 2);
+    recompute();
+    EXPECT_EQ(grantedAbilitiesOf(game, server.library, ship).size(), 1);
+    EXPECT_TRUE(grantedTriggersOf(game, server.library, ship).lines.isEmpty());
+    EXPECT_FALSE(serverrules::grantedTypesOf(server.library, ship).contains("Creature"));
+
+    setCounter(ship, "charge", 8);
+    recompute();
+    EXPECT_EQ(ship->getPT(), "6/7");
+    EXPECT_TRUE(serverrules::grantedTypesOf(server.library, ship).contains("Creature"));
+    EXPECT_TRUE(grantedKeywordsOf(game, server.library, ship).keywords.contains("Haste"));
+    EXPECT_EQ(grantedTriggersOf(game, server.library, ship).lines.size(), 1);
+
+    setCounter(ship, "charge", 7);
+    recompute();
+    EXPECT_EQ(ship->getPT(), QString());
+    EXPECT_TRUE(grantedTriggersOf(game, server.library, ship).lines.isEmpty());
 }
 
 /// Student of Warfare: LEVEL 2-6 3/3, LEVEL 7+ 4/4, a +1/+1 counter on top (layer 7c after 7b).

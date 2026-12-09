@@ -152,7 +152,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                 genericAddType = !named;
             }
         } else if (key == QLatin1String("Condition") && !pt.defining &&
-                   (grantOk || (ptOnOthers && pt.condition.isSupported()))) {
+                   (grantOk || abilityGrantRuns || (ptOnOthers && pt.condition.isSupported()))) {
             continue; // a named condition the server measures from the board (StaticCondition)
         } else if (abilityGrantRuns && (key == QLatin1String("AddAbility") || key == QLatin1String("AddTrigger") ||
                                         key == QLatin1String("AddStaticAbility") || key == QLatin1String("AddSVar"))) {
@@ -183,7 +183,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if ((key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare") ||
                     key == QLatin1String("IsPresent") || key == QLatin1String("PresentCompare") ||
                     key == QLatin1String("PresentZone") || key == QLatin1String("Station")) &&
-                   !pt.defining && (grantOk || (ptOnOthers && pt.condition.isSupported()))) {
+                   !pt.defining &&
+                   (grantOk || abilityGrantRuns || (ptOnOthers && pt.condition.isSupported()) ||
+                    (key == QLatin1String("Station") && typeGrant.supported() && pt.kind == PtStatic::None))) {
             continue; // the server measures this gate from the board (StaticCondition)
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key

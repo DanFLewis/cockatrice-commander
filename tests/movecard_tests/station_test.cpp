@@ -341,7 +341,7 @@ TEST_F(StationTest, StationIsASyntheticSorceryAbility)
     EXPECT_TRUE(rules::checkAbilityLink(ability).isEmpty());
     const rules::FaceSupport support = rules::checkSupport(face("Test Ship"));
     ASSERT_EQ(support.keywordLines.size(), 1);
-    EXPECT_TRUE(support.keywordLines[0].reasons.contains(QStringLiteral("keyword:Station-threshold")));
+    EXPECT_TRUE(support.keywordLines[0].reasons.isEmpty());
 }
 
 TEST_F(StationTest, TapsACreatureAndAddsChargeEqualToItsPower)

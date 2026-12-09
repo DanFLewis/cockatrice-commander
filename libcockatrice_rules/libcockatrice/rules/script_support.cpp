@@ -1869,12 +1869,11 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 entry.reasons.append(QStringLiteral("keyword:Saddle.power"));
             }
         } else if (entry.family == QLatin1String("Station")) {
-            // KW-STATION: the activated ability `AB$ Station`. The `Station$ N` threshold statics stay manual.
+            // KW-STATION: the activated ability `AB$ Station`. Its `Station$ N` statics are judged as `S:` lines.
             entry.recognised = true;
             if (!AttachSpec::isStation(line)) {
                 entry.reasons.append(QStringLiteral("keyword:Station.shape"));
             }
-            entry.reasons.append(QStringLiteral("keyword:Station-threshold"));
         } else if (line.trimmed() == QLatin1String("Cascade")) {
             // KW-CASCADE: CardScript::parse expands the keyword into a synthetic SpellCast trigger (Card.Self) running
             // `DB$ Cascade`, which the `T:` and effect checks judge like any other trigger.

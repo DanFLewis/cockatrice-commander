@@ -98,6 +98,8 @@ public:
 };
 
 const char *kScripts[][2] = {
+    {"roam", "Name:Test Roam\nManaCost:G\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ More\nSVar:More:Mode$ "
+             "Continuous | Affected$ You | AdjustLandPlays$ 1\n"},
     {"rally", "Name:Test Rally\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Pump\nSVar:Pump:Mode$ "
               "Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
     {"gust", "Name:Test Gust\nManaCost:1 G\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Wings\nSVar:Wings:Mode$ "
@@ -192,7 +194,7 @@ std::string makeDeck()
          {"Test Rally", "Test Rally", "Test Rally", "Test Bond",  "Test Bond",  "Test Charter", "Test Vow",
           "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",  "Test Gust",  "Test Boon",    "Test Gift",
           "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",  "Test Mark",  "Test Pack",    "Test Pack",
-          "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark"}) {
+          "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Roam"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -687,6 +689,19 @@ TEST_F(EffectStaticTest, UnsupportedTriggerModeIsRefused)
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
+TEST_F(EffectStaticTest, AnAdditionalLandPlayLastsUntilTheTurnEnds)
+{
+    startGame();
+    const int me = players[0]->getPlayerId();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Roam", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 2);
+    EXPECT_EQ(serverrules::maxLandPlays(game, players[1]->getPlayerId()), 1);
+    game->setActivePlayer(1);
+    EXPECT_EQ(serverrules::maxLandPlays(game, me), 1);
+}
+
 TEST_F(EffectStaticTest, PumpsMyCreaturesUntilTheTurnEndsAndUndoTakesItBack)
 {
     startGame();
@@ -826,9 +841,9 @@ TEST_F(EffectStaticTest, MayPlaySupportCheckReadsRealForgeCards)
     EXPECT_TRUE(reckless.untilEndOfNextTurn);
     const EffectStaticSpec jeska = parse("Jeska's Will", "DBEffect");
     EXPECT_TRUE(jeska.supported()) << jeska.reasons.join(",").toStdString();
-    // Escape to the Wilds: the permission runs; its sister effect (an extra land play) does not, and says why.
+    // Escape to the Wilds: the permission runs, and so does its sister effect (an extra land play).
     EXPECT_TRUE(parse("Escape to the Wilds", "DBEffect").supported());
-    EXPECT_FALSE(parse("Escape to the Wilds", "DBEffect2").supported());
+    EXPECT_TRUE(parse("Escape to the Wilds", "DBEffect2").supported());
     // An unremembered selector stays manual with its own reason; price words no longer do.
     const QMap<QString, QString> svars = {
         {"Free", "Mode$ Continuous | MayPlay$ True | MayPlayWithoutManaCost$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile"},
