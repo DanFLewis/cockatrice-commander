@@ -310,6 +310,7 @@ private:
         if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), ctx, &amount, QStringLiteral("1"))) {
             return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
         }
+        amount = qMax(0, amount); // "A minus B" below zero draws nothing
         if (ctx.remembered && link.has(QStringLiteral("RememberDrawn"))) {
             ctx.remembered->produced = true;
             for (const Server_Player *p : drawers) {

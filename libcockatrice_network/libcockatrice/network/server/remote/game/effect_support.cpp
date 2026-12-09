@@ -331,6 +331,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.targetPlayerGraveyard = static_cast<int>(grave->getCards().size());
         }
     }
+    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        const int defender = ctx.spell->getOfferedEvent().defendingPlayer;
+        for (const Server_Player *p : ctx.players) {
+            const Server_CardZone *hand = p->getPlayerId() == defender ? p->getZones().value(ZoneNames::HAND) : nullptr;
+            if (hand) {
+                board.defendingPlayerHand = static_cast<int>(hand->getCards().size());
+            }
+        }
+    }
     if (ctx.remembered && ctx.remembered->highestDiscarded >= 0) {
         board.highestDiscarded = ctx.remembered->highestDiscarded;
     }
