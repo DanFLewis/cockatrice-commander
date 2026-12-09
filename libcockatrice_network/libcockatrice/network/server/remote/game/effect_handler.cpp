@@ -57,6 +57,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makePermanentEntersHandler());
     add(effecthandlers::makeChooseHandler());
     add(effecthandlers::makeChooseCardHandler());
+    add(effecthandlers::makeChooseDirectionHandler());
     add(effecthandlers::makeLibraryLookHandler());
     add(effecthandlers::makeDigUntilHandler());
     add(effecthandlers::makeDiscoverHandler());
