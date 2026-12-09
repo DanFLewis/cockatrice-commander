@@ -15,6 +15,7 @@ Deck file format (shared with deck_audit_driver):
     N Card Name
 """
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -347,6 +348,42 @@ def branch_submissions(repo_dir, branch_ref, base_ref):
             for n in sorted(names) if n.endswith(".txt")]
 
 
+def process_inbox_item(data, filename, out_dir, existing):
+    """Fold one JSON submission (or envelope) from fetch_submissions.py inbox. Same result shape as process_issue."""
+    payload = data.get("payload") if isinstance(data.get("payload"), dict) else data
+    sub_id = str(payload.get("id") or data.get("id") or os.path.splitext(filename)[0]).strip()
+    ref = "submission:%s" % sub_id
+    name = _clean(str(payload.get("deck_name") or payload.get("name") or "")) or sub_id
+    commanders = split_commanders(str(payload.get("commander") or ""))
+    url = _clean(str(payload.get("url") or ""))
+    submitted_by = _clean(str(payload.get("submitted_by") or ""))
+    cards = parse_decklist(str(payload.get("decklist") or ""))
+    if not cards or not commanders:
+        return {"action": "skip", "reason": "%s has no commander or no cards" % filename, "close": False, "comment": None}
+    h = deck_hash(commanders, cards)
+    if h in existing:
+        epath, emeta, _ = existing[h]
+        if sub_id in emeta.get("submission", []) or ref in emeta.get("issue", []):
+            return {"action": "already", "path": epath, "close": False, "comment": None, "reason": "already recorded"}
+        votes = int((emeta.get("votes") or ["1"])[0] or 1) + 1
+        with open(epath, encoding="utf-8") as f:
+            old_text = f.read()
+        new_text = add_vote(old_text, ref, votes)
+        emeta.setdefault("issue", []).append(ref)
+        emeta["votes"] = [str(votes)]
+        return {"action": "vote", "path": epath, "text": new_text, "close": False, "comment": None}
+    base = slugify(name)
+    slug, i = base, 2
+    while os.path.exists(os.path.join(out_dir, slug + ".txt")) or any(
+            v[0] == os.path.join(out_dir, slug + ".txt") for v in existing.values()):
+        slug = "%s-%d" % (base, i)
+        i += 1
+    path = os.path.join(out_dir, slug + ".txt")
+    text = render_deck(name, commanders, url, submitted_by, ref, 1, cards)
+    existing[h] = (path, {"issue": [ref]}, cards)
+    return {"action": "add", "path": path, "text": text, "close": False, "comment": None}
+
+
 TITLE_PREFIX = "priority deck:"
 
 
@@ -396,6 +433,8 @@ def main(argv=None, issues=None):
     ap.add_argument("--from-branch", metavar="REF",
                     help="also fold in decks added on this ref (e.g. commander/%s) relative to --base-ref" %
                     SUBMISSIONS_BRANCH)
+    ap.add_argument("--from-inbox", metavar="DIR",
+                    help="also fold in JSON deck files from fetch_submissions.py inbox directory")
     ap.add_argument("--base-ref", default="commander/commander-rules",
                     help="ref the submissions branch is compared against (default: %(default)s)")
     ap.add_argument("--repo-dir", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."),
@@ -440,6 +479,21 @@ def main(argv=None, issues=None):
         for name, text in branch_submissions(a.repo_dir, a.from_branch, a.base_ref):
             r = process_submission(name, text, out_dir, existing)
             print("%s [%s] %s" % (name, r["action"], r.get("path") or r.get("reason", "")))
+            if r.get("text"):
+                if a.apply:
+                    os.makedirs(out_dir, exist_ok=True)
+                    with open(r["path"], "w", encoding="utf-8", newline="\n") as f:
+                        f.write(r["text"])
+                    wrote += 1
+                else:
+                    print("  would write %s" % r["path"])
+    if a.from_inbox:
+        for path in sorted(glob.glob(os.path.join(a.from_inbox, "*.json"))):
+            fname = os.path.basename(path)
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            r = process_inbox_item(data, fname, out_dir, existing)
+            print("%s [%s] %s" % (fname, r["action"], r.get("path") or r.get("reason", "")))
             if r.get("text"):
                 if a.apply:
                     os.makedirs(out_dir, exist_ok=True)

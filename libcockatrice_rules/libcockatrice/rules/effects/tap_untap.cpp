@@ -43,10 +43,9 @@ QStringList checkUntapChosen(const ScriptAbility &ability, bool playerChosen, co
         reasons.append(QStringLiteral("expr:Untap.Amount"));
     }
     const QString who = ability.param(QStringLiteral("Defined")).trimmed();
-    QString type = ability.param(QStringLiteral("UntapType")).trimmed();
+    const QString type = ability.param(QStringLiteral("UntapType")).trimmed();
     if (who == QLatin1String("TriggeredPlayer")) {
         reasons.append(QStringLiteral("defined:Untap.TriggeredPlayer"));
-        type.remove(QStringLiteral(".ControlledBy TriggeredPlayer")); // the chooser's own permanents
     } else if (!who.isEmpty() && who != QLatin1String("You")) {
         reasons.append(QStringLiteral("defined:Untap.") + who);
     }

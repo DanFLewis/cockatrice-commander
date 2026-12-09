@@ -41,6 +41,8 @@ message Event_GameLogNotice {
         // Automated card effects: a player looked at the top cards of their own library (Scry, Surveil, Dig). card_name
         // is the source, value is how many cards they looked at, and reason says what the kind was and how many cards
         // went where. Never names a card that stayed hidden; the cards themselves went only to the looking player.
+        // Explore (CR 701.44) is public instead: card_id/card_name name the actual card revealed (-1/the source when
+        // none), and the notice (like every other recipient) goes to all players, since the reveal is public.
         LIBRARY_LOOKED = 15;
         // Automated card effects: a combat command was refused; reason says why, card_name names the creature,
         // and nothing changed.

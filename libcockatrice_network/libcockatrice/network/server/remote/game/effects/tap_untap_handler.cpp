@@ -307,9 +307,7 @@ public:
             !reason.isEmpty()) {
             return reason;
         }
-        QString type = link.param(QStringLiteral("UntapType")).trimmed();
-        const bool onlyChoosers = type.contains(QStringLiteral(".ControlledBy TriggeredPlayer"));
-        type.remove(QStringLiteral(".ControlledBy TriggeredPlayer"));
+        const QString type = link.param(QStringLiteral("UntapType")).trimmed();
         const rules::ValidSelector selector = rules::ValidSelector::parse(type);
         if (!selector.isSupported()) {
             return QStringLiteral("this untap's permanent type isn't one the server reads; untap by hand");
@@ -320,15 +318,17 @@ public:
             for (Server_AbstractParticipant *participant : ctx.caster->getGame()->getPlayers().values()) {
                 Server_Player *owner = qobject_cast<Server_Player *>(participant);
                 Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (!table || (onlyChoosers && owner != chooser)) {
+                if (!table) {
                     continue;
                 }
                 for (Server_Card *c : table->getCards()) {
                     if (!c->getTapped() || (ctx.isLeaving && ctx.isLeaving(c)) || !serverrules::exists(c)) {
                         continue;
                     }
-                    const rules::Match m = selector.matches(
-                        serverrules::factsOf(*ctx.library, c, owner == ctx.caster, c == ctx.sourcePermanent));
+                    rules::CardFacts facts =
+                        serverrules::factsOf(*ctx.library, c, owner == ctx.caster, c == ctx.sourcePermanent);
+                    effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
+                    const rules::Match m = selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 can be untapped by this; untap by hand")
                             .arg(nameOf(c));

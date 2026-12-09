@@ -245,6 +245,45 @@ class SubmissionTests(unittest.TestCase):
                 s.main(["--out-dir", out] + args)
                 self.assertEqual(os.listdir(out), ["new.txt"])
 
+    def test_from_inbox_unwraps_envelope_and_dedupes(self):
+        import json
+        env = {
+            "id": "deck-20261209-abc",
+            "kind": "deck",
+            "payload": {
+                "id": "deck-20261209-abc",
+                "deck_name": "Kambal Tokens",
+                "commander": "Kambal, Profiteering Mayor",
+                "submitted_by": "dan",
+                "url": "",
+                "decklist": "1 Kambal, Profiteering Mayor\n1 Sol Ring\n",
+            },
+        }
+        dup = dict(env, id="deck-20261209-def", payload=dict(env["payload"], id="deck-20261209-def", deck_name="Kambal 2"))
+        with tempfile.TemporaryDirectory() as inbox, tempfile.TemporaryDirectory() as out:
+            with open(os.path.join(inbox, "a.json"), "w", encoding="utf-8") as f:
+                json.dump(env, f)
+            with open(os.path.join(inbox, "b.json"), "w", encoding="utf-8") as f:
+                json.dump(dup, f)
+            self.assertEqual(s.main(["--out-dir", out, "--no-issues", "--from-inbox", inbox, "--apply"]), 0)
+            self.assertEqual(os.listdir(out), ["kambal-tokens.txt"])
+            with open(os.path.join(out, "kambal-tokens.txt"), encoding="utf-8") as f:
+                txt = f.read()
+            self.assertIn("# votes: 2", txt)
+            self.assertIn("# issue: submission:deck-20261209-def", txt)
+            # Re-running is idempotent
+            self.assertEqual(s.main(["--out-dir", out, "--no-issues", "--from-inbox", inbox, "--apply"]), 0)
+            with open(os.path.join(out, "kambal-tokens.txt"), encoding="utf-8") as f:
+                self.assertIn("# votes: 2", f.read())
+            # Also recognizes "# submission: <id>" headers written by manual server folds (#647)
+            with open(os.path.join(out, "already.txt"), "w", encoding="utf-8") as f:
+                f.write("# name: Already\n# commander: Y\n# submission: deck-manual-1\n1 Y\n1 Mox Diamond\n")
+            ex = s.load_existing(out)
+            r = s.process_inbox_item({"id": "deck-manual-1", "payload": {
+                "id": "deck-manual-1", "deck_name": "Already", "commander": "Y", "decklist": "1 Y\n1 Mox Diamond\n"}},
+                "m.json", out, ex)
+            self.assertEqual(r["action"], "already")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,8 +20,9 @@ constexpr int COMBAT_RESTRICTION_ISSUE_CAP = 25;
  * The advisory issues the combat-restriction statics on the battlefield (`S:Mode$ CantAttack`, `CantBlock`,
  * `CantBlockBy`, `MustAttack`, `CantAttackUnless`, `MinMaxBlocker`; docs/forge-rules.md) imply for the declared
  * @p attacks. Computed from the live board and the attack list on every call; nothing is stored and nothing is
- * refused. Statics the parser doesn't support (conditions, `Target$`, unknown selectors) are skipped, as are
- * statics on face-down permanents. @p blockersDeclared turns on the blocker-count check.
+ * refused. Statics the parser doesn't support (conditions, an unsupported `Target$` alternative, unknown
+ * selectors) are skipped, as are statics on face-down permanents. @p blockersDeclared turns on the
+ * blocker-count check.
  *
  * At most COMBAT_RESTRICTION_ISSUE_CAP issues are returned, followed by one "N more" issue when there were more.
  */

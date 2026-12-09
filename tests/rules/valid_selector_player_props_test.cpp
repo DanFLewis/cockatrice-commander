@@ -32,6 +32,16 @@ TEST(ValidSelectorPlayerProps, ControlledByTriggeredDefendingPlayer)
     EXPECT_EQ(test("Creature.ControlledBy TriggeredDefendingPlayer", c), Match::Yes);
 }
 
+TEST(ValidSelectorPlayerProps, ControlledByTriggeredPlayer)
+{
+    CardFacts c = creature();
+    EXPECT_EQ(test("Creature.ControlledBy TriggeredPlayer", c), Match::Unknown);
+    c.triggeredPlayerKnown = true;
+    EXPECT_EQ(test("Creature.ControlledBy TriggeredPlayer", c), Match::No);
+    c.controlledByTriggeredPlayer = true;
+    EXPECT_EQ(test("Creature.ControlledBy TriggeredPlayer", c), Match::Yes);
+}
+
 TEST(ValidSelectorPlayerProps, Modified)
 {
     CardFacts c = creature();

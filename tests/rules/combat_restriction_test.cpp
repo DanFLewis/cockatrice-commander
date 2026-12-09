@@ -237,15 +237,32 @@ TEST(CombatRestriction, TargetYouAndPlaneswalkerAreSupported)
         parse("Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You,Planeswalker.YouCtrl | Cost$ 2");
     EXPECT_EQ(annex.kind, CombatRestriction::AttackCost);
     EXPECT_TRUE(annex.isSupported());
-    EXPECT_EQ(annex.defenderMask,
-              CombatRestriction::ControllerPlayer | CombatRestriction::ControllerPlaneswalker);
+    EXPECT_EQ(annex.defenderMask, CombatRestriction::ControllerPlayer);
+    ASSERT_EQ(annex.defenderSelectors.size(), 1);
+    EXPECT_EQ(annex.defenderSelectors[0].matches(creature(true)), Match::No); // a Creature isn't a Planeswalker
 
     const CombatRestriction perm =
         parse("Mode$ CantAttack | ValidCard$ Creature | Target$ You,Permanent.YouCtrl");
     EXPECT_EQ(perm.kind, CombatRestriction::CantAttack);
     EXPECT_TRUE(perm.isSupported());
-    EXPECT_EQ(perm.defenderMask,
-              CombatRestriction::ControllerPlayer | CombatRestriction::ControllerPermanent);
+    EXPECT_EQ(perm.defenderMask, CombatRestriction::ControllerPlayer);
+    ASSERT_EQ(perm.defenderSelectors.size(), 1);
+    EXPECT_EQ(perm.defenderSelectors[0].matches(creature(true)), Match::Yes);
+    EXPECT_EQ(perm.defenderSelectors[0].matches(creature(false)), Match::No);
+
+    // JACE-TARGET: a planeswalker subtype selector (Forge's `Jace.YouCtrl`-style Target$) parses like any other
+    // permanent/planeswalker/battle ValidCard$ alternative; the server judges it against the attacked card's facts.
+    const CombatRestriction jace = parse("Mode$ CantAttack | ValidCard$ Creature | Target$ Jace.YouCtrl");
+    EXPECT_TRUE(jace.isSupported());
+    EXPECT_EQ(jace.defenderMask, CombatRestriction::AnyDefender);
+    ASSERT_EQ(jace.defenderSelectors.size(), 1);
+    CardFacts jaceWalker;
+    jaceWalker.typesKnown = true;
+    jaceWalker.types = {"Legendary", "Planeswalker", "Jace"};
+    jaceWalker.youControl = true;
+    EXPECT_EQ(jace.defenderSelectors[0].matches(jaceWalker), Match::Yes);
+    jaceWalker.youControl = false;
+    EXPECT_EQ(jace.defenderSelectors[0].matches(jaceWalker), Match::No);
 
     const CombatRestriction bad =
         parse("Mode$ CantAttackUnless | ValidCard$ Creature | Target$ You,Player.IsRemembered | Cost$ 2");
