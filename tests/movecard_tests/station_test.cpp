@@ -1,7 +1,8 @@
 /** @file station_test.cpp
  *  @brief Tests for the Station keyword (KW-STATION, CR 702.184) through Command_ActivateAbility: `K:Station` is the
  *         synthetic ability `AB$ Station`; resolving it asks which other untapped creature to tap, taps it and puts
- *         charge counters equal to its power on the Spacecraft. The `Station$ N` threshold statics stay manual.
+ *         charge counters equal to its power on the Spacecraft. `Station$ N | AddStaticAbility$` statics
+ *         hold only at their threshold.
  *  @ingroup Tests
  */
 
@@ -12,6 +13,9 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_keyword_statics.h"
+#include "game/server_play_permissions.h"
+#include "game/server_pt_statics.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -96,6 +100,16 @@ public:
 
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kGiant = "Name:Test Giant\nManaCost:3 G\nTypes:Creature Giant\nPT:3/3\n";
+const char *kFlagship =
+    R"(Name:Test Flagship
+ManaCost:2
+Types:Artifact Spacecraft
+K:Station
+S:Mode$ Continuous | AffectedDefined$ Self | Station$ 3 | AddStaticAbility$ Lands
+SVar:Lands:Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1
+S:Mode$ Continuous | AffectedDefined$ Self | Station$ 5 | AddStaticAbility$ Wings
+SVar:Wings:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AddPower$ 1 | AddToughness$ 1
+)";
 const char *kShip = "Name:Test Ship\nManaCost:2\nTypes:Artifact Spacecraft\nK:Station\n";
 
 QString realScript(const QString &file)
@@ -108,7 +122,7 @@ QString realScript(const QString &file)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Ship", "Galvanizing Sawship", "Test Giant", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Ship", "Test Flagship", "Galvanizing Sawship", "Test Giant", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -132,6 +146,7 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("ship", kShip);
+        server.library.addScript("flagship", kFlagship);
         server.library.addScript("giant", kGiant);
         const QString sawship = realScript("g/galvanizing_sawship.txt");
         if (!sawship.isEmpty()) {
@@ -448,6 +463,31 @@ TEST_F(StationTest, RealSpacecraftStationsWithOneCreature)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_FALSE(giant->getTapped());
     EXPECT_EQ(charge(ship), 0);
+}
+
+TEST_F(StationTest, AGrantedStaticHoldsOnlyAtItsChargeThreshold)
+{
+    startGame();
+    Server_Card *ship = put(players[0], "Test Flagship", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(ship && bear);
+    const int id = players[0]->getPlayerId();
+    const auto flies = [&] {
+        return grantedKeywordsOf(game, server.library, bear).keywords.contains(QStringLiteral("Flying"));
+    };
+    EXPECT_EQ(serverrules::maxLandPlays(game, id), 1);
+    EXPECT_FALSE(flies());
+    ASSERT_TRUE(ship->setCounterByType(QStringLiteral("charge"), 3));
+    EXPECT_EQ(serverrules::maxLandPlays(game, id), 2);
+    EXPECT_FALSE(flies());
+    ASSERT_TRUE(ship->setCounterByType(QStringLiteral("charge"), 5));
+    EXPECT_TRUE(flies());
+    GameEventStorage sync;
+    recomputePtStatics(game, server.library, sync);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("3/3"));
+    ASSERT_TRUE(ship->setCounterByType(QStringLiteral("charge"), 2));
+    EXPECT_EQ(serverrules::maxLandPlays(game, id), 1);
+    EXPECT_FALSE(flies());
 }
 
 } // namespace

@@ -6,6 +6,7 @@
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -93,7 +94,7 @@ void recomputePtStatics(Server_Game *game,
             const rules::CardFace *face =
                 (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(library, card);
             if (face) {
-                holders.append({player, card, face, face->statics});
+                holders.append({player, card, face, liveStaticsOf(card, *face)});
             }
         }
     }

@@ -441,7 +441,10 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability)
                                           "SetPower",   "SetToughness",    "Station",  "AddAbility",
                                           "AddTrigger"};
     for (const auto &param : ability.params) {
-        if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+        // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
+        const bool stationGrant =
+            param.first == QLatin1String("AddStaticAbility") && ability.has(QStringLiteral("Station"));
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) && !stationGrant) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
         }
     }

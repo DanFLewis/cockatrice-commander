@@ -45,7 +45,7 @@ ManaCost:4
 Types:Artifact Spacecraft
 K:Station
 S:Mode$ Continuous | AffectedDefined$ Self | Station$ 3 | AddStaticAbility$ Fly
-SVar:Fly:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying
+SVar:Fly:Mode$ Continuous | Affected$ Card.YouOwn | MayPlay$ True | AffectedZone$ Graveyard
 )");
     EXPECT_FALSE(reasons.isEmpty());
 }

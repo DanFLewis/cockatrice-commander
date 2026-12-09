@@ -43,8 +43,11 @@ struct AbilityGrant
     /// CONT-GRANTS-2: the grant adds only AddSVar$ names the grantor face holds and no line, so it changes nothing the
     /// rules engine reads (AI hints such as `SVar:HasAttackEffect:TRUE`).
     bool hintOnly = false;
+    /// STATION-ADDSTATIC: every AddStaticAbility$ line is one the server reads as the source's own static while its
+    /// `Station$ N` threshold holds: keywords, P/T or land plays, on an `AffectedDefined$ Self` Station line.
+    bool stationStatics = false;
     /// CONT-GRANTS-2: the server runs every part of the grant: each AddAbility$ line is a mana or activated line its
-    /// reader runs, each AddTrigger$ line passes, no AddStaticAbility$ (mixed grants included). AddSVar$ is fine
+    /// reader runs, each AddTrigger$ line passes, AddStaticAbility$ only as stationStatics (mixed grants included). AddSVar$ is fine
     /// beside them: the granted lines are always read from the grantor face, where those SVars already are.
     bool runs = false;
 

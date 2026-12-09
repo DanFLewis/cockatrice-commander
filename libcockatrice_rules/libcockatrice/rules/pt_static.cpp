@@ -110,7 +110,10 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     }
     const QSet<QString> &allowed = result.defining ? definingKeys : sets ? setKeys : additiveKeys;
     for (const auto &[key, value] : ability.params) {
-        if (!isIgnoredParam(key) && !allowed.contains(key)) {
+        // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
+        const bool stationGrant = key == QLatin1String("AddStaticAbility") && !result.defining &&
+                                  ability.has(QStringLiteral("Station"));
+        if (!isIgnoredParam(key) && !allowed.contains(key) && !stationGrant) {
             return result;
         }
     }

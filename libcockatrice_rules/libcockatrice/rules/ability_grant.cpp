@@ -33,6 +33,25 @@ bool grantsMore(const ScriptAbility &line)
            line.has(QStringLiteral("AddStaticAbility"));
 }
 
+/// STATION-ADDSTATIC: the keys of a granted static whose readers expand the source's live statics (keyword walk,
+/// P/T statics, land plays). Anything else (types, play permissions, control) is not expanded, so it stays manual.
+bool readAsLiveStatic(const ScriptAbility &line)
+{
+    static const QSet<QString> read = {"Affected",       "AffectedDefined", "AffectedZone", "AddKeyword",
+                                       "AddPower",       "AddToughness",    "Condition",    "CheckSVar",
+                                       "SVarCompare",    "IsPresent",       "PresentCompare",
+                                       "PresentZone",    "AdjustLandPlays"};
+    if (line.kind != QLatin1String("Mode") || line.api != QLatin1String("Continuous")) {
+        return false;
+    }
+    for (const auto &param : line.params) {
+        if (!isIgnoredParam(param.first) && !read.contains(param.first)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &grantorFace)
@@ -101,6 +120,8 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     }
     // AddStaticAbility$: one pass only, a granted static may not itself grant abilities.
     result.statics = namesOf(ability, QStringLiteral("AddStaticAbility"));
+    result.stationStatics = !result.statics.isEmpty() && ability.has(QStringLiteral("Station")) &&
+                            ability.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Self");
     for (const QString &name : result.statics) {
         const ScriptAbility line = ScriptAbility::parse(grantorFace.svars.value(name));
         if (!line.isValid()) {
@@ -110,6 +131,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         } else if (!checkStaticLine(grantorFace, line).isEmpty()) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddStaticAbility"));
         }
+        result.stationStatics = result.stationStatics && line.isValid() && readAsLiveStatic(line);
     }
     result.addSvars = namesOf(ability, QStringLiteral("AddSVar"));
     for (const QString &name : result.addSvars) {
@@ -137,8 +159,9 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     }
     result.hintOnly =
         clean && result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty() && allHints;
-    result.runs = clean && result.statics.isEmpty() && everyAbility && !result.hintOnly &&
-                  !(result.abilities.isEmpty() && result.triggers.isEmpty());
+    result.stationStatics = result.stationStatics && clean;
+    result.runs = clean && (result.statics.isEmpty() || result.stationStatics) && everyAbility && !result.hintOnly &&
+                  !(result.abilities.isEmpty() && result.triggers.isEmpty() && result.statics.isEmpty());
     result.manaOnly = result.present && !result.abilities.isEmpty() && result.triggers.isEmpty() &&
                       result.statics.isEmpty() && result.manaAbilities.size() == result.abilities.size();
     result.triggerOnly =

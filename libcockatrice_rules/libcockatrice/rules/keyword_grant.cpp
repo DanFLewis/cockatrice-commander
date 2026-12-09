@@ -78,7 +78,10 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QStrin
                                           "Station",      "CanBlockAmount",  "CanBlockAny",    "AddAbility",
                                           "AddTrigger"}; // other readers judge CanBlock*, AddType, Set*, Add{Ability,Trigger}
     for (const auto &param : ability.params) {
-        if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+        // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
+        const bool stationGrant =
+            param.first == QLatin1String("AddStaticAbility") && ability.has(QStringLiteral("Station"));
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) && !stationGrant) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
         }
     }

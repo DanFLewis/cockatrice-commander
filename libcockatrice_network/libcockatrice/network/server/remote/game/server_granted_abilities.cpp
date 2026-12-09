@@ -24,6 +24,25 @@ QString grantKey(const ContinuousStatic &line, const QString &svar)
 }
 } // namespace
 
+QList<rules::ScriptAbility> liveStaticsOf(const Server_Card *source, const rules::CardFace &face)
+{
+    QList<rules::ScriptAbility> result = face.statics;
+    for (const rules::ScriptAbility &line : face.statics) {
+        if (!line.has(QStringLiteral("AddStaticAbility")) || !line.has(QStringLiteral("Station"))) {
+            continue; // cheap test first
+        }
+        const rules::AbilityGrant grant = rules::AbilityGrant::parse(line, face);
+        if (!grant.stationStatics || source->getCounter(source->counterIdForType(QStringLiteral("CHARGE"))) <
+                                         line.param(QStringLiteral("Station")).trimmed().toInt()) {
+            continue;
+        }
+        for (const QString &name : grant.statics) {
+            result.append(rules::ScriptAbility::parse(face.svars.value(name)));
+        }
+    }
+    return result;
+}
+
 ContinuousWalk::ContinuousWalk(Server_Game *_game, const rules::CardScriptLibrary &_library, const Server_Card *_card)
     : game(_game), library(_library), card(_card), players(serverrules::livePlayers(_game))
 {
@@ -64,7 +83,7 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             if (!face) {
                 continue;
             }
-            for (const rules::ScriptAbility &ability : face->statics) {
+            for (const rules::ScriptAbility &ability : liveStaticsOf(source, *face)) {
                 visit({player, source, face, &ability, nullptr});
             }
         }
