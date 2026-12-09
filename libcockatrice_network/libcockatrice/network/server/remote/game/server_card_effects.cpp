@@ -4013,8 +4013,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (buybackToHand) {
             return QStringLiteral("%1 exiles itself and it has Buyback; resolve it by hand").arg(nameOf(card));
         }
-        spellVerdict = moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
-                                   QStringLiteral("Exile"));
+        spellVerdict =
+            moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
         if (spellVerdict.blocker || spellVerdict.redirector) {
             const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker : spellVerdict.redirector;
             return QStringLiteral("%1 changes where the spell goes and it exiles itself; resolve it by hand")
@@ -4427,8 +4427,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::CounterSpell;
                 undoStep.playerId = holder->getPlayerId();
-                undoStep.countered = snapshotCard(countered, holder->getPlayerId(), owner->getPlayerId(),
-                                                  step.destination, step.x);
+                undoStep.countered =
+                    snapshotCard(countered, holder->getPlayerId(), owner->getPlayerId(), step.destination, step.x);
                 undoStep.counteredStackIndex = qMax(0, int(holderStack->getCards().indexOf(countered)));
                 undoStep.counteredGlobalIndex = game->globalStackIndexOf(holder->getPlayerId(), countered->getId());
                 Event_GameLogNotice notice;
@@ -5012,8 +5012,7 @@ bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
             if (step.data.contains(QStringLiteral("exile"))) {
                 QVariantList kept;
                 for (const QVariant &id : step.data.value(QStringLiteral("exile")).toList()) {
-                    if (!restored.contains(
-                            cardKey(step.playerId, QString::fromLatin1(ZoneNames::EXILE), id.toInt()))) {
+                    if (!restored.contains(cardKey(step.playerId, QString::fromLatin1(ZoneNames::EXILE), id.toInt()))) {
                         kept.append(id);
                     }
                 }
@@ -5156,8 +5155,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     if (!spellOwner) {
         return QStringLiteral("the owner of the spell is no longer in the game");
     }
-    Server_CardZone *casterGrave =
-        spellOwner->getZones().value(record.spellZone.isEmpty() ? QString::fromLatin1(ZoneNames::GRAVE) : record.spellZone);
+    Server_CardZone *casterGrave = spellOwner->getZones().value(
+        record.spellZone.isEmpty() ? QString::fromLatin1(ZoneNames::GRAVE) : record.spellZone);
     const int spellNowId = record.spellMovedCardId >= 0 ? record.spellMovedCardId : record.spellCardId;
     if (!casterStack || !casterGrave) {
         return QStringLiteral("caster zones are unavailable");

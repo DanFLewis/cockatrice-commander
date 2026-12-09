@@ -156,7 +156,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Fang", "Test Pinger", "Test Bear", "Test Ogre", "Test Study", "Test Miller", "Test Keeper", "Test Nope"}) {
+    for (const char *name : {"Test Fang", "Test Pinger", "Test Bear", "Test Ogre", "Test Study", "Test Miller",
+                             "Test Keeper", "Test Nope"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -259,12 +260,9 @@ protected:
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         // The server only knows P/T from the client's card database; tests set it.
-                        static const QMap<QString, QString> pts = {{"Test Fang", "3/1"},
-                                                                   {"Test Miller", "3/1"},
-                                                                   {"Test Keeper", "3/1"},
-                                                                   {"Test Pinger", "1/1"},
-                                                                   {"Test Bear", "2/2"},
-                                                                   {"Test Ogre", "4/4"}};
+                        static const QMap<QString, QString> pts = {{"Test Fang", "3/1"},   {"Test Miller", "3/1"},
+                                                                   {"Test Keeper", "3/1"}, {"Test Pinger", "1/1"},
+                                                                   {"Test Bear", "2/2"},   {"Test Ogre", "4/4"}};
                         card->setPT(pts.value(name));
                         return card;
                     }

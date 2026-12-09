@@ -478,8 +478,8 @@ public:
         }
         if (!step.data.value(QStringLiteral("copy")).toBool()) {
             const QString origin = step.data.value(QStringLiteral("origin")).toString();
-            Server_Player *holder = findLivePlayer(
-                game, step.data.value(QStringLiteral("originPlayer"), step.playerId).toInt());
+            Server_Player *holder =
+                findLivePlayer(game, step.data.value(QStringLiteral("originPlayer"), step.playerId).toInt());
             if (!holder || !holder->getZones().value(origin)) {
                 return QStringLiteral("a player's zones are unavailable");
             }
