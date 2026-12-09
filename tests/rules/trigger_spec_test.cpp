@@ -463,6 +463,28 @@ TEST(TriggerModeTable, ChangesZoneAllReadsTurnFilter)
     EXPECT_TRUE(rule->matches(theirs, context));
 }
 
+TEST(TriggerModeTable, PhaseValidPlayerQualifiers)
+{
+    const TriggerSpec other = specOf("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.Other | Execute$ X");
+    EXPECT_TRUE(other.phaseReady);
+    EXPECT_EQ(other.player, TriggerSpec::PlayerFilter::Opponent);
+    const TriggerSpec monarch = specOf("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.isMonarch | Execute$ X");
+    EXPECT_TRUE(monarch.phaseReady);
+    EXPECT_EQ(monarch.player, TriggerSpec::PlayerFilter::Monarch);
+    const TriggerSpec enchanted = specOf("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.EnchantedBy | Execute$ X");
+    EXPECT_FALSE(enchanted.phaseReady);
+    EXPECT_TRUE(enchanted.unsupported.contains("trigger-param:Phase.ValidPlayer"));
+
+    const auto *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Phase);
+    ASSERT_NE(rule, nullptr);
+    TriggerContext context;
+    context.phase = 1;
+    context.turnPlayerIsMonarch = true;
+    EXPECT_TRUE(rule->matches(monarch, context));
+    context.turnPlayerIsMonarch = false;
+    EXPECT_FALSE(rule->matches(monarch, context));
+}
+
 TEST(TriggerModeTable, UntapsLifeLostSpellCastOrCopyAndZoneChangedParse)
 {
     const TriggerSpec untaps = specOf("Mode$ Untaps | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ X");
