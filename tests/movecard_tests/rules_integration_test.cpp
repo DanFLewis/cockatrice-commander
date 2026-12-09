@@ -11,6 +11,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_granted_abilities.h"
 #include "game/server_player.h"
 #include "game/server_rules_capabilities.h"
 #include "game/server_rules_support.h"
@@ -453,7 +454,7 @@ TEST_F(RulesIntegrationTest, SubsystemsAgreeInOneGame)
     EXPECT_TRUE(onTable->getTapped());
 }
 
-TEST_F(RulesIntegrationTest, EvendoStyleCardEntersTappedTapsForManaAndReportsPartial)
+TEST_F(RulesIntegrationTest, EvendoStyleCardEntersTappedTapsForManaAndReportsAutomated)
 {
     startGame();
     Server_Player *me = players[0];
@@ -514,18 +515,19 @@ TEST_F(RulesIntegrationTest, EvendoStyleCardEntersTappedTapsForManaAndReportsPar
 
     Response_CardSupport r;
     ASSERT_EQ(query("Test Evendo", "", r, me), Response::RespOk);
-    EXPECT_EQ(r.status(), Response_CardSupport::PARTIAL);
-    EXPECT_NE(r.summary().find("manual"), std::string::npos) << r.summary();
-    bool sawStationReason = false;
-    for (const std::string &reason : r.reasons()) {
-        if (reason.find("Station") != std::string::npos) {
-            sawStationReason = true;
-        }
-    }
-    EXPECT_TRUE(sawStationReason);
+    EXPECT_EQ(r.status(), Response_CardSupport::AUTOMATED) << r.summary();
+
+    // The verdict is only honest if the server holds the 12+ ability back until the 12th charge counter.
+    const auto granted = [&] { return grantedManaOf(game, server.library, onTable); };
+    EXPECT_TRUE(granted().lines.isEmpty());
+    ASSERT_TRUE(onTable->setCounterByType(QStringLiteral("charge"), 11));
+    EXPECT_TRUE(granted().lines.isEmpty());
+    ASSERT_TRUE(onTable->setCounterByType(QStringLiteral("charge"), 12));
+    EXPECT_EQ(granted().lines.size(), 1);
+    EXPECT_FALSE(granted().unknown);
 }
 
-TEST_F(RulesIntegrationTest, RealEvendoWakingHavenEntersTappedAndReportsPartial)
+TEST_F(RulesIntegrationTest, RealEvendoWakingHavenEntersTappedAndReportsAutomated)
 {
     const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");
     QFile f(folder + "/e/evendo_waking_haven.txt");
@@ -541,8 +543,7 @@ TEST_F(RulesIntegrationTest, RealEvendoWakingHavenEntersTappedAndReportsPartial)
 
     Response_CardSupport r;
     ASSERT_EQ(query("Test Evendo", "", r, me), Response::RespOk);
-    EXPECT_EQ(r.status(), Response_CardSupport::PARTIAL);
-    EXPECT_NE(r.summary().find("manual"), std::string::npos) << r.summary();
+    EXPECT_EQ(r.status(), Response_CardSupport::AUTOMATED) << r.summary();
 
     Server_Card *land = nullptr;
     for (Server_Card *card : zone(me, ZoneNames::DECK)->getCards()) {
