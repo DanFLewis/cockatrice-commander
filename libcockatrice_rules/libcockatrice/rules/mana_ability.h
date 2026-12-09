@@ -40,6 +40,7 @@ struct ManaAbility
     StaticCondition condition;      ///< `IsPresent$` / `CheckSVar$` activation condition (verges, conditional dorks)
     bool taps = true;               ///< the cost has `T` (false for `Sac<1/CARDNAME>` alone and the like)
     bool sacrificesSelf = false;    ///< `Sac<1/CARDNAME>` in the cost: the permanent goes to its owner's graveyard
+    bool exhaust = false;           ///< EXHAUST-MANA: `Exhaust$ True`, each object may activate it once
     bool hasManaCost = false;       ///< the cost has a mana part (`1 T`): paid from the pool when it is used
     Cost manaCost;                  ///< that mana part alone (no `T`, no parts), for planPayment
     QStringList unsupported;        ///< why the server cannot run it (`produced:Chosen`, `amount:X`, ...)

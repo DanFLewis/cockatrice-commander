@@ -621,6 +621,17 @@ public:
     {
         return rules.exhausted.contains(key);
     }
+    /// EXHAUST-MANA: a mana ability has no ability token; its ManaRecord keeps what an undo needs.
+    void exhaust(const QString &key)
+    {
+        rules.exhausted.insert(key);
+    }
+    void unexhaust(const QString &key, int zoneChangesThen)
+    {
+        if (zoneChangesThen == rules.zoneChanges) {
+            rules.exhausted.remove(key);
+        }
+    }
     /// EXHAUST: records that this object activated @p key as ability token @p token.
     void exhaust(const QString &key, Server_Card *token)
     {

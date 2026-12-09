@@ -610,6 +610,12 @@ void ManaTapper::apply(const ManaTapResult &checked, GameEventStorage &ges) cons
                                       QStringLiteral("1"));
         }
     }
+    if (!checked.record.exhaustKey.isEmpty()) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr) {
+            card->exhaust(checked.record.exhaustKey);
+        }
+    }
     for (auto it = checked.record.counterDeltas.cbegin(); it != checked.record.counterDeltas.cend(); ++it) {
         addToCounter(player, it.key(), it.value(), ges);
     }
@@ -667,6 +673,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
     if (!ability.isSupported()) {
         return refused(QStringLiteral("not automated yet (%1)").arg(ability.unsupported.join(QStringLiteral(", "))),
                        true);
+    }
+    if (ability.exhaust && card->isExhausted(ability.source)) {
+        // EXHAUST-MANA (CR 702.177): once per object; play by hand still works.
+        return refused(QStringLiteral("%1 already used that exhaust ability").arg(card->getName()));
     }
     const QString changer = manaChangingPermanent(game, library);
     if (!changer.isEmpty()) {
@@ -842,6 +852,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
     record.notTapped = !ability.taps;
     record.sacrificed = ability.sacrificesSelf;
     record.riderSvar = ability.riderSvar;
+    if (ability.exhaust) {
+        record.exhaustKey = ability.source;
+        record.exhaustZoneChanges = card->getZoneChanges();
+    }
     for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
         const int spent = manaPlan.payment.spend.at(i);
         if (spent > 0) {
@@ -866,7 +880,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
     r.abilityKey = isGranted(ability) ? ability.source : QString();
     r.amount = produced.size();
     r.restricted = ability.restricted;
-    r.extraCost = ability.hasManaCost || ability.sacrificesSelf || !ability.riderSvar.isEmpty();
+    r.extraCost = ability.hasManaCost || ability.sacrificesSelf || ability.exhaust || !ability.riderSvar.isEmpty();
     r.produced = produced;
     r.record = record;
     return r;
@@ -957,7 +971,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
         bool hasRefusal = false;
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &a = abilities[i];
-            if (plainTapOnly && (!a.taps || a.hasManaCost || a.sacrificesSelf)) {
+            if (plainTapOnly && (!a.taps || a.hasManaCost || a.sacrificesSelf || a.exhaust)) {
                 continue;
             }
             const ManaTapResult r = check(card, i, choice, keyAt(i));
@@ -1058,8 +1072,8 @@ QList<ManaSource> ManaTapper::sources() const
             const rules::ManaAbility &ability = abilities[i];
             if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 ||
                 (ability.taps && tapTrigDmg > 0) || ability.hasManaCost || ability.sacrificesSelf || !ability.taps ||
-                !ability.riderSvar.isEmpty()) {
-                continue; // paying life, taking damage, mana or a sacrifice is never done for the player by the auto-payer
+                !ability.riderSvar.isEmpty() || ability.exhaust) {
+                continue; // life, damage, mana, a sacrifice or a once-only use is never spent by the auto-payer
             }
             if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {
                 continue;
@@ -1218,6 +1232,12 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         effectsupport::withdrawOffers(game, restored, ges);
     }
     effectsupport::withdrawOffers(game, record.offeredTokens, ges);
+    if (!record.exhaustKey.isEmpty()) {
+        // EXHAUST-MANA: undo gives the use back. A sacrificed permanent returns as a new object with nothing used.
+        if (Server_Card *card = table ? table->getCard(record.cardId) : nullptr) {
+            card->unexhaust(record.exhaustKey, record.exhaustZoneChanges);
+        }
+    }
     for (Server_Card *card : toUntap) {
         mutators::setCardTapped(player, ges, card, false, false);
     }

@@ -445,13 +445,33 @@ TEST_F(ExhaustTest, UndoingAResolveKeepsTheUseSpent)
     EXPECT_EQ(tryActivate(card, 0), Response::RespOk);
 }
 
-TEST_F(ExhaustTest, AnExhaustManaAbilityStaysManual)
+TEST_F(ExhaustTest, AnExhaustManaAbilityTapsOncePerObject)
 {
     startGame();
     Server_Card *battery = put(players[0], QStringLiteral("Test Battery"));
     GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], battery, ges).code, Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 3);
+    battery->setTapped(false);
     EXPECT_NE(tap(players[0], battery, ges).code, Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 3);
+    EXPECT_FALSE(battery->getTapped());
+    // A new object may use it again.
+    move(battery, ZoneNames::TABLE, ZoneNames::HAND);
+    battery = put(players[0], QStringLiteral("Test Battery"));
+    EXPECT_EQ(tap(players[0], battery, ges).code, Response::RespOk);
+}
+
+TEST_F(ExhaustTest, UndoingAnExhaustManaAbilityGivesTheUseBack)
+{
+    startGame();
+    Server_Card *battery = put(players[0], QStringLiteral("Test Battery"));
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], battery, ges).code, Response::RespOk);
+    ASSERT_EQ(undoMana(players[0], ges), Response::RespOk);
     EXPECT_EQ(totalPool(players[0]), 0);
+    EXPECT_EQ(tap(players[0], battery, ges).code, Response::RespOk);
+    EXPECT_EQ(totalPool(players[0]), 3);
 }
 
 } // namespace
