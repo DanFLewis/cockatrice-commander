@@ -315,8 +315,8 @@ TEST(ScriptSupport, ScopedVetoesAllowEvendoStyleEtbAndManaWhileReportingVeto)
     face.svars.insert("X", "Count$Valid Creature.YouCtrl");
 
     const FaceSupport s = checkSupport(face);
-    EXPECT_TRUE(s.vetoed);
-    EXPECT_TRUE(s.vetoedByStatic);
+    EXPECT_FALSE(s.vetoed) << s.vetoReasons.join(", ").toStdString(); // the Station$ mana grant is run now
+    EXPECT_FALSE(s.vetoedByStatic);
     EXPECT_FALSE(s.etbVetoed);
     EXPECT_FALSE(s.abilitiesVetoed);
     EXPECT_TRUE(s.hasAutomatedEtb(face));
@@ -1331,7 +1331,7 @@ TEST(PtStaticParse, UnsupportedWhenTheServerCannotEvaluateIt)
                              "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ Blessing",
                              "Mode$ Continuous | AddPower$ 1",
                              "Mode$ Continuous | Affected$ Creature.Paired | AddPower$ 1",
-                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddAbility$ Foo"}) {
+                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddStaticAbility$ Foo"}) {
         EXPECT_EQ(PtStatic::parse(ScriptAbility::parse(line)).kind, PtStatic::Unsupported) << line;
     }
 }

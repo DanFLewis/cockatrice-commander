@@ -75,7 +75,8 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QStrin
                                           "AddToughness", "AffectedZone",    "EffectZone",     "CheckSVar",
                                           "SVarCompare",  "IsPresent",       "PresentCompare", "PresentZone",
                                           "Condition",    "AddType",         "SetPower",       "SetToughness",
-                                          "Station",      "CanBlockAmount",  "CanBlockAny"}; // CanBlock*: BlockCountGrant; AddType: TypeGrant; Set*: PtStatic
+                                          "Station",      "CanBlockAmount",  "CanBlockAny",    "AddAbility",
+                                          "AddTrigger"}; // other readers judge CanBlock*, AddType, Set*, Add{Ability,Trigger}
     for (const auto &param : ability.params) {
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
