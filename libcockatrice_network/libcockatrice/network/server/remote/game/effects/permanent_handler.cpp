@@ -114,8 +114,10 @@ bool effecthandlers::auraSpellLink(const rules::CardFace &face, rules::ScriptAbi
         return false;
     }
     const rules::AttachSpec spec = rules::AttachSpec::parse(face);
-    if (spec.enchants.size() != 1 || spec.enchants.first().playerTarget || !spec.enchants.first().isSupported() ||
-        spec.enchants.first().valid.isEmpty() || spec.enchants.first().valid.contains(QLatin1Char('|'))) {
+    // CURSE-ATTACH: a Curse's `K:Enchant:Player`/`Enchant:Opponent` sets playerTarget with valid == "Player"/
+    // "Opponent"; AttachHandler::plan()'s Aura branch attaches it to ctx.targetPlayer instead of a card.
+    if (spec.enchants.size() != 1 || !spec.enchants.first().isSupported() || spec.enchants.first().valid.isEmpty() ||
+        spec.enchants.first().valid.contains(QLatin1Char('|'))) {
         return false;
     }
     link = rules::ScriptAbility::parse(QStringLiteral("SP$ Attach | ValidTgts$ %1").arg(spec.enchants.first().valid));

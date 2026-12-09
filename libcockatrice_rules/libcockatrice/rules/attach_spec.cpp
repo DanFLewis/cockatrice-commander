@@ -148,7 +148,9 @@ bool AttachSpec::parseAbility(const CardFace *face, const ScriptAbility &line, A
         out.cost = Cost::forSpell(*face, line);
     }
     out.validTgts = line.param(QStringLiteral("ValidTgts")).trimmed();
-    if (!out.validTgts.isEmpty()) {
+    // CURSE-ATTACH: a bare `Player`/`Opponent` ValidTgts (a Curse's synthetic ability) names a player, not a card
+    // type; ValidSelector::parse would call it unsupported (as parseEnchant already knows for `K:Enchant:Player`).
+    if (!out.validTgts.isEmpty() && ValidSelector::parsePlayerWord(out.validTgts) == ValidSelector::PlayerWord::None) {
         out.tgts = ValidSelector::parse(out.validTgts);
     }
     out.targetMin = intParam(line, "TargetMin", -1);
