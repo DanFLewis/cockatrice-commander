@@ -1725,7 +1725,9 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
                                          "Shroud", // PUMP-PARAMS: targeting reads a granted Shroud
                                          // COMBAT-STATICS: evasion a Pump grants; combat flags it on the attacker
                                          // like a printed one (server_combat.cpp refreshIssues).
-                                         "Fear", "Intimidate", "Skulk", "Shadow", "Horsemanship"};
+                                         "Fear", "Intimidate", "Skulk", "Shadow", "Horsemanship",
+                                         // PUMP-PROTECT-EACH-COLOR: ProtectionSpec reads it from the granted list.
+                                         "Protection from each color"};
     QStringList result;
     for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();
