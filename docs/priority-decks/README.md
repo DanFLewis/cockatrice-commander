@@ -105,8 +105,8 @@ page shows them.
 
 ## Triage gap reports
 
-Download the gap reports from the submissions web page as one JSON file (an array of payload objects), or keep them
-as a folder of `<id>.json` files, then compare them with the plan, the deck audit and the GitHub issues:
+Download the gap reports from the submissions web page as one JSON file (or keep them
+as a folder of `<id>.json` files written by `scripts/fetch_submissions.py`), then compare them with the plan, the deck audit and the GitHub issues:
 
 ```
 python scripts/triage_gaps.py --gaps export.json --out triage.md          # dry run: report only (a folder works too)
@@ -122,3 +122,17 @@ Entries are grouped by reason code and card, with game, deck and distinct-player
 when the game count grew since the last one. `--state-file` (default `triage-state.json`) remembers counts. The
 dedupe key (`<reason>|<card>`) lives in a hidden `<!-- gap-key: ... -->` comment in the issue body, so nothing is filed
 twice. No player names are written to the report or to issues. Needs `gh auth login`.
+
+## Triage bug reports
+
+Player bug reports (`issue_report`) follow the same triage-to-GitHub-issue workflow via `scripts/triage_issues.py`:
+
+```
+python scripts/triage_issues.py --issues inbox/issue --out triage-issues.md          # dry run
+python scripts/triage_issues.py --pull wss://host:4748/servatrice --cursor-file issue-cursor.json --out triage-issues.md --file
+python scripts/triage_issues.py --issues inbox/issue --out triage-issues.md --file   # file unseen reports
+```
+
+Each unseen report creates an issue on `--repo` (default `DanFLewis/cockatrice-commander`) with labels `bug`,
+`player-report`, and `needs-triage`, carrying a hidden `<!-- submission-id: <id> -->` dedupe marker and recording filed
+ids in `--state-file` (`triage-issues-state.json`). Player names, IPs, and emails are always stripped. Needs `gh auth login`.
