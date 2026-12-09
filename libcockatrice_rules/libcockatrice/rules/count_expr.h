@@ -119,6 +119,9 @@ struct BoardView
     /// `TargetedPlayer$CardsInGraveyard`); unset without a player target.
     std::optional<int> targetPlayerLibrary;
     std::optional<int> targetPlayerGraveyard;
+    /// The hand size of the player the trigger's attacker was attacking (`TriggeredDefendingPlayer$CardsInHand`);
+    /// unset outside an attack trigger.
+    std::optional<int> defendingPlayerHand;
     /// What happened this turn (`Count$LifeYouGainedThisTurn`, `Count$Morbid`, `Count$ThisTurnEntered_...`, ...), seen
     /// from viewerId with opponentIds as the opposing players; unset when the server does not track it, so those
     /// amounts stay manual.
@@ -178,6 +181,8 @@ public:
     [[nodiscard]] bool usesTriggeredCard() const;
     /// The expression reads the spell that set a SpellCast trigger off (`TriggeredSpellAbility$CardManaCostLKI`).
     [[nodiscard]] bool usesTriggeredSpell() const;
+    /// The expression reads the attacked player of an attack trigger (`TriggeredDefendingPlayer$CardsInHand`).
+    [[nodiscard]] bool usesTriggeredDefendingPlayer() const;
     /// The expression reads permanents sacrificed this turn (`PlayerCount*$SacrificedThisTurn`).
     [[nodiscard]] bool usesSacrificedThisTurn() const;
 

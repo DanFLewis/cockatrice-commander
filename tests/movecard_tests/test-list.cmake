@@ -92,6 +92,7 @@ set(MOVECARD_STANDARD_TESTS
   divided_damage_test
   double_token_test
   draw_numcards_test
+  defender_hand_draw_test
   draw_params_test
   draw_then_land_test
   durations_pump_test

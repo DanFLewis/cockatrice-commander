@@ -94,6 +94,7 @@ struct CountExpr::Node
                           ///< you
         PlayerStat,       ///< the highest or lowest of one public number (`listProp`) among `listName` players
         Monarch,          ///< Count$Monarch.A.B
+        DefenderHand,     ///< TriggeredDefendingPlayer$CardsInHand
     };
     struct Op
     {
@@ -795,6 +796,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                     : node.listProp == QLatin1String("Graveyard") ? board.targetPlayerGraveyard
                                                                   : board.targetPlayerHand;
             break;
+        case Node::DefenderHand:
+            value = board.defendingPlayerHand;
+            break;
         case Node::YourHand:
             value = board.yourHandSize;
             break;
@@ -1404,6 +1408,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->listProp = head.mid(head.indexOf(QLatin1String("CardsIn")) + 7);
         return node;
     }
+    if (head == QLatin1String("TriggeredDefendingPlayer$CardsInHand")) {
+        node->kind = Node::DefenderHand;
+        return node;
+    }
     if (head.startsWith(QLatin1String("SVar$"))) {
         const QString name = head.mid(5).trimmed();
         if (!svars.contains(name)) {
@@ -1948,7 +1956,8 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("TriggeredSpellAbility$")) || trimmed.startsWith(QLatin1String("Number$")) ||
         trimmed.startsWith(QLatin1String("SVar$")) || trimmed.startsWith(QLatin1String("Remembered$")) ||
         trimmed.startsWith(QLatin1String("PlayerCount")) || trimmed.startsWith(QLatin1String("Sacrificed$")) ||
-        trimmed.startsWith(QLatin1String("Discarded$")) || trimmed.startsWith(QLatin1String("TargetedPlayer$"));
+        trimmed.startsWith(QLatin1String("Discarded$")) || trimmed.startsWith(QLatin1String("TargetedPlayer$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredDefendingPlayer$"));
     CountExpr expr = parse(inlineExpr ? trimmed : QStringLiteral("SVar$") + trimmed, svars);
     if (negate && expr.root) {
         auto wrap = std::make_shared<Node>();
@@ -2073,6 +2082,11 @@ bool CountExpr::usesTriggerAttackerCount() const
 bool CountExpr::usesTriggeredCard() const
 {
     return root && nodeUsesTriggeredCard(*root);
+}
+
+bool CountExpr::usesTriggeredDefendingPlayer() const
+{
+    return root && anyNode(*root, [](const Node &node) { return node.kind == Node::DefenderHand; });
 }
 
 bool CountExpr::usesTriggeredSpell() const

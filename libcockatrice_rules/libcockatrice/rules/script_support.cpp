@@ -214,7 +214,8 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggerStormCount() || scope.hasStormCount) &&
            (!expr.usesTriggerAttackerCount() || scope.hasAttackerCount) &&
            (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
-           (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell);
+           (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell) &&
+           (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer);
 }
 
 TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
@@ -950,7 +951,8 @@ struct ChainFlow
 };
 
 /// DRAW-REMEMBER: the drawn cards are still in the library while the rest of the chain is planned, and the later
-/// library predictions don't see this draw. So only links that read how many (or the mana values) may follow.
+/// library predictions don't see this draw. So only links that read how many (or the mana values) may follow, or a
+/// hand ChangeZone gated on nothing being drawn (the hand is then as the planner saw it).
 static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility &draw)
 {
     const QString how = draw.param(QStringLiteral("RememberDrawn")).trimmed();
@@ -963,7 +965,13 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
     QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
         const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
-        if (!link.isValid() || !followers.contains(link.api) || link.has(QStringLiteral("RememberDrawn"))) {
+        const bool ifNoneDrawn =
+            link.api == QLatin1String("ChangeZone") &&
+            link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
+            link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
+            link.param(QStringLiteral("ConditionCompare")).trimmed() == QLatin1String("EQ0");
+        if (!link.isValid() || !(followers.contains(link.api) || ifNoneDrawn) ||
+            link.has(QStringLiteral("RememberDrawn"))) {
             return false;
         }
         for (const auto &[key, value] : link.params) {
