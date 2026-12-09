@@ -40,6 +40,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerRingTemptsTrigger(*this);
     registerTransformedTrigger(*this);
     registerCounterAddedTrigger(*this);
+    registerClashedTrigger(*this);
 }
 
 TriggerModeRegistry &TriggerModeRegistry::instance()

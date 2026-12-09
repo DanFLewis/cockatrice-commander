@@ -100,10 +100,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // run VoteTiedAbility$, or each tied one). Vote counts (StoreVoteNum$), secret, card and player votes stay
         // manual.
         {"Vote", {"Defined", "Choices", "VoteTiedAbility"}},
-        // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); TwoPiles
+        // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); Defined$
+        // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
         // UnchosenPile$ on each pile.
-        {"Clash", {"WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog"}},
+        {"Clash", {"Defined", "WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog", "ClashResults"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
           "StackDescription", "PileStep"}},
@@ -295,6 +296,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::Scry:
         case TriggerSpec::Event::Surveil:
+        case TriggerSpec::Event::Clashed:
         case TriggerSpec::Event::Phase: // the turn player whose phase began (controllerId of the phase event)
             scope.hasTriggeredPlayer = true;
             break;

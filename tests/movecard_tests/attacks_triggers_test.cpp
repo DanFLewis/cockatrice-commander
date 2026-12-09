@@ -35,6 +35,7 @@
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -151,6 +152,10 @@ const char *kScripts[][2] = {
     {"pinger", "Name:Test Pinger\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ Attacks | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredDefendingPlayer | NumDmg$ 3\n"},
+    // PLAYER-SUBJECTS S2 / MINIGAMES-2: Clash's Defined$ picks the attacked player, not any opponent.
+    {"clasher", "Name:Test Clasher\nManaCost:2\nTypes:Artifact\n"
+                "T:Mode$ Attacks | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigClash\n"
+                "SVar:TrigClash:DB$ Clash | Defined$ TriggeredDefendingPlayer\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     // LKI-TRIGGERED: Defined$ TriggeredAttackerLKICopy pumps the attacking creature.
     {"samurai",
@@ -176,7 +181,8 @@ std::string makeDeck()
     }
     for (const char *name :
          {"Test Scout", "Test Herald", "Test Lone Wolf", "Test Walker Hunter", "Test Guard Post", "Test Banner",
-          "Test Odd Scout", "Test Swarm Leader", "Test Bear", "Test Walker", "Test Pinger", "Test Samurai"}) {
+          "Test Odd Scout", "Test Swarm Leader", "Test Bear", "Test Walker", "Test Pinger", "Test Samurai",
+          "Test Clasher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 3; ++i) {
@@ -602,6 +608,40 @@ TEST_F(AttackerPumpTest, TriggeredAttackerThatLeftBeforeResolveIsNotPumped)
     EXPECT_EQ(offer->getOfferedEvent().attackerPtr(), nullptr) << "rule 400.7: the card in hand is a new object";
     resolveOffer(offer);
     EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "") << "nothing was pumped";
+}
+
+// PLAYER-SUBJECTS S2 / MINIGAMES-2 (param:Clash.Defined): Clash's Defined$ TriggeredDefendingPlayer clashes with the
+// attacked player, not the bystander third player.
+TEST_F(AttacksTriggersTest, DefinedTriggeredDefendingPlayerClashesWithTheAttackedPlayerOnly)
+{
+    startGame();
+    place(players[0], "Test Clasher", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    attacker("Test Bear", players[2]->getPlayerId());
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *offer = offers(players[0]).first();
+    EXPECT_EQ(offer->getOfferedEvent().defendingPlayer, players[2]->getPlayerId());
+    Command_ResolveCard cmd;
+    cmd.set_card_id(offer->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId()) << "the caster reveals first";
+    GameEventStorage a1;
+    Command_PromptResponse r1;
+    r1.set_prompt_id(game->getPendingResolve()->promptId);
+    r1.add_option(0);
+    ASSERT_EQ(players[0]->cmdPromptResponse(r1, rc, a1), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[2]->getPlayerId())
+        << "the attacked player clashes, not the bystander";
+    GameEventStorage a2;
+    Command_PromptResponse r2;
+    r2.set_prompt_id(game->getPendingResolve()->promptId);
+    r2.add_option(0);
+    ASSERT_EQ(players[2]->cmdPromptResponse(r2, rc, a2), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 } // namespace
