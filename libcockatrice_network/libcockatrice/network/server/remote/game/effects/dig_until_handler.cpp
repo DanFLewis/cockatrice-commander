@@ -1,9 +1,10 @@
 // DigUntil: the resolve side. The support side is libcockatrice/rules/effects/dig_until.cpp.
 // Each player `Defined$` names (the caster by default; each player, each opponent) reveals cards from the top of their
 // own library until one matches `Valid$`, in seat order from the active player. That card goes to the hand,
-// the battlefield (tapped with `Tapped$ True`) or exile; the other revealed cards go to the bottom of the library, the graveyard or exile. The
-// script says "reveal", so the cards and where they went are public (a DIG_UNTIL notice names them). The bottom order
-// is random when the script says so, otherwise the revealing player is asked for it through an ORDER_CARDS prompt.
+// the battlefield (tapped with `Tapped$ True`) or exile; the other revealed cards go to the bottom of the library, the
+// graveyard or exile. The script says "reveal", so the cards and where they went are public (a DIG_UNTIL notice names
+// them). The bottom order is random when the script says so, otherwise the revealing player is asked for it through an
+// ORDER_CARDS prompt.
 //
 // Planning reads the library once and changes nothing; execute rechecks that the top of the library is still what was
 // planned and skips (with a notice) if it moved. RememberFound$ / RememberRevealed$ add the cards to the resolve's
@@ -11,14 +12,13 @@
 // cards are revealed per player; a bigger reveal is left to the players (design approach, principle 8).
 
 #include "../effect_handler.h"
-#include <libcockatrice/rules/gap_report.h>
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-#include "../server_mutators.h"
 #include "defined_choosers.h"
 
 #include <QVariant>
@@ -28,6 +28,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -257,8 +258,8 @@ public:
         if (link.has(QStringLiteral("Defined"))) {
             who.params.prepend({QStringLiteral("DefinedPlayer"), link.param(QStringLiteral("Defined"))});
         }
-        const QString reason = effecthandlers::planForChoosers(
-            who, ctx, [&](Server_Player *player, const EffectPlanContext &inner) {
+        const QString reason =
+            effecthandlers::planForChoosers(who, ctx, [&](Server_Player *player, const EffectPlanContext &inner) {
                 return planOne(link, player, inner, out);
             });
         if (reason.isEmpty() && ctx.remembered &&
@@ -269,10 +270,8 @@ public:
     }
 
     /// One player's reveal from their own library.
-    static QString planOne(const rules::ScriptAbility &link,
-                           Server_Player *player,
-                           const EffectPlanContext &ctx,
-                           EffectPlan &out)
+    static QString
+    planOne(const rules::ScriptAbility &link, Server_Player *player, const EffectPlanContext &ctx, EffectPlan &out)
     {
         const QString manual = QStringLiteral("this reveal is not resolved by the server yet");
         Server_CardZone *deck = player ? player->getZones().value(ZoneNames::DECK) : nullptr;

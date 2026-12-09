@@ -90,16 +90,28 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"dighand", "Name:Test Dig Hand\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Hand | RevealedDestination$ Library | RevealedLibraryPosition$ -1\n"},
-    {"digfield", "Name:Test Dig Field\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Battlefield | RevealedDestination$ Graveyard\n"},
-    {"digrandom", "Name:Test Dig Random\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Hand | RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True\n"},
-    {"dignone", "Name:Test Dig None\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Planeswalker | FoundDestination$ Hand | RevealedDestination$ Graveyard\n"},
-    {"digremember", "Name:Test Dig Remember\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Exile | RevealedDestination$ Graveyard | RememberFound$ True | SubAbility$ DBBack\n"
-                    "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    {"digland", "Name:Test Dig Land\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | ChangeValid$ Card.Land\n"},
-    {"digeach", "Name:Test Dig Each\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Defined$ Player | Valid$ Card.Land | FoundDestination$ Exile | RevealedDestination$ Graveyard\n"},
-    {"digopp", "Name:Test Dig Opp\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Defined$ Player.Opponent | Valid$ Land | RevealedDestination$ Library\n"},
-    {"digtapped", "Name:Test Dig Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Land | FoundDestination$ Battlefield | Tapped$ True | RevealedDestination$ Library | RevealRandomOrder$ True\n"},
+    {"dighand", "Name:Test Dig Hand\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ "
+                "Hand | RevealedDestination$ Library | RevealedLibraryPosition$ -1\n"},
+    {"digfield", "Name:Test Dig Field\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | "
+                 "FoundDestination$ Battlefield | RevealedDestination$ Graveyard\n"},
+    {"digrandom",
+     "Name:Test Dig Random\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Hand | "
+     "RevealedDestination$ Library | RevealedLibraryPosition$ -1 | RevealRandomOrder$ True\n"},
+    {"dignone", "Name:Test Dig None\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Planeswalker | "
+                "FoundDestination$ Hand | RevealedDestination$ Graveyard\n"},
+    {"digremember",
+     "Name:Test Dig Remember\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ Exile | "
+     "RevealedDestination$ Graveyard | RememberFound$ True | SubAbility$ DBBack\n"
+     "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | SubAbility$ "
+     "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"digland",
+     "Name:Test Dig Land\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | ChangeValid$ Card.Land\n"},
+    {"digeach", "Name:Test Dig Each\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Defined$ Player | Valid$ Card.Land | "
+                "FoundDestination$ Exile | RevealedDestination$ Graveyard\n"},
+    {"digopp", "Name:Test Dig Opp\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Defined$ Player.Opponent | Valid$ Land "
+               "| RevealedDestination$ Library\n"},
+    {"digtapped", "Name:Test Dig Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Land | FoundDestination$ "
+                  "Battlefield | Tapped$ True | RevealedDestination$ Library | RevealRandomOrder$ True\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -347,8 +359,9 @@ TEST_F(DigUntilTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | NoMoveRevealed$ True")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 4 | ChangeNum$ 1 | ChangeValid$ Card.Land")), QStringList{});
     for (const char *who : {"Player", "Opponent", "Player.Opponent"}) {
-        EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ DigUntil | Valid$ Land | Defined$ %1").arg(who)))
-                        .isEmpty());
+        EXPECT_TRUE(
+            checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ DigUntil | Valid$ Land | Defined$ %1").arg(who)))
+                .isEmpty());
     }
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Land | Tapped$ True"))
                     .contains(QStringLiteral("param:DigUntil.Tapped")));
