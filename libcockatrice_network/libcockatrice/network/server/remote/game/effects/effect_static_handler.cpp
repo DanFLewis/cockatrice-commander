@@ -5,6 +5,7 @@
 // source card's script and no card name is looked at.
 
 #include "../effect_handler.h"
+#include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"
@@ -178,6 +179,10 @@ private:
                 facts.youOwn = owner == entry.controllerId;
                 facts.rememberedKnown = true;
                 facts.isRemembered = true;
+                // ExiledWithSource: this effect is tracking the card because it (or an earlier link of the same
+                // ability) put it where it is; true exactly when that is the exile zone.
+                facts.exiledWithSourceKnown = true;
+                facts.exiledWithSource = zone->getName() == QLatin1String(ZoneNames::EXILE);
                 if (m.spec.affected.matches(facts) != rules::Match::Yes) {
                     continue;
                 }
@@ -276,6 +281,11 @@ public:
             }
             MayPlayGrant grant;
             grant.spec = rules::PlayPermissionStatic::parse(rules::ScriptAbility::parse(svars->value(name)));
+            // VALID-TAIL: `cmcLEX` in the grant's selector reads SVar X from this resolve, as it is now.
+            const QString xReason = effectsupport::bindSelectorX(grant.spec.affected, name, ctx);
+            if (!xReason.isEmpty()) {
+                return xReason;
+            }
             grant.duration = spec.untilEndOfNextTurn ? serverrules::PlayDuration::UntilEndOfYourNextTurn
                              : spec.untilNextTurn    ? serverrules::PlayDuration::UntilYourNextTurn
                              : spec.permanent        ? serverrules::PlayDuration::WhileSource

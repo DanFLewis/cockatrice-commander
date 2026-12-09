@@ -91,6 +91,11 @@ struct CardFacts
     /// but when an Effect's own static is judged, which makes the property unanswerable.
     bool rememberedKnown = false;
     bool isRemembered = false;
+    /// `ExiledWithSource`: the card is in exile because the selector's source put it there. exiledWithSourceKnown is
+    /// false everywhere but when an Effect's remembered-card MayPlay grant is judged for a card now sitting in exile,
+    /// which makes the property unanswerable.
+    bool exiledWithSourceKnown = false;
+    bool exiledWithSource = false;
     /// Counters on the card by Forge name (`P1P1`, `LORE`, upper case); only counters registered by name appear.
     QMap<QString, int> counters;
     /// Value of `X` for dynamic numeric selectors (`cmcLEX`, `powerGEX`), when supplied by the resolving spell.

@@ -396,7 +396,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         spec.statics.append(name);
         spec.abilities.append(ability);
-        if (svars.value(name).contains(QLatin1String("IsRemembered")) && spec.rememberObjects.isEmpty()) {
+        if ((svars.value(name).contains(QLatin1String("IsRemembered")) ||
+             svars.value(name).contains(QLatin1String("ExiledWithSource"))) &&
+            spec.rememberObjects.isEmpty()) {
             spec.reasons.append(QStringLiteral("static:remembered")); // reads a remembering this link never made
         }
         // IMPULSE: `MayPlay$ True` on the remembered cards (impulse draw). Advisory: it becomes a stored play permission.
@@ -412,7 +414,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 // A stored grant is not re-judged against the board: a gated effect permission stays manual.
                 spec.reasons.append(QStringLiteral("static:MayPlay:effect-condition"));
             }
-            if (spec.rememberObjects.isEmpty() || !ability.param(QStringLiteral("Affected")).contains(QLatin1String("IsRemembered"))) {
+            // `ExiledWithSource` names the same remembered cards, from the exiling source's point of view.
+            const QString affectedParam = ability.param(QStringLiteral("Affected"));
+            if (spec.rememberObjects.isEmpty() || (!affectedParam.contains(QLatin1String("IsRemembered")) &&
+                                                   !affectedParam.contains(QLatin1String("ExiledWithSource")))) {
                 spec.reasons.append(QStringLiteral("static:MayPlay:not-remembered")); // only the remembered cards are granted
             }
             spec.mayPlay.append(name);

@@ -58,10 +58,12 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("ValidSA")) {
             result.reasons.append(QStringLiteral("mayplay:valid-sa"));
         } else if (key == QLatin1String("MayPlayLimit")) {
-            // One play among remembered cards only; "once each turn" statics need a per-turn count.
+            // One play among remembered cards only; "once each turn" statics need a per-turn count. `ExiledWithSource`
+            // names the same set of cards from an Effect's point of view (those it put in exile), so it is read the
+            // same as `IsRemembered` here; the server still won't honour this on a card's own static (see checkMayPlay).
             const QStringList alternatives = ability.param(QStringLiteral("Affected")).split(QLatin1Char(','));
             const bool remembered = std::all_of(alternatives.begin(), alternatives.end(), [](const QString &alt) {
-                return alt.contains(QLatin1String("IsRemembered"));
+                return alt.contains(QLatin1String("IsRemembered")) || alt.contains(QLatin1String("ExiledWithSource"));
             });
             if (remembered && ability.param(key).trimmed() == QLatin1String("1")) {
                 result.limit = 1;
@@ -124,7 +126,9 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     if (result.zone == QLatin1String("Library") && !result.topOnly) {
         result.reasons.append(QStringLiteral("mayplay:library-not-top"));
     }
-    result.affected = ValidSelector::parse(alternatives.join(QLatin1Char(',')));
+    // `allowX`: `cmcLEX` names the mana value a remembered/exiled card may be played for, bound by the server from
+    // SVar X when this static belongs to an Effect (effect_static_handler.cpp); unbound everywhere else.
+    result.affected = ValidSelector::parse(alternatives.join(QLatin1Char(',')), /*allowX=*/true);
     for (const QString &part : result.affected.unsupported) {
         result.reasons.append(QStringLiteral("valid:") + part);
     }

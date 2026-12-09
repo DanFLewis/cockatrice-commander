@@ -319,3 +319,17 @@ TEST(ValidSelectorNumeric, BoundXFillsInForTheFacts)
     own.xValue = 1; // the facts' own X wins
     EXPECT_EQ(s.matches(own), Match::No);
 }
+
+TEST(ValidSelectorExiledWithSource, UnknownUntilAnEffectGrantSetsIt)
+{
+    EXPECT_TRUE(ValidSelector::parse("Card.ExiledWithSource").isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Card.!ExiledWithSource").isSupported());
+    CardFacts c = creature(1, 1, 1);
+    EXPECT_EQ(test("Card.ExiledWithSource", c), Match::Unknown);
+    c.exiledWithSourceKnown = true;
+    EXPECT_EQ(test("Card.ExiledWithSource", c), Match::No);
+    EXPECT_EQ(test("Card.!ExiledWithSource", c), Match::Yes);
+    c.exiledWithSource = true;
+    EXPECT_EQ(test("Card.ExiledWithSource", c), Match::Yes);
+    EXPECT_EQ(test("Card.!ExiledWithSource", c), Match::No);
+}
