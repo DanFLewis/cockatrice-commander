@@ -706,6 +706,41 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
                            true);
         }
     }
+    // MANA-SAC: a `Sac<1/Valid>` cost sacrifices a permanent the player picks. Checked before any colour is asked:
+    // with nothing to sacrifice, or a pick that can't go, the tap is refused; without a pick, the candidates are
+    // sent once everything else is settled (below).
+    QList<Server_Card *> sacCandidates;
+    Server_Card *victim = nullptr;
+    if (!ability.sacValid.isEmpty()) {
+        sacCandidates = sacrificeCandidates(ability, card);
+        if (sacCandidates.isEmpty()) {
+            return refused(QStringLiteral("you control nothing it can sacrifice (%1)")
+                               .arg(ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription));
+        }
+        for (Server_Card *candidate : sacCandidates) {
+            if (candidate->getId() == sacrificeChoice) {
+                victim = candidate;
+            }
+        }
+        if (sacrificeChoice >= 0 && !victim) {
+            return refused(QStringLiteral("that permanent can't be sacrificed for this cost"));
+        }
+        if (victim) {
+            Server_Player *owner = nullptr;
+            const QString ownerProblem = effectsupport::findOwner(game, victim, player, owner);
+            if (!ownerProblem.isEmpty()) {
+                return refused(ownerProblem, true);
+            }
+            const effectsupport::MoveVerdict verdict =
+                effectsupport::moveVerdict(library, serverrules::livePlayers(game), victim, player, owner,
+                                           QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+            if (verdict.blocker || verdict.redirector) {
+                return refused(QStringLiteral("%1 changes where it goes when sacrificed; sacrifice it by hand")
+                                   .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
+                               true);
+            }
+        }
+    }
     rules::PaymentPlan manaPlan;
     if (ability.hasManaCost) {
         manaPlan = rules::planPayment(ability.manaCost, CostPayer::poolOf(player), 0);
@@ -806,7 +841,33 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
                 opt.mana = QString(c);
                 opt.amount = amount;
                 opt.selfDamage = ability.selfDamage;
-                opt.lifeCost = ability.lifeCost;
+       // MANA-SAC: no pick yet: send the candidates (and the option, so a multi-ability prompt can offer it).
+    if (!ability.sacValid.isEmpty() && !victim) {
+        ManaTapResult r;
+        r.status = ManaTapResult::NeedsChoice;
+        r.amount = produced.size();
+        r.abilityIndex = abilityIndex;
+        r.abilityKey = isGranted(ability) ? ability.source : QString();
+        r.restricted = ability.restricted;
+        for (Server_Card *candidate : sacCandidates) {
+            r.sacrificeCandidates.append(candidate->getId());
+        }
+        const bool uniform = !produced.isEmpty() && produced == QString(produced.size(), produced.at(0));
+        ManaChoiceOption opt;
+        opt.abilityIndex = abilityIndex;
+        opt.abilityKey = r.abilityKey;
+        opt.mana = uniform ? produced.left(1) : produced;
+        opt.amount = uniform ? static_cast<int>(produced.size()) : 1;
+        opt.lifeCost = ability.lifeCost;
+        opt.selfDamage = ability.selfDamage;
+        opt.sacrificeCost = ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription;
+        r.options << opt.mana;
+        r.detailedOptions.append(opt);
+        return r;
+    }
+    const int sacrificedId = victim ? victim->getId() : -1;
+
+             opt.lifeCost = ability.lifeCost;
                 opt.sacrificesSelf = ability.sacrificesSelf;
                 opt.triggerDamage = trigDmg;
                 opt.sacrificeCost = ability.sacValid.isEmpty()
@@ -849,62 +910,6 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
         bonus += kinds;
     }
     produced += bonus;
-
-    // MANA-SAC: a `Sac<1/Valid>` cost sacrifices a permanent the player picks; without a pick, say which may go.
-    int sacrificedId = -1;
-    if (!ability.sacValid.isEmpty()) {
-        const QList<Server_Card *> candidates = sacrificeCandidates(ability, card);
-        if (candidates.isEmpty()) {
-            return refused(QStringLiteral("you control nothing it can sacrifice (%1)")
-                               .arg(ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription));
-        }
-        Server_Card *victim = nullptr;
-        for (Server_Card *candidate : candidates) {
-            if (candidate->getId() == sacrificeChoice) {
-                victim = candidate;
-            }
-        }
-        if (sacrificeChoice >= 0 && !victim) {
-            return refused(QStringLiteral("that permanent can't be sacrificed for this cost"));
-        }
-        if (!victim) {
-            ManaTapResult r;
-            r.status = ManaTapResult::NeedsChoice;
-            r.amount = produced.size();
-            r.abilityIndex = abilityIndex;
-            r.abilityKey = isGranted(ability) ? ability.source : QString();
-            r.restricted = ability.restricted;
-            for (Server_Card *candidate : candidates) {
-                r.sacrificeCandidates.append(candidate->getId());
-            }
-            const bool uniform = !produced.isEmpty() && produced == QString(produced.size(), produced.at(0));
-            ManaChoiceOption opt;
-            opt.abilityIndex = abilityIndex;
-            opt.abilityKey = r.abilityKey;
-            opt.mana = uniform ? produced.left(1) : produced;
-            opt.amount = uniform ? static_cast<int>(produced.size()) : 1;
-            opt.lifeCost = ability.lifeCost;
-            opt.selfDamage = ability.selfDamage;
-            opt.sacrificeCost = ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription;
-            r.options << opt.mana;
-            r.detailedOptions.append(opt);
-            return r;
-        }
-        Server_Player *owner = nullptr;
-        const QString ownerProblem = effectsupport::findOwner(game, victim, player, owner);
-        if (!ownerProblem.isEmpty()) {
-            return refused(ownerProblem, true);
-        }
-        const effectsupport::MoveVerdict verdict =
-            effectsupport::moveVerdict(library, serverrules::livePlayers(game), victim, player, owner,
-                                       QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
-        if (verdict.blocker || verdict.redirector) {
-            return refused(QStringLiteral("%1 changes where it goes when sacrificed; sacrifice it by hand")
-                               .arg((verdict.blocker ? verdict.blocker : verdict.redirector)->getName()),
-                           true);
-        }
-        sacrificedId = victim->getId();
-    }
 
     ManaRecord record;
     record.cardId = card->getId();
@@ -1058,7 +1063,8 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
         bool hasRefusal = false;
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &a = abilities[i];
-            if (plainTapOnly && (!a.taps || a.hasManaCost || a.sacrificesSelf || !a.sacValid.isEmpty() || a.exhaust)) {
+            // MANA-SAC: a `Sac<1/Valid>` ability stays in: it sacrifices nothing until the player picks what.
+            if (plainTapOnly && (!a.taps || a.hasManaCost || a.sacrificesSelf || a.exhaust)) {
                 continue;
             }
             const ManaTapResult r = check(card, i, choice, keyAt(i));
