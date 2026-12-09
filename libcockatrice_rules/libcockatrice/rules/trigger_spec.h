@@ -66,6 +66,7 @@ struct TriggerSpec
         Transformed,  ///< a double-faced permanent on a battlefield turned to its other face (triggers/transformed.cpp)
         CounterAdded, ///< one counter was put on a permanent, noted once per counter (triggers/counter_added.cpp)
         ExhaustActivated, ///< a player activated an exhaust ability (Mode$ AbilityCast; triggers/ability_cast.cpp)
+        Clashed, ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
     };
     enum class PlayerFilter
     {
@@ -189,6 +190,14 @@ struct TriggerSpec
     /// CounterAdded: `CounterAmount$`, tested against the counters of that kind on the permanent once this one is on.
     bool hasCounterAmount = false;
     ConditionCompare counterAmount;
+    /// Clashed: `Won$ True` or `Won$ False`, narrowing to a win or a loss; `Any` (the default) matches either.
+    enum class WonFilter
+    {
+        Any,
+        Won,
+        Lost
+    };
+    WonFilter won = WonFilter::Any;
 
     [[nodiscard]] bool supported() const
     {

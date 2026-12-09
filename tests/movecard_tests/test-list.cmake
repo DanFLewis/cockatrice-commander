@@ -46,6 +46,7 @@ set(MOVECARD_STANDARD_TESTS
   charm_num_test
   charm_repeat_test
   charm_restriction_test
+  choose_direction_test
   choose_test
   class_test
   block_count_test
@@ -151,6 +152,7 @@ set(MOVECARD_STANDARD_TESTS
   manifest_test
   manual_token_trigger_test
   may_look_at_test
+  may_play_exiled_with_source_test
   may_play_limit_test
   minigames2_test
   morph_test

@@ -35,6 +35,7 @@ cockatrice_add_test(NAME opponent_tapland_corpus_test SOURCES opponent_tapland_c
 cockatrice_add_test(NAME cost_payment_test SOURCES cost_payment_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME play_permission_static_test SOURCES play_permission_static_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME control_spec_test SOURCES control_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME choose_direction_spec_test SOURCES choose_direction_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_spec_test SOURCES copy_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME set_state_gate_spec_test SOURCES set_state_gate_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME set_state_spec_test SOURCES set_state_spec_test.cpp LIBS libcockatrice_rules)
