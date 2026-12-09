@@ -312,6 +312,34 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.triggeredCard = facts;
         }
     }
+    // TRIG-CTX-c: the attacking creature, and the permanent an Aura or Equipment source is attached to, read live.
+    const auto liveFacts = [&](const Server_Card *card) -> std::optional<rules::CardFacts> {
+        if (!card || card->getFaceDown() || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE) {
+            return std::nullopt;
+        }
+        return serverrules::factsOf(library, card, card->getZone()->getPlayer() == ctx.caster);
+    };
+    if (ctx.spell) {
+        board.triggeredAttacker = liveFacts(ctx.spell->getOfferedEvent().attackerPtr());
+    }
+    if (source) {
+        board.attachedHostCard = liveFacts(source->getParentCard());
+    }
+    // TriggeredPlayer$: the player the trigger's event is about; script support gates the modes that name one.
+    if (ctx.spell && ctx.spell->isOfferedTrigger()) {
+        const int triggered = ctx.spell->getOfferedEvent().player;
+        for (const Server_Player *p : ctx.players) {
+            if (p->getPlayerId() != triggered) {
+                continue;
+            }
+            if (const Server_CardZone *hand = p->getZones().value(ZoneNames::HAND)) {
+                board.triggeredPlayerHand = static_cast<int>(hand->getCards().size());
+            }
+            if (const Server_Counter *life = p->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+                board.triggeredPlayerLife = life->getCount();
+            }
+        }
+    }
     if (ctx.caster) {
         if (const Server_Counter *life = ctx.caster->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
             board.yourLife = life->getCount();

@@ -227,9 +227,7 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggeredAttacker() || scope.hasTriggeredAttacker) &&
            (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell) &&
            (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer) &&
-           // TriggeredPlayer$ hand/life is filled in only for a Phase trigger's gate (phaseGateHolds), never on the
-           // board an effect amount or condition resolves against, so there it stays manual.
-           !expr.usesTriggeredPlayer();
+           (!expr.usesTriggeredPlayer() || scope.hasTriggeredPlayer);
 }
 
 TriggerScope triggerScopeForEvent(TriggerSpec::Event event)

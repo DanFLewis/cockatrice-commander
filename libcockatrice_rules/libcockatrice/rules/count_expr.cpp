@@ -2022,7 +2022,9 @@ CountExpr CountExpr::parseAmount(const QString &text, const QMap<QString, QStrin
         trimmed.startsWith(QLatin1String("PlayerCount")) || trimmed.startsWith(QLatin1String("Sacrificed$")) ||
         trimmed.startsWith(QLatin1String("Discarded$")) || trimmed.startsWith(QLatin1String("TargetedPlayer$")) ||
         trimmed.startsWith(QLatin1String("TriggeredDefendingPlayer$")) ||
-        trimmed.startsWith(QLatin1String("TriggeredPlayer$"));
+        trimmed.startsWith(QLatin1String("TriggeredPlayer$")) ||
+        trimmed.startsWith(QLatin1String("TriggeredAttacker$")) || trimmed.startsWith(QLatin1String("Enchanted$")) ||
+        trimmed.startsWith(QLatin1String("Equipped$"));
     CountExpr expr = parse(inlineExpr ? trimmed : QStringLiteral("SVar$") + trimmed, svars);
     if (negate && expr.root) {
         auto wrap = std::make_shared<Node>();
