@@ -1,3 +1,4 @@
+#include "../count_expr.h"
 #include "../play_permission_static.h"
 #include "static_checks.h"
 
@@ -7,7 +8,11 @@ namespace statics
 {
 
 /// MayPlay$ on a Continuous static (PLAY-PERMISSION): the server feeds it into the play-permission state.
-bool checkMayPlay(const CardFace &, const ScriptAbility &ability, QStringList &reasons)
+/// LIVE-LIMIT: a `MayPlayLimit$ 1` static is spent against a per-turn count the server keeps itself (see
+/// server_play_permissions.cpp), whether this is a card's own static or an Effect's. The one thing that still
+/// stays manual here is `X` in the selector when the host's own SVar X is not an expression the server can read
+/// at all: the server binds it from the board each time the permission is listed, but only when it can.
+bool checkMayPlay(const CardFace &face, const ScriptAbility &ability, QStringList &reasons)
 {
     const PlayPermissionStatic permission = PlayPermissionStatic::parse(ability);
     if (!permission.present) {
@@ -16,9 +21,8 @@ bool checkMayPlay(const CardFace &, const ScriptAbility &ability, QStringList &r
     for (const QString &reason : permission.reasons) {
         reasons.append(QStringLiteral("static:MayPlay:") + reason);
     }
-    if (permission.limit > 0) {
-        // Only an Effect's stored grants can be spent together; a card's own static is derived on every call.
-        reasons.append(QStringLiteral("static:MayPlay:mayplay:limit"));
+    if (permission.affected.usesX() && !CountExpr::parseAmount(QStringLiteral("X"), face.svars).isSupported()) {
+        reasons.append(QStringLiteral("static:MayPlay:mayplay:x"));
     }
     return true;
 }

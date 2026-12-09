@@ -22,10 +22,20 @@ TEST(PlayPermissionStatic, SecondaryOnlyHidesTheDescription)
     EXPECT_TRUE(p.topOnly);
 }
 
-TEST(PlayPermissionStatic, SecondaryDoesNotLiftALimit)
+TEST(PlayPermissionStatic, SecondaryDoesNotHideALimit)
 {
+    // LIVE-LIMIT: a card's own static naming every matching card in the zone (Muldrotha, Karador), not just a
+    // remembered/exiled set, is supported too.
     const PlayPermissionStatic p = permission("Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | "
                                               "MayPlay$ True | MayPlayLimit$ 1 | Secondary$ True");
+    EXPECT_TRUE(p.isSupported()) << p.reasons.join(',').toStdString();
+    EXPECT_EQ(p.limit, 1);
+}
+
+TEST(PlayPermissionStatic, OnlyExactlyOneLimitIsSupported)
+{
+    const PlayPermissionStatic p = permission(
+        "Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 2");
     EXPECT_FALSE(p.isSupported());
     EXPECT_EQ(p.reasons, QStringList{QStringLiteral("mayplay:limit")});
 }

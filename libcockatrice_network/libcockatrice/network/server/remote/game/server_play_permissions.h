@@ -113,6 +113,18 @@ public:
     {
         return grants;
     }
+    /// Drops expired grants (duration elapsed, their card or source left) and, at the start of a new turn, resets
+    /// every live limit group (see liveLimitGroup()). Call once per query, before reading or adding anything else.
+    void pruneExpired(Server_Game *game);
+    /// LIVE-LIMIT: a stable group id for one permanent static's `MayPlayLimit$ 1` line, shared by every call this
+    /// turn that passes the same @p key (so the cards it offers share one group, and playing one hides the rest);
+    /// 0 once that group's one play has been spent this turn. @p key should name the host card and which static
+    /// line this is, so two statics never share a group. Call only after pruneExpired() has run this turn.
+    int liveLimitGroup(const QString &key);
+    /// Replaces the grants of live limit @p group with @p fresh: the board as it is right now. A permanent
+    /// static's permissions are never stored past the moment they are computed, so every call that still offers
+    /// them replaces what the previous call put there.
+    void setLiveLimitGrants(int group, const QList<PlayPermission> &fresh);
 
 private:
     friend QList<PlayPermission> playPermissionsOf(Server_Game *, const rules::CardScriptLibrary &, int);
@@ -123,6 +135,8 @@ private:
     QList<CastKeyword> castKeywords;
     int lastCastKeyword = 0;
     QHash<int, QByteArray> sent; ///< last state broadcast per player; delivery dedupe only
+    QHash<QString, int> liveGroups;  ///< LIVE-LIMIT: key -> group id, for this turn only
+    QSet<int> spentLiveGroups;       ///< LIVE-LIMIT: group ids whose one play is already spent this turn
 };
 
 /// Lands a player may play with an "any number of lands" static in play (sent as -1 in max_land_plays).

@@ -4,7 +4,6 @@
 
 #include <QRegularExpression>
 #include <QSet>
-#include <algorithm>
 
 namespace rules
 {
@@ -58,14 +57,11 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("ValidSA")) {
             result.reasons.append(QStringLiteral("mayplay:valid-sa"));
         } else if (key == QLatin1String("MayPlayLimit")) {
-            // One play among remembered cards only; "once each turn" statics need a per-turn count. `ExiledWithSource`
-            // names the same set of cards from an Effect's point of view (those it put in exile), so it is read the
-            // same as `IsRemembered` here; the server still won't honour this on a card's own static (see checkMayPlay).
-            const QStringList alternatives = ability.param(QStringLiteral("Affected")).split(QLatin1Char(','));
-            const bool remembered = std::all_of(alternatives.begin(), alternatives.end(), [](const QString &alt) {
-                return alt.contains(QLatin1String("IsRemembered")) || alt.contains(QLatin1String("ExiledWithSource"));
-            });
-            if (remembered && ability.param(key).trimmed() == QLatin1String("1")) {
+            // LIVE-LIMIT: a per-turn count of one play among whatever Affected$ matches: a remembered/exiled set an
+            // Effect is tracking, or (on a card's own static) every card the selector matches in the zone. Either
+            // way the server tracks the count itself, keyed by the host and this static line. Only "exactly one" is
+            // supported.
+            if (ability.param(key).trimmed() == QLatin1String("1")) {
                 result.limit = 1;
             } else {
                 result.reasons.append(QStringLiteral("mayplay:limit"));

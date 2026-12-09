@@ -157,6 +157,7 @@ set(MOVECARD_STANDARD_TESTS
   may_look_at_test
   may_play_exiled_with_source_test
   may_play_limit_test
+  may_play_live_limit_test
   minigames2_test
   morph_test
   multi_targets_test
