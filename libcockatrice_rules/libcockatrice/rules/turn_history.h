@@ -38,6 +38,14 @@ struct TurnSacrifice
     CardFacts facts;   ///< typesKnown is false when hidden (face-down)
 };
 
+/// Noncombat damage one source dealt this turn, with the source as it was when it dealt it (last-known facts).
+struct TurnDamage
+{
+    int controllerId = -1; ///< who controlled the source then
+    int amount = 0;        ///< damage actually dealt (prevented damage is not recorded)
+    CardFacts facts;
+};
+
 /**
  * What happened this turn, for the Forge counts that look back (`Count$LifeYouGainedThisTurn`, `Count$Morbid`,
  * `Count$ThisTurnEntered_...`, `Count$ThisTurnCast_...`, `Count$YouDrewThisTurn`, `Count$AttackersDeclared`,
@@ -64,6 +72,7 @@ struct TurnHistory
     QList<TurnMove> moves;
     QList<TurnCast> casts;
     QList<TurnSacrifice> sacrifices;
+    QList<TurnDamage> nonCombatDamage;
     /// THIS-TURN-ENTERED: the zone each object that changed zone this turn came from (ZoneNames; empty: no zone, as a
     /// token), keyed by the card's identity (its address, which is only compared, never followed). A card absent here
     /// did not enter its zone this turn. Being part of the history it is cleared when a turn begins and put back with
@@ -75,10 +84,16 @@ struct TurnHistory
     bool movesTruncated = false;
     bool castsTruncated = false;
     bool sacrificesTruncated = false;
+    bool damageTruncated = false;
 
     void addMove(const TurnMove &move);
     void addCast(const TurnCast &cast);
     void addSacrifice(const TurnSacrifice &sac);
+    void addNonCombatDamage(const TurnDamage &damage);
+
+    /// Total noncombat damage dealt this turn by sources matching @p source as seen by @p viewerId; nullopt when a
+    /// source could not be judged or entries were dropped.
+    [[nodiscard]] std::optional<int> countNonCombatDamage(const ValidSelector &source, int viewerId) const;
 
     /// Moves into zone @p to (and out of @p from unless it is empty) whose card matches @p selector, as seen by
     /// @p viewerId; nullopt when a move's card could not be judged or entries were dropped.
