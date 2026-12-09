@@ -80,6 +80,14 @@ struct BoardView
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
     /// `CardToughness`, `CardManaCost`); unset when the trigger has none or it has since left.
     std::optional<CardFacts> triggeredCard;
+    /// TRIG-CTX-c: the attacking creature of an attack or block trigger, read live while it is still on a
+    /// battlefield (`TriggeredAttacker$CardPower`, `CardToughness`, `CardManaCost`; TriggerEventRecord::attackerPtr());
+    /// unset when the trigger has none or it has since left.
+    std::optional<CardFacts> triggeredAttacker;
+    /// The permanent the source (an Aura or Equipment) is attached to (`Enchanted$CardPower`, `CardToughness`,
+    /// `CardManaCost`, the same for `Equipped$`; EffectPlanContext::sourcePermanent's getParentCard()); unset when
+    /// the source isn't attached to anything.
+    std::optional<CardFacts> attachedHostCard;
     /// The cards an earlier link of this resolve remembered (`Remembered$Amount`, `Remembered$CardPower`,
     /// `Count$RememberedSize`); unset when no earlier link produced a remembering, so the amount stays manual.
     std::optional<QList<CardFacts>> remembered;
@@ -183,6 +191,8 @@ public:
     [[nodiscard]] bool usesTriggerAttackerCount() const;
     /// The expression reads the permanent that set the trigger off (`TriggeredCard$CardPower`).
     [[nodiscard]] bool usesTriggeredCard() const;
+    /// The expression reads the attacking creature of an attack or block trigger (`TriggeredAttacker$CardPower`).
+    [[nodiscard]] bool usesTriggeredAttacker() const;
     /// The expression reads the spell that set a SpellCast trigger off (`TriggeredSpellAbility$CardManaCostLKI`).
     [[nodiscard]] bool usesTriggeredSpell() const;
     /// The expression reads the attacked player of an attack trigger (`TriggeredDefendingPlayer$CardsInHand`).

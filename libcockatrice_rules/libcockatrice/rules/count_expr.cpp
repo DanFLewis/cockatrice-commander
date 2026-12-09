@@ -724,6 +724,14 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 if (board.triggeredCard) {
                     value = listProp(QList<CardFacts>{*board.triggeredCard}, node);
                 }
+            } else if (node.listName == QLatin1String("TriggeredAttacker")) {
+                if (board.triggeredAttacker) {
+                    value = listProp(QList<CardFacts>{*board.triggeredAttacker}, node);
+                }
+            } else if (node.listName == QLatin1String("Enchanted") || node.listName == QLatin1String("Equipped")) {
+                if (board.attachedHostCard) {
+                    value = listProp(QList<CardFacts>{*board.attachedHostCard}, node);
+                }
             } else if (node.listName == QLatin1String("Sacrificed") || node.listName == QLatin1String("Discarded")) {
                 // COST-PAID-LKI: the cards the ability's cost sacrificed or discarded, as they were when paid.
                 const std::optional<QList<CardFacts>> &paid =
@@ -1261,6 +1269,33 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         node->kind = Node::ListProp;
         node->listName = QStringLiteral("TriggeredCard");
+        node->listProp = prop;
+        return node;
+    }
+    if (head.startsWith(QLatin1String("TriggeredAttacker$"))) {
+        // TRIG-CTX-c: one value read from the attacking creature of an attack or block trigger (Shape Stealer).
+        const QString prop = head.mid(18).trimmed();
+        static const QStringList known = {"CardPower", "CardToughness", "CardManaCost"};
+        if (!known.contains(prop)) {
+            reasons.append(QStringLiteral("count:TriggeredAttacker$%1").arg(prop.section(QLatin1Char('.'), 0, 0)));
+            return nullptr;
+        }
+        node->kind = Node::ListProp;
+        node->listName = QStringLiteral("TriggeredAttacker");
+        node->listProp = prop;
+        return node;
+    }
+    if (head.startsWith(QLatin1String("Enchanted$")) || head.startsWith(QLatin1String("Equipped$"))) {
+        // The permanent the source (an Aura or Equipment) is attached to (Hedron Matrix, Soul Tithe, Snowblind).
+        const QString listName = head.section(QLatin1Char('$'), 0, 0);
+        const QString prop = head.section(QLatin1Char('$'), 1).trimmed();
+        static const QStringList known = {"CardPower", "CardToughness", "CardManaCost"};
+        if (!known.contains(prop)) {
+            reasons.append(QStringLiteral("count:%1$%2").arg(listName, prop.section(QLatin1Char('.'), 0, 0)));
+            return nullptr;
+        }
+        node->kind = Node::ListProp;
+        node->listName = listName;
         node->listProp = prop;
         return node;
     }
@@ -2064,6 +2099,12 @@ bool nodeUsesTriggeredCard(const Node &root)
         return node.kind == Node::ListProp && node.listName == QLatin1String("TriggeredCard");
     });
 }
+bool nodeUsesTriggeredAttacker(const Node &root)
+{
+    return anyNode(root, [](const Node &node) {
+        return node.kind == Node::ListProp && node.listName == QLatin1String("TriggeredAttacker");
+    });
+}
 bool nodeUsesTriggeredSpell(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::ListProp && node.triggeredSpell; });
@@ -2112,6 +2153,11 @@ bool CountExpr::usesTriggerAttackerCount() const
 bool CountExpr::usesTriggeredCard() const
 {
     return root && nodeUsesTriggeredCard(*root);
+}
+
+bool CountExpr::usesTriggeredAttacker() const
+{
+    return root && nodeUsesTriggeredAttacker(*root);
 }
 
 bool CountExpr::usesTriggeredDefendingPlayer() const
