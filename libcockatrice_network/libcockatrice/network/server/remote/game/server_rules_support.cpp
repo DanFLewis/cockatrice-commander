@@ -692,6 +692,18 @@ rules::Match phaseGateHolds(Server_Game *game,
             board.sourceCounters = own.counters;
         }
     }
+    // TriggeredPlayer$ in a Phase gate is the player whose phase began: the turn player.
+    for (const Server_Player *turnPlayer : players) {
+        if (turnPlayer->getPlayerId() != game->getActivePlayer()) {
+            continue;
+        }
+        if (const Server_CardZone *hand = turnPlayer->getZones().value(ZoneNames::HAND)) {
+            board.triggeredPlayerHand = static_cast<int>(hand->getCards().size());
+        }
+        if (const Server_Counter *life = turnPlayer->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+            board.triggeredPlayerLife = life->getCount();
+        }
+    }
     board.playerCount = static_cast<int>(players.size());
     board.opponentCount = static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);
     return spec.gate.evaluate(spec.gate.measure(board, face.svars));

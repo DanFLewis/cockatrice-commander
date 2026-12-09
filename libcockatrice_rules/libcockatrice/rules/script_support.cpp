@@ -216,7 +216,10 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggerAttackerCount() || scope.hasAttackerCount) &&
            (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
            (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell) &&
-           (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer);
+           (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer) &&
+           // TriggeredPlayer$ hand/life is filled in only for a Phase trigger's gate (phaseGateHolds), never on the
+           // board an effect amount or condition resolves against, so there it stays manual.
+           !expr.usesTriggeredPlayer();
 }
 
 TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
@@ -1387,7 +1390,10 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     }
     // The intervening-if gate (CheckSVar$, IsPresent$, ...) is judged from the board: its SVar and any compare operand must be expressions the
     // evaluator reads. What it can't (a this-turn history count) keeps the trigger manual behind this reason.
-    if (spec.gate.conditional && spec.gate.isSupported() && !spec.gate.unmeasurable(face.svars).isEmpty()) {
+    // Only a Phase gate is measured with the turn player's hand and life filled in (phaseGateHolds); elsewhere a
+    // TriggeredPlayer$ count would read as unknown, so it stays unmeasurable.
+    if (spec.gate.conditional && spec.gate.isSupported() &&
+        !spec.gate.unmeasurable(face.svars, spec.event == TriggerSpec::Event::Phase).isEmpty()) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') +
                                (spec.gate.hasSVarCheck ? QStringLiteral("CheckSVar") : QStringLiteral("PresentCompare"));
         if (!reasons.contains(reason)) {
@@ -1754,7 +1760,9 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported)
                                          "Shroud", // PUMP-PARAMS: targeting reads a granted Shroud
                                          // COMBAT-STATICS: evasion a Pump grants; combat flags it on the attacker
                                          // like a printed one (server_combat.cpp refreshIssues).
-                                         "Fear", "Intimidate", "Skulk", "Shadow", "Horsemanship"};
+                                         "Fear", "Intimidate", "Skulk", "Shadow", "Horsemanship",
+                                         // PUMP-PROTECT-EACH-COLOR: ProtectionSpec reads it from the granted list.
+                                         "Protection from each color"};
     QStringList result;
     for (const QString &part : kw.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
         const QString keyword = part.trimmed();
