@@ -8,6 +8,7 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -156,7 +157,10 @@ public:
         const int fromId = card->getId();
         const QString name = card->getName();
 
-        moveCards(ges, caster, from, {card}, stack, stack->getCards().size());
+        // A library is addressed by position, not by card id.
+        CardToMove move;
+        move.set_card_id(origin == QLatin1String(ZoneNames::DECK) ? slot : fromId);
+        mutators::moveCard(caster, ges, from, {&move}, stack, stack->getCards().size(), 0);
         if (suspendCast && card && card->getZone() == stack) {
             // KW-SUSPEND (CR 702.62e): a creature cast this way has haste while its caster controls it. Set after the
             // move (a zone change clears it); the Play undo moves the card back, which clears it again.
@@ -287,15 +291,15 @@ public:
                     }
                 }
             }
-            if (link.param(QStringLiteral("ValidSA")).contains(QLatin1String("X"))) {
-                int x = 0;
-                if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &x)) {
-                    return QStringLiteral("can't work out X for this Play effect; resolve it by hand");
-                }
-                xValue = x;
-            }
         } else {
             sources = ctx.remembered->cards;
+        }
+        if (link.param(QStringLiteral("ValidSA")).contains(QLatin1String("X"))) {
+            int x = 0;
+            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &x)) {
+                return QStringLiteral("can't work out X for this Play effect; resolve it by hand");
+            }
+            xValue = x;
         }
         for (Server_Card *card : sources) {
             if (!card) {
@@ -389,10 +393,11 @@ public:
             }
         }
 
-        // KW-SUSPEND: an Optional$ Play behind a condition is asked here, after the condition held (the generic
-        // Optional$ confirm skips it). "No" casts nothing.
+        // KW-SUSPEND / FORGET-PLAYED: an Optional$ Play behind a condition or with ForgetPlayed$ is asked here, once
+        // there is a card to cast (the generic Optional$ confirm skips it). "No" casts and forgets nothing.
         if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
-            link.has(QStringLiteral("ConditionCheckSVar")) && !chosen.isEmpty()) {
+            (link.has(QStringLiteral("ConditionCheckSVar")) || link.has(QStringLiteral("ForgetPlayed"))) &&
+            !chosen.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::Confirm;
             QStringList names;
@@ -431,6 +436,11 @@ public:
                 out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, cand.card, allowedZones));
             } else {
                 out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones, suspendCast));
+            }
+            // FORGET-PLAYED: later links are planned after this one, so they no longer read the cast card as
+            // remembered. A declined or uncastable card is never chosen and stays.
+            if (ctx.remembered && link.param(QStringLiteral("ForgetPlayed")).trimmed() == QLatin1String("True")) {
+                ctx.remembered->cards.removeAll(cand.card);
             }
         }
         return {};
