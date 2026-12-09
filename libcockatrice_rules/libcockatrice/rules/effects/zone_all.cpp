@@ -49,9 +49,15 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
 /// (Bojuka Bog). Card targets, TargetMin$ / TargetMax$ and other origins keep the link manual.
 QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"ChangeType", "Origin", "Destination", "GainControl", "ValidTgts", "Shuffle"};
+    static const QSet<QString> allowed = {"ChangeType", "Origin", "Destination", "GainControl", "ValidTgts", "Shuffle", "RememberChanged"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const ZoneMoveSpec spec = ZoneMoveSpec::parse(ability);
+    // RememberChanged$ True: the cards the link moves are remembered for the later links of the resolve. Any other
+    // value (or a leftover from another resolve) stays manual.
+    if (ability.has(QStringLiteral("RememberChanged")) &&
+        ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.RememberChanged"));
+    }
     for (const QString &reason : spec.unsupported) {
         // Parameters outside `allowed` were already reported as param:<api>.<key>.
         if (!reason.startsWith(QLatin1String("zone-param:"))) {
