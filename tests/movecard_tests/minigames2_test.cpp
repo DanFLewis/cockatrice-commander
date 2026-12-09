@@ -117,6 +117,13 @@ const char *kScripts[][2] = {
      "NoPeek$ True | SubAbility$ DBTwoPiles\nSVar:DBTwoPiles:DB$ TwoPiles | Defined$ You | DefinedCards$ Remembered | "
      "Separator$ Opponent | FaceDown$ One | ChosenPile$ DBHand\nSVar:DBHand:DB$ ChangeZone | Defined$ Remembered | "
      "Origin$ Library | Destination$ Hand\n"},
+    // trigger:Clashed: Won$ True/False narrows a Mode$ Clashed watcher to the winner or the loser of the clash.
+    {"clashwatcher",
+     "Name:Test Clash Watcher\nManaCost:1\nTypes:Artifact\n"
+     "T:Mode$ Clashed | ValidPlayer$ You | Won$ True | TriggerZones$ Battlefield | Execute$ TrigDraw | "
+     "TriggerDescription$ win draw\nSVar:TrigDraw:DB$ Draw\n"
+     "T:Mode$ Clashed | ValidPlayer$ You | Won$ False | TriggerZones$ Battlefield | Execute$ TrigLose | Secondary$ "
+     "True | TriggerDescription$ loss life\nSVar:TrigLose:DB$ LoseLife | Defined$ You | LifeAmount$ 1\n"},
 };
 
 Event_PromptRequest requestOf(const GameEventStorage &ges)
@@ -134,7 +141,7 @@ Event_PromptRequest requestOf(const GameEventStorage &ges)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Clash", "Test Clash Many", "Test Fof", "Test Fof Face"}) {
+    for (const char *name : {"Test Clash", "Test Clash Many", "Test Fof", "Test Fof Face", "Test Clash Watcher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -309,6 +316,17 @@ protected:
     {
         return zone(player, ZoneNames::HAND)->getCards().size();
     }
+
+    static QList<Server_Card *> offers(Server_Player *player)
+    {
+        QList<Server_Card *> result;
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger()) {
+                result.append(card);
+            }
+        }
+        return result;
+    }
 };
 
 #define CAST(spell, name, p)                                                                                           \
@@ -396,6 +414,28 @@ TEST_F(MiniTest, TwoPilesOpponentSeparatesCasterChoosesAndEachPileGoesWhereScrip
     GameEventStorage undoEvents;
     EXPECT_NE(undoResolve(players[0], undoEvents), Response::RespOk);
     EXPECT_EQ(handSize(players[0]), hand0 + 2);
+}
+
+TEST_F(MiniTest, ClashedTriggerOffersWinAndLossSubAbilitiesToEachClasher)
+{
+    startGame();
+    put(players[0], "Test Clash Watcher", ZoneNames::TABLE);
+    put(players[1], "Test Clash Watcher", ZoneNames::TABLE);
+    Server_Card *high = put(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *low = put(players[1], "Forest", ZoneNames::HAND);
+    move(players[0], high, ZoneNames::HAND, ZoneNames::DECK);
+    move(players[1], low, ZoneNames::HAND, ZoneNames::DECK);
+    CAST(spell, "Test Clash", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    GameEventStorage a1, a2;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {1}, a1), Response::RespOk); // bottom
+    game->offerZoneBatches(a1); // what processGameCommand does after every PROMPT_RESPONSE
+    ASSERT_EQ(answer(players[1], game->getPendingResolve()->promptId, {0}, a2), Response::RespOk); // top
+    game->offerZoneBatches(a2);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the winner's Won$ True trigger fires";
+    EXPECT_EQ(offers(players[1]).size(), 1) << "the loser's Won$ False trigger fires";
 }
 
 TEST_F(MiniTest, AutomationOffAsksNothing)

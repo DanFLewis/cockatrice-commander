@@ -330,7 +330,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                     "CounterAddedOnce",
                                     "Transformed",
                                     "CounterAdded",
-                                    "AbilityCast"}));
+                                    "AbilityCast",
+                                    "Clashed"}));
     EXPECT_EQ(apis, (QSet<QString>{"ChangesZone",
                                    "Phase",
                                    "Attacks",
@@ -368,7 +369,9 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                    "CounterAddedOnce",
                                    "Transformed",
                                    "CounterAdded",
-                                   "AbilityCast"}));
+                                   "AbilityCast",
+                                   "Clashed"}));
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Clashed), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ZoneChanged), nullptr);

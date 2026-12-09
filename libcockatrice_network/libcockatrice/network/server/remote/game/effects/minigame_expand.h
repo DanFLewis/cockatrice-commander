@@ -99,9 +99,16 @@ inline bool changesLibraryTop(const QString &api)
 class ClashEffect : public PlannedEffect
 {
 public:
-    ClashEffect(QList<Server_Player *> _players, QList<int> _cardIds, QList<bool> _bottom, QString _log, QString _name)
+    ClashEffect(QList<Server_Player *> _players,
+                QList<int> _cardIds,
+                QList<bool> _bottom,
+                QString _log,
+                QString _name,
+                QList<Server_Player *> _clashers,
+                QList<bool> _won,
+                Server_Game *_game)
         : players(std::move(_players)), cardIds(std::move(_cardIds)), bottom(std::move(_bottom)), log(std::move(_log)),
-          name(std::move(_name))
+          name(std::move(_name)), clashers(std::move(_clashers)), won(std::move(_won)), game(_game)
     {
     }
 
@@ -121,6 +128,13 @@ public:
                 undoSteps.append(step);
             }
         }
+        // CLASHED-TRIGGER: Mode$ Clashed, once per clasher, after the reveal and the top/bottom moves are known.
+        if (game) {
+            for (int i = 0; i < clashers.size(); ++i) {
+                game->notePlayerEvent(rules::TriggerSpec::Event::Clashed, clashers.at(i)->getPlayerId(),
+                                      won.value(i) ? 1 : 0);
+            }
+        }
     }
 
 private:
@@ -129,6 +143,9 @@ private:
     QList<bool> bottom;
     QString log;
     QString name;
+    QList<Server_Player *> clashers;
+    QList<bool> won;
+    Server_Game *game;
 };
 
 class ClashHandler : public EffectHandler
@@ -162,8 +179,20 @@ public:
         if (players.isEmpty()) {
             return QStringLiteral("this clash has no players; resolve it by hand");
         }
+        // ClashResults$ "playerId:1|0,..." (1 = that player won) was also written by minigames::expand.
+        QList<Server_Player *> clashers;
+        QList<bool> won;
+        for (const QString &part : link.param(QStringLiteral("ClashResults")).split(',', Qt::SkipEmptyParts)) {
+            const QStringList f = part.split(':');
+            Server_Player *p = f.size() == 2 ? effecthandlers::findLivePlayer(ctx.game, f.at(0).toInt()) : nullptr;
+            if (!p) {
+                return QStringLiteral("a player in this clash has left the game; resolve it by hand");
+            }
+            clashers.append(p);
+            won.append(f.at(1) == QLatin1String("1"));
+        }
         out.effects.append(std::make_shared<ClashEffect>(players, ids, bottom, link.param(QStringLiteral("ClashLog")),
-                                                         effecthandlers::nameOf(ctx.spell)));
+                                                         effecthandlers::nameOf(ctx.spell), clashers, won, ctx.game));
         return {};
     }
 
@@ -418,7 +447,7 @@ inline void ensureHandlers()
 /// Expands @p link when it is a Clash or a TwoPiles: appends its marker links to @p chain and hands the sub-ability
 /// SVars to @p spliceLink. Returns false (doing nothing) for any other API. @p ask is the resolver's prompt function;
 /// when it returns false the plan stops there, as for every other prompt.
-template <typename Ask, typename Splice>
+template <typename Ask, typename Splice, typename DefinedPlayers>
 bool expand(const rules::ScriptAbility &link,
             const rules::CardFace &face,
             const rules::CardScriptLibrary &library,
@@ -427,6 +456,7 @@ bool expand(const rules::ScriptAbility &link,
             QList<rules::ScriptAbility> &chain,
             Ask &&ask,
             Splice &&spliceLink,
+            DefinedPlayers &&definedPlayers,
             bool &halted,
             QString &refusal)
 {
@@ -482,39 +512,54 @@ bool expand(const rules::ScriptAbility &link,
             return true;
         }
     }
-    QList<Server_Player *> opponents;
-    for (Server_Player *p : players) {
-        if (p != caster) {
-            opponents.append(p);
-        }
-    }
-    if (opponents.isEmpty()) {
-        halted = true;
-        refusal = QStringLiteral("there is no opponent to clash with");
-        return true;
-    }
-    Server_Player *opponent = opponents.first();
+    // CLASH-DEFINED: Defined$ (e.g. TriggeredDefendingPlayer, the player an attack trigger is naming) picks the
+    // clashing opponent directly; without it the caster clashes with their only opponent, or is asked when there
+    // are several.
+    const QString definedWord = link.param(QStringLiteral("Defined")).trimmed();
+    Server_Player *opponent = nullptr;
     QStringList keys;
-    if (opponents.size() > 1) {
-        PromptSpec spec;
-        spec.kind = PromptSpec::PickPlayer;
-        spec.text = QStringLiteral("Clash with which opponent?");
-        for (Server_Player *p : opponents) {
-            spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()), playerName(p), p->getPlayerId()});
-        }
-        if (!ask(spec, keys)) {
+    if (!definedWord.isEmpty()) {
+        const QList<Server_Player *> named = definedPlayers(definedWord);
+        if (named.isEmpty()) {
+            halted = true;
+            refusal = QStringLiteral("this clash's opponent (%1) can't be found; resolve it by hand").arg(definedWord);
             return true;
         }
-        opponent = nullptr;
-        for (Server_Player *p : opponents) {
-            if (QStringLiteral("p%1").arg(p->getPlayerId()) == keys.value(0)) {
-                opponent = p;
+        opponent = named.first();
+    } else {
+        QList<Server_Player *> opponents;
+        for (Server_Player *p : players) {
+            if (p != caster) {
+                opponents.append(p);
             }
         }
-        if (!opponent) {
+        if (opponents.isEmpty()) {
             halted = true;
-            refusal = QStringLiteral("that opponent is no longer in the game");
+            refusal = QStringLiteral("there is no opponent to clash with");
             return true;
+        }
+        opponent = opponents.first();
+        if (opponents.size() > 1) {
+            PromptSpec spec;
+            spec.kind = PromptSpec::PickPlayer;
+            spec.text = QStringLiteral("Clash with which opponent?");
+            for (Server_Player *p : opponents) {
+                spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()), playerName(p), p->getPlayerId()});
+            }
+            if (!ask(spec, keys)) {
+                return true;
+            }
+            opponent = nullptr;
+            for (Server_Player *p : opponents) {
+                if (QStringLiteral("p%1").arg(p->getPlayerId()) == keys.value(0)) {
+                    opponent = p;
+                }
+            }
+            if (!opponent) {
+                halted = true;
+                refusal = QStringLiteral("that opponent is no longer in the game");
+                return true;
+            }
         }
     }
     const QList<Server_Player *> clashers = {caster, opponent};
@@ -569,6 +614,15 @@ bool expand(const rules::ScriptAbility &link,
     rules::ScriptAbility clashed = link;
     clashed.params.append({QStringLiteral("ClashMoves"),
                            moves.isEmpty() ? QStringLiteral("%1:-1:top").arg(caster->getPlayerId()) : moves.join(',')});
+    // CLASHED-TRIGGER: who clashed and whether each of them won, for Mode$ Clashed (fired as ClashEffect executes).
+    // A tie leaves both players not winning.
+    clashed.params.append(
+        {QStringLiteral("ClashResults"),
+         QStringLiteral("%1:%2,%3:%4")
+             .arg(caster->getPlayerId())
+             .arg(won ? 1 : 0)
+             .arg(opponent->getPlayerId())
+             .arg(values.at(1) > values.at(0) ? 1 : 0)});
     clashed.params.append(
         {QStringLiteral("ClashLog"),
          QStringLiteral("Clash: %1 revealed %2 (%3), %4 revealed %5 (%6); %7")

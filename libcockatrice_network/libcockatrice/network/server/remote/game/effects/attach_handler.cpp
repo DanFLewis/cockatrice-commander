@@ -23,6 +23,7 @@
 
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_attach.h>
@@ -106,6 +107,66 @@ private:
     Server_Card *aura;
     Server_Card *host;
     Server_Player *hostController;
+};
+
+/// Moves a Curse (an Aura with `K:Enchant:Player`/`Enchant:Opponent`) from the stack to the battlefield and attaches
+/// it to a player directly (no host card). Undo detaches it and puts it back on the stack where it was, and is
+/// refused once the Aura has left the battlefield.
+class AttachToPlayerEffect : public PlannedEffect
+{
+public:
+    AttachToPlayerEffect(Server_Game *_game, Server_Player *_caster, Server_Card *_aura, Server_Player *_hostPlayer)
+        : game(_game), caster(_caster), aura(_aura), hostPlayer(_hostPlayer)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
+        Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
+        if (!stack || !table || !hostPlayer || stack->getCard(aura->getId()) != aura) {
+            return;
+        }
+        const int auraId = aura->getId();
+        const int stackIndex = qMax(0, int(stack->getCards().indexOf(aura)));
+        const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), auraId);
+
+        CardToMove move;
+        move.set_card_id(auraId);
+        if (mutators::moveCard(caster, ges, stack, {&move}, table, 0, kAutoTableRow) != Response::RespOk) {
+            return;
+        }
+        ResolveUndoStep undoStep;
+        undoStep.kind = ResolveUndoStep::Handler;
+        undoStep.handler = kFamily;
+        undoStep.playerId = caster->getPlayerId();
+        undoStep.cardId = auraId;
+        undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("player"));
+        undoStep.data.insert(QStringLiteral("hostPlayer"), hostPlayer->getPlayerId());
+        undoStep.data.insert(QStringLiteral("stackIndex"), stackIndex);
+        undoStep.data.insert(QStringLiteral("globalIndex"), globalIndex);
+        undoSteps.append(undoStep);
+
+        aura->setEnchantedPlayerId(hostPlayer->getPlayerId());
+        Event_AttachCard event;
+        event.set_start_zone(ZoneNames::TABLE);
+        event.set_card_id(auraId);
+        event.set_target_player_id(hostPlayer->getPlayerId());
+        ges.enqueueGameEvent(event, caster->getPlayerId());
+
+        Event_GameLogNotice notice;
+        notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
+        notice.set_card_id(auraId);
+        notice.set_card_name(nameOf(aura).toStdString());
+        notice.set_reason(hostPlayer->getPlayerName().toStdString());
+        ges.enqueueGameEvent(notice, caster->getPlayerId());
+    }
+
+private:
+    Server_Game *game;
+    Server_Player *caster;
+    Server_Card *aura;
+    Server_Player *hostPlayer;
 };
 
 /// An Aura spell whose target can't be enchanted when it resolves: nothing moves (the resolver binns the spell); it
@@ -779,16 +840,30 @@ public:
         if (aura->getDestroyOnZoneChange() || aura->getFaceDown()) {
             return QStringLiteral("a copy or face-down Aura is attached by hand");
         }
-        if (!ctx.targeted || !ctx.targetCard) {
-            return QStringLiteral("this Aura needs a permanent as its target");
+        if (!ctx.targeted || (!ctx.targetCard && !ctx.targetPlayer)) {
+            return QStringLiteral("this Aura needs a target");
         }
         const rules::CardFace *face = serverrules::faceOf(*ctx.library, aura);
         if (!face) {
             return QStringLiteral("no card script for this Aura");
         }
         const rules::AttachSpec spec = rules::AttachSpec::parse(*face);
-        if (spec.enchants.isEmpty() || spec.enchants.first().playerTarget || !spec.enchants.first().isSupported()) {
+        if (spec.enchants.isEmpty() || !spec.enchants.first().isSupported()) {
             return QStringLiteral("this is not an Aura the server understands");
+        }
+        if (spec.enchants.first().playerTarget) {
+            // CURSE-ATTACH: a Curse (`K:Enchant:Player`/`Enchant:Opponent`) attaches to a player directly, not a
+            // card; the card-only checks below (already-attached, protection, CantAttach statics) don't apply.
+            if (!ctx.targetPlayer) {
+                return QStringLiteral("this Aura needs a player as its target");
+            }
+            out.effects.append(std::make_shared<AttachToPlayerEffect>(ctx.game, ctx.caster, aura, ctx.targetPlayer));
+            out.placesSpell = true;
+            Q_UNUSED(link);
+            return {};
+        }
+        if (!ctx.targetCard) {
+            return QStringLiteral("this Aura needs a permanent as its target");
         }
         if (ctx.targetCard == aura || ctx.targetCard->getParentCard()) {
             return QStringLiteral("%1 can't be enchanted by the server; attach it by hand").arg(nameOf(ctx.targetCard));
@@ -842,10 +917,16 @@ public:
         if (!table || !table->getCard(step.cardId)) {
             return QStringLiteral("the Aura is no longer on the battlefield");
         }
-        Server_Player *hostOwner = findLivePlayer(game, step.data.value(QStringLiteral("hostPlayer")).toInt());
-        Server_CardZone *hostTable = hostOwner ? hostOwner->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (!hostTable || !hostTable->getCard(step.data.value(QStringLiteral("hostCard")).toInt())) {
-            return QStringLiteral("the enchanted permanent is no longer on the battlefield");
+        if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("player")) {
+            if (!findLivePlayer(game, step.data.value(QStringLiteral("hostPlayer")).toInt())) {
+                return QStringLiteral("the enchanted player is no longer in the game");
+            }
+        } else {
+            Server_Player *hostOwner = findLivePlayer(game, step.data.value(QStringLiteral("hostPlayer")).toInt());
+            Server_CardZone *hostTable = hostOwner ? hostOwner->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (!hostTable || !hostTable->getCard(step.data.value(QStringLiteral("hostCard")).toInt())) {
+                return QStringLiteral("the enchanted permanent is no longer on the battlefield");
+            }
         }
         if (!p->getZones().value(ZoneNames::STACK)) {
             return QStringLiteral("%1's zones are unavailable").arg(p->getPlayerName());
@@ -872,8 +953,16 @@ public:
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
         Server_CardZone *stack = p->getZones().value(ZoneNames::STACK);
-        const Server_Card *aura = table->getCard(step.cardId);
-        if (aura->getParentCard()) {
+        Server_Card *aura = table->getCard(step.cardId);
+        if (step.data.value(QStringLiteral("mode")).toString() == QLatin1String("player")) {
+            if (aura->getEnchantedPlayerId() >= 0) {
+                aura->setEnchantedPlayerId(-1);
+                Event_AttachCard detach;
+                detach.set_start_zone(ZoneNames::TABLE);
+                detach.set_card_id(step.cardId);
+                ges.enqueueGameEvent(detach, step.playerId);
+            }
+        } else if (aura->getParentCard()) {
             Command_AttachCard detach;
             detach.set_start_zone(ZoneNames::TABLE);
             detach.set_card_id(step.cardId);

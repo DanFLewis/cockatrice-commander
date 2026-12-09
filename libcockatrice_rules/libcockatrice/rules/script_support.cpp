@@ -100,10 +100,11 @@ const QHash<QString, QSet<QString>> &supportedApis()
         // run VoteTiedAbility$, or each tied one). Vote counts (StoreVoteNum$), secret, card and player votes stay
         // manual.
         {"Vote", {"Defined", "Choices", "VoteTiedAbility"}},
-        // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); TwoPiles
+        // MINIGAMES-2: Clash with one opponent (the winner's WinSubAbility$ or OtherwiseSubAbility$ runs); Defined$
+        // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
         // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
         // UnchosenPile$ on each pile.
-        {"Clash", {"WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog"}},
+        {"Clash", {"Defined", "WinSubAbility", "OtherwiseSubAbility", "ClashMoves", "ClashLog", "ClashResults"}},
         {"TwoPiles",
          {"Defined", "DefinedCards", "Separator", "Chooser", "ChosenPile", "UnchosenPile", "AILogic",
           "StackDescription", "PileStep"}},
@@ -295,6 +296,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::Scry:
         case TriggerSpec::Event::Surveil:
+        case TriggerSpec::Event::Clashed:
         case TriggerSpec::Event::Phase: // the turn player whose phase began (controllerId of the phase event)
             scope.hasTriggeredPlayer = true;
             break;
@@ -321,6 +323,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardFacts = true; // a hidden move carries none, and then the amount stays manual
             scope.hasTriggeredCardController = true;
             scope.hasTriggeredCardOwner = true;
+            break;
+        case TriggerSpec::Event::ChangesZoneAll:
+            scope.hasTriggeredCards = true; // Defined$ TriggeredCards: the batch's own ValidCards$ matches
             break;
         default:
             break;
@@ -1626,8 +1631,13 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         // COPY-LKI: the copy family can't see the trigger. Only these events supply the card and its last-known facts.
         if (ability.api == QLatin1String("CopyPermanent")) {
             const QString what = ability.param(QStringLiteral("Defined")).trimmed();
-            if (what.startsWith(QLatin1String("TriggeredCard")) &&
-                !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
+            if (what == QLatin1String("TriggeredCards")) {
+                // Defined$ TriggeredCards: only a ChangesZoneAll batch (one copy per matching card) supplies this.
+                if (!triggerScope.hasTriggeredCards) {
+                    registeredReasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(what));
+                }
+            } else if (what.startsWith(QLatin1String("TriggeredCard")) &&
+                       !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
                 registeredReasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(what));
             }
         }

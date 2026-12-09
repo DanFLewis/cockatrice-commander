@@ -43,7 +43,8 @@ struct CopySpec
     QString kind; ///< `SP`, `AB` or `DB`
 
     /// What is copied (CopyPermanent, Clone) or which stack object is copied (CopySpellAbility).
-    QString defined;   ///< `Defined$`: `Self`, `Targeted`, `TriggeredCard`, ... as written
+    QString defined;   ///< `Defined$`: `Self`, `Targeted`, `TriggeredCard`, `TriggeredCards` (one copy per
+                       ///< ChangesZoneAll batch card), ... as written
     QString validTgts; ///< `ValidTgts$` as written, empty when the ability does not target
     ValidSelector tgts;
     int targetMin = -1; ///< `TargetMin$`, -1 when absent

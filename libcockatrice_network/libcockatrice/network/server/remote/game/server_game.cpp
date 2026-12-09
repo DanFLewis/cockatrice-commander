@@ -1760,6 +1760,8 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::Surveil || event.kind == rules::TriggerSpec::Event::RingTempts ||
             event.kind == rules::TriggerSpec::Event::RingTemptsPlayer ||
             event.kind == rules::TriggerSpec::Event::ExhaustActivated ||
+            // CLASHED-TRIGGER: Clash resolves across one or more prompt-answer commands, not a manual move.
+            event.kind == rules::TriggerSpec::Event::Clashed ||
             // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
             event.kind == rules::TriggerSpec::Event::Entered) {
             events.append(event);
