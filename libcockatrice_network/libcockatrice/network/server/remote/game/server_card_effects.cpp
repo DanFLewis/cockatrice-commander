@@ -3287,14 +3287,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return QStringLiteral("Counter to %1 is not resolved by the server yet").arg(destination);
             }
             step.x = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") ? -1 : 0;
-            // A spell cast from another player's zone goes to its owner's zone, which is not automated.
+            // CAST-OTHERS: a spell cast from another player's zone goes to its owner's zone.
             Server_Player *owner = nullptr;
             const QString reason = findOwner(game, target.card, target.controller, owner);
             if (!reason.isEmpty()) {
                 return reason;
-            }
-            if (owner != target.controller) {
-                return QStringLiteral("%1 is owned by another player; resolve it by hand").arg(nameOf(target.card));
             }
             // A graveyard redirect (Rest in Peace) sends a countered spell to its owner's exile instead; a
             // replacer the server can't apply, or a redirect into the library (undo can't find the new id), is manual.
@@ -3963,8 +3960,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     effectsupport::MoveVerdict spellVerdict;
     bool flashbackExile = false;
     bool adventureExile = false; // FACES-S: an adventure half that resolved is exiled "on an adventure"
+    Server_Player *spellOwner = caster; // CAST-OTHERS: a card cast from another player's exile goes back to them
     if (!card->isOfferedTrigger()) {
-        spellVerdict = moveVerdict(library, players, card, caster, caster, QStringLiteral("Stack"),
+        if (!spellPlaced && !card->getDestroyOnZoneChange()) {
+            if (const QString reason = findOwner(game, card, caster, spellOwner); !reason.isEmpty()) {
+                return reason;
+            }
+        }
+        spellVerdict = moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"),
                                    spellPlaced ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"));
         // A redirect to the library would give the spell a new id undo can't find: that one stays manual.
         if (const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker
@@ -4010,8 +4013,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (buybackToHand) {
             return QStringLiteral("%1 exiles itself and it has Buyback; resolve it by hand").arg(nameOf(card));
         }
-        spellVerdict = moveVerdict(library, players, card, caster, caster, QStringLiteral("Stack"),
-                                   QStringLiteral("Exile"));
+        spellVerdict =
+            moveVerdict(library, players, card, caster, spellOwner, QStringLiteral("Stack"), QStringLiteral("Exile"));
         if (spellVerdict.blocker || spellVerdict.redirector) {
             const Server_Card *replacer = spellVerdict.blocker ? spellVerdict.blocker : spellVerdict.redirector;
             return QStringLiteral("%1 changes where the spell goes and it exiles itself; resolve it by hand")
@@ -4029,6 +4032,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     record.spellPlaced = spellPlaced;
     record.originalStackIndex = qMax(0, stack->getCards().indexOf(card));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
+    record.spellOwnerPlayerId = spellOwner != caster ? spellOwner->getPlayerId() : -1;
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::GRAVE, 0);
     record.tableSlots = undoslots::capture(game);
     record.spellVanishedTargets = card->getVanishedTargets();
@@ -4411,16 +4415,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             case Step::Counter: {
                 Server_Player *holder = step.controller;
                 Server_CardZone *holderStack = holder->getZones().value(ZoneNames::STACK);
-                Server_CardZone *destZone = holder->getZones().value(step.destination);
+                Server_Card *countered = step.card;
+                Server_Player *owner = holder;
+                if (!findOwner(game, countered, holder, owner).isEmpty()) {
+                    break;
+                }
+                Server_CardZone *destZone = owner->getZones().value(step.destination);
                 if (!holderStack || !destZone) {
                     break;
                 }
-                Server_Card *countered = step.card;
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::CounterSpell;
                 undoStep.playerId = holder->getPlayerId();
-                undoStep.countered = snapshotCard(countered, holder->getPlayerId(), holder->getPlayerId(),
-                                                  step.destination, step.x);
+                undoStep.countered =
+                    snapshotCard(countered, holder->getPlayerId(), owner->getPlayerId(), step.destination, step.x);
                 undoStep.counteredStackIndex = qMax(0, int(holderStack->getCards().indexOf(countered)));
                 undoStep.counteredGlobalIndex = game->globalStackIndexOf(holder->getPlayerId(), countered->getId());
                 Event_GameLogNotice notice;
@@ -4428,7 +4436,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 notice.set_card_id(countered->getId());
                 notice.set_card_name(nameOf(countered).toStdString());
                 notice.set_zone_name(step.destination.toStdString());
-                moveCards(ges, holder, holderStack, {countered}, destZone, step.x);
+                {
+                    const Server_AbstractPlayer::CrossOwnerMoves cross(holder);
+                    moveCards(ges, holder, holderStack, {countered}, destZone, step.x);
+                }
                 // A token or a card put into the library gets a new id; a card in a visible zone keeps its own.
                 if (!undoStep.countered.wasToken && step.destination != QLatin1String(ZoneNames::DECK)) {
                     undoStep.countered.movedCardId = countered->getId();
@@ -4543,9 +4554,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     if (prompts.truncated) {
         record.noSpell = true; // the spell stays on the stack for the players to finish by hand
     } else if (!spellPlaced) {
+        const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
         if (flashbackExile) {
             const QString name = nameOf(card);
-            moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::EXILE), 0);
+            moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(ZoneNames::EXILE), 0);
             const int spellId = card->getId();
             record.spellMovedCardId = spellId;
             Event_GameLogNotice exiled;
@@ -4557,7 +4569,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             ges.enqueueGameEvent(exiled, caster->getPlayerId());
         } else if (adventureExile) {
             const QString name = nameOf(card);
-            Server_CardZone *exile = caster->getZones().value(ZoneNames::EXILE);
+            Server_CardZone *exile = spellOwner->getZones().value(ZoneNames::EXILE);
             const QList<Server_Card *> exiledBefore = exile->getCards();
             moveCards(ges, caster, stack, {card}, exile, 0);
             // The move makes a new card in exile; `card` is gone.
@@ -4587,20 +4599,20 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             exiledNotice.set_reason("adventure");
             ges.enqueueGameEvent(exiledNotice, caster->getPlayerId());
         } else if (buybackToHand) {
-            moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::HAND), 0);
+            moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(ZoneNames::HAND), 0);
             record.spellMovedCardId = card->getId();
         } else if (spellToExile) {
-            moveCards(ges, caster, stack, {card}, caster->getZones().value(ZoneNames::EXILE), 0);
+            moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(ZoneNames::EXILE), 0);
             record.spellMovedCardId = card->getId();
             if (exileCounters.withCountersAmount > 0) { // undo moves it back, which clears them
-                Server_CardZone *exile = caster->getZones().value(ZoneNames::EXILE);
-                (void)mutators::setCardCounterByType(ges, caster->getPlayerId(), exile, card,
+                Server_CardZone *exile = spellOwner->getZones().value(ZoneNames::EXILE);
+                (void)mutators::setCardCounterByType(ges, spellOwner->getPlayerId(), exile, card,
                                                      exileCounters.withCountersType, exileCounters.withCountersAmount);
             }
         } else if (spellVerdict.redirector) {
             // A replacement sends the resolved spell to another zone; undo takes it back from there.
             const QString name = nameOf(card);
-            moveCards(ges, caster, stack, {card}, caster->getZones().value(spellVerdict.zone), 0);
+            moveCards(ges, caster, stack, {card}, spellOwner->getZones().value(spellVerdict.zone), 0);
             record.spellMovedCardId = card->getId();
             QList<ResolveSnapshotCard> named{record.spellSnapshot};
             named.first().name = name;
@@ -4608,7 +4620,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         } else {
             CardToMove spellMove;
             spellMove.set_card_id(card->getId());
-            mutators::moveCard(caster, ges, stack, {&spellMove}, caster->getZones().value(ZoneNames::GRAVE), 0, 0);
+            mutators::moveCard(caster, ges, stack, {&spellMove}, spellOwner->getZones().value(ZoneNames::GRAVE), 0, 0);
+            if (spellOwner != caster) {
+                record.spellMovedCardId = card->getId(); // it has a new id there
+            }
         }
     }
 
@@ -4912,9 +4927,15 @@ bool movesRememberedCard(const ResolveUndoStep &step)
     return step.kind == ResolveUndoStep::Handler && step.data.contains(QStringLiteral("fromId"));
 }
 
+/// Whose zone a move step took its card from (CAST-OTHERS: not always the mover's).
+int originPlayerOf(const ResolveUndoStep &step)
+{
+    return step.data.value(QStringLiteral("originPlayer"), step.playerId).toInt();
+}
+
 CardIdKey restoredKeyOf(const ResolveUndoStep &step)
 {
-    return cardKey(step.playerId, step.data.value(QStringLiteral("origin")).toString(),
+    return cardKey(originPlayerOf(step), step.data.value(QStringLiteral("origin")).toString(),
                    step.data.value(QStringLiteral("fromId")).toInt());
 }
 
@@ -4986,8 +5007,19 @@ bool withoutRestored(ResolveUndoStep &step, const QSet<CardIdKey> &restored)
             step.drawnCardIds = kept;
             return !any || !kept.isEmpty();
         }
-        case ResolveUndoStep::Handler:
+        case ResolveUndoStep::Handler: {
+            // A Dig's exiled cards that a later Play cast are put back in exile before the Dig is undone.
+            if (step.data.contains(QStringLiteral("exile"))) {
+                QVariantList kept;
+                for (const QVariant &id : step.data.value(QStringLiteral("exile")).toList()) {
+                    if (!restored.contains(cardKey(step.playerId, QString::fromLatin1(ZoneNames::EXILE), id.toInt()))) {
+                        kept.append(id);
+                    }
+                }
+                step.data.insert(QStringLiteral("exile"), kept);
+            }
             return !restored.contains(cardKey(step.playerId, step.data.value(QStringLiteral("zone")).toString(), step.cardId));
+        }
         case ResolveUndoStep::CardCounter:
             // KW-SUSPEND: a suspended card cast later in the same resolve comes back to exile before this is undone.
             return step.counterZone.isEmpty() || !restored.contains(cardKey(step.playerId, step.counterZone, step.cardId));
@@ -5022,6 +5054,14 @@ void remapRestoredIds(ResolveUndoStep &step, const QHash<CardIdKey, int> &remap)
             }
             break;
         case ResolveUndoStep::Handler:
+            if (step.data.contains(QStringLiteral("exile"))) {
+                QVariantList ids = step.data.value(QStringLiteral("exile")).toList();
+                for (QVariant &id : ids) {
+                    id = remap.value(cardKey(step.playerId, QString::fromLatin1(ZoneNames::EXILE), id.toInt()),
+                                     id.toInt());
+                }
+                step.data.insert(QStringLiteral("exile"), ids);
+            }
             step.cardId =
                 remap.value(cardKey(step.playerId, step.data.value(QStringLiteral("zone")).toString(), step.cardId), step.cardId);
             break;
@@ -5110,8 +5150,13 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
     }
     Server_CardZone *casterStack = caster->getZones().value(ZoneNames::STACK);
     // Where the spell went: the graveyard, or the zone a replacement sent it to.
-    Server_CardZone *casterGrave =
-        caster->getZones().value(record.spellZone.isEmpty() ? QString::fromLatin1(ZoneNames::GRAVE) : record.spellZone);
+    Server_Player *spellOwner =
+        record.spellOwnerPlayerId < 0 ? caster : findLivePlayer(game, record.spellOwnerPlayerId);
+    if (!spellOwner) {
+        return QStringLiteral("the owner of the spell is no longer in the game");
+    }
+    Server_CardZone *casterGrave = spellOwner->getZones().value(
+        record.spellZone.isEmpty() ? QString::fromLatin1(ZoneNames::GRAVE) : record.spellZone);
     const int spellNowId = record.spellMovedCardId >= 0 ? record.spellMovedCardId : record.spellCardId;
     if (!casterStack || !casterGrave) {
         return QStringLiteral("caster zones are unavailable");
@@ -5283,7 +5328,8 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 if (!holder) {
                     return QStringLiteral("the player whose spell was countered is no longer in the game");
                 }
-                Server_CardZone *destZone = holder->getZones().value(snap.destinationZone);
+                Server_Player *owner = findLivePlayer(game, snap.ownerId);
+                Server_CardZone *destZone = owner ? owner->getZones().value(snap.destinationZone) : nullptr;
                 if (!destZone || !holder->getZones().value(ZoneNames::STACK)) {
                     return QStringLiteral("%1's zones are unavailable").arg(holder->getPlayerName());
                 }
@@ -5340,10 +5386,16 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         spellReturn.set_card_id(spellNowId);
         spellReturn.set_face_down(record.spellSnapshot.faceDown);
         const int stackPos = qMin(record.originalStackIndex, casterStack->getCards().size());
-        mutators::moveCard(caster, ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
-        restoreCardState(caster, ZoneNames::STACK, casterStack->getCard(record.spellCardId), record.spellSnapshot, ges);
-        spellBack = casterStack->getCard(record.spellCardId);
-        game->setStackSlot(caster->getPlayerId(), record.spellCardId, record.globalStackIndex);
+        Server_Card *returning = casterGrave->getCard(spellNowId);
+        {
+            const Server_AbstractPlayer::CrossOwnerMoves cross(caster);
+            mutators::moveCard(caster, ges, casterGrave, {&spellReturn}, casterStack, stackPos, 0, false);
+        }
+        // Coming back from another player's zone gives the card a new id.
+        const int backId = record.spellOwnerPlayerId < 0 || !returning ? record.spellCardId : returning->getId();
+        restoreCardState(caster, ZoneNames::STACK, casterStack->getCard(backId), record.spellSnapshot, ges);
+        spellBack = casterStack->getCard(backId);
+        game->setStackSlot(caster->getPlayerId(), backId, record.globalStackIndex);
     }
 
     QHash<CardIdKey, int> restoredIds; // old id -> id the card has after the later move that took it was undone
@@ -5361,7 +5413,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             case ResolveUndoStep::CounterSpell: {
                 const ResolveSnapshotCard &snap = step.countered;
                 Server_Player *holder = findLivePlayer(game, snap.playerId);
-                Server_CardZone *destZone = holder->getZones().value(snap.destinationZone);
+                Server_CardZone *destZone = findLivePlayer(game, snap.ownerId)->getZones().value(snap.destinationZone);
                 Server_CardZone *holderStack = holder->getZones().value(ZoneNames::STACK);
                 Server_Card *restored = nullptr;
                 if (snap.wasToken) {
@@ -5378,6 +5430,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                         ret.set_card_id(snap.movedCardId);
                     }
                     ret.set_face_down(snap.faceDown);
+                    const Server_AbstractPlayer::CrossOwnerMoves cross(holder);
                     mutators::moveCard(holder, ges, destZone, {&ret},  holderStack,
                                      qMin(step.counteredStackIndex, int(holderStack->getCards().size())), 0, false);
                     for (Server_Card *c : holderStack->getCards()) {
@@ -5390,6 +5443,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 if (restored) {
                     restoreCardState(holder, ZoneNames::STACK, restored, snap, ges);
                     game->setStackSlot(holder->getPlayerId(), restored->getId(), step.counteredGlobalIndex);
+                    if (restored->getId() != snap.cardId) {
+                        leftIds.insert({snap.playerId, snap.cardId}, restored->getId()); // arrows follow it
+                    }
                 }
                 break;
             }
@@ -5432,7 +5488,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             }
             case ResolveUndoStep::Handler: {
                 const bool chained = movesRememberedCard(step);
-                Server_Player *mover = chained ? findLivePlayer(game, step.playerId) : nullptr;
+                Server_Player *mover = chained ? findLivePlayer(game, originPlayerOf(step)) : nullptr;
                 Server_CardZone *originZone = mover ? mover->getZones().value(step.data.value(QStringLiteral("origin")).toString()) : nullptr;
                 QSet<int> beforeIds;
                 for (const Server_Card *c : originZone ? originZone->getCards() : QList<Server_Card *>()) {

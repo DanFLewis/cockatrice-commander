@@ -409,10 +409,10 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                                                        bool undoingDraw,
                                                        bool isReversed)
 {
-    // A move that changes the controller is only allowed onto the table, unless a judge does it.
+    // A move that changes the controller is only allowed onto the table, unless a judge or a server effect does it.
     const bool changesController = startzone->getPlayer() != targetzone->getPlayer();
     const bool targetIsTable = targetzone->getType() == ServerInfo_Zone::PublicZone && targetzone->hasCoords();
-    if (changesController && !targetIsTable && !isJudge()) {
+    if (changesController && !targetIsTable && !isJudge() && !crossOwnerMoves) {
         return Response::RespContextError;
     }
 
