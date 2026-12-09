@@ -203,6 +203,14 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
             return scope.hasTriggeredAttackerController;
         case PlayerSpec::Kind::TriggeredTarget:
             return scope.hasTriggeredTarget;
+        // ENCHANTED-PLAYER: like DefinedSpec's Enchanted/Equipped (card form), these don't depend on the trigger
+        // scope; the resolver names nobody when the source isn't actually attached (definedresolver::resolvePlayers).
+        case PlayerSpec::Kind::EnchantedPlayer:
+        case PlayerSpec::Kind::EnchantedController:
+        case PlayerSpec::Kind::EnchantedOwner:
+        case PlayerSpec::Kind::EquippedController:
+        case PlayerSpec::Kind::EquippedOwner:
+            return true;
         default:
             return false;
     }
@@ -323,6 +331,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardFacts = true; // a hidden move carries none, and then the amount stays manual
             scope.hasTriggeredCardController = true;
             scope.hasTriggeredCardOwner = true;
+            break;
+        case TriggerSpec::Event::ChangesZoneAll:
+            scope.hasTriggeredCards = true; // Defined$ TriggeredCards: the batch's own ValidCards$ matches
             break;
         default:
             break;
@@ -1628,8 +1639,13 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         // COPY-LKI: the copy family can't see the trigger. Only these events supply the card and its last-known facts.
         if (ability.api == QLatin1String("CopyPermanent")) {
             const QString what = ability.param(QStringLiteral("Defined")).trimmed();
-            if (what.startsWith(QLatin1String("TriggeredCard")) &&
-                !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
+            if (what == QLatin1String("TriggeredCards")) {
+                // Defined$ TriggeredCards: only a ChangesZoneAll batch (one copy per matching card) supplies this.
+                if (!triggerScope.hasTriggeredCards) {
+                    registeredReasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(what));
+                }
+            } else if (what.startsWith(QLatin1String("TriggeredCard")) &&
+                       !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
                 registeredReasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(what));
             }
         }

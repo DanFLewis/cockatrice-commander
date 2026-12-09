@@ -72,6 +72,9 @@ struct Candidate
     int rank; ///< seat distance from the active player
     int ward = -1; ///< a Ward trigger (TARGET-KW): the ordinal of the Ward keyword; trigger is unused
     int amount = -1; ///< DamageDealtOnce total or AttackersDeclared matched attackers; -1 keeps the event's own
+    /// Defined$ TriggeredCards: indices into the batch event's event.batch this trigger's own ValidCards$ matched
+    /// (watcher-relative, computed once alongside the match). Empty for every trigger but a ChangesZoneAll one.
+    QList<int> matchedBatch;
 };
 
 QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, rules::TriggerSpec::Event kind)
@@ -87,8 +90,9 @@ QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, 
     return text.left(MAX_TEXT_LENGTH);
 }
 
-/// TRIG-CTX: the record an ordinary trigger offer carries about @p event (see TriggerEventRecord).
-TriggerEventRecord eventRecordFor(const TriggerEvent &event)
+/// TRIG-CTX: the record an ordinary trigger offer carries about @p event (see TriggerEventRecord). @p matchedBatch
+/// is this trigger's own ValidCards$ matches within event.batch (ChangesZoneAll only; see Candidate::matchedBatch).
+TriggerEventRecord eventRecordFor(const TriggerEvent &event, const QList<int> &matchedBatch = {})
 {
     TriggerEventRecord record;
     record.player = event.controllerId;
@@ -152,6 +156,13 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event)
     }
     if (event.kind == rules::TriggerSpec::Event::SpellCast) {
         record.spell = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSpellAbility
+    }
+    if (scope.hasTriggeredCards) {
+        for (int idx : matchedBatch) {
+            auto *card = qobject_cast<Server_Card *>(event.batch.value(idx).card.data());
+            record.batch.append(card);
+            record.batchZoneChanges.append(card ? card->getZoneChanges() : -1);
+        }
     }
     return record;
 }
@@ -743,7 +754,17 @@ void offerTriggers(Server_Game *game,
                     if (!dealtKey.isEmpty()) {
                         dealtOnceCandidate.insert(dealtKey, int(candidates.size()));
                     }
-                    candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1, dealtAmount});
+                    QList<int> matchedBatch;
+                    if (rule->subjectIsBatch) {
+                        // Defined$ TriggeredCards: the batch cards this trigger's own ValidCards$ selector matched.
+                        for (int b = 0; b < context.batch.size(); ++b) {
+                            if (spec.validCard.matches(context.batch[b]) == rules::Match::Yes) {
+                                matchedBatch.append(b);
+                            }
+                        }
+                    }
+                    candidates.append(
+                        {e, w, i, rankOf(watcher.controller->getPlayerId()), -1, dealtAmount, matchedBatch});
                     // Panharmonicon: each static whose mode covers this event and whose ValidCard (the watcher) and
                     // ValidCause (the card that caused it) match adds one more offer.
                     if (!watcher.granted && watcher.effectId < 0 && (watcher.card || watcher.leaverEvent >= 0)) {
@@ -959,7 +980,7 @@ void offerTriggers(Server_Game *game,
         if (granted) {
             offer->setOfferedTriggerSvar(grantSvar);
         }
-        offer->setOfferedEvent(eventRecordFor(event));
+        offer->setOfferedEvent(eventRecordFor(event, c.matchedBatch));
         if (limit > 0) {
             if (watcher.card) {
                 watcher.card->addActivation(limitKey, turnEpoch);

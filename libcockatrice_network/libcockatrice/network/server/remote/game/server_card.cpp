@@ -46,7 +46,7 @@
 
 Server_Card::Server_Card(const CardRef &cardRef, int _id, int _coord_x, int _coord_y, Server_CardZone *_zone)
     : zone(_zone), id(_id), coord_x(_coord_x), coord_y(_coord_y), cardRef(cardRef), tapped(false), attacking(false),
-      facedown(false), ptOverride(false), destroyOnZoneChange(false), doesntUntap(false), commander(false), parentCard(nullptr), stashedCard(nullptr)
+      facedown(false), ptOverride(false), destroyOnZoneChange(false), doesntUntap(false), commander(false), parentCard(nullptr), enchantedPlayerId(-1), stashedCard(nullptr)
 {
 }
 
@@ -272,6 +272,11 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
         resetState(toZone == ZoneNames::STACK);
     }
     rules.resetOnZoneChange(fromZone, toZone);
+    // CURSE-ATTACH: the same condition the caller clears parentCard under (a move within the same zone name, such as
+    // gaining control of the enchanted permanent's controller, keeps the attachment).
+    if (fromZone != toZone) {
+        enchantedPlayerId = -1;
+    }
     // A face is only shown on the stack and the battlefield, and survives a move between them.
     const bool faceSurvives = (fromZone == ZoneNames::STACK || fromZone == ZoneNames::TABLE) &&
                               (toZone == ZoneNames::STACK || toZone == ZoneNames::TABLE);
@@ -674,5 +679,9 @@ void Server_Card::getInfo(ServerInfo_Card *info)
         info->set_attach_player_id(parentCard->getZone()->getPlayer()->getPlayerId());
         info->set_attach_zone(parentCard->getZone()->getName().toStdString());
         info->set_attach_card_id(parentCard->getId());
+    } else if (enchantedPlayerId >= 0) {
+        // CURSE-ATTACH: attached to a player directly; attach_card_id stays at its default (-1) to tell this apart
+        // from a card host.
+        info->set_attach_player_id(enchantedPlayerId);
     }
 }

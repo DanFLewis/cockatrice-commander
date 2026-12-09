@@ -36,6 +36,7 @@ set(MOVECARD_STANDARD_TESTS
   cast_modes_test
   cast_restrict_test
   change_targets_test
+  changezone_attacking_test
   changezone_chooser_test
   changezone_duration_test
   changezone_exiled_with_test
@@ -69,6 +70,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_lki_test
   copy_permanent_test
   copy_spell_test
+  copy_triggeredcards_test
   cost_change_test
   cost_paid_lki_test
   counter_defined_test
@@ -105,6 +107,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_handler_test
   effect_static_combat_test
   effect_static_test
+  enchanted_player_spec_test
   equip_effect_test
   etb_copy_test
   effect_etb_test
