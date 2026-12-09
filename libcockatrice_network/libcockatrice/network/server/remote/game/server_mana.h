@@ -32,6 +32,9 @@ struct ManaRecord
     int cardId = -1;              ///< TapForMana: the permanent tapped. PayCost: the spell on the player's stack
     QString cardName;             ///< empty for a face-down spell, so notices don't name it
     QMap<int, int> counterDeltas; ///< pool counter id -> net mana added (negative: spent)
+    /// TapForMana (EXHAUST-MANA): the exhaust ability this used, and the permanent's zoneChanges then.
+    QString exhaustKey;
+    int exhaustZoneChanges = 0;
     /// PayCost: the permanents tapped for mana as part of the payment, and the life paid.
     QList<int> tappedIds;
     QStringList tappedNames;
