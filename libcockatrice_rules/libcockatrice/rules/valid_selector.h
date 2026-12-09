@@ -37,6 +37,10 @@ struct CardFacts
     /// player; controlledByTriggeredDefender is then whether this card's controller is that player.
     bool triggeredDefenderKnown = false;
     bool controlledByTriggeredDefender = false;
+    /// `ControlledBy TriggeredPlayer`: triggeredPlayerKnown is true for an offered trigger (almost every one carries
+    /// the event's player); controlledByTriggeredPlayer is then whether this card's controller is that player.
+    bool triggeredPlayerKnown = false;
+    bool controlledByTriggeredPlayer = false;
     /// `modified`: the card has a counter, or an Equipment or Aura its controller controls is attached to it.
     bool modifiedKnown = false;
     bool modified = false;

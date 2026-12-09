@@ -88,6 +88,9 @@ const char *kScripts[][2] = {
     {"investigate", "Name:Test Investigate\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Investigate\n"},
     {"investigate3", "Name:Test Investigate Three\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Investigate | Num$ 3\n"},
     {"investigatemany", "Name:Test Investigate Many\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Investigate | Num$ 101\n"},
+    // TOKEN-AMOUNT-EXPR: Num$ is a computed amount (here, one Clue per opponent).
+    {"investigateopps", "Name:Test Investigate Opponents\nManaCost:2 U\nTypes:Sorcery\n"
+                        "A:SP$ Investigate | Num$ X\nSVar:X:PlayerCountOpponents$Amount\n"},
     // One resolve, three links: a Token link then two Investigate links. 60 + 20 + 20 = 100 is allowed; 60 + 21 + 20 is not.
     {"chainunder", "Name:Test Chain Under\nManaCost:2 U\nTypes:Sorcery\n"
                    "A:SP$ Token | TokenScript$ c_a_clue_draw | TokenAmount$ 60 | SubAbility$ DBOne\n"
@@ -101,7 +104,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Investigate", "Test Investigate Three", "Test Investigate Many", "Test Chain Under", "Test Chain Over"}) {
+    for (const char *name : {"Test Investigate", "Test Investigate Three", "Test Investigate Many",
+                             "Test Investigate Opponents", "Test Chain Under", "Test Chain Over"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -240,8 +244,14 @@ TEST_F(FixedTokensTest, SupportCheck)
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Investigate")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ 2 | Defined$ You")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X")).isEmpty()); // no SVar to read X from
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ 0")).isEmpty());
+    // TOKEN-AMOUNT-EXPR: a computed Num$ stands when the board can work the SVar out, as for Token's TokenAmount$.
+    const QMap<QString, QString> opponentCount{{"X", "PlayerCountOpponents$Amount"}};
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X"), false, &opponentCount), QStringList{});
+    const QMap<QString, QString> unreadable{{"X", "Count$Colors"}};
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Num$ X"), false, &unreadable).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | Defined$ Player")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | RememberInvestigatingPlayers$ True")).isEmpty());
@@ -268,6 +278,15 @@ TEST_F(FixedTokensTest, NumMakesThatManyClues)
     startGame();
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Investigate Three", ZoneNames::STACK)), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0]), 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]), 0);
+}
+
+TEST_F(FixedTokensTest, ComputedNumMakesOneCluePerOpponent)
+{
+    startGame();
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Investigate Opponents", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(tokenCount(players[0]), 2); // 3 players in the game: 2 opponents
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0]), 0);
 }

@@ -19,6 +19,9 @@
 // has left the battlefield, when `LoseControl` is listed and its controller changed, or when `Untap` is listed and it
 // untapped. `NewController$` names who takes the card: the caster, or the player an earlier link targeted or chose.
 //
+// GainControlVariant reads and resolves identically (rules::ControlSpec tells the two apis apart only to keep the
+// one the script was written with); cards use it for a NewController$ other than You.
+//
 // Generic over every card: it reads the script's GainControl link and never a card name. Anything the spec does not
 // model (player targets, Defined$ cards, other durations, exchanges, control statics) stays manual.
 
@@ -357,7 +360,7 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("GainControl"), QStringLiteral("ExchangeControl")};
+        return {QStringLiteral("GainControl"), QStringLiteral("GainControlVariant"), QStringLiteral("ExchangeControl")};
     }
 
     /// ExchangeControl names two permanents; GainControl acts on its first target only.

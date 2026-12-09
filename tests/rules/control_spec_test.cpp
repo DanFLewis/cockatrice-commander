@@ -223,7 +223,10 @@ TEST(ControlSpecStatic, AffectedSelectorAndUnsupported)
 TEST(ControlSpecParse, IgnoresOtherLines)
 {
     EXPECT_EQ(ability(QStringLiteral("SP$ Destroy | ValidTgts$ Creature")).api, ControlSpec::Api::None);
-    EXPECT_EQ(ability(QStringLiteral("SP$ GainControlVariant | AllValid$ Creature")).api, ControlSpec::Api::None);
+    // GainControlVariant is now read (CTRL-S1a); an unsupported param still leaves a reason.
+    const ControlSpec variant = ability(QStringLiteral("SP$ GainControlVariant | AllValid$ Creature"));
+    EXPECT_EQ(variant.api, ControlSpec::Api::GainControlVariant);
+    EXPECT_FALSE(variant.isSupported());
     EXPECT_EQ(staticLine(QStringLiteral("Mode$ Continuous | Affected$ Creature | AddPower$ 1")).api, ControlSpec::Api::None);
     EXPECT_EQ(staticLine(QStringLiteral("Mode$ CantAttack | GainControl$ You")).api, ControlSpec::Api::None);
     EXPECT_FALSE(ControlSpec().isSupported());

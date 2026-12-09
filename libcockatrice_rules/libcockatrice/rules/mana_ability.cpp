@@ -143,6 +143,9 @@ struct CostShape
     bool tap = false;
     int life = 0;
     bool sacSelf = false;
+    /// MANA-SAC: `Sac<1/Valid>` of another permanent the player picks (Ashnod's Altar, Phyrexian Tower).
+    QString sacValid;
+    QString sacDescription;
     bool hasMana = false;
     Cost mana;       ///< the mana part alone
     QString blocker; ///< the first part the mana path does not pay, as the reason names it; empty when runnable
@@ -170,6 +173,10 @@ CostShape costShape(const ScriptAbility &ability)
         } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && !part.amountIsX && part.amount == 1 &&
                    part.targetsSelf()) {
             shape.sacSelf = true;
+        } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && shape.sacValid.isEmpty() && !part.amountIsX &&
+                   part.amount == 1 && !part.selector.isEmpty() && ValidSelector::parse(part.selector).isSupported()) {
+            shape.sacValid = part.selector;
+            shape.sacDescription = part.description;
         } else {
             shape.blocker = part.raw;
             return shape;
@@ -188,7 +195,7 @@ CostShape costShape(const ScriptAbility &ability)
         shape.hasMana = true;
         shape.mana = manaOnly;
     }
-    if (!shape.tap && !shape.sacSelf && !shape.hasMana && shape.life == 0) {
+    if (!shape.tap && !shape.sacSelf && shape.sacValid.isEmpty() && !shape.hasMana && shape.life == 0) {
         shape.blocker = QStringLiteral("none");
     }
     return shape;
@@ -316,6 +323,11 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
     mana.lifeCost = shape.life;
     mana.taps = shape.tap;
     mana.sacrificesSelf = shape.sacSelf;
+    if (!shape.sacValid.isEmpty()) {
+        mana.sacValid = shape.sacValid;
+        mana.sacSelector = ValidSelector::parse(shape.sacValid);
+        mana.sacDescription = shape.sacDescription;
+    }
     mana.hasManaCost = shape.hasMana;
     mana.manaCost = shape.mana;
     mana.restricted = ability.has(QStringLiteral("RestrictValid"));

@@ -45,6 +45,7 @@ set(MOVECARD_STANDARD_TESTS
   charm_num_test
   charm_repeat_test
   charm_restriction_test
+  choose_direction_test
   choose_test
   class_test
   block_count_test
@@ -111,6 +112,7 @@ set(MOVECARD_STANDARD_TESTS
   exhaust_test
   evoke_test
   explore_test
+  explore_reveal_test
   expr_count_2_test
   extra_turn_test
   fight_divided_test

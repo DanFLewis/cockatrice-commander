@@ -2,6 +2,9 @@
 // library. The player picks one value from a closed list through the prompt protocol and the value is stored on the
 // source permanent (ServerInfo_Card.chosen), where statics read it as `ChosenType`. Random choices, secret choices, a
 // choice made by another player and types read from a zone stay manual.
+//
+// ChooseDirection: a different, game-wide pick (keep or reverse turn order); its resolve side is the
+// ChooseDirectionHandler in the same network file. A choice made by another player stays manual.
 
 #include "../choose_spec.h"
 #include "../effect_registry.h"
@@ -238,6 +241,29 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
 
 } // namespace
 
+ChooseDirectionSpec ChooseDirectionSpec::parse(const ScriptAbility &link)
+{
+    ChooseDirectionSpec spec;
+    const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    if (defined != QLatin1String("You")) {
+        spec.reasons.append(QStringLiteral("choosedirection:defined"));
+    }
+    return spec;
+}
+
+namespace
+{
+
+QStringList checkChooseDirection(const ScriptAbility &ability, bool playerChosen)
+{
+    static const QSet<QString> keys = {"Defined"};
+    QStringList reasons = checkLinkParams(ability, keys, playerChosen);
+    reasons.append(ChooseDirectionSpec::parse(ability).reasons);
+    return reasons;
+}
+
+} // namespace
+
 void registerChooseChecks(EffectRegistry &registry)
 {
     EffectCheck card;
@@ -247,6 +273,9 @@ void registerChooseChecks(EffectRegistry &registry)
     check.check = checkChoose;
     registry.add(QStringLiteral("ChooseType"), check);
     registry.add(QStringLiteral("ChooseColor"), check);
+    EffectCheck direction;
+    direction.check = checkChooseDirection;
+    registry.add(QStringLiteral("ChooseDirection"), direction);
 }
 
 } // namespace rules

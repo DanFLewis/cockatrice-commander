@@ -57,6 +57,19 @@ struct ChooseCardSpec
     static ChooseCardSpec parse(const ScriptAbility &link);
 };
 
+/**
+ * `ChooseDirection`: the player who controls the source chooses whether turns keep proceeding in the current
+ * direction or reverse for the rest of the game (CR 103.4b, the "pass to the left/right" free-for-all rule); the
+ * server tracks the game's direction as one flag (Server_Game::isTurnOrderReversed), so the choice is a plain
+ * keep-or-reverse pick. `Defined$` naming anyone but `You` (another player choosing) stays manual.
+ */
+struct ChooseDirectionSpec
+{
+    QStringList reasons; ///< why the choice can't be automated (`choosedirection:<why>` or `param:<key>`); empty when it can
+
+    static ChooseDirectionSpec parse(const ScriptAbility &link);
+};
+
 /// The reasons the registered check gives for a ChooseType / ChooseColor @p link (parameters, who chooses, the list).
 QStringList checkChooseLink(const ScriptAbility &link);
 
