@@ -1,4 +1,6 @@
-// GainControl: the support side. The resolve side is game/effects/gain_control_handler.cpp in the network library.
+// GainControl / GainControlVariant: the support side. The resolve side is game/effects/gain_control_handler.cpp in
+// the network library. GainControlVariant is the same shape under the AbilityKey some cards use when the new
+// controller is not the caster (e.g. a chosen or targeted player); it reuses every check and the handler below.
 // The parsing is rules::ControlSpec (CTRL-S1a). Only a targeted permanent that the caster gains, for good or until
 // end of turn, is resolved (`Untap$` and, for until-end-of-turn, `AddKWs$` included). Player targets, `Defined$`
 // cards, other new controllers, other durations, ExchangeControl, ControlPlayer and control statics stay manual.
@@ -21,7 +23,7 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     const bool allowX = svars && svars->contains(QStringLiteral("X")) &&
                         CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported();
     const ControlSpec spec = ControlSpec::parse(ability, allowX);
-    if (spec.api != ControlSpec::Api::GainControl) {
+    if (spec.api != ControlSpec::Api::GainControl && spec.api != ControlSpec::Api::GainControlVariant) {
         return {QStringLiteral("unparsed")};
     }
     QStringList reasons = spec.reasons;
@@ -90,6 +92,9 @@ void registerGainControlChecks(EffectRegistry &registry)
     check.checkWithSvars = checkGainControl;
     check.changesBoard = true;
     registry.add(QStringLiteral("GainControl"), check);
+    // GainControlVariant (CTRL-S1a): the same shape, read and checked identically; ControlSpec::parse tells the two
+    // apart only to keep the api they were written with.
+    registry.add(QStringLiteral("GainControlVariant"), check);
     EffectCheck exchange;
     exchange.check = checkExchangeControl;
     exchange.changesBoard = true;

@@ -27,6 +27,9 @@ struct ControlSpec
     {
         None,
         GainControl,
+        /// `GainControlVariant`: the same shape as GainControl (CTRL-S1a), under a Forge AbilityKey some cards use
+        /// for a `NewController$` other than `You` (a chosen or targeted player instead of the caster).
+        GainControlVariant,
         ExchangeControl,
         ControlPlayer,
         Static, ///< `S:Mode$ Continuous | GainControl$ ...`
