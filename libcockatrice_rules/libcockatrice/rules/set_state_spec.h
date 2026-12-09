@@ -87,8 +87,8 @@ struct SetStateSpec
         return reasons.isEmpty();
     }
 
-    /// Parses one ability line whose API is `SetState` or `Meld`. False for other APIs. `face` is unused
-    /// today and may be null (a `DB$` SVar).
+    /// Parses one ability line whose API is `SetState` or `Meld`. False for other APIs. `face` supplies the SVars an
+    /// `AB$` line's `CheckSVar$` names; when it is null they are not judged.
     static bool parseAbility(const CardFace *face, const ScriptAbility &line, SetStateSpec &out);
 
     static QString modeName(Mode mode);

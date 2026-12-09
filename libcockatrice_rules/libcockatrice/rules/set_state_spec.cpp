@@ -1,7 +1,8 @@
 #include "set_state_spec.h"
-#include "defined_spec.h"
 
+#include "defined_spec.h"
 #include "script_support.h"
+#include "static_condition.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -71,7 +72,7 @@ QString SetStateSpec::modeName(Mode mode)
     return QStringLiteral("Unknown");
 }
 
-bool SetStateSpec::parseAbility(const CardFace *, const ScriptAbility &line, SetStateSpec &out)
+bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line, SetStateSpec &out)
 {
     if (!line.isValid() || (line.api != QLatin1String("SetState") && line.api != QLatin1String("Meld"))) {
         return false;
@@ -135,6 +136,9 @@ bool SetStateSpec::parseAbility(const CardFace *, const ScriptAbility &line, Set
                                           "ConditionDefined", "ConditionCheckSVar", "ConditionSVarCompare",
                                           "TargetMin", "TargetMax", "Name", "Primary", "Secondary",
                                           "SecondaryType", "Tapped", "Attacking"};
+    // CheckSVar$ / SVarCompare$ on an activated ability is its activation condition, measured and enforced by the
+    // server when it is activated. On any other link nothing reads it, so it stays manual.
+    const bool activationGate = line.kind == QLatin1String("AB") && line.has(QStringLiteral("CheckSVar"));
     for (const auto &[key, rawValue] : line.params) {
         const QString value = rawValue.trimmed();
         if (key == QLatin1String("SorcerySpeed")) {
@@ -171,7 +175,8 @@ bool SetStateSpec::parseAbility(const CardFace *, const ScriptAbility &line, Set
                 out.reasons.append(QStringLiteral("targets:many"));
             }
         }
-        if (!handled.contains(key) && !isIgnoredParam(key)) {
+        const bool gateKey = key == QLatin1String("CheckSVar") || key == QLatin1String("SVarCompare");
+        if (!handled.contains(key) && !(activationGate && gateKey) && !isIgnoredParam(key)) {
             out.reasons.append(QStringLiteral("param:SetState.") + key);
         }
     }
@@ -182,6 +187,14 @@ bool SetStateSpec::parseAbility(const CardFace *, const ScriptAbility &line, Set
                     line.has(QStringLiteral("Secondary")) || line.has(QStringLiteral("SecondaryType")) ||
                     line.has(QStringLiteral("Tapped")) || line.has(QStringLiteral("Attacking")))) {
         out.reasons.append(QStringLiteral("param:SetState.meldFields"));
+    }
+    if (activationGate) {
+        const StaticCondition gate = StaticCondition::parseParams(line);
+        if (!gate.isSupported()) {
+            out.reasons.append(gate.reasons);
+        } else if (face) {
+            out.reasons.append(gate.unmeasurable(face->svars));
+        }
     }
     out.reasons.append(out.condition.unsupportedReasons());
     out.reasons.removeDuplicates();

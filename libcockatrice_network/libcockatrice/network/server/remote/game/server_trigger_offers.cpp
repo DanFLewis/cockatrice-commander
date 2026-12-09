@@ -183,6 +183,9 @@ void offerTriggers(Server_Game *game,
     gaplog::GapScope gapScope(game, QString(), QStringLiteral("trigger-offers")); // GAP-LOG
     // DAMAGED-BY: damage to a permanent is remembered before state-based actions see it die.
     for (const TriggerEvent &event : events) {
+        if (event.kind == rules::TriggerSpec::Event::DamageDone && !event.combatDamage && event.eventAmount > 0) {
+            game->noteNonCombatDamage({event.controllerId, event.eventAmount, event.facts});
+        }
         const auto *source = qobject_cast<const Server_Card *>(event.subject.data());
         const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
         if (event.kind == rules::TriggerSpec::Event::DamageDone && source && victim && event.eventAmount > 0) {

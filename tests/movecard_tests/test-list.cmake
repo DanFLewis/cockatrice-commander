@@ -195,6 +195,7 @@ set(MOVECARD_STANDARD_TESTS
   sba_test
   seek_make_card_test
   set_pt_test
+  set_state_gate_test
   set_state_test
   sick_state_test
   spell_cast_triggers_test
