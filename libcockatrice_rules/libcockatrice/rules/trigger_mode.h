@@ -137,6 +137,7 @@ void registerFinalChapterTrigger(TriggerModeRegistry &registry);
 void registerChangesZoneAllTrigger(TriggerModeRegistry &registry);
 void registerDiscardedTrigger(TriggerModeRegistry &registry);
 void registerCycledTrigger(TriggerModeRegistry &registry);
+void registerAbilityCastTrigger(TriggerModeRegistry &registry);
 void registerBlocksTrigger(TriggerModeRegistry &registry);
 void registerSacrificedTrigger(TriggerModeRegistry &registry);
 void registerTapsForManaTrigger(TriggerModeRegistry &registry);

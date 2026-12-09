@@ -346,6 +346,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     if (restriction.exhaust) {
         source->exhaust(exhaustKey, token);
+        player->getGame()->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
     }
     if (loyaltyAbility || restriction.sorcerySpeed) {
         // Advisory only: the ability is on the stack either way.
@@ -419,6 +420,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     result.token = token;
     if (restriction.exhaust) {
         source->exhaust(key, token);
+        player->getGame()->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
     }
     if (restriction.sorcerySpeed) {
         const int phase = game->getActivePhase();
