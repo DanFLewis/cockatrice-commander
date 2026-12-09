@@ -497,6 +497,11 @@ public:
             editTurnHistory().damagedBy[victim].append(source);
         }
     }
+    /// Remembers for the rest of the turn the noncombat damage a source dealt (`Count$NonCombatDamageThisTurn`).
+    void noteNonCombatDamage(const rules::TurnDamage &damage)
+    {
+        editTurnHistory().addNonCombatDamage(damage);
+    }
     int getTurnHistoryEpoch() const
     {
         return turnHistoryEpoch;

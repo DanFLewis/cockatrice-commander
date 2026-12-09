@@ -12,14 +12,22 @@ namespace rules
 namespace
 {
 
-QStringList checkSetState(const ScriptAbility &ability, bool)
+QStringList checkSetState(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
+    CardFace face;
+    if (svars) {
+        face.svars = *svars;
+    }
     SetStateSpec spec;
-    if (!SetStateSpec::parseAbility(nullptr, ability, spec)) {
+    if (!SetStateSpec::parseAbility(svars ? &face : nullptr, ability, spec)) {
         return {QStringLiteral("unparsed")};
     }
     // ConditionCheckSVar$ is the resolver's generic gate (script_support judges its expression and its timing).
     QStringList reasons = spec.reasons;
+    // An activation condition whose SVar can't be looked at is not known to be measurable.
+    if (!svars && ability.has(QStringLiteral("CheckSVar"))) {
+        reasons.append(QStringLiteral("param:SetState.CheckSVar"));
+    }
     reasons.removeAll(QStringLiteral("condition:CheckSVar"));
     if (spec.mode != SetStateSpec::Transform && spec.mode != SetStateSpec::Flip &&
         spec.mode != SetStateSpec::UnknownMode) {
@@ -45,7 +53,10 @@ QStringList checkSetState(const ScriptAbility &ability, bool)
 void registerSetStateChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkSetState;
+    check.check = [](const ScriptAbility &ability, bool) { return checkSetState(ability, nullptr); };
+    check.checkWithSvars = [](const ScriptAbility &ability, bool, const QMap<QString, QString> *svars) {
+        return checkSetState(ability, svars);
+    };
     registry.add(QStringLiteral("SetState"), check);
 }
 
