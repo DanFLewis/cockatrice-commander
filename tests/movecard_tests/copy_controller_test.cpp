@@ -88,12 +88,15 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"sovereign", "Name:Test Sovereign\nManaCost:2 G\nTypes:Enchantment\n"
-          "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+!token | TriggerZones$ Battlefield | Execute$ TrigCopy | TriggerDescription$ Copy it.\n"
-          "SVar:TrigCopy:DB$ CopyPermanent | Defined$ TriggeredCardLKICopy | Controller$ TriggeredCardController\n"},
+    {"sovereign",
+     "Name:Test Sovereign\nManaCost:2 G\nTypes:Enchantment\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+!token | TriggerZones$ "
+     "Battlefield | Execute$ TrigCopy | TriggerDescription$ Copy it.\n"
+     "SVar:TrigCopy:DB$ CopyPermanent | Defined$ TriggeredCardLKICopy | Controller$ TriggeredCardController\n"},
     {"gift", "Name:Test Gift\nManaCost:2 G\nTypes:Enchantment\n"
-          "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+!token | TriggerZones$ Battlefield | Execute$ TrigCopy | TriggerDescription$ Copy it.\n"
-          "SVar:TrigCopy:DB$ CopyPermanent | Defined$ TriggeredCardLKICopy | Controller$ Opponent\n"},
+             "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other+!token | "
+             "TriggerZones$ Battlefield | Execute$ TrigCopy | TriggerDescription$ Copy it.\n"
+             "SVar:TrigCopy:DB$ CopyPermanent | Defined$ TriggeredCardLKICopy | Controller$ Opponent\n"},
     {"envoy", "Name:Test Envoy\nManaCost:3\nTypes:Creature Spirit\nPT:1/1\n"
               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self+!token | "
               "Execute$ TrigCopy | TriggerDescription$ Copy it.\n"
