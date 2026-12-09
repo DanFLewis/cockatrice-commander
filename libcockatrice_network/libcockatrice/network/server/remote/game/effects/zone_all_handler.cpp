@@ -415,6 +415,14 @@ public:
                 moves.append({p, owner, card});
             }
         }
+        if (link.api == QLatin1String("ChangeZoneAll") && ctx.remembered &&
+            link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True")) {
+            // RememberChanged$: the cards this link moves (not the capped or Aura ones left behind), even if none.
+            for (const Move &m : moves) {
+                ctx.remembered->cards.append(m.card);
+            }
+            ctx.remembered->produced = true;
+        }
         const bool isSacrifice = link.api == QLatin1String("SacrificeAll");
         out.effects.append(std::make_shared<ZoneAllEffect>(moves, fromBattlefield, gainControl, isSacrifice,
                                                            destination, omitted, auras, ctx.game, ctx.library,

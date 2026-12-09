@@ -277,6 +277,9 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::TargetedController:
             one(ctx.targetedController);
             return {};
+        case Kind::TargetedOwner:
+            one(ctx.targetedOwner);
+            return {};
         case Kind::TargetedPlayer:
             one(ctx.targetPlayer);
             return {};

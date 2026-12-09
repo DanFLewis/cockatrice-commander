@@ -111,6 +111,7 @@ struct EffectPlanContext
     /// PLAYER-SUBJECTS S1: what definedresolver::resolvePlayers reads besides the offered trigger on `spell`. Set by the
     /// resolver as it plans; null when the chain has no such player yet.
     Server_Player *chosenPlayer = nullptr;        ///< the player an earlier ChoosePlayer picked
+    Server_Player *targetedOwner = nullptr;       ///< the owner of the link's single targeted card
     Server_Player *targetedController = nullptr;  ///< whose zone the link's single target is in
     /// The link's one target, read from the caster's arrow; set only when the link has ValidTgts$.
     bool targeted = false;

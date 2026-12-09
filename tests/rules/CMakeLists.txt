@@ -18,6 +18,7 @@ cockatrice_add_test(NAME ability_grant_test SOURCES ability_grant_test.cpp LIBS 
 cockatrice_add_test(NAME station_addstatic_test SOURCES station_addstatic_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME station_static_test SOURCES station_static_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_move_spec_test SOURCES zone_move_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME zone_all_remember_test SOURCES zone_all_remember_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME valid_selector_test SOURCES valid_selector_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME valid_selector_player_props_test SOURCES valid_selector_player_props_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME life_static_test SOURCES life_static_test.cpp LIBS libcockatrice_rules)
@@ -25,6 +26,7 @@ cockatrice_add_test(NAME replacement_spec_test SOURCES replacement_spec_test.cpp
 cockatrice_add_test(NAME damage_color_source_test SOURCES damage_color_source_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME damage_plus_test SOURCES damage_plus_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME draw_lose_defined_test SOURCES draw_lose_defined_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME draw_triggered_player_test SOURCES draw_triggered_player_test.cpp LIBS libcockatrice_rules)
 # Skips itself unless FORGE_CARDSFOLDER is set; indexes the whole cardsfolder (minutes).
 cockatrice_add_test(NAME opponent_tapland_corpus_test SOURCES opponent_tapland_corpus_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_payment_test SOURCES cost_payment_test.cpp LIBS libcockatrice_rules)
@@ -42,6 +44,7 @@ cockatrice_add_test(NAME changezone_num_test SOURCES changezone_num_test.cpp LIB
 cockatrice_add_test(NAME defined_spec_test SOURCES defined_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME player_spec_test SOURCES player_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME dig_targeted_owner_test SOURCES dig_targeted_owner_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME count_player_stats_test SOURCES count_player_stats_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME count_expr_damage_test SOURCES count_expr_damage_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME token_expr_pump_test SOURCES token_expr_pump_test.cpp LIBS libcockatrice_rules)
