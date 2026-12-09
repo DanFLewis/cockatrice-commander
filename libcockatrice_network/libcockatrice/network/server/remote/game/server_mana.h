@@ -18,6 +18,7 @@ class Server_Player;
 namespace rules
 {
 class CardScriptLibrary;
+struct ManaAbility;
 }
 
 /// One reversible mana action by a player, kept in that player's own history (plan-mana-costs.md decision 10).
