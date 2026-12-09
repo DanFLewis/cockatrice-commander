@@ -20,6 +20,7 @@ void registerProtectionAllChecks(EffectRegistry &registry); // API-SMALL-3
 void registerEachDamageChecks(EffectRegistry &registry);
 void registerRemoveFromCombatChecks(EffectRegistry &registry);
 void registerRepeatChecks(EffectRegistry &registry); // ALTER-REPEAT
+void registerAddPhaseChecks(EffectRegistry &registry); // API-ADD-PHASE
 
 EffectRegistry::EffectRegistry()
 {
@@ -86,6 +87,7 @@ EffectRegistry::EffectRegistry()
     registerLearnChecks(*this);
     registerEachDamageChecks(*this);
     registerRemoveFromCombatChecks(*this);
+    registerAddPhaseChecks(*this); // API-ADD-PHASE
 }
 
 EffectRegistry &EffectRegistry::instance()
