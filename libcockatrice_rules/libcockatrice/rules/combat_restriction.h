@@ -39,10 +39,8 @@ struct CombatRestriction
 
     enum DefenderBit
     {
-        AnyDefender = 0,                 ///< no Target$ filter: applies regardless of what is attacked
-        ControllerPlayer = 1 << 0,       ///< `You`: attacking the static's controller
-        ControllerPlaneswalker = 1 << 1, ///< `Planeswalker.YouCtrl`: attacking a planeswalker the controller controls
-        ControllerPermanent = 1 << 2,    ///< `Permanent.YouCtrl`: attacking any permanent the controller controls
+        AnyDefender = 0,           ///< no Target$ filter: applies regardless of what is attacked
+        ControllerPlayer = 1 << 0, ///< `You`: attacking the static's controller
     };
 
     /// One test of `UnlessDefender$` on the player (or planeswalker controller) being attacked.
@@ -121,6 +119,10 @@ struct CombatRestriction
     /// Target$ as written (who or what may be attacked), and the parsed DefenderBit mask when supported.
     QString defender;
     int defenderMask = AnyDefender;
+    /// Target$ alternatives other than `You` (a permanent/planeswalker/battle ValidCard$-style selector, e.g.
+    /// `Planeswalker.YouCtrl`, `Jace.YouCtrl`, `Card.Self`, `Permanent.OppCtrl`): matched against the attacked
+    /// permanent's facts in defenderMatches(). Empty when Target$ is absent or only names `You`.
+    QList<ValidSelector> defenderSelectors;
     /// Why the server can't use it (`param:IsPresent`, `selector:powerGE7`, `cost:...`), for the coverage report.
     QStringList reasons;
 
