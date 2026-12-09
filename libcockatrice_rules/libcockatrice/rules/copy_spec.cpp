@@ -101,7 +101,8 @@ struct Parser
     void defined(const QString &value)
     {
         spec.defined = value;
-        static const QSet<QString> permanent = {"Self", "Targeted", "TriggeredCard", "TriggeredCardLKICopy"};
+        static const QSet<QString> permanent = {"Self", "Targeted", "TriggeredCard", "TriggeredCardLKICopy",
+                                                  "TriggeredCards"};
         static const QSet<QString> spell = {"TriggeredSpellAbility", "Targeted"};
         const bool ok = spec.api == CopySpec::Api::CopySpellAbility ? spell.contains(value) : permanent.contains(value);
         if (!ok) {
@@ -197,6 +198,11 @@ struct Parser
     {
         const QString &who = spec.controller;
         if (who.isEmpty()) {
+            return;
+        }
+        if (spec.defined == QLatin1String("TriggeredCards")) {
+            // one token per batch card, each copying its own controller: Controller$ has no single card to read.
+            refuse(QStringLiteral("param:%1.Controller").arg(api));
             return;
         }
         bool ok = who == QLatin1String("You") || who == QLatin1String("Opponent");
