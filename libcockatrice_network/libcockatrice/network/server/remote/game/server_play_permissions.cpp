@@ -7,6 +7,7 @@
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -287,7 +288,7 @@ int maxLandPlays(Server_Game *game, int playerId)
             if (!face) {
                 continue;
             }
-            for (const rules::ScriptAbility &ability : face->statics) {
+            for (const rules::ScriptAbility &ability : liveStaticsOf(card, *face)) {
                 const rules::LandPlayStatic spec = rules::LandPlayStatic::parse(ability);
                 if (!spec.isSupported() || !spec.affects(isController)) {
                     continue;

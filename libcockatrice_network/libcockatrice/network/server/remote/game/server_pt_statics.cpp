@@ -6,6 +6,7 @@
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -93,7 +94,7 @@ void recomputePtStatics(Server_Game *game,
             const rules::CardFace *face =
                 (card->getFaceDown() || !serverrules::exists(card)) ? nullptr : serverrules::faceOf(library, card);
             if (face) {
-                holders.append({player, card, face, face->statics});
+                holders.append({player, card, face, liveStaticsOf(card, *face)});
             }
         }
     }
@@ -366,7 +367,8 @@ void recomputePtStatics(Server_Game *game,
             game->eotDeltaOf(player->getPlayerId(), card->getId(), eotPower, eotToughness);
             power += eotPower;
             toughness += eotToughness;
-            // Layer 7d: switching power and toughness comes after every other change (PUMP-HIDDEN-KW); two switches cancel.
+            // Layer 7d: switching power and toughness comes after every other change (PUMP-HIDDEN-KW); two switches
+            // cancel.
             if (game->eotPtSwitchesOf(player->getPlayerId(), card->getId()) % 2 == 1) {
                 qSwap(power, toughness);
             }

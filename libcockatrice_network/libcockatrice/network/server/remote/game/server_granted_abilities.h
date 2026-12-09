@@ -24,6 +24,10 @@ namespace serverrules
 struct EffectStaticSource;
 }
 
+/// STATION-ADDSTATIC: @p source's `S:` lines now: those of @p face plus each static a `Station$ N | AddStaticAbility$`
+/// line grants while the source has N or more charge counters. Read every call, so removing counters ends the grant.
+QList<rules::ScriptAbility> liveStaticsOf(const Server_Card *source, const rules::CardFace &face);
+
 /// One `S:` line some live source holds: a face-up permanent's static, or a running Effect's (FX-S1).
 struct ContinuousStatic
 {
@@ -91,8 +95,8 @@ struct GrantedTriggerSet
  * trigger exists exactly as long as the static is on and @p card is in its affected set. Only grants
  * `AbilityGrant::triggerOnly` accepts are read; a line whose gate or selector can't be decided grants nothing.
  */
-GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
-
+GrantedTriggerSet
+grantedTriggersOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// An activated ability a static gives a permanent right now (CONT-ADDABILITY).
 struct GrantedActivatedAbility

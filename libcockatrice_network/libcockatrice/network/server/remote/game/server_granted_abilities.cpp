@@ -24,6 +24,25 @@ QString grantKey(const ContinuousStatic &line, const QString &svar)
 }
 } // namespace
 
+QList<rules::ScriptAbility> liveStaticsOf(const Server_Card *source, const rules::CardFace &face)
+{
+    QList<rules::ScriptAbility> result = face.statics;
+    for (const rules::ScriptAbility &line : face.statics) {
+        if (!line.has(QStringLiteral("AddStaticAbility")) || !line.has(QStringLiteral("Station"))) {
+            continue; // cheap test first
+        }
+        const rules::AbilityGrant grant = rules::AbilityGrant::parse(line, face);
+        if (!grant.stationStatics || source->getCounter(source->counterIdForType(QStringLiteral("CHARGE"))) <
+                                         line.param(QStringLiteral("Station")).trimmed().toInt()) {
+            continue;
+        }
+        for (const QString &name : grant.statics) {
+            result.append(rules::ScriptAbility::parse(face.svars.value(name)));
+        }
+    }
+    return result;
+}
+
 ContinuousWalk::ContinuousWalk(Server_Game *_game, const rules::CardScriptLibrary &_library, const Server_Card *_card)
     : game(_game), library(_library), card(_card), players(serverrules::livePlayers(_game))
 {
@@ -34,8 +53,7 @@ rules::Match ContinuousWalk::gate(const ContinuousStatic &line, const rules::Sta
     if (!typesMutable) {
         typesMutable = serverrules::anyTypeChangingStatic(players, library);
     }
-    const rules::BoardView board =
-        serverrules::buildBoard(players, library, line.player, line.source, *typesMutable);
+    const rules::BoardView board = serverrules::buildBoard(players, library, line.player, line.source, *typesMutable);
     return condition.evaluate(condition.measure(board, line.face->svars));
 }
 
@@ -59,12 +77,13 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             continue;
         }
         for (const Server_Card *source : table->getCards()) {
-            const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source)) ? nullptr
-                                                                                   : serverrules::faceOf(library, source);
+            const rules::CardFace *face = (source->getFaceDown() || !serverrules::exists(source))
+                                              ? nullptr
+                                              : serverrules::faceOf(library, source);
             if (!face) {
                 continue;
             }
-            for (const rules::ScriptAbility &ability : face->statics) {
+            for (const rules::ScriptAbility &ability : liveStaticsOf(source, *face)) {
                 visit({player, source, face, &ability, nullptr});
             }
         }
@@ -171,8 +190,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
             return;
         }
         for (const QString &name : grant.activatedAbilities) {
-            result.append({line.source, line.face, name,
-                           grantKey(line, name),
+            result.append({line.source, line.face, name, grantKey(line, name),
                            rules::ScriptAbility::parse(line.face->svars.value(name))});
         }
     });
@@ -229,9 +247,9 @@ GrantedAbilityLine grantedAbilityLineOf(const rules::CardScriptLibrary &library,
     if (!lookup) {
         return result;
     }
-    const rules::CardFace &face = lookup.script->faces[lookup.script->faceIndex(parts[0]) >= 0
-                                                           ? lookup.script->faceIndex(parts[0])
-                                                           : lookup.face];
+    const rules::CardFace &face =
+        lookup.script
+            ->faces[lookup.script->faceIndex(parts[0]) >= 0 ? lookup.script->faceIndex(parts[0]) : lookup.face];
     if (!face.svars.contains(parts[1])) {
         return result;
     }
