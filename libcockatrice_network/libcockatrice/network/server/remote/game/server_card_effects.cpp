@@ -3061,8 +3061,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                          QStringLiteral("1"))) {
                 return QStringLiteral("this spell has no draw amount the server can work out; resolve it by hand");
             }
-            const QList<Server_Player *> drawers =
+            QList<Server_Player *> drawers =
                 targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined);
+            if (targeted && defined == QLatin1String("TargetedAndYou") && caster && caster != target.player) {
+                drawers.prepend(caster); // "you and target opponent each draw"
+            }
             for (Server_Player *p : drawers) {
                 // PROMPT-AFTER: the cards this draw will take, as the plan sees the library.
                 Server_CardZone *deck = p->getZones().value(ZoneNames::DECK);
