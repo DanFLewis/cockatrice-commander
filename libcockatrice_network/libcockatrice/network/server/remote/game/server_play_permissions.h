@@ -58,6 +58,19 @@ struct PlayPermission
     QPointer<QObject> card; ///< the granted Server_Card, set with limitGroup to see where it went
 };
 
+/// CAST-AFFINITY: a keyword @ref card has while it is the spell @ref playerId cast through a permission from @ref zone
+/// this turn. Kept apart from the grants: those end as soon as the card leaves the zone, which is when this starts.
+struct CastKeyword
+{
+    int id = 0;
+    int playerId = -1;
+    QString zone;
+    QPointer<QObject> card;
+    int zoneChanges = 0; ///< the card's count while it sat in @ref zone; the spell is exactly one change later
+    int epoch = 0;       ///< Server_Game::getTurnHistoryEpoch() when granted
+    QString keyword;
+};
+
 /// Stored grants. One per game, owned by Server_Game. Not serialized itself: clients get the derived list.
 class PlayPermissionBook
 {
@@ -68,6 +81,22 @@ public:
     int newLimitGroup()
     {
         return ++lastLimitGroup;
+    }
+    /// Notes a cast keyword (dropping those of earlier turns) and returns its id, for the effect's undo.
+    int addCastKeyword(CastKeyword grant)
+    {
+        castKeywords.removeIf([&](const CastKeyword &k) { return k.epoch != grant.epoch; });
+        grant.id = ++lastCastKeyword;
+        castKeywords.append(grant);
+        return grant.id;
+    }
+    void removeCastKeyword(int id)
+    {
+        castKeywords.removeIf([id](const CastKeyword &k) { return k.id == id; });
+    }
+    [[nodiscard]] const QList<CastKeyword> &allCastKeywords() const
+    {
+        return castKeywords;
     }
     /// Removes the grants equal to @p grant by player, card and source (an effect's undo takes back what it added).
     void remove(const PlayPermission &grant);
@@ -91,6 +120,8 @@ private:
     QList<PlayPermission> grants;
     int lastEpoch = 0;
     int lastLimitGroup = 0;
+    QList<CastKeyword> castKeywords;
+    int lastCastKeyword = 0;
     QHash<int, QByteArray> sent; ///< last state broadcast per player; delivery dedupe only
 };
 

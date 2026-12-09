@@ -11,6 +11,7 @@
 #include "server_granted_abilities.h"
 #include "server_life_statics.h"
 #include "server_mutators.h"
+#include "server_play_permissions.h"
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
@@ -1694,7 +1695,18 @@ CostChanges costChanges(Server_Game *game,
                         bool forAbility = false)
 {
     CostChanges out;
-    for (const QString &keyword : forAbility ? QStringList() : spellFace.keywords) {
+    QStringList keywords = forAbility ? QStringList() : spellFace.keywords;
+    // CAST-AFFINITY: plus what this spell has for having been cast through a play permission (CR 702.41b: cumulative).
+    if (!forAbility) {
+        for (const serverrules::CastKeyword &cast : game->getPlayBook().allCastKeywords()) {
+            if (cast.card == spell && cast.playerId == caster->getPlayerId() &&
+                cast.epoch == game->getTurnHistoryEpoch() && cast.zone == spell->getCastFromZone() &&
+                spell->getZoneChanges() == cast.zoneChanges + 1) {
+                keywords.append(cast.keyword);
+            }
+        }
+    }
+    for (const QString &keyword : keywords) {
         // KW-AFFINITY: `Affinity:<Valid>` is a counted generic reduction of the spell's own cost, from the caster's side.
         bool isAffinity = false;
         rules::CostModifier affinity = rules::CostModifier::fromAffinityKeyword(keyword, &isAffinity);

@@ -8,6 +8,7 @@
 #include "effect_static.h"
 
 #include "../combat_restriction.h"
+#include "../cost_modifier.h"
 #include "../effect_registry.h"
 #include "../keyword_grant.h"
 #include "../land_play_static.h"
@@ -417,6 +418,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.mayPlay.append(name);
             continue;
         }
+        if (!CostModifier::castAffinityOf(ability).isEmpty()) {
+            spec.castKeywords.append(name);
+            continue;
+        }
         bool usable = false;
         bool anyReason = false;
         const PtStatic pt = PtStatic::parse(ability, svars);
@@ -459,6 +464,11 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         if (!usable && !anyReason) {
             spec.reasons.append(QStringLiteral("static:mode.") + ability.api);
         }
+    }
+    // CAST-AFFINITY: `MayPlaySource` means this link's own permission, and the note beside it lasts for this turn only.
+    if (!spec.castKeywords.isEmpty() &&
+        (spec.mayPlay.isEmpty() || spec.permanent || spec.untilNextTurn || spec.untilEndOfNextTurn)) {
+        spec.reasons.append(QStringLiteral("static:CastKeyword"));
     }
     if (spec.untilEndOfNextTurn && spec.mayPlay.size() != spec.statics.size()) {
         spec.reasons.append(QStringLiteral("duration:UntilTheEndOfYourNextTurn")); // no other static runs that long

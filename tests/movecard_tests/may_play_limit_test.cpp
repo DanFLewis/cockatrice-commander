@@ -28,9 +28,11 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -105,12 +107,22 @@ const char *kScripts[][2] = {
      "SVar:STPlay:Mode$ Continuous | AffectedZone$ Exile,Stack | Affected$ Card.IsRemembered+Artifact+nonLand "
      "| MayPlay$ True | MayPlayLimit$ 1\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"forge_tyrant",
+     "Name:Test Tyrant\nManaCost:R\nTypes:Sorcery\nA:SP$ Dig | Defined$ You | DigNum$ 3 | ChangeNum$ All | "
+     "DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBEffect\n"
+     "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay,STAffinity | RememberObjects$ Remembered "
+     "| ForgetOnMoved$ Exile\n"
+     "SVar:STPlay:Mode$ Continuous | AffectedZone$ Exile,Stack | Affected$ Card.IsRemembered+Artifact+nonLand "
+     "| MayPlay$ True | MayPlayLimit$ 1\n"
+     "SVar:STAffinity:Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Affinity:Artifact "
+     "| Affected$ Card.CastSa Spell.MayPlaySource\n"},
     {"trinket", "Name:Test Trinket\nManaCost:1\nTypes:Artifact\n"},
 };
 
 /// No real Forge scripts are read here.
 const char *kForgeCards[][2] = {
     {"a/act_on_impulse.txt", "Act on Impulse"},
+    {"c/chiss_goria_forge_tyrant.txt", "Chiss-Goria, Forge Tyrant"},
 };
 
 bool loadForgeScript(rules::CardScriptLibrary &library, const char *relative)
@@ -131,6 +143,7 @@ std::string makeDeck()
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Trinket", "main");
     }
+    deck.addCard("Test Tyrant", "main");
     return deck.writeToString_Native().toStdString();
 }
 
@@ -314,6 +327,18 @@ void moveFromExile(Server_Player *player, Server_Card *card, const char *zone)
                                0, 0),
               Response::RespOk);
 }
+
+std::string costOf(Server_Player *player, const Server_Card *spell)
+{
+    Command_PayCost cmd;
+    cmd.set_card_id(spell->getId());
+    cmd.set_preview(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    EXPECT_EQ(player->cmdPayCost(cmd, rc, ges), Response::RespOk);
+    const auto *response = dynamic_cast<const Response_PayCost *>(rc.getResponseExtension());
+    return response ? response->cost() : std::string("no response");
+}
 } // namespace
 
 TEST_F(MayPlayLimitTest, CastingOneOfTheExiledCardsSpendsTheOthers)
@@ -343,6 +368,43 @@ TEST_F(MayPlayLimitTest, UndoTakesBackTheLimitedPermissions)
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Forage", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(game->getPlayBook().all().isEmpty());
+}
+
+TEST_F(MayPlayLimitTest, ASpellCastThroughThePermissionHasAffinity)
+{
+    startGame();
+    put(players[0], "Test Trinket", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Tyrant", ZoneNames::STACK), ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
+    // A copy cast from elsewhere has no affinity.
+    EXPECT_EQ(costOf(players[0], put(players[0], "Test Trinket", ZoneNames::STACK)), "1");
+
+    Server_Card *exiled = players[0]->getZones().value(ZoneNames::EXILE)->getCards().first();
+    moveFromExile(players[0], exiled, ZoneNames::STACK);
+    EXPECT_EQ(costOf(players[0], exiled), "0");
+}
+
+TEST_F(MayPlayLimitTest, UndoTakesBackTheCastAffinity)
+{
+    startGame();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Tyrant", ZoneNames::STACK), ges), Response::RespOk);
+    ASSERT_FALSE(game->getPlayBook().allCastKeywords().isEmpty());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getPlayBook().allCastKeywords().isEmpty());
+}
+
+TEST_F(MayPlayLimitTest, TheRealScriptWithACastAffinityIsSupported)
+{
+    if (!forgeLoaded) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    const auto found = server.library.find("Chiss-Goria, Forge Tyrant");
+    ASSERT_TRUE(found);
+    for (const auto &ability : rules::checkSupport(found.script->faces.first()).abilities) {
+        EXPECT_TRUE(ability.reasons.isEmpty()) << ability.reasons.join(' ').toStdString();
+    }
 }
 
 int main(int argc, char **argv)

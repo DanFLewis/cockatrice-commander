@@ -15,6 +15,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -99,6 +100,12 @@ public:
         mayPlay = _mayPlay;
     }
 
+    /// CAST-AFFINITY: the keywords a spell cast through one of those permissions has.
+    void setCastKeywords(const QStringList &_castKeywords)
+    {
+        castKeywords = _castKeywords;
+    }
+
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         for (const Server_Card *card : cards) {
@@ -109,10 +116,16 @@ public:
             entry.remembered.append({card, card->getId(), zone->getName()});
         }
         QStringList grantKeys;
+        QStringList castIds;
         if (library) {
             for (const serverrules::PlayPermission &g : grantsFor()) {
                 game->getPlayBook().add(g);
                 grantKeys.append(grantKey(g));
+                const auto *card = qobject_cast<const Server_Card *>(g.card.data());
+                for (const QString &keyword : castKeywords) {
+                    castIds.append(QString::number(game->getPlayBook().addCastKeyword(
+                        {0, g.playerId, g.zone, g.card, card->getZoneChanges(), g.epoch, keyword})));
+                }
             }
         }
         if (!entry.statics.isEmpty() || !entry.triggers.isEmpty() || !entry.replacements.isEmpty()) {
@@ -131,6 +144,7 @@ public:
         undoStep.data.insert(QStringLiteral("permanent"), entry.permanent);
         undoStep.data.insert(QStringLiteral("untilNextTurn"), entry.untilNextTurn);
         undoStep.data.insert(QStringLiteral("grants"), grantKeys.join(QLatin1Char(';')));
+        undoStep.data.insert(QStringLiteral("castKeywords"), castIds.join(QLatin1Char(',')));
         undoSteps.append(undoStep);
     }
 
@@ -179,9 +193,7 @@ private:
                 g.duration = m.duration;
                 g.epoch = game->getTurnHistoryEpoch();
                 g.limitGroup = groups[i];
-                if (g.limitGroup > 0) {
-                    g.card = const_cast<Server_Card *>(card);
-                }
+                g.card = const_cast<Server_Card *>(card);
                 out.append(g);
             }
         }
@@ -194,6 +206,7 @@ private:
     QString watchedZone;
     const rules::CardScriptLibrary *library = nullptr;
     QList<MayPlayGrant> mayPlay;
+    QStringList castKeywords;
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -250,7 +263,13 @@ public:
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
         QList<MayPlayGrant> mayPlay; // IMPULSE: these are permissions, not statics the computes read
+        QStringList castKeywords;
         for (const QString &name : spec.statics) {
+            if (spec.castKeywords.contains(name)) {
+                castKeywords.append(
+                    rules::CostModifier::castAffinityOf(rules::ScriptAbility::parse(svars->value(name))));
+                continue;
+            }
             if (!spec.mayPlay.contains(name)) {
                 entry.statics.append(name);
                 continue;
@@ -311,6 +330,7 @@ public:
         }
         auto effect = std::make_shared<EffectStaticEffect>(ctx.game, entry, cards, zone);
         effect->setMayPlay(ctx.library, mayPlay);
+        effect->setCastKeywords(castKeywords);
         out.effects.append(effect);
         return {};
     }
@@ -327,6 +347,11 @@ public:
             step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts);
         for (const QString &key : grants) {
             game->getPlayBook().remove(grantOfKey(key)); // IMPULSE: the permissions this effect gave
+        }
+        const QStringList castIds =
+            step.data.value(QStringLiteral("castKeywords")).toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
+        for (const QString &id : castIds) {
+            game->getPlayBook().removeCastKeyword(id.toInt());
         }
     }
 };
