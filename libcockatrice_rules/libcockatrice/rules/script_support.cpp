@@ -1381,7 +1381,17 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     }
     // The intervening-if gate (CheckSVar$, IsPresent$, ...) is judged from the board: its SVar and any compare operand must be expressions the
     // evaluator reads. What it can't (a this-turn history count) keeps the trigger manual behind this reason.
-    if (spec.gate.conditional && spec.gate.isSupported() && !spec.gate.unmeasurable(face.svars).isEmpty()) {
+    // Only a Phase gate is measured with the turn player's hand and life filled in (phaseGateHolds); elsewhere a
+    // TriggeredPlayer$ count would read as unknown, so it stays unmeasurable.
+    bool readsTriggeredPlayer = false;
+    if (spec.gate.conditional && spec.gate.isSupported() && spec.event != TriggerSpec::Event::Phase) {
+        for (const QString &name : {spec.gate.svarName, spec.gate.svarCompare.operandSVar}) {
+            readsTriggeredPlayer = readsTriggeredPlayer ||
+                                   (!name.isEmpty() && CountExpr::parseAmount(name, face.svars).usesTriggeredPlayer());
+        }
+    }
+    if (spec.gate.conditional && spec.gate.isSupported() &&
+        (readsTriggeredPlayer || !spec.gate.unmeasurable(face.svars).isEmpty())) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') +
                                (spec.gate.hasSVarCheck ? QStringLiteral("CheckSVar") : QStringLiteral("PresentCompare"));
         if (!reasons.contains(reason)) {
