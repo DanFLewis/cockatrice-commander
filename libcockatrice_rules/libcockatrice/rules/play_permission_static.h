@@ -18,8 +18,12 @@ namespace rules
  * The permission is read. Price words (`RaiseCost$`, `MayPlayWithoutManaCost$`, `MayPlayAltManaCost$`,
  * `MayPlayIgnoreType$`, `MayPlayIgnoreColor$`) are recorded but not applied: nothing here pays costs. A condition
  * (`CheckSVar$`, `IsPresent$`, `Condition$`) is kept in `condition` for the server to judge. Lines that limit the use
- * (`MayPlayLimit$`, `ValidSA$`) or grant a look the server can't show keep a specific reason and stay manual. Lines
- * without `MayPlay$` are not this static (kind None).
+ * by `ValidSA$` or grant a look the server can't show keep a specific reason and stay manual. Lines without `MayPlay$`
+ * are not this static (kind None).
+ *
+ * `MayPlayLimit$ 1` on remembered cards ("cast one of them") is read into `limit`. Only an Effect's static can honour
+ * it (the server groups the stored permissions); the same word on a card's own static stays manual.
+ * `AffectedZone$ Exile,Stack` is the Exile permission: the Stack half only keeps Forge's effect on the cast spell.
  *
  * `TopLibrary` in the selector is read out of it: it sets `topOnly` and the selector is left with the rest.
  * "You" in the selector means the host's controller; for a card in a graveyard or exile the server judges
@@ -28,8 +32,9 @@ namespace rules
 struct PlayPermissionStatic
 {
     bool present = false;
-    QString zone;       ///< AffectedZone$: Graveyard, Exile or Library
-    QString effectZone; ///< where the host must be for the static to apply: Battlefield (default), Graveyard, Exile, All
+    QString zone; ///< AffectedZone$: Graveyard, Exile or Library
+    QString
+        effectZone; ///< where the host must be for the static to apply: Battlefield (default), Graveyard, Exile, All
     bool topOnly = false;
     ValidSelector affected;
     StaticCondition condition; ///< CheckSVar$ / IsPresent$ / Condition$ on the host; judged by the server on every call
@@ -39,6 +44,7 @@ struct PlayPermissionStatic
     QString raiseCost; ///< RaiseCost$ as written
     bool ignoreType = false;
     bool ignoreColor = false;
+    int limit = 0; ///< MayPlayLimit$: how many of the affected cards may be played; 0 means no limit
     QStringList reasons;
 
     [[nodiscard]] bool isSupported() const
