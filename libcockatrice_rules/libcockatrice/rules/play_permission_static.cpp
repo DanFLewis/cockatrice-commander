@@ -4,6 +4,7 @@
 
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 namespace rules
 {
@@ -21,7 +22,9 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     }
 
     // Secondary$ is Forge's "don't print this line's description" flag; it changes nothing about the permission.
-    static const QSet<QString> allowed = {"Affected", "AffectedZone", "EffectZone", "MayPlay", "Secondary"};
+    // MayPlayText$ only labels the choice.
+    static const QSet<QString> allowed = {"Affected",    "AffectedZone", "EffectZone",
+                                          "MayPlay",     "MayPlayText",  "Secondary"};
     static const QSet<QString> condition = {"Condition",         "CheckSVar", "SVarCompare",    "CheckSecondSVar",
                                             "SecondSVarCompare", "IsPresent", "PresentCompare", "PresentZone"};
     bool conditioned = false;
@@ -55,7 +58,16 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("ValidSA")) {
             result.reasons.append(QStringLiteral("mayplay:valid-sa"));
         } else if (key == QLatin1String("MayPlayLimit")) {
-            result.reasons.append(QStringLiteral("mayplay:limit"));
+            // One play among remembered cards only; "once each turn" statics need a per-turn count.
+            const QStringList alternatives = ability.param(QStringLiteral("Affected")).split(QLatin1Char(','));
+            const bool remembered = std::all_of(alternatives.begin(), alternatives.end(), [](const QString &alt) {
+                return alt.contains(QLatin1String("IsRemembered"));
+            });
+            if (remembered && ability.param(key).trimmed() == QLatin1String("1")) {
+                result.limit = 1;
+            } else {
+                result.reasons.append(QStringLiteral("mayplay:limit"));
+            }
         } else if (condition.contains(key)) {
             conditioned = true;
         } else {
@@ -72,6 +84,9 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     }
 
     result.zone = ability.param(QStringLiteral("AffectedZone")).trimmed();
+    if (result.zone == QLatin1String("Exile,Stack")) {
+        result.zone = QStringLiteral("Exile");
+    }
     if (result.zone != QLatin1String("Graveyard") && result.zone != QLatin1String("Exile") &&
         result.zone != QLatin1String("Library")) {
         result.reasons.append(QStringLiteral("mayplay:zone.") + (result.zone.isEmpty() ? QStringLiteral("none") : result.zone));

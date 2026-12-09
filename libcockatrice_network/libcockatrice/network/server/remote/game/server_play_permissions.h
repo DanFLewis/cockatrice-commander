@@ -4,6 +4,8 @@
 #include <QByteArray>
 #include <QHash>
 #include <QList>
+#include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 
@@ -52,6 +54,8 @@ struct PlayPermission
     PlayDuration duration = PlayDuration::WhileSource;
     int epoch = 0;           ///< Server_Game::getTurnHistoryEpoch() when granted (stored grants)
     bool started = false;    ///< UntilEndOfYourNextTurn: the permitted player's next turn has begun
+    int limitGroup = 0;      ///< MayPlayLimit$ 1: grants sharing a group allow one play between them; 0: unlimited
+    QPointer<QObject> card;  ///< the granted Server_Card, set with limitGroup to see where it went
 };
 
 /// Stored grants. One per game, owned by Server_Game. Not serialized itself: clients get the derived list.
@@ -60,6 +64,11 @@ class PlayPermissionBook
 public:
     /// Adds a grant (the caller sets epoch from the game). Duplicates of the same player+card+source are replaced.
     void add(const PlayPermission &grant);
+    /// A fresh id for the grants of one limited permission.
+    int newLimitGroup()
+    {
+        return ++lastLimitGroup;
+    }
     /// Removes the grants equal to @p grant by player, card and source (an effect's undo takes back what it added).
     void remove(const PlayPermission &grant);
     /// Snapshot and restore, for an effect's undo: restore() puts back exactly what snapshot() returned.
@@ -81,6 +90,7 @@ private:
     friend void flushPlayState(Server_Game *, GameEventStorage &);
     QList<PlayPermission> grants;
     int lastEpoch = 0;
+    int lastLimitGroup = 0;
     QHash<int, QByteArray> sent; ///< last state broadcast per player; delivery dedupe only
 };
 

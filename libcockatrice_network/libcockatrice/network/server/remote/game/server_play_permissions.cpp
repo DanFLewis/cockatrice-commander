@@ -107,7 +107,7 @@ void addStaticPermissions(Server_Game *game,
             std::optional<rules::BoardView> board; // built only for a gated static, once per host
             for (const rules::ScriptAbility &ability : face->statics) {
                 const rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
-                if (!spec.isSupported() || !hostZoneMatches(spec.effectZone, hostZoneName)) {
+                if (!spec.isSupported() || spec.limit > 0 || !hostZoneMatches(spec.effectZone, hostZoneName)) {
                     continue;
                 }
                 if (spec.condition.conditional) {
@@ -166,8 +166,23 @@ void pruneGrants(Server_Game *game, QList<PlayPermission> &grants, int &lastEpoc
     const int epoch = game->getTurnHistoryEpoch();
     const bool turnBegan = epoch != lastEpoch;
     lastEpoch = epoch;
+    // A limited group is spent once one of its cards is cast or played (it is on the stack or the battlefield). A card
+    // in two groups spends the first only. A card that leaves any other way takes just its own permission.
+    QSet<int> spent;
+    QSet<const QObject *> counted;
+    for (const PlayPermission &g : grants) {
+        const auto *card = qobject_cast<const Server_Card *>(g.card.data());
+        if (g.limitGroup > 0 && card && !counted.contains(card) && card->getZone() &&
+            (card->getZone()->getName() == ZoneNames::STACK || card->getZone()->getName() == ZoneNames::TABLE)) {
+            spent.insert(g.limitGroup);
+            counted.insert(card);
+        }
+    }
     QList<PlayPermission> kept;
     for (PlayPermission g : grants) {
+        if (spent.contains(g.limitGroup)) {
+            continue;
+        }
         if (g.duration == PlayDuration::UntilEndOfYourNextTurn && turnBegan && g.epoch != epoch) {
             if (g.started) {
                 continue; // the permitted player's turn that began after the grant has ended
@@ -199,7 +214,18 @@ ServerInfo_PlayState stateOf(Server_Game *game, const rules::CardScriptLibrary &
     const auto history = game->getTurnHistory();
     state.set_lands_played(history ? history->landPlays.value(playerId, 0) : 0);
     state.set_max_land_plays(maxLandPlays(game, playerId));
+    QSet<QString> listed; // a card in two limited groups is still listed once
     for (const PlayPermission &p : playPermissionsOf(game, library, playerId)) {
+        const QString key = QStringLiteral("%1/%2/%3/%4/%5")
+                                .arg(p.cardPlayerId)
+                                .arg(p.zone)
+                                .arg(p.cardId)
+                                .arg(p.sourcePlayerId)
+                                .arg(p.sourceCardId);
+        if (listed.contains(key)) {
+            continue;
+        }
+        listed.insert(key);
         auto *out = state.add_permissions();
         out->set_card_player_id(p.cardPlayerId);
         out->set_zone(p.zone.toStdString());
@@ -228,7 +254,9 @@ void PlayPermissionBook::add(const PlayPermission &grant)
     for (PlayPermission &existing : grants) {
         if (existing.playerId == grant.playerId && existing.cardPlayerId == grant.cardPlayerId &&
             existing.zone == grant.zone && existing.cardId == grant.cardId &&
-            existing.sourcePlayerId == grant.sourcePlayerId && existing.sourceCardId == grant.sourceCardId) {
+            existing.sourcePlayerId == grant.sourcePlayerId && existing.sourceCardId == grant.sourceCardId &&
+            (existing.limitGroup > 0) == (grant.limitGroup > 0) &&
+            (grant.limitGroup == 0 || existing.limitGroup == grant.limitGroup)) {
             existing = grant;
             return;
         }

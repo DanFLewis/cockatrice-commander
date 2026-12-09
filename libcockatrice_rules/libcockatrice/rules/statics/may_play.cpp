@@ -17,6 +17,10 @@ bool checkMayPlay(const CardFace &, const ScriptAbility &ability, QStringList &r
     for (const QString &reason : permission.reasons) {
         reasons.append(QStringLiteral("static:MayPlay:") + reason);
     }
+    if (permission.limit > 0) {
+        // Only an Effect's stored grants can be spent together; a card's own static is derived on every call.
+        reasons.append(QStringLiteral("static:MayPlay:mayplay:limit"));
+    }
     return true;
 }
 

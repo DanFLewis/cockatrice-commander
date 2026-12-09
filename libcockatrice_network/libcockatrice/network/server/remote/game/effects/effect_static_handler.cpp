@@ -130,6 +130,10 @@ private:
     {
         QList<serverrules::PlayPermission> out;
         const Server_Card *source = serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+        QList<int> groups; // one per limited static, shared by the cards it grants
+        for (const MayPlayGrant &m : mayPlay) {
+            groups.append(m.spec.limit > 0 ? game->getPlayBook().newLimitGroup() : 0);
+        }
         for (const RememberedObject &object : entry.remembered) {
             const Server_Card *card = serverrules::findCardByObject(game, object.card);
             const Server_CardZone *zone = card ? card->getZone() : nullptr;
@@ -137,7 +141,8 @@ private:
                 continue;
             }
             const int owner = zone->getPlayer()->getPlayerId();
-            for (const MayPlayGrant &m : mayPlay) {
+            for (int i = 0; i < mayPlay.size(); ++i) {
+                const MayPlayGrant &m = mayPlay[i];
                 const QString wanted = m.spec.zone == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE) : QString(ZoneNames::EXILE);
                 if (zone->getName() != wanted) {
                     continue;
@@ -160,6 +165,10 @@ private:
                 g.sourceZone = QString();
                 g.duration = m.duration;
                 g.epoch = game->getTurnHistoryEpoch();
+                g.limitGroup = groups[i];
+                if (g.limitGroup > 0) {
+                    g.card = const_cast<Server_Card *>(card);
+                }
                 out.append(g);
             }
         }

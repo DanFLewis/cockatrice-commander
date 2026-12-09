@@ -30,6 +30,15 @@ TEST(PlayPermissionStatic, SecondaryDoesNotLiftALimit)
     EXPECT_EQ(p.reasons, QStringList{QStringLiteral("mayplay:limit")});
 }
 
+TEST(PlayPermissionStatic, OneCastAmongRememberedCardsIsReadAndExileStackIsExile)
+{
+    const PlayPermissionStatic p = permission("Mode$ Continuous | AffectedZone$ Exile,Stack | MayPlay$ True | "
+                                              "Affected$ Instant.IsRemembered,Sorcery.IsRemembered | MayPlayLimit$ 1");
+    EXPECT_TRUE(p.isSupported()) << p.reasons.join(',').toStdString();
+    EXPECT_EQ(p.limit, 1);
+    EXPECT_EQ(p.zone, QStringLiteral("Exile"));
+}
+
 int main(int argc, char **argv)
 {
     ::testing::InitGoogleTest(&argc, argv);
