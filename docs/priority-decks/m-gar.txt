@@ -1,0 +1,90 @@
+# name: M'gar
+# commander: Magar of the Magic Strings
+# submission: deck-20261209T175053Z-e4bc1d4a
+1 Abrade
+1 Access Tunnel
+1 Anger
+1 Arcane Signet
+1 Bedevil
+1 Bedlam
+1 Big Score
+1 Bitter Reunion
+1 Bitter Triumph
+1 Blackcleave Cliffs
+1 Blazemire Verge
+1 Blightstep Pathway
+1 Blood Crypt
+1 Blood for the Blood God!
+1 Bloodstained Mire
+1 Brass's Bounty
+1 Breach the Multiverse
+1 Call Forth the Tempest
+1 Cathartic Reunion
+1 Chain of Smog
+1 Chaos Warp
+1 Cliffhaven Kitesail
+1 Collector's Vault
+1 Command Tower
+1 Deflecting Swat
+1 Demand Answers
+1 Din of the Fireherd
+1 Dragonskull Summit
+1 Elemental Eruption
+1 Entomb
+1 Faithless Looting
+1 Fear of Missing Out
+1 Fell the Profane
+1 Fevered Suspicion
+1 Filth
+1 Final Parting
+1 Foreboding Ruins
+1 Geier Reach Sanitarium
+1 Grab the Prize
+1 Graven Cairns
+1 Haunted Ridge
+1 Highway Robbery
+1 Hit the Mother Lode
+1 In Garruk's Wake
+1 Key to the City
+1 Kolaghan's Command
+1 Lightning Greaves
+1 Luxury Suite
+1 Mechanical Glider
+1 Minas Morgul, Dark Fortress
+1 Mind Stone
+1 Monument to Endurance
+11 Mountain
+1 Pirate's Pillage
+1 Plague Wind
+1 Prismatic Vista
+1 Professor Onyx
+1 Psychic Paper
+1 Rakdos Signet
+1 Ransack the Lab
+1 Raucous Theater
+1 Rise of the Dark Realms
+1 Rise of the Eldrazi
+1 Savage Beating
+1 Sazacap's Brew
+1 Seize the Spoils
+1 Silver Shroud Costume
+1 Skull Rend
+1 Smoldering Marsh
+1 Sol Ring
+1 Steal the Show
+1 Sulfurous Springs
+4 Swamp
+1 Syphon Mind
+1 Talisman of Indulgence
+1 Terminate
+1 The Black Gate
+1 Thieves' Tools
+1 Thrill of Possibility
+1 Unexpected Windfall
+1 Unmarked Grave
+1 Urborg, Tomb of Yawgmoth
+1 Wake the Dragon
+1 Whispersilk Cloak
+1 Witch's Mark
+1 Withering Torment
+1 Magar of the Magic Strings

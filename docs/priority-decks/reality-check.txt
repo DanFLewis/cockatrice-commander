@@ -1,0 +1,95 @@
+# name: Reality Check
+# commander: Jace, Multiverse Architect
+# submission: deck-20261209T020044Z-64341257
+1 Ajani Unrelenting
+1 Aminatou, the Fateshifter
+1 An Offer You Can't Refuse
+1 Arcane Signet
+1 Archon of Cruelty
+1 Avacyn, Angel of Hope
+1 Azorius Signet
+1 Battlefield Forge
+1 Bitterblossom
+1 Brainstorm
+1 Brainsurge
+1 Caves of Koilos
+1 Clifftop Retreat
+1 Command Tower
+1 Contaminated Landscape
+1 Deadly Rollick
+1 Deflecting Swat
+1 Dimir Signet
+1 Displacer Kitten
+1 Divergent Transformations
+1 Dreadhorde Invasion
+1 Drowned Catacomb
+1 Elspeth, Sun's Champion
+1 Exotic Orchard
+1 Fabled Passage
+1 Fatehold Charm
+1 Fellwar Stone
+1 Fetid Heath
+1 Fire Prophecy
+1 Flawless Maneuver
+1 Glacial Fortress
+1 Glimpse the Impossible
+1 Grand Crescendo
+1 Hard Evidence
+1 Hullbreaker Horror
+1 Ichormoon Gauntlet
+3 Island
+1 Isolated Chapel
+1 Izzet Signet
+1 Kher Keep
+1 Lazotep Plating
+1 Legion's Landing
+1 Lingering Souls
+1 Martial Coup
+1 Memnarch, the Warden
+2 Mountain
+1 Mystic Gate
+1 Nezahal, Primal Tide
+1 Nicol Bolas, Dragon-God
+1 Nicol Bolas, Planeswalker
+1 Oath of Teferi
+1 Occult Epiphany
+1 Overlord of the Mistmoors
+1 Path of Ancestry
+1 Path to Exile
+1 Perilous Landscape
+4 Plains
+1 Polymorph
+1 Prairie Stream
+1 Proteus Staff
+1 Radiant Summit
+1 Rakdos Signet
+1 Reflecting Pool
+1 Ripples of Potential
+1 Secure the Wastes
+1 Shivan Reef
+1 Skrelv's Hive
+1 Sol Ring
+1 Spark Double
+1 Staff of the Storyteller
+1 Stormchaser's Talent
+1 Stroke of Midnight
+1 Sulfur Falls
+1 Sulfurous Springs
+1 Sunken Ruins
+1 Surge of Salvation
+2 Swamp
+1 Swan Song
+1 Swords to Plowshares
+1 Talisman of Creativity
+1 Talisman of Dominance
+1 Talisman of Indulgence
+1 Talisman of Progress
+1 The Theorist, Jace Beleren
+1 Toxrill, the Corrosive
+1 Turbulent Crater
+1 Turbulent Shore
+1 Turbulent Wetlands
+1 Underground River
+1 Valgavoth, Terror Eater
+1 Volcanic Spite
+1 White Sun's Twilight

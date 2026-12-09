@@ -1,0 +1,89 @@
+# name: saruman the other one
+# commander: Saruman of Many Colors
+# submission: deck-20261208T205304Z-cadc7987
+1 Alisaie Leveilleur
+1 Alphinaud Leveilleur
+1 An Offer You Can't Refuse
+1 Anguished Unmaking
+1 Arcane Signet
+1 Archivist of Oghma
+1 Archmage Emeritus
+1 Ashiok, Dream Render
+1 Borne Upon a Wind
+1 Brain Freeze
+1 Brainstorm
+1 Breach the Multiverse
+1 Command Tower
+1 Consider
+1 Counterspell
+1 Damn
+1 Dark Ritual
+1 Dauthi Voidwalker
+1 Despark
+1 Dig Through Time
+1 Dovin's Veto
+1 Drown in Dreams
+1 Drown in the Loch
+1 Eiganjo, Seat of the Empire
+1 Esper Sentinel
+1 Exotic Orchard
+1 Fellwar Stone
+1 Firja, Judge of Valor
+1 Flooded Strand
+1 Fractured Sanity
+1 Frantic Search
+1 Godless Shrine
+1 Hallowed Fountain
+7 Island
+1 Jace, the Perfected Mind
+1 Lobelia Sackville-Baggins
+1 Lotho, Corrupt Shirriff
+1 Maddening Cacophony
+1 Mana Drain
+1 Marsh Flats
+1 Mesmeric Orb
+1 Mind Stone
+1 Mnemonic Betrayal
+1 Monk Class
+1 Morphic Pool
+1 Oji, the Exquisite Blade
+1 Orcish Bowmasters
+1 Otawara, Soaring City
+1 Palantír of Orthanc
+1 Phenax, God of Deception
+4 Plains
+1 Polluted Delta
+1 Psychic Corrosion
+1 Raffine's Tower
+1 Rhystic Study
+1 Saruman the White
+1 Saruman's Trickery
+1 Sea Gate Restoration
+1 Sea of Clouds
+1 Sejiri Shelter
+1 Shadow of the Enemy
+1 Sheoldred
+1 Sheoldred, Whispering One
+1 Sink into Stupor
+1 Sire of Stagnation
+1 Smothering Tithe
+1 Snap
+1 Sol Ring
+1 Storm of Saruman
+6 Swamp
+1 Swan Song
+1 Swords to Plowshares
+1 Takenuma, Abandoned Mire
+1 Talisman of Dominance
+1 Talisman of Hierarchy
+1 Talisman of Progress
+1 Teferi's Tutelage
+1 Thought Scour
+1 Toxic Deluge
+1 Vault of Champions
+1 Visions of Beyond
+1 Void Rend
+1 Watery Grave
+1 Windfall
+1 Boseiju, Who Shelters All
+1 Saruman of Many Colors
