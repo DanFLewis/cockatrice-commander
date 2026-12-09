@@ -458,6 +458,7 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
     auto playerSupported = [&](const QString &who) {
         return definedPlayerSupported(who, triggerScope) ||
                (who == QLatin1String("TargetedController") && targetAvailable) ||
+
                // DealDamage also takes the damaged permanent (deal_damage_arm.cpp), not only a damaged player.
                (who == QLatin1String("TriggeredTarget") && ability.api == QLatin1String("DealDamage") &&
                 triggerScope.hasTriggeredTargetCard) ||
@@ -1586,6 +1587,13 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
             (ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Exile") ||
              ability.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Graveyard"))) {
             registeredReasons.removeAll(QStringLiteral("defined:Dig.TriggeredTarget"));
+        }
+        // DIG-TARGETED-OWNER: "its owner exiles the top card of their library". The owner of the card an earlier link
+        // targeted looks at and sorts their own library, so nobody else has to choose; a Dig with a player target of its
+        // own keeps looking at that player.
+        if (ability.api == QLatin1String("Dig") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+            ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedOwner")) {
+            registeredReasons.removeAll(QStringLiteral("defined:Dig.TargetedOwner"));
         }
         // A Play's `cmcLEX` bound read from the trigger's event stands only when this trigger fills the value.
         if (ability.api == QLatin1String("Play") && svars &&

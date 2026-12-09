@@ -41,6 +41,7 @@ cockatrice_add_test(NAME changezone_num_test SOURCES changezone_num_test.cpp LIB
 cockatrice_add_test(NAME defined_spec_test SOURCES defined_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME player_spec_test SOURCES player_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME dig_targeted_owner_test SOURCES dig_targeted_owner_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME count_player_stats_test SOURCES count_player_stats_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME count_expr_damage_test SOURCES count_expr_damage_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME token_expr_pump_test SOURCES token_expr_pump_test.cpp LIBS libcockatrice_rules)

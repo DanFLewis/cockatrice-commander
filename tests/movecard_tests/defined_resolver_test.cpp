@@ -780,6 +780,19 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsChosenTargetedControllerAndRememb
               (QList<int>{players[2]->getPlayerId(), players[1]->getPlayerId(), players[2]->getPlayerId()}));
 }
 
+TEST_F(DefinedResolverTest, ResolvePlayersReadsTargetedOwnerFromTheContext)
+{
+    startGame();
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.players = {players[0], players[1], players[2]};
+    ctx.targetedOwner = players[2];
+    QList<Server_Player *> out;
+    EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse("TargetedOwner"), ctx, out).isEmpty());
+    EXPECT_EQ(out, (QList<Server_Player *>{players[2]}));
+}
+
 TEST_F(DefinedResolverTest, ResolvePlayersRefusesAnUnknownFormInsteadOfNamingEveryOpponent)
 {
     startGame();
@@ -787,7 +800,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersRefusesAnUnknownFormInsteadOfNamingEve
     ctx.game = game;
     ctx.caster = players[0];
     ctx.players = {players[0], players[1], players[2]};
-    for (const char *form : {"Player.Active", "TargetedOwner", "Targeted & You", "Teammate"}) {
+    for (const char *form : {"Player.Active", "TargetedOwnerX", "Targeted & You", "Teammate"}) {
         QList<Server_Player *> out;
         const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out);
         EXPECT_TRUE(reason.contains(QString(form))) << form;
