@@ -349,6 +349,7 @@ ValidSelector ValidSelector::parse(const QString &text, bool allowX, bool allowY
                                         "Historic",
                                         "ControlledBy TriggeredTarget",
                                         "ControlledBy TriggeredDefendingPlayer",
+                                        "ControlledBy TriggeredPlayer",
                                         "modified",
                                         "!modified"};
     // VALID-SELECTOR-EXT: card-state properties the server reads from the card's facts.
@@ -432,6 +433,9 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
         } else if (prop == QLatin1String("ControlledBy TriggeredTarget")) {
             // Controlled by the player a DamageDone trigger's damage went to; unanswerable anywhere else.
             m = !card.triggeredTargetKnown ? Match::Unknown : card.controlledByTriggeredTarget ? Match::Yes : Match::No;
+        } else if (prop == QLatin1String("ControlledBy TriggeredPlayer")) {
+            // Controlled by an offered trigger's event player; unanswerable outside a trigger's resolve.
+            m = !card.triggeredPlayerKnown ? Match::Unknown : card.controlledByTriggeredPlayer ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("OppOwn")) {
             m = !card.ownerKnown ? Match::Unknown : card.youOwn ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("Other") || prop == QLatin1String("StrictlyOther")) {

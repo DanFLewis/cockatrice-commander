@@ -28,6 +28,7 @@ cockatrice_add_test(NAME damage_color_source_test SOURCES damage_color_source_te
 cockatrice_add_test(NAME damage_plus_test SOURCES damage_plus_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME draw_lose_defined_test SOURCES draw_lose_defined_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME draw_triggered_player_test SOURCES draw_triggered_player_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME untap_controlledby_triggeredplayer_test SOURCES untap_controlledby_triggeredplayer_test.cpp LIBS libcockatrice_rules)
 # Skips itself unless FORGE_CARDSFOLDER is set; indexes the whole cardsfolder (minutes).
 cockatrice_add_test(NAME opponent_tapland_corpus_test SOURCES opponent_tapland_corpus_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_payment_test SOURCES cost_payment_test.cpp LIBS libcockatrice_rules)
