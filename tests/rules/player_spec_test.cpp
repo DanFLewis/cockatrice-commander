@@ -31,7 +31,7 @@ TEST(PlayerSpecTest, RememberedPlayerCarriesTheIterationId)
 
 TEST(PlayerSpecTest, UnknownFormsAreUnsupportedAndKeepTheirName)
 {
-    for (const char *form : {"Player.Active", "Targeted", "TargetedOwner", "Targeted & You", "", "Opponents", "you"}) {
+    for (const char *form : {"Player.Active", "Targeted", "Targeted & You", "", "Opponents", "you"}) {
         const PlayerSpec spec = PlayerSpec::parse(form);
         EXPECT_EQ(spec.kind, Kind::Unsupported) << form;
         EXPECT_EQ(spec.form, QString(form)) << form;

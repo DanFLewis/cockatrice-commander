@@ -1327,6 +1327,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     const QList<Server_Player *> players = livePlayers(game);
     Server_Player *chosenPlayer = nullptr;
     Server_Player *targetedController = nullptr;
+    Server_Player *targetedOwner = nullptr; // DIG-TARGETED-OWNER: the owner of the latest link's single targeted card
     // PLAYER-SUBJECTS S1: definedresolver::resolvePlayers does the reading; this shim hands it the planning state. A
     // form it refuses acts on nobody and is reported once planning reaches the next link (definedRefusal).
     QString definedRefusal;
@@ -1338,6 +1339,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         playersContext.players = players;
         playersContext.chosenPlayer = chosenPlayer;
         playersContext.targetedController = targetedController;
+        playersContext.targetedOwner = targetedOwner;
         QList<Server_Player *> result;
         const QString refusal = definedresolver::resolvePlayers(rules::PlayerSpec::parse(defined), playersContext, result);
         if (!refusal.isEmpty() && definedRefusal.isEmpty()) {
@@ -2914,6 +2916,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             target = allTargets.isEmpty() ? Target() : allTargets.first();
             targetedController = allTargets.size() == 1 ? target.controller : nullptr;
             handlerContext.targetedController = targetedController;
+            // The owner is read now, before an earlier link moves the card (a permanent shuffled into its owner's library).
+            targetedOwner = nullptr;
+            if (allTargets.size() == 1 && target.card && target.controller) {
+                Server_Player *owner = nullptr;
+                if (findOwner(game, target.card, target.controller, owner).isEmpty()) {
+                    targetedOwner = owner;
+                }
+            }
+            handlerContext.targetedOwner = targetedOwner;
             handlerContext.targetPlayer = target.player;
             handlerContext.targetCard = target.card;
             handlerContext.targetController = target.controller;
