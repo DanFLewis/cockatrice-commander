@@ -16,6 +16,7 @@ struct TriggerContext
 {
     int phase = -1;                         ///< Phase events: Cockatrice phase number that began
     bool controllerIsTurnPlayer = false;    ///< Phase events: the watcher's controller is the turn player
+    bool turnPlayerIsMonarch = false;       ///< Phase events: the turn player holds the monarch designation
     CardFacts facts;                        ///< Entered / Dies / Attacks events: the card as the watcher sees it
     SpellFacts spell;                       ///< SpellCast events: the spell, with youControl set for the watcher
     bool casterIsController = false;        ///< SpellCast events: the watcher's controller cast the spell
