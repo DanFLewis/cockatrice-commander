@@ -1633,9 +1633,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // MODES-AT-CAST: the caster chose the modes when casting (CR 601.2b); they are fixed while the spell
                 // is on the stack, so resolving uses them and asks nothing (a target that became illegal fizzles it).
                 QStringList chosen;
-                for (const QString &mode : modes) {
-                    if (card->getCastModes().contains(mode.trimmed()) && face.svars.contains(mode.trimmed())) {
-                        chosen.append(mode.trimmed());
+                if (link.param(QStringLiteral("CanRepeatModes")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
+                    // CHARM-REPEAT: the same mode may be picked more than once; each pick runs in the order it was made.
+                    for (const QString &mode : card->getCastModes()) {
+                        if (modes.contains(mode) && face.svars.contains(mode)) {
+                            chosen.append(mode);
+                        }
+                    }
+                } else {
+                    for (const QString &mode : modes) {
+                        if (card->getCastModes().contains(mode.trimmed()) && face.svars.contains(mode.trimmed())) {
+                            chosen.append(mode.trimmed());
+                        }
                     }
                 }
                 if (chosen.isEmpty()) {
@@ -1717,7 +1726,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 prompts.refusal = QStringLiteral("this spell's modes can't be read; resolve it by hand");
                 return;
             }
-            if (int(spec.options.size()) < least) {
+            const bool repeatModes =
+                link.param(QStringLiteral("CanRepeatModes")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+            if (repeatModes ? (spec.options.isEmpty() && least > 0) : int(spec.options.size()) < least) {
                 halted = true;
                 prompts.refusal = QStringLiteral("this spell has no legal choice of modes (it needs %1, %2 can be chosen); "
                                                  "resolve it by hand")
@@ -1725,7 +1736,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                       .arg(spec.options.size());
                 return;
             }
-            spec.max = qMin(most, int(spec.options.size()));
+            // CHARM-REPEAT (CanRepeatModes$): the same mode may be picked more than once, up to CharmNum$ picks in all.
+            spec.repeatable = repeatModes && !spec.options.isEmpty();
+            spec.max = spec.repeatable ? most : qMin(most, int(spec.options.size()));
             spec.min = qMin(least, spec.max);
             spec.charmMode = true;
             if (!ask(spec, keys)) {
@@ -1736,9 +1749,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             charmModeChosen = charmModeChosen || !keys.isEmpty();
             self(self, effecthandlers::charmMemoryLink(link, keys), depth + 1);
-            for (const PromptOption &o : spec.options) {
-                if (keys.contains(o.key)) {
-                    self(self, rules::ScriptAbility::parse(face.svars.value(o.key)), depth + 1);
+            if (spec.repeatable) {
+                for (const QString &picked : keys) { // each pick runs, in the order made
+                    self(self, rules::ScriptAbility::parse(face.svars.value(picked)), depth + 1);
+                    if (halted) {
+                        return;
+                    }
+                }
+            } else {
+                for (const PromptOption &o : spec.options) {
+                    if (keys.contains(o.key)) {
+                        self(self, rules::ScriptAbility::parse(face.svars.value(o.key)), depth + 1);
+                    }
                 }
             }
         } else if (link.api == QLatin1String("GenericChoice") && linkCheck.isEmpty()) {

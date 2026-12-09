@@ -44,6 +44,7 @@ struct PromptSpec
     int total = 0; ///< Divide: the amount to divide
     int step = 0; ///< how many questions were answered before this one
     bool charmMode = false; ///< the question is a Charm spell's mode pick (MODES-AT-CAST asks it at cast time)
+    bool repeatable = false; ///< PickMode: an option may be answered more than once (Charm CanRepeatModes$)
     bool declinesOffer = false; ///< a target pick for an offered trigger: cancelling it declines the offer
     /// A hand shown when the question opens (RevealYouChoose / LookYouChoose): its owner, or -1 for none.
     int shownHandOf = -1;
@@ -119,7 +120,7 @@ public:
                 for (const PromptOption &o : spec.options) {
                     found = found || o.key == key;
                 }
-                ok = ok && found && !seen.contains(key);
+                ok = ok && found && (spec.repeatable || !seen.contains(key));
                 seen.append(key);
             }
             if (!ok) {
