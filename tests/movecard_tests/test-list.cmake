@@ -170,6 +170,7 @@ set(MOVECARD_STANDARD_TESTS
   pump_params_test
   pump_tail_test
   reconnect_test
+  reducecost_amount_test
   regenerate_test
   remembered_play_test
   repeat_each_test

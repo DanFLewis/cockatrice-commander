@@ -1397,6 +1397,121 @@ bool zoneListHas(const QString &list, const char *zone)
     return false;
 }
 
+/// What a cost's "for each ..." counts see from @p controller's side: the usual board, plus the numbers of the static's
+/// own source (`Count$CardPower`, `Count$CardCounters.OIL`) and how many players there are.
+rules::BoardView costBoard(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           const Server_Player *controller,
+                           const Server_Card *source)
+{
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
+    rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
+                                                     serverrules::anyTypeChangingStatic(players, library));
+    if (source && !source->getFaceDown()) {
+        const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
+        if (own.powerKnown) {
+            board.sourcePower = own.power;
+            board.sourceToughness = own.toughness;
+        }
+        if (own.countersKnown) {
+            board.sourceCounters = own.counters;
+        }
+    }
+    board.playerCount = static_cast<int>(players.size());
+    board.opponentCount = static_cast<int>(players.size()) - 1;
+    // REDUCECOST-X: `Count$YourLifeTotal` / `Count$YourStartingLife` (and the CheckSVar$ that compares them).
+    if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+        board.yourLife = life->getCount();
+    }
+    board.startingLife = game->getStartingLifeTotal();
+    return board;
+}
+
+/// How often @p commander has been cast from the command zone before the cast being priced, read from @p owner's tax
+/// counter; unset when that counter is gone.
+std::optional<int>
+earlierCommanderCasts(const Server_Player *owner, const Server_Card *commander, const Server_Card *spell)
+{
+    // Moving to the stack already raised the counter; the cast info keeps what was owed before.
+    if (commander == spell && spell->getCastFromZone() == QLatin1String(ZoneNames::COMMAND)) {
+        return spell->getCastTaxOwed() / Server_Player::COMMANDER_TAX_PER_CAST;
+    }
+    const Server_Counter *tax = owner->getCounters().value(owner->getCommanderTaxCounterId(commander), nullptr);
+    if (!tax) {
+        return std::nullopt;
+    }
+    return tax->getCount() / Server_Player::COMMANDER_TAX_PER_CAST;
+}
+
+/// CostModifier::Tally: the counts a BoardView doesn't carry. Unset when one can't be known.
+std::optional<int> costTally(const rules::CostModifier &mod,
+                             Server_Game *game,
+                             const rules::CardScriptLibrary &library,
+                             const rules::BoardView &board,
+                             const Server_Player *controller,
+                             const Server_Card *source,
+                             const Server_Card *spell)
+{
+    int total = 0;
+    if (mod.tally == rules::CostModifier::Tally::CommanderCasts) {
+        for (const Server_Player *player : serverrules::livePlayers(game)) {
+            if (player->ownsCommander(spell)) {
+                return earlierCommanderCasts(player, spell, spell);
+            }
+        }
+        return 0; // not a commander: it was never cast from a command zone as one
+    }
+    if (mod.tally == rules::CostModifier::Tally::TotalCommanderCasts) {
+        for (const Server_Card *commander : controller->getCommanders()) {
+            const std::optional<int> casts = earlierCommanderCasts(controller, commander, spell);
+            if (!casts) {
+                return std::nullopt;
+            }
+            total += *casts;
+        }
+        return total;
+    }
+    bool unknown = false;
+    auto count = [&](const rules::CardFacts &facts) {
+        const rules::Match match = mod.tallySelector.matches(facts);
+        total += match == rules::Match::Yes ? 1 : 0;
+        unknown = unknown || match == rules::Match::Unknown;
+    };
+    for (const QString &name : mod.tallyZones) {
+        if (name == QLatin1String("Battlefield")) {
+            for (const rules::CardFacts &facts : board.battlefield) {
+                count(facts);
+            }
+            continue;
+        }
+        const char *zoneName = name == QLatin1String("Hand")    ? ZoneNames::HAND
+                               : name == QLatin1String("Exile") ? ZoneNames::EXILE
+                                                                : ZoneNames::GRAVE;
+        for (const Server_Player *player : serverrules::livePlayers(game)) {
+            // The selector for a hand names only your own cards; nobody else's hand is looked at.
+            const Server_CardZone *zone = player->getZones().value(zoneName);
+            if (!zone || (zoneName == ZoneNames::HAND && player != controller)) {
+                continue;
+            }
+            for (const Server_Card *card : zone->getCards()) {
+                // A face-down exiled card has no characteristics; the spell being priced is on its way out of the zone.
+                if (card == spell || card->getFaceDown() || card->getDestroyOnZoneChange()) {
+                    continue;
+                }
+                rules::CardFacts facts =
+                    serverrules::factsOf(library, card, player == controller, card == source, false, source);
+                facts.ownerKnown = true; // these zones belong to the owner
+                facts.youOwn = player == controller;
+                count(facts);
+            }
+        }
+    }
+    if (unknown) {
+        return std::nullopt;
+    }
+    return total;
+}
+
 /// One cost static of @p source (on @p sourceZone, controlled by @p controller) looked at for @p spell cast by
 /// @p caster. Adds to @p out: applied when it applies and is plain, vetoes when it might apply but can't be
 /// computed (condition, amount counted at cast time, selector the server can't answer), nothing otherwise.
@@ -1455,8 +1570,14 @@ void considerCostStatic(CostChanges &out,
     if (mod.activator == rules::CostModifier::Activator::Opponent && controller == caster) {
         return;
     }
-    const rules::CardFacts facts =
-        serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
+    rules::CardFacts facts = serverrules::factsOf(library, spell, controller == caster, spell == source, false, source);
+    // A commander's owner is tracked, so `Card.IsCommander+YouOwn` can be answered.
+    for (const Server_Player *owner : serverrules::livePlayers(game)) {
+        if (owner->ownsCommander(spell)) {
+            facts.ownerKnown = true;
+            facts.youOwn = owner == controller;
+        }
+    }
     switch (mod.validCard.matches(facts)) {
         case rules::Match::No:
             return;
@@ -1466,17 +1587,10 @@ void considerCostStatic(CostChanges &out,
         case rules::Match::Yes:
             break;
     }
-    const QList<Server_Player *> players = serverrules::livePlayers(game);
     std::optional<rules::BoardView> board;
     auto boardNow = [&]() -> const rules::BoardView & {
         if (!board) {
-            board = serverrules::buildBoard(players, library, controller, source,
-                                            serverrules::anyTypeChangingStatic(players, library));
-            // REDUCECOST-X: `Count$YourLifeTotal` / `Count$YourStartingLife` (and the CheckSVar$ that compares them).
-            if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
-                board->yourLife = life->getCount();
-            }
-            board->startingLife = game->getStartingLifeTotal();
+            board = costBoard(game, library, controller, source);
         }
         return *board;
     };
@@ -1535,6 +1649,14 @@ void considerCostStatic(CostChanges &out,
         }
         mod.amount = qMax(0, *value);
         mod.counted = false;
+    }
+    if (mod.tally != rules::CostModifier::Tally::None) {
+        const std::optional<int> value = costTally(mod, game, library, boardNow(), controller, source, spell);
+        if (!value) {
+            veto();
+            return;
+        }
+        mod.amount = qMax(0, *value) * mod.tallyTimes;
     }
     out.modifiers.append(mod);
     out.adjustments.append({source->getId(), source->getName(), mod.kind == rules::CostModifier::Kind::Raise});
@@ -1975,10 +2097,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         const Server_Card *ownSource = spell->getOfferedTriggerSource() ? spell->getOfferedTriggerSource() : spell;
                         bool readable = own.isSupported();
                         if (readable && own.counted) {
-                            const QList<Server_Player *> players = serverrules::livePlayers(game);
-                            const rules::BoardView board = serverrules::buildBoard(
-                                players, *library, player, ownSource, serverrules::anyTypeChangingStatic(players, *library));
-                            const std::optional<int> value = own.count.evaluate(board);
+                            const std::optional<int> value =
+                                own.count.evaluate(costBoard(game, *library, player, ownSource));
                             readable = value.has_value();
                             own.amount = qMax(0, value.value_or(0));
                             own.counted = false;
