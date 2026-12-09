@@ -90,6 +90,8 @@ struct TriggerScope
     bool hasStormCount = false;              ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
     bool hasAttackerCount = false; ///< TriggerObjectsAttackers$Amount: the trigger is an AttackersDeclared one
     bool hasGift = false;                    ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable
+    bool hasTriggeredCards =
+        false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
 };
 
 /// Which triggered players and counts @p trigger supplies to its Execute$ chain.

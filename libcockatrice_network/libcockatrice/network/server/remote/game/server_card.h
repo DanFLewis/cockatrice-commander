@@ -97,11 +97,19 @@ struct TriggerEventRecord
     QPointer<Server_ArrowTarget> attacker;
     int attackerZoneChanges = -1;
 
+    /// COPY-BATCH: a ChangesZoneAll trigger's own matching cards (Defined$ TriggeredCards), as they were when the
+    /// event fired. Parallel to batchZoneChanges. Z: n/a (on the offer token); R: no; U: yes (whole record).
+    QList<QPointer<Server_ArrowTarget>> batch;
+    QList<int> batchZoneChanges;
+
     [[nodiscard]] Server_Card *cardPtr() const;
     [[nodiscard]] Server_Card *spellPtr() const;
     [[nodiscard]] Server_Card *newCardPtr() const;
     [[nodiscard]] Server_Card *attackerPtr() const;
     [[nodiscard]] Server_Card *damagedCardPtr() const;
+    /// batch, each still the same permanent it was when the event fired (unmoved since); fewer entries than batch
+    /// means one of them left or changed zone and the whole Defined$ TriggeredCards effect stays manual.
+    [[nodiscard]] QList<Server_Card *> batchPtrs() const;
 };
 
 /// Per-card rules state: everything the rules engine tracks on a Server_Card beyond its board attributes (tapped,
@@ -1200,6 +1208,20 @@ inline Server_Card *TriggerEventRecord::damagedCardPtr() const
 inline Server_Card *TriggerEventRecord::spellPtr() const
 {
     return static_cast<Server_Card *>(spell.data());
+}
+
+inline QList<Server_Card *> TriggerEventRecord::batchPtrs() const
+{
+    QList<Server_Card *> result;
+    for (int i = 0; i < batch.size(); ++i) {
+        auto *seen = static_cast<Server_Card *>(batch[i].data());
+        const int zoneChanges = i < batchZoneChanges.size() ? batchZoneChanges[i] : -1;
+        if (!seen || zoneChanges < 0 || seen->getZoneChanges() != zoneChanges) {
+            return {};
+        }
+        result.append(seen);
+    }
+    return result;
 }
 
 #endif
