@@ -220,7 +220,7 @@ public:
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
         const bool hasValid = link.has(QStringLiteral("Valid"));
         const rules::ValidSelector validSel =
-            hasValid ? rules::ValidSelector::parse(link.param(QStringLiteral("Valid"))) : rules::ValidSelector{};
+            hasValid ? rules::ValidSelector::parse(link.param(QStringLiteral("Valid")), true) : rules::ValidSelector{};
         if (hasValid && !validSel.isSupported()) {
             return QStringLiteral("this Play selector is not automated; resolve it by hand");
         }
@@ -294,7 +294,7 @@ public:
         } else {
             sources = ctx.remembered->cards;
         }
-        if (link.param(QStringLiteral("ValidSA")).contains(QLatin1String("X"))) {
+        if (validSel.usesX() || link.param(QStringLiteral("ValidSA")).contains(QLatin1String("X"))) {
             int x = 0;
             if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &x)) {
                 return QStringLiteral("can't work out X for this Play effect; resolve it by hand");
@@ -364,23 +364,29 @@ public:
             }
         }
 
+        // PLAY-ANY: "you may cast any number of them" picks which ones (a lone card is the Optional$ confirm's yes/no).
+        const bool anyNumber = castAll && candidates.size() > 1 &&
+                               link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
         QList<Candidate> chosen;
-        if (castAll || candidates.size() <= amount) {
+        if (!anyNumber && (castAll || candidates.size() <= amount)) {
             chosen = candidates;
         } else {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
-            spec.text = amount == 1
+            spec.text = anyNumber ? QStringLiteral("Choose any number of cards to cast without paying their mana costs")
+                        : amount == 1
                             ? QStringLiteral("Choose a card to cast without paying its mana cost")
                             : QStringLiteral("Choose %1 cards to cast without paying their mana costs").arg(amount);
-            spec.min = amount;
+            spec.min = anyNumber ? 0 : amount;
             spec.max = amount;
             for (int i = 0; i < candidates.size(); ++i) {
                 Server_Card *c = candidates[i].card;
                 Server_CardZone *z = c->getZone();
                 const int pid = z && z->getPlayer() ? z->getPlayer()->getPlayerId() : -1;
                 const QString zname = z ? z->getName() : QString();
-                spec.options.append({QStringLiteral("c%1").arg(c->getId()), c->getName(), pid, zname, c->getId()});
+                // A library is addressed by position: a card id there would preview some other card.
+                const int ref = zname == QLatin1String(ZoneNames::DECK) ? int(z->getCards().indexOf(c)) : c->getId();
+                spec.options.append({QStringLiteral("c%1").arg(c->getId()), c->getName(), pid, zname, ref});
             }
             QStringList keys;
             if (!ctx.ask || !ctx.ask(spec, keys)) {
@@ -397,7 +403,7 @@ public:
         // there is a card to cast (the generic Optional$ confirm skips it). "No" casts and forgets nothing.
         if (link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True") &&
             (link.has(QStringLiteral("ConditionCheckSVar")) || link.has(QStringLiteral("ForgetPlayed"))) &&
-            !chosen.isEmpty()) {
+            !anyNumber && !chosen.isEmpty()) {
             PromptSpec spec;
             spec.kind = PromptSpec::Confirm;
             QStringList names;
