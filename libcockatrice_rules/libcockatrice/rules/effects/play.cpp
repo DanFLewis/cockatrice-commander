@@ -140,8 +140,12 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         }
     } else if (hasValid) {
         const QString valid = ability.param(QStringLiteral("Valid")).trimmed();
-        const ValidSelector sel = ValidSelector::parse(valid);
-        if (!sel.isSupported()) {
+        const ValidSelector sel = ValidSelector::parse(valid, true);
+        // `cmcLEX`: X only when the face's SVar X is computable (the trigger's values are judged in script_support).
+        const bool badX = sel.isSupported() && sel.usesX() &&
+                          (!svars || sel.xVar != QLatin1String("X") || !svars->contains(QStringLiteral("X")) ||
+                           !CountExpr::parseAmount(QStringLiteral("X"), *svars).isSupported());
+        if (!sel.isSupported() || badX) {
             reasons.append(QStringLiteral("param:Play.Valid"));
         } else if (!valid.contains(QLatin1String("IsRemembered"))) {
             // REMEMBERED-PLAY: a zone pool (Baral's Expertise). Only the caster's own hand, graveyard or face-up exile
