@@ -71,7 +71,8 @@ struct TriggerSpec
     {
         Any,
         You,
-        Opponent
+        Opponent,
+        Monarch ///< Phase triggers: `Player.isMonarch`, the player whose phase it is holds the monarch designation
     };
 
     Event event = Event::None;

@@ -1,0 +1,97 @@
+# name: Tentacle Valley, Mississippi
+# commander: Marvo, Deep Operative
+# submission: deck-20261209T175709Z-3bb42997
+1 Akroma's Memorial
+1 Aminatou's Augury
+1 Ancient Tomb
+1 Arcane Signet
+1 Archfiend of Despair
+1 Archon of Cruelty
+1 Auton Soldier
+1 Beacon of Tomorrows
+1 Black Market Connections
+1 Bloodstained Mire
+1 Bog Hoodlums
+1 Boggart Trawler
+1 Bolas's Citadel
+1 Brainstorm
+1 Breach the Multiverse
+1 Broken Ambitions
+1 Captivating Glance
+1 Cavern of Souls
+1 Cityscape Leveler
+1 Command Tower
+1 Dark Ritual
+1 Deadly Rollick
+1 Dig Through Time
+1 Dimir Signet
+1 Doom Whisperer
+1 Drowned Catacomb
+1 Eldrazi Conscription
+1 Fabled Passage
+1 Fell the Profane
+1 Fellwar Stone
+1 Fetid Pools
+1 Fierce Guardianship
+1 Flooded Strand
+1 Force of Negation
+1 Force of Will
+1 Glasspool Mimic
+1 Hagra Mauling
+1 Hoarder's Greed
+1 Hullbreaker Horror
+1 Hydroelectric Specimen
+1 Imperial Seal
+1 Irenicus's Vile Duplication
+4 Island
+1 Jin-Gitaxias, Progress Tyrant
+1 Marsh Flats
+1 Mind's Dilation
+1 Misdirection
+1 Misty Rainforest
+1 Morphic Pool
+1 Mystical Tutor
+1 Nexus of Fate
+1 One with the Multiverse
+1 Paperfin Rascal
+1 Personal Tutor
+1 Pestilence Demon
+1 Polluted Delta
+1 Prismatic Vista
+1 Pulling Teeth
+1 Quantum Misalignment
+1 Razaketh, the Foulblooded
+1 Research the Deep
+1 Revive the Fallen
+1 Rhystic Study
+1 Ringskipper
+1 Roaming Throne
+1 Rune-Scarred Demon
+1 Sakashima of a Thousand Faces
+1 Sakashima the Impostor
+1 Scalding Tarn
+1 Scattering Stroke
+1 Scroll Rack
+1 Sea Gate Restoration
+1 Sensei's Divining Top
+1 Sheoldred, Whispering One
+1 Shipwreck Marsh
+1 Sink into Stupor
+1 Sol Ring
+1 Spark Double
+1 Sunken Hollow
+4 Swamp
+1 Talisman of Dominance
+1 Temporal Mastery
+1 Tidespout Tyrant
+1 Toxrill, the Corrosive
+1 Treasure Cruise
+1 Undercity Sewers
+1 Vampiric Tutor
+1 Varragoth, Bloodsky Sire
+1 Verdant Catacombs
+1 Waterlogged Teachings
+1 Watery Grave
+1 Weed Strangle
+1 Whirlpool Whelm
+1 Marvo, Deep Operative
