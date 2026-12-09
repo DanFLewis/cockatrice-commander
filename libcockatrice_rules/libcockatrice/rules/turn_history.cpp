@@ -145,4 +145,33 @@ std::optional<int> TurnHistory::countSacrifices(const ValidSelector &selector,
     return total;
 }
 
+void TurnHistory::addNonCombatDamage(const TurnDamage &damage)
+{
+    if (nonCombatDamage.size() >= kMaxEntries) {
+        damageTruncated = true;
+        return;
+    }
+    nonCombatDamage.append(damage);
+}
+
+std::optional<int> TurnHistory::countNonCombatDamage(const ValidSelector &source, int viewerId) const
+{
+    int total = 0;
+    bool unknown = false;
+    for (const TurnDamage &damage : nonCombatDamage) {
+        CardFacts facts = damage.facts;
+        facts.youControl = damage.controllerId == viewerId;
+        const Match m = source.matches(facts);
+        if (m == Match::Unknown) {
+            unknown = true;
+        } else if (m == Match::Yes) {
+            total += damage.amount;
+        }
+    }
+    if (unknown || damageTruncated) {
+        return std::nullopt;
+    }
+    return total;
+}
+
 } // namespace rules
