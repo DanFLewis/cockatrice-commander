@@ -10,6 +10,7 @@
 #include "../server_player.h"
 #include "../../server_response_containers.h"
 
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 
@@ -34,7 +35,8 @@ void addToPool(Server_Player *player, int counterId, int delta, GameEventStorage
 class AddManaEffect : public PlannedEffect
 {
 public:
-    AddManaEffect(Server_Player *_player, QString _letters) : player(_player), letters(std::move(_letters))
+    AddManaEffect(Server_Player *_player, QString _letters, QString _restrictedBy = QString())
+        : player(_player), letters(std::move(_letters)), restrictedBy(std::move(_restrictedBy))
     {
     }
 
@@ -61,11 +63,21 @@ public:
         step.playerId = player->getPlayerId();
         step.data.insert(QStringLiteral("pool"), flat);
         undoSteps.append(step);
+        if (!restrictedBy.isNull()) {
+            Event_GameLogNotice notice;
+            notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+            notice.set_card_name(restrictedBy.isEmpty() ? std::string("Mana") : restrictedBy.toStdString());
+            notice.set_value(1);
+            notice.set_reason("the mana was added, but the server does not track what it may be spent on; "
+                              "spend it only as the card says");
+            ges.enqueueGameEvent(notice, player->getPlayerId());
+        }
     }
 
 private:
     Server_Player *player;
     QString letters;
+    QString restrictedBy; ///< null: unrestricted mana; otherwise the source's name for the restriction notice
 };
 
 class ManaHandler : public EffectHandler
@@ -168,7 +180,12 @@ public:
                 return QStringLiteral("this player has no %1 mana counter").arg(c);
             }
         }
-        out.effects.append(std::make_shared<AddManaEffect>(ctx.caster, letters));
+        QString restrictedBy;
+        if (link.has(QStringLiteral("RestrictValid"))) {
+            const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
+            restrictedBy = source ? effecthandlers::nameOf(source) : QStringLiteral("");
+        }
+        out.effects.append(std::make_shared<AddManaEffect>(ctx.caster, letters, restrictedBy));
         return {};
     }
 
