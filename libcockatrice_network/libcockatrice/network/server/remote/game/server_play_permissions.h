@@ -35,27 +35,27 @@ namespace serverrules
 
 enum class PlayDuration
 {
-    ThisTurn = 1,          ///< ends when the turn it was granted in ends
-    UntilYourNextTurn = 2, ///< ends when the permitted player's next turn begins
-    WhileSource = 3,       ///< lasts while the source card stays where it was
+    ThisTurn = 1,               ///< ends when the turn it was granted in ends
+    UntilYourNextTurn = 2,      ///< ends when the permitted player's next turn begins
+    WhileSource = 3,            ///< lasts while the source card stays where it was
     UntilEndOfYourNextTurn = 4, ///< ends when the permitted player's next turn ends (IMPULSE)
 };
 
 /// One permission, derived or stored.
 struct PlayPermission
 {
-    int playerId = -1;       ///< who may play the card
-    int cardPlayerId = -1;   ///< owner of the zone the card is in
-    QString zone;            ///< zone name (ZoneNames::GRAVE, EXILE, DECK)
+    int playerId = -1;     ///< who may play the card
+    int cardPlayerId = -1; ///< owner of the zone the card is in
+    QString zone;          ///< zone name (ZoneNames::GRAVE, EXILE, DECK)
     int cardId = -1;
     int sourcePlayerId = -1;
-    int sourceCardId = -1;   ///< -1: no source card
-    QString sourceZone;      ///< zone the source must stay in for WhileSource (ZoneNames::TABLE for a static)
+    int sourceCardId = -1; ///< -1: no source card
+    QString sourceZone;    ///< zone the source must stay in for WhileSource (ZoneNames::TABLE for a static)
     PlayDuration duration = PlayDuration::WhileSource;
-    int epoch = 0;           ///< Server_Game::getTurnHistoryEpoch() when granted (stored grants)
-    bool started = false;    ///< UntilEndOfYourNextTurn: the permitted player's next turn has begun
-    int limitGroup = 0;      ///< MayPlayLimit$ 1: grants sharing a group allow one play between them; 0: unlimited
-    QPointer<QObject> card;  ///< the granted Server_Card, set with limitGroup to see where it went
+    int epoch = 0;          ///< Server_Game::getTurnHistoryEpoch() when granted (stored grants)
+    bool started = false;   ///< UntilEndOfYourNextTurn: the permitted player's next turn has begun
+    int limitGroup = 0;     ///< MayPlayLimit$ 1: grants sharing a group allow one play between them; 0: unlimited
+    QPointer<QObject> card; ///< the granted Server_Card, set with limitGroup to see where it went
 };
 
 /// Stored grants. One per game, owned by Server_Game. Not serialized itself: clients get the derived list.
@@ -121,7 +121,8 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
 /// zone they had a permission for, and posts LAND_PLAY_LIMIT when that is more than they may play.
 void finishManualPlay(Server_Game *game, int playerId, const PlayCheck &check, GameEventStorage &ges);
 
-/// After every command: sends Event_PlayerPropertiesChanged with the new play_state for each player whose state changed.
+/// After every command: sends Event_PlayerPropertiesChanged with the new play_state for each player whose state
+/// changed.
 void flushPlayState(Server_Game *game, GameEventStorage &ges);
 
 } // namespace serverrules

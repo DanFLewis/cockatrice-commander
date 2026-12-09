@@ -1,6 +1,5 @@
-#include "static_checks.h"
-
 #include "../play_permission_static.h"
+#include "static_checks.h"
 
 namespace rules
 {

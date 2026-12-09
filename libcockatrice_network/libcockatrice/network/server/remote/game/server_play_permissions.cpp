@@ -82,8 +82,8 @@ void addStaticPermissions(Server_Game *game,
         return;
     }
     // A static grants to the controller of its host: the player whose battlefield it is on, else the owner.
-    for (const QString &hostZoneName : {QString(ZoneNames::TABLE), QString(ZoneNames::GRAVE), QString(ZoneNames::EXILE),
-                                        QString(ZoneNames::DECK)}) {
+    for (const QString &hostZoneName :
+         {QString(ZoneNames::TABLE), QString(ZoneNames::GRAVE), QString(ZoneNames::EXILE), QString(ZoneNames::DECK)}) {
         const Server_CardZone *hostZone = host->getZones().value(hostZoneName, nullptr);
         if (!hostZone) {
             continue;
@@ -243,7 +243,8 @@ void PlayPermissionBook::remove(const PlayPermission &grant)
     for (int i = grants.size() - 1; i >= 0; --i) {
         const PlayPermission &g = grants[i];
         if (g.playerId == grant.playerId && g.cardPlayerId == grant.cardPlayerId && g.zone == grant.zone &&
-            g.cardId == grant.cardId && g.sourcePlayerId == grant.sourcePlayerId && g.sourceCardId == grant.sourceCardId) {
+            g.cardId == grant.cardId && g.sourcePlayerId == grant.sourcePlayerId &&
+            g.sourceCardId == grant.sourceCardId) {
             grants.removeAt(i);
         }
     }

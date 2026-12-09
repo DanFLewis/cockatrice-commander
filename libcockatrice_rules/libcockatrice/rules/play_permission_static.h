@@ -32,8 +32,9 @@ namespace rules
 struct PlayPermissionStatic
 {
     bool present = false;
-    QString zone;       ///< AffectedZone$: Graveyard, Exile or Library
-    QString effectZone; ///< where the host must be for the static to apply: Battlefield (default), Graveyard, Exile, All
+    QString zone; ///< AffectedZone$: Graveyard, Exile or Library
+    QString
+        effectZone; ///< where the host must be for the static to apply: Battlefield (default), Graveyard, Exile, All
     bool topOnly = false;
     ValidSelector affected;
     StaticCondition condition; ///< CheckSVar$ / IsPresent$ / Condition$ on the host; judged by the server on every call

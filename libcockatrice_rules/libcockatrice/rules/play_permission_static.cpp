@@ -23,8 +23,8 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
 
     // Secondary$ is Forge's "don't print this line's description" flag; it changes nothing about the permission.
     // MayPlayText$ only labels the choice.
-    static const QSet<QString> allowed = {"Affected",    "AffectedZone", "EffectZone",
-                                          "MayPlay",     "MayPlayText",  "Secondary"};
+    static const QSet<QString> allowed = {"Affected", "AffectedZone", "EffectZone",
+                                          "MayPlay",  "MayPlayText",  "Secondary"};
     static const QSet<QString> condition = {"Condition",         "CheckSVar", "SVarCompare",    "CheckSecondSVar",
                                             "SecondSVarCompare", "IsPresent", "PresentCompare", "PresentZone"};
     bool conditioned = false;
@@ -89,7 +89,8 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     }
     if (result.zone != QLatin1String("Graveyard") && result.zone != QLatin1String("Exile") &&
         result.zone != QLatin1String("Library")) {
-        result.reasons.append(QStringLiteral("mayplay:zone.") + (result.zone.isEmpty() ? QStringLiteral("none") : result.zone));
+        result.reasons.append(QStringLiteral("mayplay:zone.") +
+                              (result.zone.isEmpty() ? QStringLiteral("none") : result.zone));
     }
     result.effectZone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield")).trimmed();
     if (result.effectZone != QLatin1String("Battlefield") && result.effectZone != QLatin1String("Graveyard") &&

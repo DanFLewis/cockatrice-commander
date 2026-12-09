@@ -3,20 +3,18 @@
  *  @ingroup Tests
  */
 
-#include "game/server_effect_statics.h"
 #include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
-#include "game/server_counter.h"
-#include "game/server_game.h"
-#include "game/server_play_permissions.h"
-#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
-#include "game/server_player.h"
 #include "game/server_combat_restrictions.h"
+#include "game/server_counter.h"
+#include "game/server_effect_statics.h"
+#include "game/server_game.h"
 #include "game/server_keyword_statics.h"
+#include "game/server_play_permissions.h"
+#include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -29,10 +27,12 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -97,13 +97,14 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"forage", "Name:Test Forage\nManaCost:1 R\nTypes:Sorcery\nA:SP$ Dig | Defined$ You | DigNum$ 3 | ChangeNum$ All | "
-               "DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBEffect\n"
-               "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay | RememberObjects$ Remembered | ForgetOnMoved$ Exile "
-               "| SubAbility$ DBCleanup\n"
-               "SVar:STPlay:Mode$ Continuous | AffectedZone$ Exile,Stack | Affected$ Card.IsRemembered+Artifact+nonLand "
-               "| MayPlay$ True | MayPlayLimit$ 1\n"
-               "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"forage",
+     "Name:Test Forage\nManaCost:1 R\nTypes:Sorcery\nA:SP$ Dig | Defined$ You | DigNum$ 3 | ChangeNum$ All | "
+     "DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBEffect\n"
+     "SVar:DBEffect:DB$ Effect | StaticAbilities$ STPlay | RememberObjects$ Remembered | ForgetOnMoved$ Exile "
+     "| SubAbility$ DBCleanup\n"
+     "SVar:STPlay:Mode$ Continuous | AffectedZone$ Exile,Stack | Affected$ Card.IsRemembered+Artifact+nonLand "
+     "| MayPlay$ True | MayPlayLimit$ 1\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
     {"trinket", "Name:Test Trinket\nManaCost:1\nTypes:Artifact\n"},
 };
 
@@ -302,7 +303,6 @@ protected:
     }
 };
 
-
 namespace
 {
 void moveFromExile(Server_Player *player, Server_Card *card, const char *zone)
@@ -310,8 +310,8 @@ void moveFromExile(Server_Player *player, Server_Card *card, const char *zone)
     CardToMove move;
     move.set_card_id(card->getId());
     GameEventStorage ges;
-    EXPECT_EQ(player->moveCard(ges, player->getZones().value(ZoneNames::EXILE), {&move},
-                               player->getZones().value(zone), 0, 0),
+    EXPECT_EQ(player->moveCard(ges, player->getZones().value(ZoneNames::EXILE), {&move}, player->getZones().value(zone),
+                               0, 0),
               Response::RespOk);
 }
 } // namespace
