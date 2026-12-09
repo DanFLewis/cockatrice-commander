@@ -321,6 +321,9 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             scope.hasTriggeredCardController = true;
             scope.hasTriggeredCardOwner = true;
             break;
+        case TriggerSpec::Event::ChangesZoneAll:
+            scope.hasTriggeredCards = true; // Defined$ TriggeredCards: the batch's own ValidCards$ matches
+            break;
         default:
             break;
     }
@@ -1621,8 +1624,13 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         // COPY-LKI: the copy family can't see the trigger. Only these events supply the card and its last-known facts.
         if (ability.api == QLatin1String("CopyPermanent")) {
             const QString what = ability.param(QStringLiteral("Defined")).trimmed();
-            if (what.startsWith(QLatin1String("TriggeredCard")) &&
-                !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
+            if (what == QLatin1String("TriggeredCards")) {
+                // Defined$ TriggeredCards: only a ChangesZoneAll batch (one copy per matching card) supplies this.
+                if (!triggerScope.hasTriggeredCards) {
+                    registeredReasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(what));
+                }
+            } else if (what.startsWith(QLatin1String("TriggeredCard")) &&
+                       !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
                 registeredReasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(what));
             }
         }
