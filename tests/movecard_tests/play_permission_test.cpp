@@ -347,8 +347,13 @@ TEST(PlayPermissionParser, PriceWordsAndConditionsAreReadLimitsKeepTheirReasons)
     auto reasonsOf = [&](const char *line) { return parse(line).reasons; };
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ Spell.Mutate")
                     .contains(QStringLiteral("mayplay:valid-sa")));
-    EXPECT_TRUE(
+    // LIVE-LIMIT: MayPlayLimit$ 1 on a card's own static is now read (server_play_permissions.cpp tracks the
+    // per-turn count); only a limit other than exactly one keeps the reason.
+    EXPECT_FALSE(
         reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 1")
+            .contains(QStringLiteral("mayplay:limit")));
+    EXPECT_TRUE(
+        reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 2")
             .contains(QStringLiteral("mayplay:limit")));
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | MayPlay$ True")
                     .contains(QStringLiteral("mayplay:zone.Hand")));

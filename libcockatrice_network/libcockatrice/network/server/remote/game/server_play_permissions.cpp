@@ -18,6 +18,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_play_state.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_playerproperties.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/land_play_static.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -83,6 +84,8 @@ void addStaticPermissions(Server_Game *game,
     if (!host) {
         return;
     }
+    PlayPermissionBook &book = game->getPlayBook();
+    const int epoch = game->getTurnHistoryEpoch();
     // A static grants to the controller of its host: the player whose battlefield it is on, else the owner.
     for (const QString &hostZoneName :
          {QString(ZoneNames::TABLE), QString(ZoneNames::GRAVE), QString(ZoneNames::EXILE), QString(ZoneNames::DECK)}) {
@@ -106,22 +109,47 @@ void addStaticPermissions(Server_Game *game,
             if (!face) {
                 continue;
             }
-            std::optional<rules::BoardView> board; // built only for a gated static, once per host
-            for (const rules::ScriptAbility &ability : face->statics) {
-                const rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
-                if (!spec.isSupported() || spec.limit > 0 || !hostZoneMatches(spec.effectZone, hostZoneName)) {
+            std::optional<rules::BoardView> board; // built only for a gated or X-using static, once per host
+            auto ensureBoard = [&]() -> const rules::BoardView & {
+                if (!board) {
+                    board = buildBoard(players, library, host, source, anyTypeChangingStatic(players, library));
+                }
+                return *board;
+            };
+            for (int si = 0; si < face->statics.size(); ++si) {
+                const rules::ScriptAbility &ability = face->statics[si];
+                rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
+                if (!spec.isSupported() || !hostZoneMatches(spec.effectZone, hostZoneName)) {
                     continue;
                 }
-                if (spec.condition.conditional) {
-                    // A gated permission lists nothing while the gate fails, and nothing while it can't be told.
-                    if (!board) {
-                        board = buildBoard(players, library, host, source, anyTypeChangingStatic(players, library));
+                if (spec.affected.usesX()) {
+                    // VALID-TAIL: `cmcLEX` reads SVar X from the host's own script (Maralen, Fae Ascendant).
+                    const rules::CountExpr expr = rules::CountExpr::parseAmount(QStringLiteral("X"), face->svars);
+                    const std::optional<int> x = expr.isSupported() ? expr.evaluate(ensureBoard()) : std::nullopt;
+                    if (!x) {
+                        continue; // X can't be worked out from the board right now: nothing to offer
                     }
-                    if (spec.condition.evaluate(spec.condition.measure(*board, face->svars)) != rules::Match::Yes) {
+                    spec.affected.bindX(*x);
+                }
+                if (spec.condition.conditional &&
+                    spec.condition.evaluate(spec.condition.measure(ensureBoard(), face->svars)) != rules::Match::Yes) {
+                    // A gated permission lists nothing while the gate fails, and nothing while it can't be told.
+                    continue;
+                }
+                // LIVE-LIMIT: `MayPlayLimit$ 1` shares one group id across every card this static matches, stable
+                // for the rest of the turn (see PlayPermissionBook::liveLimitGroup); 0 means the group's one play
+                // has already been spent, so nothing more is offered for the rest of the turn.
+                int group = 0;
+                if (spec.limit > 0) {
+                    const QString key =
+                        QStringLiteral("%1/%2/%3").arg(host->getPlayerId()).arg(source->getId()).arg(si);
+                    group = book.liveLimitGroup(key);
+                    if (group == 0) {
                         continue;
                     }
                 }
                 const QString zone = zoneNameFor(spec.zone);
+                QList<PlayPermission> freshForGroup;
                 for (Server_Player *owner : players) {
                     const Server_CardZone *z = owner->getZones().value(zone, nullptr);
                     if (!z) {
@@ -153,61 +181,26 @@ void addStaticPermissions(Server_Game *game,
                         p.sourcePlayerId = host->getPlayerId();
                         p.sourceCardId = source->getId();
                         p.sourceZone = hostZoneName;
-                        p.duration = PlayDuration::WhileSource;
-                        out.append(p);
+                        if (group > 0) {
+                            // LIVE-LIMIT: stored (ThisTurn, grouped) in the book itself, not appended here too: the
+                            // caller (playPermissionsOf) already lists every stored grant of its own.
+                            p.duration = PlayDuration::ThisTurn;
+                            p.epoch = epoch;
+                            p.limitGroup = group;
+                            p.card = const_cast<Server_Card *>(card);
+                            freshForGroup.append(p);
+                        } else {
+                            p.duration = PlayDuration::WhileSource;
+                            out.append(p);
+                        }
                     }
+                }
+                if (group > 0) {
+                    book.setLiveLimitGrants(group, freshForGroup);
                 }
             }
         }
     }
-    Q_UNUSED(game);
-}
-
-void pruneGrants(Server_Game *game, QList<PlayPermission> &grants, int &lastEpoch)
-{
-    const int epoch = game->getTurnHistoryEpoch();
-    const bool turnBegan = epoch != lastEpoch;
-    lastEpoch = epoch;
-    // A limited group is spent once one of its cards is cast or played (it is on the stack or the battlefield). A card
-    // in two groups spends the first only. A card that leaves any other way takes just its own permission.
-    QSet<int> spent;
-    QSet<const QObject *> counted;
-    for (const PlayPermission &g : grants) {
-        const auto *card = qobject_cast<const Server_Card *>(g.card.data());
-        if (g.limitGroup > 0 && card && !counted.contains(card) && card->getZone() &&
-            (card->getZone()->getName() == ZoneNames::STACK || card->getZone()->getName() == ZoneNames::TABLE)) {
-            spent.insert(g.limitGroup);
-            counted.insert(card);
-        }
-    }
-    QList<PlayPermission> kept;
-    for (PlayPermission g : grants) {
-        if (spent.contains(g.limitGroup)) {
-            continue;
-        }
-        if (g.duration == PlayDuration::UntilEndOfYourNextTurn && turnBegan && g.epoch != epoch) {
-            if (g.started) {
-                continue; // the permitted player's turn that began after the grant has ended
-            }
-            g.started = game->getActivePlayer() == g.playerId;
-        }
-        if (g.duration == PlayDuration::ThisTurn && g.epoch != epoch) {
-            continue;
-        }
-        if (g.duration == PlayDuration::UntilYourNextTurn && turnBegan && g.epoch != epoch &&
-            game->getActivePlayer() == g.playerId) {
-            continue;
-        }
-        if (!findCard(game, g.cardPlayerId, g.zone, g.cardId)) {
-            continue; // the card left the zone: the permission went with it
-        }
-        if (g.duration == PlayDuration::WhileSource && g.sourceCardId >= 0 &&
-            !findCard(game, g.sourcePlayerId, g.sourceZone, g.sourceCardId)) {
-            continue;
-        }
-        kept.append(g);
-    }
-    grants = kept;
 }
 
 ServerInfo_PlayState stateOf(Server_Game *game, const rules::CardScriptLibrary &library, int playerId)
@@ -267,6 +260,72 @@ void PlayPermissionBook::add(const PlayPermission &grant)
     grants.append(grant);
 }
 
+void PlayPermissionBook::pruneExpired(Server_Game *game)
+{
+    const int epoch = game->getTurnHistoryEpoch();
+    const bool turnBegan = epoch != lastEpoch;
+    lastEpoch = epoch;
+    if (turnBegan) {
+        // LIVE-LIMIT: a permanent static's per-turn group only lasts the turn it was handed out in.
+        liveGroups.clear();
+        spentLiveGroups.clear();
+    }
+    // A limited group is spent once one of its cards is cast or played (it is on the stack or the battlefield). A card
+    // in two groups spends the first only. A card that leaves any other way takes just its own permission.
+    QSet<int> spent;
+    QSet<const QObject *> counted;
+    for (const PlayPermission &g : grants) {
+        const auto *card = qobject_cast<const Server_Card *>(g.card.data());
+        if (g.limitGroup > 0 && card && !counted.contains(card) && card->getZone() &&
+            (card->getZone()->getName() == ZoneNames::STACK || card->getZone()->getName() == ZoneNames::TABLE)) {
+            spent.insert(g.limitGroup);
+            counted.insert(card);
+        }
+    }
+    spentLiveGroups += spent; // LIVE-LIMIT: stays spent for the rest of the turn, even once its grants are gone
+    QList<PlayPermission> kept;
+    for (PlayPermission g : grants) {
+        if (spent.contains(g.limitGroup)) {
+            continue;
+        }
+        if (g.duration == PlayDuration::UntilEndOfYourNextTurn && turnBegan && g.epoch != epoch) {
+            if (g.started) {
+                continue; // the permitted player's turn that began after the grant has ended
+            }
+            g.started = game->getActivePlayer() == g.playerId;
+        }
+        if (g.duration == PlayDuration::ThisTurn && g.epoch != epoch) {
+            continue;
+        }
+        if (g.duration == PlayDuration::UntilYourNextTurn && turnBegan && g.epoch != epoch &&
+            game->getActivePlayer() == g.playerId) {
+            continue;
+        }
+        if (!findCard(game, g.cardPlayerId, g.zone, g.cardId)) {
+            continue; // the card left the zone: the permission went with it
+        }
+        if (g.duration == PlayDuration::WhileSource && g.sourceCardId >= 0 &&
+            !findCard(game, g.sourcePlayerId, g.sourceZone, g.sourceCardId)) {
+            continue;
+        }
+        kept.append(g);
+    }
+    grants = kept;
+}
+
+int PlayPermissionBook::liveLimitGroup(const QString &key)
+{
+    auto it = liveGroups.find(key);
+    const int id = it != liveGroups.end() ? it.value() : (liveGroups[key] = newLimitGroup());
+    return spentLiveGroups.contains(id) ? 0 : id;
+}
+
+void PlayPermissionBook::setLiveLimitGrants(int group, const QList<PlayPermission> &fresh)
+{
+    grants.removeIf([group](const PlayPermission &g) { return g.limitGroup == group; });
+    grants.append(fresh);
+}
+
 int maxLandPlays(Server_Game *game, int playerId)
 {
     const rules::CardScriptLibrary *library = libraryOf(game);
@@ -321,7 +380,7 @@ QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScri
         return result;
     }
     PlayPermissionBook &book = game->getPlayBook();
-    pruneGrants(game, book.grants, book.lastEpoch);
+    book.pruneExpired(game);
     addStaticPermissions(game, library, livePlayers(game), playerId, result);
     for (const PlayPermission &g : book.grants) {
         if (g.playerId == playerId) {
