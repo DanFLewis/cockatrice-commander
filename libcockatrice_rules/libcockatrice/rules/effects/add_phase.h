@@ -1,0 +1,25 @@
+#ifndef COCKATRICE_RULES_EFFECTS_ADD_PHASE_H
+#define COCKATRICE_RULES_EFFECTS_ADD_PHASE_H
+
+#include <QString>
+
+namespace rules
+{
+namespace addphase
+{
+
+/// The phase number Forge's `ExtraPhase$`/`AfterPhase$`/`FollowedBy$` name (`Upkeep` 1, `Draw` 2, `Main1`/`Main` 3,
+/// `BeginCombat`/`Combat` 4, `DeclareAttackers` 5, `DeclareBlockers` 6, `CombatDamage` 7, `EndCombat` 8, `Main2` 9,
+/// `End`/`Cleanup` 10), or false (leaving *out untouched) when @p name isn't one of them.
+bool phaseNumber(const QString &name, int *out);
+/// Whether @p name is one of the phase names phaseNumber() reads.
+bool phaseNumber(const QString &name);
+
+/// `ExtraPhase$ Combat` inserts a whole extra combat (begin combat through end of combat, EXTRA-PHASES), not only
+/// its first step; every other name is a single phase, so its own exit is @p startPhase itself.
+int extraPhaseExit(const QString &name, int startPhase);
+
+} // namespace addphase
+} // namespace rules
+
+#endif

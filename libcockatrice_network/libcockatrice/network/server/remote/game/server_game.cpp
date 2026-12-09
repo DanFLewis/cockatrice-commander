@@ -2441,6 +2441,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     endStepHandled = false;
     offeredPhasesThisTurn = 0;
     stopsNotifiedThisTurn = 0;
+    extraPhaseQueue.clear(); // EXTRA-PHASES: an AddPhase insertion only applies within the turn that queued it
     spellsCastThisTurn.clear();
     lastTurnHistory = turnHistory;
     turnHistory = std::make_shared<rules::TurnHistory>();
@@ -2627,6 +2628,8 @@ void Server_Game::untapForOtherPlayerStatics()
 void Server_Game::setActivePhase(int newPhase)
 {
     QMutexLocker locker(&gameMutex);
+
+    newPhase = takeExtraPhaseRedirect(activePhase, newPhase);
 
     removeArrows(newPhase);
     if (combatState.isActive() && (newPhase < combat::FIRST_PHASE || newPhase > combat::LAST_PHASE)) {
@@ -3165,6 +3168,73 @@ bool Server_Game::takeSkippedTurn(int playerId)
     }
     removeTurnsToSkip(playerId, 1);
     return true;
+}
+
+int Server_Game::addExtraPhase(int afterPhase, int startPhase, int exitPhase, int followedByPhase, int count)
+{
+    QMutexLocker locker(&gameMutex);
+    ExtraPhaseEntry entry;
+    entry.id = nextExtraPhaseId++;
+    entry.afterPhase = afterPhase;
+    entry.startPhase = startPhase;
+    entry.exitPhase = exitPhase;
+    entry.followedByPhase = followedByPhase;
+    entry.remaining = count;
+    extraPhaseQueue.append(entry);
+    return entry.id;
+}
+
+bool Server_Game::removeExtraPhase(int id)
+{
+    QMutexLocker locker(&gameMutex);
+    for (int i = 0; i < extraPhaseQueue.size(); ++i) {
+        if (extraPhaseQueue.at(i).id != id) {
+            continue;
+        }
+        if (extraPhaseQueue.at(i).active) {
+            return false;
+        }
+        extraPhaseQueue.removeAt(i);
+        return true;
+    }
+    return false;
+}
+
+bool Server_Game::extraPhaseStarted(int id) const
+{
+    for (const ExtraPhaseEntry &entry : extraPhaseQueue) {
+        if (entry.id == id) {
+            return entry.active;
+        }
+    }
+    return true; // gone: every copy already ran
+}
+
+int Server_Game::takeExtraPhaseRedirect(int fromPhase, int intendedPhase)
+{
+    for (int i = 0; i < extraPhaseQueue.size(); ++i) {
+        ExtraPhaseEntry &entry = extraPhaseQueue[i];
+        // Leaving the insertion point forward, with a copy still owed: jump to the extra phase's start instead,
+        // remembering what the game was headed to so a later default resume can go there instead of wherever the
+        // inserted phase's own normal successor would otherwise be.
+        if (!entry.active && entry.afterPhase == fromPhase && intendedPhase > fromPhase && entry.remaining > 0) {
+            entry.capturedResumePhase = intendedPhase;
+            --entry.remaining;
+            entry.active = true;
+            return entry.startPhase;
+        }
+        // Leaving the inserted phase(s) forward: another copy if one is still owed, else resume and drop the entry.
+        if (entry.active && entry.exitPhase == fromPhase && intendedPhase > fromPhase) {
+            if (entry.remaining > 0) {
+                --entry.remaining;
+                return entry.startPhase;
+            }
+            const int resumePhase = entry.followedByPhase != -1 ? entry.followedByPhase : entry.capturedResumePhase;
+            extraPhaseQueue.removeAt(i);
+            return resumePhase;
+        }
+    }
+    return intendedPhase;
 }
 
 int Server_Game::rollForFirstPlayer(const QList<int> &seatedIds, GameEventStorage &ges)

@@ -235,6 +235,24 @@ private:
     /// are done. -1 before the first turn.
     int lastRegularTurnPlayer = -1;
     bool startingExtraTurn = false; ///< set while nextTurn() hands the turn to an extra-turn player
+    /// EXTRA-PHASES: a still-pending `DB$/SP$ AddPhase` insertion, queued by effects/add_phase_handler.cpp.
+    struct ExtraPhaseEntry
+    {
+        int id = 0;
+        int afterPhase = -1;      ///< `AfterPhase$`: leaving this phase forward inserts the extra phase
+        int startPhase = -1;      ///< `ExtraPhase$`: where the inserted phase begins
+        int exitPhase = -1;       ///< where the inserted phase ends (== startPhase, except a whole extra combat)
+        int followedByPhase = -1; ///< `FollowedBy$` override, or -1 to resume wherever the game would have gone
+        int remaining = 1;        ///< `NumPhases$` copies still to insert
+        bool active = false;      ///< true while a copy is in progress (undo refuses once this has ever been true)
+        int capturedResumePhase = -1; ///< the phase the game was leaving `afterPhase` for, before the first redirect
+    };
+    QList<ExtraPhaseEntry> extraPhaseQueue;
+    int nextExtraPhaseId = 1;
+    /// Redirects @p intendedPhase to a queued AddPhase entry's start (or its resume target, once every copy has run)
+    /// when the game is leaving @p fromPhase forward past that entry's `AfterPhase$`. Returns @p intendedPhase
+    /// unchanged when nothing queued matches.
+    int takeExtraPhaseRedirect(int fromPhase, int intendedPhase);
     QDateTime startTime;
     QTimer *pingClock;
     QList<GameReplay *> replayList;
@@ -847,6 +865,20 @@ public:
     int getTurnsToSkip(int playerId) const
     {
         return turnsToSkip.value(playerId, 0);
+    }
+    /// EXTRA-PHASES: queues @p count copies of an extra phase (`ExtraPhase$` @p startPhase, exiting @p exitPhase)
+    /// to insert the next @p count times the game leaves @p afterPhase forward (`AfterPhase$`), resuming at
+    /// @p followedByPhase (-1 = wherever the game would otherwise have gone) once they are all used. Cleared, like
+    /// the rest of this turn's phase bookkeeping, when the turn changes. Returns the entry id, for undo.
+    int addExtraPhase(int afterPhase, int startPhase, int exitPhase, int followedByPhase, int count);
+    /// Undo of addExtraPhase: removes the entry by id. False, changing nothing, once it has redirected at least once.
+    bool removeExtraPhase(int id);
+    /// True once the AddPhase entry @p id has redirected at least once, or no longer exists (every copy used):
+    /// checkUndo()'s read-only half of removeExtraPhase().
+    bool extraPhaseStarted(int id) const;
+    int getExtraPhaseQueueSize() const
+    {
+        return extraPhaseQueue.size();
     }
     bool reverseTurnOrder()
     {
