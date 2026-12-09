@@ -965,10 +965,11 @@ static bool drawRememberChainSupported(const CardFace &face, const ScriptAbility
     QString next = draw.param(QStringLiteral("SubAbility")).trimmed();
     for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
         const ScriptAbility link = ScriptAbility::parse(face.svars.value(next));
-        const bool ifNoneDrawn = link.api == QLatin1String("ChangeZone") &&
-                                 link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
-                                 link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
-                                 link.param(QStringLiteral("ConditionCompare")).trimmed() == QLatin1String("EQ0");
+        const bool ifNoneDrawn =
+            link.api == QLatin1String("ChangeZone") &&
+            link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
+            link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
+            link.param(QStringLiteral("ConditionCompare")).trimmed() == QLatin1String("EQ0");
         if (!link.isValid() || !(followers.contains(link.api) || ifNoneDrawn) ||
             link.has(QStringLiteral("RememberDrawn"))) {
             return false;
