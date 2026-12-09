@@ -1585,7 +1585,8 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
         // the caster's stack yet.
         if (ability.api == QLatin1String("Play") && svars && !ability.has(QStringLiteral("CopyCard")) &&
             std::any_of(svars->begin(), svars->end(), [](const QString &body) {
-                return body.contains(QLatin1String("Dig |")) && body.contains(QLatin1String("Defined$ TriggeredTarget")) &&
+                return body.contains(QLatin1String("Dig |")) &&
+                       body.contains(QLatin1String("Defined$ TriggeredTarget")) &&
                        body.contains(QLatin1String("RememberChanged$"));
             })) {
             registeredReasons.append(QStringLiteral("play:another-players-card"));

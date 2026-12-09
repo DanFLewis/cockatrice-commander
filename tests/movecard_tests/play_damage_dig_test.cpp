@@ -35,6 +35,7 @@
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
@@ -43,16 +44,15 @@
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
@@ -248,8 +248,11 @@ protected:
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         // The server only knows P/T from the client's card database; tests set it.
-                        static const QMap<QString, QString> pts = {
-                            {"Test Fang", "3/1"}, {"Test Miller", "3/1"}, {"Test Pinger", "1/1"}, {"Test Bear", "2/2"}, {"Test Ogre", "4/4"}};
+                        static const QMap<QString, QString> pts = {{"Test Fang", "3/1"},
+                                                                   {"Test Miller", "3/1"},
+                                                                   {"Test Pinger", "1/1"},
+                                                                   {"Test Bear", "2/2"},
+                                                                   {"Test Ogre", "4/4"}};
                         card->setPT(pts.value(name));
                         return card;
                     }
@@ -371,7 +374,6 @@ protected:
     }
 };
 
-
 class PlayDamageDigTest : public PlayExiledTheirsTest
 {
 protected:
@@ -453,7 +455,6 @@ TEST_F(PlayDamageDigTest, CastsAnyNumberUpToTheDamage)
     EXPECT_EQ(names(players[0], ZoneNames::EXILE), QStringList({"Test Ogre"}));
     EXPECT_EQ(names(players[0], ZoneNames::STACK).filter("Test Bear").size(), 1);
     EXPECT_EQ(names(players[0], ZoneNames::STACK).filter("Test Pinger").size(), 1);
-
 }
 
 TEST_F(PlayDamageDigTest, MayCastOnlySome)
