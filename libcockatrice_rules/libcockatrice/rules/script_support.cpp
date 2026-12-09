@@ -468,7 +468,8 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             continue; // PLAYER-PROTECTION: read by isPlayerProtectionPump
         }
         if (ability.kind != QLatin1String("AB") &&
-            (key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed"))) {
+            (key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed") ||
+             key == QLatin1String("Exhaust"))) {
             // ACTIVATION-LIMIT: enforced only where an activated ability is activated
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             continue;
@@ -1346,7 +1347,8 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     // the trigger manual, and the final-chapter offer judges its own ActivationLimit$.
     const bool chapter =
         spec.event == TriggerSpec::Event::ChapterResolved || spec.event == TriggerSpec::Event::ChapterTriggered;
-    for (const QString &key : {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed")}) {
+    for (const QString &key :
+         {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed"), QStringLiteral("Exhaust")}) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') + key;
         const bool counted =
             key == QLatin1String("ActivationLimit") && spec.activationLimit > 0; // offers counted per turn
@@ -1743,6 +1745,14 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
             r.reasons.append(QStringLiteral("param:%1.ActivationLimit").arg(ability.api));
         }
     }
+    if (ability.has(QStringLiteral("Exhaust"))) {
+        if (ability.param(QStringLiteral("Exhaust")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+            0) {
+            r.exhaust = true;
+        } else {
+            r.reasons.append(QStringLiteral("param:%1.Exhaust").arg(ability.api));
+        }
+    }
     return r;
 }
 
@@ -1754,7 +1764,7 @@ bool isIgnoredParam(const QString &key)
                                           "Planeswalker", "Ultimate",
                                           // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
                                           // activated (server_abilities.cpp); values judged by ActivationRestriction
-                                          "ActivationLimit", "SorcerySpeed",
+                                          "ActivationLimit", "SorcerySpeed", "Exhaust",
                                           // RING-VENTURE: a dungeon room's name and the rooms it leads to,
                                           // read by the Venture handler from the dungeon token script
                                           "RoomName", "NextRoom"};
