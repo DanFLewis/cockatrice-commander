@@ -122,6 +122,13 @@ const char *kFlicker = "Name:Test Flicker\nManaCost:2 W\nTypes:Instant\n"
                        "SubAbility$ DBReturn\n"
                        "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
                        "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
+// W13-COUNTERS: the blink's return link enters with counters (a Restoration Angel-with-counters shape).
+const char *kFlickerCounters = "Name:Test Flicker Counters\nManaCost:2 W\nTypes:Instant\n"
+                               "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | "
+                               "RememberChanged$ True | SubAbility$ DBReturn\n"
+                               "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ "
+                               "Battlefield | WithCountersType$ P1P1 | WithCountersAmount$ 2 | SubAbility$ "
+                               "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
 const char *kMillExile = "Name:Test Millexile\nManaCost:U\nTypes:Sorcery\n"
                          "A:SP$ Mill | NumCards$ 2 | Defined$ You | RememberMilled$ True | SubAbility$ DBExile\n"
                          "SVar:DBExile:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Exile | "
@@ -210,7 +217,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Raise",        "Test Reanimate", "Test Hate",        "Test Hate Zone",   "Test Bounce Zone",
           "Test Bounce",       "Test Aura",      "Test Slow",        "Test Cheat",       "Test Cheat Any",
-          "Test Flicker",      "Test Blink",     "Test Snatch",      "Test Steal",       "Test Millexile",
+          "Test Flicker",      "Test Flicker Counters", "Test Blink", "Test Snatch",      "Test Steal",       "Test Millexile",
           "Test Orphan",       "Test Top",       "Test Bottom",      "Test Drop",        "Test Grave Two",
           "Test Grave Forced", "Test Grave X",   "Test Pick Bounce", "Test Pick Forced", "Test Bear",
           "Test Bear",         "Persist",        "Evil Reawakened",  "Aether Gust",      "Arc Blade",
@@ -249,6 +256,7 @@ protected:
         server.library.addScript("bottom", kBottom);
         server.library.addScript("drop", kDrop);
         server.library.addScript("flicker", kFlicker);
+        server.library.addScript("flickercounters", kFlickerCounters);
         server.library.addScript("millexile", kMillExile);
         server.library.addScript("orphan", kOrphan);
         server.library.addScript("gravetwo", kGraveTwo);
@@ -844,6 +852,45 @@ TEST_F(ZoneEffectTest, RememberedSupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True | Reveal$ True")).isEmpty());
 }
 
+// W13-COUNTERS: `WithCountersType$` / `WithCountersAmount$` on a remembered or exiled-with return to the battlefield
+// (a blink's return link, a Saga's exile-then-return, "return the exiled cards with a counter on them").
+TEST_F(ZoneEffectTest, RememberedWithCountersSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
+                                                     "Destination$ Battlefield | WithCountersType$ FINALITY")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | "
+                                                     "Destination$ Battlefield | WithCountersType$ P1P1 | "
+                                                     "WithCountersAmount$ 2")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
+                                                     "Destination$ Battlefield | Transformed$ True | "
+                                                     "WithCountersType$ FINALITY")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | "
+                                                     "Destination$ Battlefield | WithCountersType$ FINALITY")),
+              QStringList{});
+    // What stays manual: a comma list, decayed/exalted, a destination other than the battlefield, Origin$ All (the
+    // per-card origin isn't known until the move resolves) and the hand/graveyard pick shapes (unaffected).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
+                                                     "Destination$ Battlefield | WithCountersType$ P1P1,FLYING")),
+              QStringList{"param:ChangeZone.WithCounters"});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
+                                                     "Destination$ Battlefield | WithCountersType$ Decayed")),
+              QStringList{"param:ChangeZone.WithCounters"});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
+                                                        "Destination$ Hand | WithCountersType$ P1P1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ All | "
+                                                        "Destination$ Battlefield | WithCountersType$ P1P1"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | "
+                                                        "Destination$ Graveyard | WithCountersType$ FINALITY"))
+                     .isEmpty());
+}
+
 TEST_F(ZoneEffectTest, FlickerReturnsTheRememberedCardAndUndoes)
 {
     startGame();
@@ -866,6 +913,30 @@ TEST_F(ZoneEffectTest, FlickerReturnsTheRememberedCardAndUndoes)
         bearBack = bearBack || c->getName() == QStringLiteral("Test Bear");
     }
     EXPECT_TRUE(bearBack);
+}
+
+// W13-COUNTERS: the blink's return link grants the counters as the remembered card re-enters the battlefield.
+TEST_F(ZoneEffectTest, FlickerReturnsTheRememberedCardWithCountersAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Flicker Counters", ZoneNames::STACK);
+    const int table = int(zone(players[1], ZoneNames::TABLE)->getCards().size());
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(int(zone(players[1], ZoneNames::TABLE)->getCards().size()), table);
+    Server_Card *back = nullptr;
+    for (Server_Card *c : zone(players[1], ZoneNames::TABLE)->getCards()) {
+        if (c->getName() == QStringLiteral("Test Bear")) {
+            back = c;
+        }
+    }
+    ASSERT_TRUE(back);
+    EXPECT_EQ(back->getCounter(back->counterIdForType("P1P1")), 2);
+    // Counters are state of this battlefield visit: undo puts the card back in exile with none.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(int(zone(players[1], ZoneNames::TABLE)->getCards().size()), table);
+    ASSERT_EQ(int(zone(players[0], ZoneNames::STACK)->getCards().size()), 1);
 }
 
 TEST_F(ZoneEffectTest, MilledCardsAreRememberedAndExiledByTheNextLink)

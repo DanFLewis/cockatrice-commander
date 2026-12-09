@@ -538,19 +538,22 @@ private:
     int tokenId;
 };
 
-/// A remembered card (Defined$ Remembered) leaves a graveyard or exile. The card is found by object, not by id: when
-/// the move was planned it may still have been in another zone (just milled or exiled by an earlier link of the same
-/// resolve), and a card keeps its object across zone changes. Undo is the graveyard family's: it records the zone the
-/// card came from.
+/// A remembered card (Defined$ Remembered, ExiledWith, Imprinted or ChosenCard) leaves a graveyard or exile. The card
+/// is found by object, not by id: when the move was planned it may still have been in another zone (just milled or
+/// exiled by an earlier link of the same resolve), and a card keeps its object across zone changes. Undo is the
+/// graveyard family's: it records the zone the card came from.
 class LeaveRememberedEffect : public PlannedEffect
 {
 public:
     /// @p _anyOrigin (`Origin$ All`): the card is looked for in the owner's exile and graveyard, whichever holds it when the
     /// move runs. @p _taker, when set and not the owner, is who gets the card on the battlefield (`GainControl$ True`).
+    /// @p _counterType / @p _counterAmount (W13-COUNTERS): counters the card enters the battlefield with.
     LeaveRememberedEffect(Server_Game *_game, Server_Card *_card, Server_Player *_owner, QString _origin, QString _destination, int _x, bool _tapped,
-                          QString _enterFace = QString(), bool _anyOrigin = false, Server_Player *_taker = nullptr)
+                          QString _enterFace = QString(), bool _anyOrigin = false, Server_Player *_taker = nullptr,
+                          QString _counterType = QString(), int _counterAmount = 0)
         : game(_game), card(_card), owner(_owner), origin(std::move(_origin)), destination(std::move(_destination)), x(_x), tapped(_tapped),
-          enterFace(std::move(_enterFace)), anyOrigin(_anyOrigin), taker(_taker)
+          enterFace(std::move(_enterFace)), anyOrigin(_anyOrigin), taker(_taker), counterType(std::move(_counterType)),
+          counterAmount(_counterAmount)
     {
     }
 
@@ -576,6 +579,11 @@ public:
         const QString name = card->getName();
         const int fromId = card->getId(); // the id it had in the zone it leaves; an earlier step of this resolve recorded that one
         moveCards(ges, owner, from, {card}, to, x, enterFace); // enterFace: a card returned transformed shows its back
+        if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
+            // W13-COUNTERS: "return it with a counter on it". State of this battlefield visit, so undo needs no step
+            // of its own: moving the card back off the battlefield clears them.
+            (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), to, card, counterType, counterAmount);
+        }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             game->applyEnterReplacements(ges);
             if (tapped && !card->getTapped()) {
@@ -610,6 +618,8 @@ private:
     QString enterFace;
     bool anyOrigin;
     Server_Player *taker;
+    QString counterType;
+    int counterAmount;
 };
 
 /// I-009: the zones (ZoneNames) a targeted link picks its target in when it names the stack (`TgtZone$ Stack`, or
@@ -910,7 +920,15 @@ public:
         // CHANGEZONE-V2: or for a targeted card returned from a graveyard to the battlefield.
         const bool graveCounters =
             ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) && destination == QLatin1String(ZoneNames::TABLE);
-        if (spec.withCountersAmount > 0 && (!(handSelf || graveCounters) || spec.withCountersType.isEmpty())) {
+        // W13-COUNTERS: or for a remembered / exiled-with card returned from a graveyard or exile to the battlefield
+        // (Defined$ Remembered or ExiledWith; Origin$ All is excluded, the per-card origin isn't known until execute).
+        const bool definedCounters = !ctx.targeted &&
+                                     (spec.defined == QLatin1String("Remembered") ||
+                                      spec.defined == QLatin1String("ExiledWith")) &&
+                                     spec.origins.first() != rules::ZoneMoveSpec::Zone::Any &&
+                                     (origin == QLatin1String(ZoneNames::GRAVE) || origin == QLatin1String(ZoneNames::EXILE)) &&
+                                     destination == QLatin1String(ZoneNames::TABLE);
+        if (spec.withCountersAmount > 0 && (!(handSelf || graveCounters || definedCounters) || spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
@@ -1952,7 +1970,8 @@ private:
                 taker = ctx.caster;
             }
             out.effects.append(std::make_shared<LeaveRememberedEffect>(ctx.game, card, owner, origin, destination, x,
-                                                                       spec.tapped, enterFace, anyOrigin, taker));
+                                                                       spec.tapped, enterFace, anyOrigin, taker,
+                                                                       spec.withCountersType, spec.withCountersAmount));
         }
         return {};
     }

@@ -35,12 +35,15 @@ QStringList imprintReasons(const ScriptAbility &ability)
     return {};
 }
 
-/// CHANGEZONE-V2: `WithCountersType$` / `WithCountersAmount$` on a move from a graveyard onto the battlefield ("return
-/// it with a +1/+1 counter on it"), on a targeted move. One counter type; the amount is an integer (1 when left out, as
-/// in Forge). A comma list, an X amount and decayed/exalted counters
-/// stay manual. The hand shapes (ZONE-COUNTERS) are checked by checkChangeZoneDefined; untargeted graveyard picks stay
-/// manual.
-QStringList counterShapeReasons(const ScriptAbility &ability, const QString &origin, const QString &destination)
+/// CHANGEZONE-V2/W13-COUNTERS: `WithCountersType$` / `WithCountersAmount$` on a move onto the battlefield ("return it
+/// with a +1/+1 counter on it"), on a targeted or Defined$ move. One counter type (any Forge counter name — keyword,
+/// P1P1, FINALITY, TIME...); the amount is an integer (1 when left out, as in Forge). A comma list, an X amount and
+/// decayed/exalted counters stay manual. The hand shapes (ZONE-COUNTERS) are checked by checkChangeZoneDefined;
+/// untargeted graveyard picks stay manual. @p origins is the move's allowed origins for this shape; @p destination is
+/// the single destination the server grants the counters on (`Battlefield` for every caller but the self-exile
+/// shape, which grants them on the way to `Exile`).
+QStringList
+counterShapeReasons(const ScriptAbility &ability, const QSet<QString> &origins, const QString &destination)
 {
     if (!ability.has(QStringLiteral("WithCountersType")) && !ability.has(QStringLiteral("WithCountersAmount"))) {
         return {};
@@ -59,7 +62,7 @@ QStringList counterShapeReasons(const ScriptAbility &ability, const QString &ori
         (keywordCounters.contains(type.toLower().remove(QLatin1Char(' '))) &&
          (destination != QLatin1String("Battlefield") || type.compare(QLatin1String("decayed"), Qt::CaseInsensitive) == 0 ||
           type.compare(QLatin1String("exalted"), Qt::CaseInsensitive) == 0)) || !ok || amount < 1 ||
-        ability.param(QStringLiteral("Origin")).trimmed() != origin ||
+        !origins.contains(ability.param(QStringLiteral("Origin")).trimmed()) ||
         ability.param(QStringLiteral("Destination")).trimmed() != destination) {
         return {QStringLiteral("param:ChangeZone.WithCounters")};
     }
@@ -103,7 +106,7 @@ QStringList tappedReasons(const ScriptAbility &ability)
 
 QStringList graveyardCounterReasons(const ScriptAbility &ability)
 {
-    return counterShapeReasons(ability, QStringLiteral("Graveyard"), QStringLiteral("Battlefield"));
+    return counterShapeReasons(ability, {QStringLiteral("Graveyard")}, QStringLiteral("Battlefield"));
 }
 
 /// CHANGEZONE-V2: "its owner puts it on the top or bottom of their library": `AlternativeDecider$ TargetedOwner |
@@ -327,10 +330,15 @@ checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChos
 /// remembered is the resolver's to know; a link whose remembering comes from another resolve is refused there.
 QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Origin", "Destination", "LibraryPosition", "Defined",
-                                          "Tapped", "Transformed", "GainControl"};
+    static const QSet<QString> allowed = {"Origin",  "Destination", "LibraryPosition",   "Defined",
+                                          "Tapped",  "Transformed", "GainControl",       "WithCountersType",
+                                          "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Remembered")); // read here
+    // CHANGEZONE-V2/W13-COUNTERS: "return it with a +1/+1 counter on it" on a remembered move from a graveyard or
+    // exile to the battlefield (a blink, a Saga return, a suspend-like exile return...).
+    reasons.append(counterShapeReasons(ability, {QStringLiteral("Graveyard"), QStringLiteral("Exile")},
+                                       QStringLiteral("Battlefield")));
     const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // BLINK: `Origin$ All` (a flicker's return link): the card is wherever the earlier link left it. The resolver finds
@@ -397,8 +405,9 @@ QStringList staticEffectReasons(const ScriptAbility &ability, const QMap<QString
 /// (CR 607.2a) leaves exile. `GainControl$ True` is read for a move to the battlefield.
 QStringList checkChangeZoneExiledWith(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Origin", "Destination", "LibraryPosition",
-                                          "Defined", "Tapped",     "GainControl"};
+    static const QSet<QString> allowed = {"Origin",      "Destination", "LibraryPosition",
+                                          "Defined",     "Tapped",     "GainControl",
+                                          "WithCountersType", "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const QString origin = ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed();
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
@@ -409,6 +418,8 @@ QStringList checkChangeZoneExiledWith(const ScriptAbility &ability, bool playerC
     if (!destinations.contains(destination)) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
     }
+    // W13-COUNTERS: "return the exiled cards ... with a counter on it" to the battlefield.
+    reasons.append(counterShapeReasons(ability, {QStringLiteral("Exile")}, QStringLiteral("Battlefield")));
     for (const char *key : {"Tapped", "GainControl"}) {
         const QString name = QLatin1String(key);
         if (ability.has(name) && (ability.param(name).trimmed() != QLatin1String("True") ||
@@ -540,7 +551,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         // carry counters (Arc Blade, suspend-like: one type, a literal amount); any other parameter stays manual.
         static const QSet<QString> allowed = {"Origin", "Destination", "WithCountersType", "WithCountersAmount"};
         QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-        reasons.append(counterShapeReasons(ability, QStringLiteral("Stack"), QStringLiteral("Exile")));
+        reasons.append(counterShapeReasons(ability, {QStringLiteral("Stack")}, QStringLiteral("Exile")));
         return reasons;
     }
     if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("Defined")) &&
