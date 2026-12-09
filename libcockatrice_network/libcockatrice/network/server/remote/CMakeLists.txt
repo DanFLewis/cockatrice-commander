@@ -102,6 +102,7 @@ add_library(
   game/effects/protection_all_handler.cpp
   game/effects/each_damage_handler.cpp
   game/effects/remove_from_combat_handler.cpp
+  game/effects/add_phase_handler.cpp
   game/effects/repeat_expand.cpp
   game/effects/regenerate_handler.cpp
   game/effects/mana_handler.cpp
