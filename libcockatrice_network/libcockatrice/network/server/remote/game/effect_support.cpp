@@ -221,14 +221,16 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
                 facts.youOwn = mine;
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
-            board.highestGraveyard = std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave->getCards().size()));
+            board.highestGraveyard =
+                std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave->getCards().size()));
         }
         // Only the size of a hand is public, never its cards.
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;
         if (mine) {
             board.yourHandSize = handSize;
-            QList<rules::CardFacts> handFacts; // CHANGEZONE-NUM: the caster sees their own hand, so amounts may look inside it
+            QList<rules::CardFacts>
+                handFacts; // CHANGEZONE-NUM: the caster sees their own hand, so amounts may look inside it
             for (const Server_Card *card : hand ? hand->getCards() : QList<Server_Card *>()) {
                 rules::CardFacts facts = serverrules::factsOf(library, card, true);
                 facts.ownerKnown = true;
@@ -271,7 +273,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         board.timesKicked = ctx.spell->getTimesKicked(); // recorded by CostPayer; a manual cast leaves it unknown
     }
     if (ctx.spell && ctx.spell->getZone()) {
-        // KW-ETBCOUNTER: where the spell was cast from (on the stack) or the permanent it became was (on the battlefield).
+        // KW-ETBCOUNTER: where the spell was cast from (on the stack) or the permanent it became was (on the
+        // battlefield).
         const QString &zoneName = ctx.spell->getZone()->getName();
         if (zoneName == QLatin1String(ZoneNames::STACK) && !ctx.spell->getCastFromZone().isEmpty()) {
             board.castFromHand = ctx.spell->getCastFromZone() == QLatin1String(ZoneNames::HAND);
@@ -280,10 +283,12 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         }
     }
     if (ctx.spell && ctx.spell->getGiftPromisedTo() != -2) {
-        board.giftPromised = ctx.spell->getGiftPromisedTo() >= 0; // recorded by CostPayer; a manual cast leaves it unknown
+        board.giftPromised =
+            ctx.spell->getGiftPromisedTo() >= 0; // recorded by CostPayer; a manual cast leaves it unknown
     }
     if (ctx.spell) {
-        // COST-PAID-LKI: what the ability's cost sacrificed or discarded, recorded by CostPayer; unset for a manual payment.
+        // COST-PAID-LKI: what the ability's cost sacrificed or discarded, recorded by CostPayer; unset for a manual
+        // payment.
         board.paidSacrificed = ctx.spell->getPaidSacrificed();
         board.paidDiscarded = ctx.spell->getPaidDiscarded();
     }
@@ -292,8 +297,8 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     }
     if (ctx.spell && ctx.spell->getOfferedEventAmount() >= 0) {
         board.triggerLifeAmount = ctx.spell->getOfferedEventAmount();
-        board.triggerDamageAmount = ctx.spell->getOfferedEventAmount(); // gated by the trigger's TriggerScope
-        board.triggerStormCount = ctx.spell->getOfferedEventAmount();   // SpellCast: spells cast before it (KW-STORM)
+        board.triggerDamageAmount = ctx.spell->getOfferedEventAmount();  // gated by the trigger's TriggerScope
+        board.triggerStormCount = ctx.spell->getOfferedEventAmount();    // SpellCast: spells cast before it (KW-STORM)
         board.triggerAttackerCount = ctx.spell->getOfferedEventAmount(); // AttackersDeclared: matched attackers
     }
     // TRIG-CTX-b: the permanent that set an Entered trigger off, read live while it is still face-up on a battlefield.
@@ -304,10 +309,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             const bool mine = entered->getZone()->getPlayer() == ctx.caster;
             board.triggeredCard = serverrules::factsOf(library, entered, mine);
         } else if (const auto &lki = ctx.spell->getOfferedEvent().cardLki) {
-            // EVENT-CARD-AMOUNTS: the card is gone or hidden, or the event never had a live card to read; use what it was
-            // when the event happened.
+            // EVENT-CARD-AMOUNTS: the card is gone or hidden, or the event never had a live card to read; use what it
+            // was when the event happened.
             rules::CardFacts facts = *lki;
-            facts.youControl = ctx.caster && ctx.spell->getOfferedEvent().cardLkiController == ctx.caster->getPlayerId();
+            facts.youControl =
+                ctx.caster && ctx.spell->getOfferedEvent().cardLkiController == ctx.caster->getPlayerId();
             facts.isSource = false;
             board.triggeredCard = facts;
         }
@@ -452,7 +458,8 @@ bool evalAmount(const QString &rawText, const EffectPlanContext &ctx, int *out)
     const rules::CountExpr expr = rules::CountExpr::parseAmount(text, *svars);
     if (!expr.isSupported()) {
         if (!gaplog::QuietProbe::active()) {
-            rules::reportGap(QStringLiteral("amount:unsupported"), text); // GAP-LOG-2: the amount is left to the players
+            rules::reportGap(QStringLiteral("amount:unsupported"),
+                             text); // GAP-LOG-2: the amount is left to the players
         }
         return false;
     }
@@ -555,11 +562,8 @@ void moveCards(GameEventStorage &ges,
     qDeleteAll(moves);
 }
 
-ResolveSnapshotCard snapshotCard(const Server_Card *card,
-                                 int controllerId,
-                                 int ownerId,
-                                 const QString &destinationZone,
-                                 int destinationX)
+ResolveSnapshotCard
+snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QString &destinationZone, int destinationX)
 {
     ResolveSnapshotCard snap;
     snap.playerId = controllerId;
@@ -685,10 +689,8 @@ void restoreCardState(Server_Player *owner,
     }
 }
 
-Server_Card *recreateToken(Server_Player *owner,
-                           const QString &zoneName,
-                           const ResolveSnapshotCard &snap,
-                           GameEventStorage &ges)
+Server_Card *
+recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapshotCard &snap, GameEventStorage &ges)
 {
     Server_CardZone *zone = owner->getZones().value(zoneName);
     if (!zone) {
@@ -713,15 +715,14 @@ Server_Card *recreateToken(Server_Player *owner,
     Server_Card *markSource = nullptr;
     if (snap.offeredTrigger >= 0 || snap.offeredAbility >= 0) {
         if (Server_Player *sourceController = findLivePlayer(owner->getGame(), snap.offeredTriggerSourcePlayerId)) {
-            const QString sourceZone =
-                snap.offeredTriggerSourceZone.isEmpty() ? QString::fromLatin1(ZoneNames::TABLE) : snap.offeredTriggerSourceZone;
+            const QString sourceZone = snap.offeredTriggerSourceZone.isEmpty() ? QString::fromLatin1(ZoneNames::TABLE)
+                                                                               : snap.offeredTriggerSourceZone;
             if (Server_CardZone *table = sourceController->getZones().value(sourceZone)) {
                 markSource = table->getCard(snap.offeredTriggerSourceId);
             }
         }
-        owner->setNextTokenMark(
-            AbilityTokenMark{markSource, snap.offeredAbility >= 0 ? snap.offeredAbility : -1,
-                             snap.offeredAbility >= 0 ? -1 : snap.offeredTrigger});
+        owner->setNextTokenMark(AbilityTokenMark{markSource, snap.offeredAbility >= 0 ? snap.offeredAbility : -1,
+                                                 snap.offeredAbility >= 0 ? -1 : snap.offeredTrigger});
     }
     ResponseContainer rc(0);
     // Back under the id and on the slot it had.
@@ -813,9 +814,10 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
             for (const rules::ScriptAbility &r : source.lines) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
-                // FX-PREVENT: an effect's supported prevention line is applied by effectPreventsDamage, so it never blocks.
-                // DAMAGE-AMOUNT: an Effect's amount line is never applied, so it always blocks.
-                const bool blocks = ((spec.kind == rules::ReplacementSpec::Unsupported || spec.kind == rules::ReplacementSpec::DamagePrevention) &&
+                // FX-PREVENT: an effect's supported prevention line is applied by effectPreventsDamage, so it never
+                // blocks. DAMAGE-AMOUNT: an Effect's amount line is never applied, so it always blocks.
+                const bool blocks = ((spec.kind == rules::ReplacementSpec::Unsupported ||
+                                      spec.kind == rules::ReplacementSpec::DamagePrevention) &&
                                      !spec.prevention.supported()) ||
                                     spec.kind == rules::ReplacementSpec::DamageAmountLine ||
                                     (redirectsBlock && spec.kind == rules::ReplacementSpec::GraveyardRedirect);
@@ -843,7 +845,8 @@ const Server_Card *blockingReplacer(const rules::CardScriptLibrary &library,
                                     bool appliesPrevention,
                                     bool appliesDamageAmount)
 {
-    return firstBlocker(library, players, events, affected, origin, destination, true, appliesPrevention, appliesDamageAmount);
+    return firstBlocker(library, players, events, affected, origin, destination, true, appliesPrevention,
+                        appliesDamageAmount);
 }
 
 namespace
@@ -947,7 +950,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QString &destination)
 {
     MoveVerdict verdict;
-    verdict.blocker = firstBlocker(library, players, rules::ReplacementSpec::MoveEvent, affected, origin, destination, false);
+    verdict.blocker =
+        firstBlocker(library, players, rules::ReplacementSpec::MoveEvent, affected, origin, destination, false);
     if (verdict.blocker || destination != QLatin1String("Graveyard")) {
         return verdict;
     }
@@ -1012,8 +1016,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     if (applied) {
         verdict.redirector = applied;
         const QString &dest = appliedSpec.redirect.newDestination;
-        verdict.zone = dest == QLatin1String("Exile")   ? QString::fromLatin1(ZoneNames::EXILE)
-                       : dest == QLatin1String("Hand")  ? QString::fromLatin1(ZoneNames::HAND)
+        verdict.zone = dest == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
+                       : dest == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
                        : dest == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
                                                           : QString();
         verdict.libraryPosition = appliedSpec.redirect.libraryPosition;
@@ -1026,8 +1030,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     // replacement from the hand. With another redirect also applying the owner would choose the order: by hand.
     if (!verdict.blocker && affected && origin == QLatin1String("Hand") && !affected->getFaceDown()) {
         const rules::CardFace *madnessFace = faceOf(library, affected);
-        if (madnessFace &&
-            rules::AltCastSpec::firstSupported(*madnessFace, rules::AltCastSpec::Madness).kind != rules::AltCastSpec::None) {
+        if (madnessFace && rules::AltCastSpec::firstSupported(*madnessFace, rules::AltCastSpec::Madness).kind !=
+                               rules::AltCastSpec::None) {
             if (verdict.redirector) {
                 verdict.blocker = verdict.redirector;
                 verdict.redirector = nullptr;
@@ -1119,7 +1123,11 @@ int usePreventShields(Server_Game *game,
     return prevented;
 }
 
-void noticeEffectPrevented(GameEventStorage &ges, int noticePlayerId, const Server_Card *victimCard, int amount, const QString &effectName)
+void noticeEffectPrevented(GameEventStorage &ges,
+                           int noticePlayerId,
+                           const Server_Card *victimCard,
+                           int amount,
+                           const QString &effectName)
 {
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::DAMAGE_PREVENTED);
@@ -1248,9 +1256,11 @@ bool effectPreventsDamage(Server_Game *game,
     // A face-up permanent's own supported `Prevent$ True` line.
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        Server_CardZone *table = (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
+            const rules::CardFace *face =
+                (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                 if (spec.kind != rules::ReplacementSpec::DamagePrevention ||
@@ -1291,9 +1301,11 @@ int replacedDamageAmount(Server_Game *game,
     QString by;
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        Server_CardZone *table = (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
+            const rules::CardFace *face =
+                (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                 if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
@@ -1368,22 +1380,26 @@ int replacedDamageAmount(Server_Game *game,
     return result;
 }
 
-QList<std::pair<int, int>> untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId)
+QList<std::pair<int, int>>
+untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId)
 {
     QList<std::pair<int, int>> out;
     if (!game->getAutomateCardEffects()) {
         return out;
     }
     auto *active = qobject_cast<Server_Player *>(game->getPlayers().value(activePlayerId, nullptr));
-    Server_CardZone *activeTable = (active && !active->getConceded()) ? active->getZones().value(ZoneNames::TABLE) : nullptr;
+    Server_CardZone *activeTable =
+        (active && !active->getConceded()) ? active->getZones().value(ZoneNames::TABLE) : nullptr;
     if (!activeTable) {
         return out;
     }
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        Server_CardZone *table = (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *face = (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
+            const rules::CardFace *face =
+                (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                 if (spec.kind != rules::ReplacementSpec::UntapPrevention) {
@@ -1393,8 +1409,8 @@ QList<std::pair<int, int>> untapRestrictedCards(Server_Game *game, const rules::
                     if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger()) {
                         continue;
                     }
-                    const rules::CardFacts facts = serverrules::factsOf(library, card, holderPlayer == active, card == holder,
-                                                                        holder->getParentCard() == card);
+                    const rules::CardFacts facts = serverrules::factsOf(
+                        library, card, holderPlayer == active, card == holder, holder->getParentCard() == card);
                     const std::pair<int, int> entry{activePlayerId, card->getId()};
                     if (spec.untapBlock.validCard.matches(facts) == rules::Match::Yes && !out.contains(entry)) {
                         out.append(entry);
@@ -1501,9 +1517,12 @@ QString uncheckedNote(int unchecked)
     if (unchecked <= 0) {
         return {};
     }
-    return unchecked == 1 ? QStringLiteral(" (1 card the server can't check is listed as \"not checked\"; choose it only if it fits)")
-                          : QStringLiteral(" (%1 cards the server can't check are listed as \"not checked\"; choose them only if they fit)")
-                                .arg(unchecked);
+    return unchecked == 1
+               ? QStringLiteral(
+                     " (1 card the server can't check is listed as \"not checked\"; choose it only if it fits)")
+               : QStringLiteral(
+                     " (%1 cards the server can't check are listed as \"not checked\"; choose them only if they fit)")
+                     .arg(unchecked);
 }
 
 } // namespace effectsupport

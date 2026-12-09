@@ -116,18 +116,15 @@ public:
     }
 };
 const char *kScripts[][2] = {
-    {"gauge",
-     "Name:Test Gauge\nManaCost:G\nTypes:Artifact\n"
-     "T:Mode$ Attacks | ValidCard$ Bear.YouCtrl | Execute$ TrigGain | TriggerZones$ Battlefield\n"
-     "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\nSVar:X:TriggeredAttacker$CardToughness\n"},
-    {"harness",
-     "Name:Test Harness\nManaCost:1\nTypes:Artifact Equipment\n"
-     "T:Mode$ Attacks | ValidCard$ Card.EquippedBy | Execute$ TrigGain | TriggerZones$ Battlefield\n"
-     "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\nSVar:X:Equipped$CardManaCost\n"},
-    {"tally",
-     "Name:Test Tally\nManaCost:W\nTypes:Enchantment\n"
-     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | Execute$ TrigGain | TriggerZones$ Battlefield\n"
-     "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\nSVar:X:TriggeredPlayer$CardsInHand\n"},
+    {"gauge", "Name:Test Gauge\nManaCost:G\nTypes:Artifact\n"
+              "T:Mode$ Attacks | ValidCard$ Bear.YouCtrl | Execute$ TrigGain | TriggerZones$ Battlefield\n"
+              "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\nSVar:X:TriggeredAttacker$CardToughness\n"},
+    {"harness", "Name:Test Harness\nManaCost:1\nTypes:Artifact Equipment\n"
+                "T:Mode$ Attacks | ValidCard$ Card.EquippedBy | Execute$ TrigGain | TriggerZones$ Battlefield\n"
+                "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\nSVar:X:Equipped$CardManaCost\n"},
+    {"tally", "Name:Test Tally\nManaCost:W\nTypes:Enchantment\n"
+              "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | Execute$ TrigGain | TriggerZones$ Battlefield\n"
+              "SVar:TrigGain:DB$ GainLife | LifeAmount$ X\nSVar:X:TriggeredPlayer$CardsInHand\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/3\n"},
     {"forest", "Name:Forest\nManaCost:no cost\nTypes:Basic Land Forest\n"},
 };

@@ -58,8 +58,9 @@ struct BoardView
     /// (`Count$Converge`, `Count$CastTotalManaSpent`, the etbCounter `Adamant$` condition); unset when the server did
     /// not charge the cost (a manual cast), so the amount stays manual. All zero for a permanent that was not cast.
     std::optional<QList<int>> manaSpent;
-    /// Whether the spell or permanent being resolved was cast from its owner's hand (`Count$wasCastFromYourHandByYou.A.B`:
-    /// A if so, else B); unset when the server doesn't know (a stack object it has no cast record for).
+    /// Whether the spell or permanent being resolved was cast from its owner's hand
+    /// (`Count$wasCastFromYourHandByYou.A.B`: A if so, else B); unset when the server doesn't know (a stack object it
+    /// has no cast record for).
     std::optional<bool> castFromHand;
     /// Whether the gift was promised for the spell being resolved (`Count$PromisedGift.A.B`: A if promised, else B).
     std::optional<bool> giftPromised;
@@ -67,7 +68,8 @@ struct BoardView
     std::optional<int> triggerRememberedCmc;
     /// Whether it is the controller's turn (`Condition$ PlayerTurn`); unset when the server did not say.
     std::optional<bool> yourTurn;
-    /// The life gained or lost in the LifeGained / LifeLost event (`TriggerCount$LifeAmount`); unset outside those triggers.
+    /// The life gained or lost in the LifeGained / LifeLost event (`TriggerCount$LifeAmount`); unset outside those
+    /// triggers.
     std::optional<int> triggerLifeAmount;
     /// The damage a DamageDone trigger's event dealt (`TriggerCount$DamageAmount`); unset outside those triggers.
     std::optional<int> triggerDamageAmount;
@@ -116,7 +118,8 @@ struct BoardView
     /// Whether you are the monarch (`Count$Monarch.A.B`); unset when the game does not track it.
     std::optional<bool> youAreMonarch;
     /// The most cards any one player discarded in an earlier `RememberDiscarded$ True` Discard of this resolve
-    /// (`PlayerCountPlayers$HighestValid... Card.IsRemembered+YouOwn`); unset when none ran, so the amount stays manual.
+    /// (`PlayerCountPlayers$HighestValid... Card.IsRemembered+YouOwn`); unset when none ran, so the amount stays
+    /// manual.
     std::optional<int> highestDiscarded;
     /// The most cards any one player has in their graveyard (`PlayerCountPlayers$HighestValidGraveyard Card.YouOwn`);
     /// unset when the server didn't fill it.
@@ -145,8 +148,8 @@ struct BoardView
     QList<int> allOpponentIds;
     QList<int> battlefieldControllers;
     int yourHandSize = 0;
-    /// The caster's own hand cards (never an opponent's), for `Count$ValidHand <selector>`; unset when the server did not
-    /// list them, so such an amount stays manual.
+    /// The caster's own hand cards (never an opponent's), for `Count$ValidHand <selector>`; unset when the server did
+    /// not list them, so such an amount stays manual.
     std::optional<QList<CardFacts>> yourHand;
     QList<int> oppHandSizes; ///< one entry per opponent; hand contents are hidden, only sizes are known
 };
