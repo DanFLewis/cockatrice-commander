@@ -2,6 +2,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/static_condition.h>
 
 using namespace rules;
 
@@ -61,4 +62,31 @@ TEST(PhaseGateMeasure, OtherEventsKeepTheTriggeredPlayerGateManual)
                        "TriggerZones$ Battlefield | Execute$ Go | CheckSVar$ X | SVarCompare$ GE1"),
         QStringLiteral("TriggeredPlayer$CardsInHand")));
     EXPECT_TRUE(reasons.contains(QStringLiteral("trigger-param:ChangesZone.CheckSVar"))) << reasons.join(",").toStdString();
+}
+
+TEST(PhaseGateMeasure, TriggeredPlayerInSecondSVarOrOperandFollowsTheEvent)
+{
+    const QString phase = QStringLiteral("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | TriggerZones$ Battlefield | "
+                                         "Execute$ Go | CheckSVar$ Z | SVarCompare$ GE1 | CheckSecondSVar$ X | SecondSVarCompare$ LE3");
+    const QString zone = QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+                                        "TriggerZones$ Battlefield | Execute$ Go | CheckSVar$ Z | SVarCompare$ GE1 | "
+                                        "CheckSecondSVar$ X | SecondSVarCompare$ LE3");
+    const QString extra = QStringLiteral("\nSVar:Z:Count$Valid Creature.YouCtrl");
+    EXPECT_FALSE(reasonsFor(phaseCard(phase, QStringLiteral("TriggeredPlayer$LifeTotal")) + extra)
+                     .contains(QStringLiteral("trigger-param:Phase.CheckSVar")));
+    EXPECT_TRUE(reasonsFor(phaseCard(zone, QStringLiteral("TriggeredPlayer$LifeTotal")) + extra)
+                    .contains(QStringLiteral("trigger-param:ChangesZone.CheckSVar")));
+}
+
+TEST(PhaseGateMeasure, UnmeasurableRejectsTriggeredPlayerOutsideAPhaseGate)
+{
+    const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("TriggeredPlayer$CardsInHand")}};
+    const CardScript script = CardScript::parse(QStringLiteral(
+        "Name:T\nManaCost:1\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | "
+        "CheckSVar$ X | SVarCompare$ GE1\nSVar:X:TriggeredPlayer$CardsInHand\n"));
+    ASSERT_FALSE(script.faces.isEmpty());
+    ASSERT_FALSE(script.faces.first().statics.isEmpty());
+    const StaticCondition gate = StaticCondition::parseParams(script.faces.first().statics.first());
+    EXPECT_FALSE(gate.unmeasurable(svars).isEmpty());
+    EXPECT_TRUE(gate.unmeasurable(svars, true).isEmpty());
 }

@@ -94,7 +94,7 @@ struct StaticCondition
     static StaticCondition parseParams(const ScriptAbility &ability);
 
     /// Why the counts can't be measured from @p svars (`svar-missing:X`, `count:...`); empty when they can.
-    [[nodiscard]] QStringList unmeasurable(const QMap<QString, QString> &svars) const;
+    [[nodiscard]] QStringList unmeasurable(const QMap<QString, QString> &svars, bool triggeredPlayerKnown = false) const;
 
     /// Measures what evaluate() needs from @p board: the CheckSVar$ expression and the IsPresent$ count in
     /// PresentZone$ (counters included, through the SVar's `$CardCounters.TYPE`). A part that can't be known

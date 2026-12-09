@@ -215,7 +215,8 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggerAttackerCount() || scope.hasAttackerCount) &&
            (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
            (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell) &&
-           (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer);
+           (!expr.usesTriggeredDefendingPlayer() || scope.hasTriggeredDefendingPlayer) &&
+           (!expr.usesTriggeredPlayer() || scope.hasTriggeredPlayer);
 }
 
 TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
@@ -1383,15 +1384,8 @@ void checkTrigger(const CardFace &face, const ScriptAbility &trigger, QStringLis
     // evaluator reads. What it can't (a this-turn history count) keeps the trigger manual behind this reason.
     // Only a Phase gate is measured with the turn player's hand and life filled in (phaseGateHolds); elsewhere a
     // TriggeredPlayer$ count would read as unknown, so it stays unmeasurable.
-    bool readsTriggeredPlayer = false;
-    if (spec.gate.conditional && spec.gate.isSupported() && spec.event != TriggerSpec::Event::Phase) {
-        for (const QString &name : {spec.gate.svarName, spec.gate.svarCompare.operandSVar}) {
-            readsTriggeredPlayer = readsTriggeredPlayer ||
-                                   (!name.isEmpty() && CountExpr::parseAmount(name, face.svars).usesTriggeredPlayer());
-        }
-    }
     if (spec.gate.conditional && spec.gate.isSupported() &&
-        (readsTriggeredPlayer || !spec.gate.unmeasurable(face.svars).isEmpty())) {
+        !spec.gate.unmeasurable(face.svars, spec.event == TriggerSpec::Event::Phase).isEmpty()) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') +
                                (spec.gate.hasSVarCheck ? QStringLiteral("CheckSVar") : QStringLiteral("PresentCompare"));
         if (!reasons.contains(reason)) {
