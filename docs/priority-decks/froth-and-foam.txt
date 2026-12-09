@@ -1,0 +1,98 @@
+# name: Froth and Foam
+# commander: Y'shtola, Night's Blessed
+# submission: deck-20261208T203927Z-e9e2b40e
+1 Y'shtola, Night's Blessed
+1 Alhammarret's Archive
+1 Anguished Unmaking
+1 Arcane Signet
+1 Archmage Emeritus
+1 Arid Mesa
+1 Azorius Signet
+1 Basilisk Collar
+1 Black Mage's Rod
+1 Black Market Connections
+1 Bleachbone Verge
+1 Bloodchief Ascension
+1 Bloodstained Mire
+1 Bloodthirsty Conqueror
+1 Circle of Power
+1 Command Tower
+1 Crawlspace
+1 Curiosity
+1 Damn
+1 Deadly Rollick
+1 Delney, Streetwise Lookout
+1 Deserted Beach
+1 Dimir Signet
+1 Dismember
+1 Emet-Selch of the Third Seat
+1 Enduring Tenacity
+1 Farewell
+1 Fell the Profane // Fell Mire
+1 Fetid Heath
+1 Flooded Strand
+1 Floodfarm Verge
+1 Force of Negation
+1 Force of Will
+1 Frantic Search
+1 Gloomlake Verge
+1 Godless Shrine
+1 Hallowed Fountain
+1 Helm of the Ghastlord
+1 Irenicus's Vile Duplication
+3 Island
+1 Jace, Wielder of Mysteries
+1 Jin-Gitaxias // The Great Synthesis
+1 Kambal, Consul of Allocation
+1 Liliana of the Veil
+1 Marauding Blight-Priest
+1 Marsh Flats
+1 Meticulous Archive
+1 Misty Rainforest
+1 Morphic Pool
+1 Mystic Gate
+1 Norn's Annex
+1 Ob Nixilis, the Hate-Twisted
+1 Ophidian Eye
+1 Orzhov Signet
+1 Papalymo Totolymo
+2 Plains
+1 Polluted Delta
+1 Professor Onyx
+1 Propaganda
+1 Quantum Misalignment
+1 Queza, Augur of Agonies
+1 Raffine's Tower
+1 Rewind
+1 Rhystic Study
+1 Scalding Tarn
+1 Sea of Clouds
+1 Shadowy Backstreet
+1 Shattered Sanctum
+1 Sheoldred, the Apocalypse
+1 Sigil of Sleep
+1 Sink into Stupor // Soporific Springs
+1 Smothering Tithe
+1 Sol Ring
+1 Sorin, Grim Nemesis
+1 Spark Double
+1 Stroke of Midnight
+1 Sublime Epiphany
+1 Sunken Ruins
+3 Swamp
+1 Swords to Plowshares
+1 Sygg, River Cutthroat
+1 Talisman of Dominance
+1 Talisman of Hierarchy
+1 Talisman of Progress
+1 Tandem Lookout
+1 Toxic Deluge
+1 Transpose
+1 Undercity Sewers
+1 Unwind
+1 Vault of Champions
+1 Verdant Catacombs
+1 Void Rend
+1 Watery Grave
+1 White Auracite
+1 Windswept Heath
