@@ -1826,8 +1826,7 @@ void Server_Game::pruneEffectStatics()
         auto *controller = qobject_cast<Server_Player *>(getPlayers().value(effectStatics[i].controllerId, nullptr));
         const bool delayed = effectStatics[i].delayed;
         if (!controller || controller->getConceded() ||
-            !(delayed ? serverrules::findCardByObject(this, effectStatics[i].sourceCard) != nullptr
-                      : serverrules::findCardInAnyZone(this, effectStatics[i].sourcePlayerId, effectStatics[i].sourceCardId) != nullptr)) {
+            !serverrules::effectSourceCard(this, effectStatics[i])) {
             effectStatics.removeAt(i);
             continue;
         }

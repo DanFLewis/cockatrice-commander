@@ -238,6 +238,14 @@ public:
         if (!spec.supported()) {
             return QStringLiteral("this effect's static ability is applied by hand");
         }
+        // A host-bound effect of an ability whose source already left would end at once: it does nothing (CR 611.2b). A
+        // resolving instant or sorcery has no host to leave, so there it is a plain end-of-turn effect.
+        const bool fromAbility = !ctx.spell || ctx.spell->isOfferedTrigger();
+        if (spec.untilHostLeaves && fromAbility &&
+            (!ctx.sourcePermanent || !ctx.sourcePermanent->getZone() ||
+             ctx.sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
+            return {};
+        }
         // The card whose script the computes will read the static from: the spell itself, or for an offered
         // trigger the permanent it came from.
         const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
@@ -267,6 +275,10 @@ public:
         }
         entry.sourcePlayerId = source->getZone()->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
+        if (spec.untilHostLeaves && fromAbility) {
+            entry.sourceCard = source;
+            entry.hostZoneChanges = source->getZoneChanges();
+        }
         QList<MayPlayGrant> mayPlay; // IMPULSE: these are permissions, not statics the computes read
         QStringList castKeywords;
         for (const QString &name : spec.statics) {

@@ -129,7 +129,7 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
     QList<EffectStaticSource> sources;
     for (const EffectStatic &entry : game->getEffectStatics()) {
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
-        const Server_Card *card = findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+        const Server_Card *card = effectSourceCard(game, entry);
         if (!controller || controller->getConceded() || !card) {
             continue;
         }
@@ -173,7 +173,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             continue;
         }
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
-        const Server_Card *card = findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+        const Server_Card *card = effectSourceCard(game, entry);
         if (!controller || controller->getConceded() || !card) {
             continue;
         }
@@ -217,6 +217,19 @@ Server_Card *findCardByObject(Server_Game *game, const Server_Card *card)
     return nullptr;
 }
 
+Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry)
+{
+    if (entry.hostZoneChanges >= 0) {
+        Server_Card *host = findCardByObject(game, entry.sourceCard);
+        const Server_CardZone *zone = host ? host->getZone() : nullptr;
+        const bool holds = zone && zone->getName() == QLatin1String(ZoneNames::TABLE) &&
+                           host->getZoneChanges() == entry.hostZoneChanges;
+        return holds ? host : nullptr;
+    }
+    return entry.delayed ? findCardByObject(game, entry.sourceCard)
+                         : findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+}
+
 QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::CardScriptLibrary &library)
 {
     QList<EffectTriggerSource> sources;
@@ -225,8 +238,7 @@ QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::
             continue;
         }
         auto *controller = qobject_cast<Server_Player *>(game->getPlayers().value(entry.controllerId, nullptr));
-        Server_Card *card = entry.delayed ? findCardByObject(game, entry.sourceCard)
-                                          : findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+        Server_Card *card = effectSourceCard(game, entry);
         if (!controller || controller->getConceded() || !card) {
             continue;
         }
