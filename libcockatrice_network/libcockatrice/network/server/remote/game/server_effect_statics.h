@@ -140,6 +140,9 @@ struct EffectReplacementSource
     const Server_Card *card = nullptr;     ///< the card whose script holds the lines (not on the battlefield)
     const rules::CardFace *face = nullptr; ///< its face
     QList<rules::ScriptAbility> lines;     ///< the replacement lines, parsed
+    /// Parallel to @ref lines: whether the damage source / damaged card must be one of @ref remembered.
+    QList<QPair<bool, bool>> needsRemembered;
+    QList<const Server_Card *> remembered; ///< the remembered cards still where they were
 };
 
 /// The effects with replacement lines whose controller and source card are still there and whose script still has

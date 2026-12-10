@@ -73,6 +73,17 @@ struct DelayedTriggerSpec
 /// that made the effect) is rewritten to `Self`. Any other static is returned as written.
 ScriptAbility effectStaticLine(const QString &svarValue);
 
+/// A replacement line an `Effect`'s SVar holds, as the damage check reads it. `ValidSource$` / `ValidTarget$` that
+/// name only remembered cards (`Card.IsRemembered`) in a `Prevent$ True` damage line lose that property here and set
+/// the flag instead: the server then also requires the source / damaged card to be one the effect remembers.
+struct EffectReplacementLine
+{
+    ScriptAbility line;
+    bool sourceRemembered = false;
+    bool targetRemembered = false;
+};
+EffectReplacementLine effectReplacementLine(const QString &svarValue);
+
 /// What an `Effect` link adds, as far as the server can run it: static abilities and/or triggers, held until end of
 /// combat, end of turn or (with triggers, `Duration$ Permanent`: an emblem) for the rest of the game.
 struct EffectStaticSpec

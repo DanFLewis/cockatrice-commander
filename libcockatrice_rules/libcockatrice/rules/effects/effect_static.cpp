@@ -2,7 +2,8 @@
 // game/effects/effect_static_handler.cpp in the network library. The static is read by the same three computes
 // that read a permanent's `S:` lines (P/T, granted keywords, combat restrictions), so only a static one of them
 // can evaluate is supported (one or several per link), as are triggers and, FX-REPL, global graveyard-redirect
-// replacement lines; everything else (other replacement events, other durations, remembered cards, statics that
+// replacement lines and damage prevention lines (which may name the remembered cards); everything else (other
+// replacement events, other durations, statics that
 // act outside combat and P/T) stays manual with a reason.
 
 #include "effect_static.h"
@@ -21,6 +22,7 @@
 
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 #include <utility>
 
 namespace rules
@@ -71,6 +73,54 @@ ScriptAbility effectStaticLine(const QString &svarValue)
         }
     }
     return CombatRestriction::parse(renamed).kind != CombatRestriction::None ? renamed : line;
+}
+
+namespace
+{
+
+/// Drops `IsRemembered` from @p value when every card alternative has it; false (value untouched) otherwise.
+bool stripRemembered(QString &value)
+{
+    QStringList kept;
+    for (const QString &raw : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString alt = raw.trimmed();
+        const int dot = alt.indexOf(QLatin1Char('.'));
+        const QString type = alt.left(dot);
+        if (dot <= 0 || type == QLatin1String("Player") || type == QLatin1String("Opponent")) {
+            return false;
+        }
+        QStringList props = alt.mid(dot + 1).split(QLatin1Char('+'));
+        if (props.removeAll(QStringLiteral("IsRemembered")) == 0) {
+            return false;
+        }
+        kept.append(props.isEmpty() ? type : type + QLatin1Char('.') + props.join(QLatin1Char('+')));
+    }
+    if (kept.isEmpty()) {
+        return false;
+    }
+    value = kept.join(QLatin1Char(','));
+    return true;
+}
+
+} // namespace
+
+EffectReplacementLine effectReplacementLine(const QString &svarValue)
+{
+    EffectReplacementLine out;
+    out.line = ScriptAbility::parse(svarValue);
+    if (out.line.api != QLatin1String("DamageDone") ||
+        out.line.param(QStringLiteral("Prevent")).trimmed() != QLatin1String("True") ||
+        out.line.has(QStringLiteral("ReplaceWith"))) {
+        return out;
+    }
+    for (auto &[key, value] : out.line.params) {
+        if (key == QLatin1String("ValidSource")) {
+            out.sourceRemembered = stripRemembered(value);
+        } else if (key == QLatin1String("ValidTarget")) {
+            out.targetRemembered = stripRemembered(value);
+        }
+    }
+    return out;
 }
 
 bool isDelayedTriggerLine(const QString &svarValue)
@@ -341,10 +391,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 spec.reasons.append(QStringLiteral("svar-missing:") + name);
                 continue;
             }
-            if (svars.value(name).contains(QLatin1String("Remembered")) || link.has(QStringLiteral("RememberObjects"))) {
-                spec.reasons.append(QStringLiteral("replacement:remembered")); // replacements don't read the remembered set
+            const EffectReplacementLine read = effectReplacementLine(svars.value(name));
+            const ScriptAbility &line = read.line;
+            // Only a prevention line's `ValidSource$` / `ValidTarget$` reads the remembered cards.
+            const bool readsRemembered = read.sourceRemembered || read.targetRemembered;
+            const bool otherRemembered = std::any_of(line.params.cbegin(), line.params.cend(), [](const auto &pair) {
+                return pair.first != QLatin1String("Description") && pair.second.contains(QLatin1String("Remembered"));
+            });
+            const bool hasCards = link.has(QStringLiteral("RememberObjects")) && !spec.remembersPlayer;
+            if (otherRemembered || (readsRemembered ? !hasCards : link.has(QStringLiteral("RememberObjects")))) {
+                spec.reasons.append(QStringLiteral("replacement:remembered"));
             }
-            const ScriptAbility line = ScriptAbility::parse(svars.value(name));
             if (!line.isValid() || line.kind != QLatin1String("Event")) {
                 spec.reasons.append(QStringLiteral("replacement:unparsed"));
                 continue;
