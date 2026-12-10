@@ -1627,7 +1627,11 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
     QStringList triggeredReasons;
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         const DefinedSpec named = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-        if ((named.usesTriggered() && !triggerScope.hasTriggeredCard) ||
+        // "When this dies, return it": from a graveyard, a leave trigger's TriggeredCard is the card it became there.
+        const bool diedCard = ability.api == QLatin1String("ChangeZone") && named.kind == DefinedSpec::Triggered &&
+                              triggerScope.hasTriggeredNewCard &&
+                              ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard");
+        if ((named.usesTriggered() && !triggerScope.hasTriggeredCard && !diedCard) ||
             (named.usesTriggeredNew() && !triggerScope.hasTriggeredNewCard) ||
             (named.usesTriggeredAttacker() && !triggerScope.hasTriggeredAttacker) ||
             (named.usesTriggeredTargetCard() && !triggerScope.hasTriggeredTargetCard)) {

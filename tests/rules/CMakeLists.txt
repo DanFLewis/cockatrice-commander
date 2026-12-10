@@ -8,6 +8,7 @@ cockatrice_add_test(NAME trigger_spellcast_test SOURCES trigger_spellcast_test.c
 cockatrice_add_test(NAME cost_test SOURCES cost_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME attach_spec_test SOURCES attach_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME combat_restriction_test SOURCES combat_restriction_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME must_attack_defender_test SOURCES must_attack_defender_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME effect_static_remember_player_test SOURCES effect_static_remember_player_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME pump_protect_each_color_test SOURCES pump_protect_each_color_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cant_attack_shapes_test SOURCES cant_attack_shapes_test.cpp LIBS libcockatrice_rules)
@@ -60,3 +61,4 @@ cockatrice_add_test(NAME token_expr_pump_test SOURCES token_expr_pump_test.cpp L
 cockatrice_add_test(NAME pump_tap_expr_test SOURCES pump_tap_expr_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_resolved_limit_test SOURCES trigger_resolved_limit_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME add_phase_spec_test SOURCES add_phase_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME effect_static_multi_test SOURCES effect_static_multi_test.cpp LIBS libcockatrice_rules)

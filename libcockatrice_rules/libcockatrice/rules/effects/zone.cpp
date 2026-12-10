@@ -5,6 +5,7 @@
 // move out of the caster's own hand to the battlefield or the top or bottom of their library, one card picked by the
 // caster from the cards matching `ChangeType$`.
 
+#include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../target_spec.h"
@@ -486,7 +487,8 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     static const QSet<QString> allowed = {"Origin",           "Destination",        "LibraryPosition",   "Defined",
                                           "Tapped",           "RememberChanged",    "Imprint",           "Attacking",
                                           "WithCountersType", "WithCountersAmount", "Shuffle",           "StaticEffect",
-                                          "FaceDown",         "FaceDownPower",      "FaceDownToughness", "GainControl"};
+                                          "FaceDown",         "FaceDownPower",      "FaceDownToughness", "GainControl",
+                                          "Transformed"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(imprintReasons(ability));
@@ -522,12 +524,21 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     } else {
         reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
     }
+    // "Return it transformed": the card that set the trigger off, from a graveyard to the battlefield.
+    const DefinedSpec::Kind kind = DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind;
+    const bool transformed = ability.param(QStringLiteral("Transformed")).trimmed() == QLatin1String("True") &&
+                             (kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew) &&
+                             origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield") &&
+                             !ability.has(QStringLiteral("FaceDown")) && !ability.has(QStringLiteral("StaticEffect"));
+    if (ability.has(QStringLiteral("Transformed")) && !transformed) {
+        reasons.append(QStringLiteral("param:ChangeZone.Transformed"));
+    }
     const bool hasType = ability.has(QStringLiteral("WithCountersType"));
     bool amountOk = false;
     const int amount = ability.param(QStringLiteral("WithCountersAmount")).trimmed().toInt(&amountOk);
     if (hasType != ability.has(QStringLiteral("WithCountersAmount")) || (hasType && (!amountOk || amount < 1)) ||
-        (hasType &&
-         (origin != QLatin1String("Hand") || ability.param(QStringLiteral("WithCountersType")).trimmed().isEmpty()))) {
+        (hasType && ((origin != QLatin1String("Hand") && !transformed) ||
+                     ability.param(QStringLiteral("WithCountersType")).trimmed().isEmpty()))) {
         reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
     }
     const QString attacking = ability.param(QStringLiteral("Attacking"), QStringLiteral("False")).trimmed();

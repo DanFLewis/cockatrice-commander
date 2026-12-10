@@ -44,6 +44,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_facedown_test
   changezone_reorder_test
   changezone_static_test
+  changezone_transformed_return_test
   changezone_v4_test
   changezone_v6_test
   charm_num_test
@@ -167,6 +168,7 @@ set(MOVECARD_STANDARD_TESTS
   morph_test
   multi_targets_test
   multiply_counter_test
+  must_attack_defender_server_test
   must_block_test
   mutators_test
   ninjutsu_test

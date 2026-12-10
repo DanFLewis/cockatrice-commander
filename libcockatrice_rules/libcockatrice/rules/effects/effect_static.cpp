@@ -370,12 +370,23 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         spec.untilNextTurn = true; // lapses when its controller's next turn begins (their untap)
     } else if (duration == QLatin1String("UntilTheEndOfYourNextTurn") || duration == QLatin1String("UntilEndOfYourNextTurn")) {
         spec.untilEndOfNextTurn = true; // IMPULSE: only a play permission can end this late; checked with the statics below
+    } else if (duration == QLatin1String("UntilEndOfCombat")) {
+        spec.untilEndOfCombat = true; // dropped as the game leaves the combat phase, or at end of turn without one
     } else if (!endOfTurnDuration(duration)) {
         spec.reasons.append(QStringLiteral("duration:") + duration);
     }
 
     const QString named = link.param(QStringLiteral("StaticAbilities")).trimmed();
-    if (named.isEmpty() && (!spec.triggers.isEmpty() || !spec.replacements.isEmpty())) {
+    if (named.isEmpty() && (link.has(QStringLiteral("Triggers")) || link.has(QStringLiteral("ReplacementEffects")))) {
+        // A link without statics is judged by its triggers and replacements alone: their reasons say what is missing,
+        // so `static:count` is not added on top.
+        spec.reasons.removeAll(QString());
+        if (spec.triggers.isEmpty() && spec.replacements.isEmpty() && spec.reasons.isEmpty()) {
+            spec.reasons.append(QStringLiteral("replacement:unparsed"));
+        }
+        if (spec.untilEndOfNextTurn) {
+            spec.reasons.append(QStringLiteral("duration:UntilTheEndOfYourNextTurn")); // only a play permission can
+        }
         spec.reasons.removeDuplicates();
         return spec;
     }
@@ -486,6 +497,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
     if (spec.untilEndOfNextTurn && spec.mayPlay.size() != spec.statics.size()) {
         spec.reasons.append(QStringLiteral("duration:UntilTheEndOfYourNextTurn")); // no other static runs that long
+    }
+    if (spec.untilEndOfCombat && !spec.mayPlay.isEmpty()) {
+        spec.reasons.append(QStringLiteral("duration:UntilEndOfCombat")); // a stored permission can't end that early
     }
     spec.reasons.removeDuplicates();
     return spec;

@@ -2638,6 +2638,7 @@ void Server_Game::setActivePhase(int newPhase)
         combat::reset(this, ges);
         ges.sendToGame(this);
     }
+    serverrules::expireEndOfCombatEffects(this, activePhase, newPhase);
     const int previousPhase = activePhase;
     activePhase = newPhase;
     if (previousPhase == 0 && newPhase != 0) {

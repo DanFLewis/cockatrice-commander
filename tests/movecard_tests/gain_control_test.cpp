@@ -113,6 +113,9 @@ const char *kScripts[][2] = {
     {"wrongturn", "Name:Test Wrong Turn\nManaCost:2 U\nTypes:Sorcery\n"
                   "A:SP$ TargetOnly | ValidTgts$ Opponent | SubAbility$ DBGive\n"
                   "SVar:DBGive:DB$ GainControl | ValidTgts$ Creature | NewController$ ParentTarget\n"},
+    // PLAYER-TARGET-GAIN: a permanent that hands itself to a targeted opponent.
+    {"jinx", "Name:Test Jinx\nManaCost:2\nTypes:Artifact\n"
+             "A:AB$ GainControl | Cost$ T | Defined$ Self | ValidTgts$ Opponent\n"},
     {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -135,7 +138,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Threaten", "Test Steal", "Test Borrow", "Test Aura Steal", "Test Giver",
                              "Test Chain Steal", "Test Swap", "Test Aladdin", "Test Old Man", "Test Wrong Turn",
-                             "Aladdin", "Wrong Turn", "Test Rock", "Test Bear"}) {
+                             "Aladdin", "Wrong Turn", "Test Jinx", "Test Rock", "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -331,7 +334,9 @@ TEST_F(GainControlTest, SupportCheck)
     for (const char *line : {"AB$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay",
                              "AB$ GainControl | ValidTgts$ Creature | LoseControl$ Untap,LeavesPlay,LoseControl",
                              "DB$ GainControl | ValidTgts$ Creature | NewController$ ParentTarget",
-                             "DB$ GainControl | Defined$ Self | NewController$ TargetedPlayer"}) {
+                             "DB$ GainControl | Defined$ Self | NewController$ TargetedPlayer",
+                             "AB$ GainControl | Defined$ Self | ValidTgts$ Opponent",
+                             "DB$ GainControl | Defined$ Self | ValidTgts$ Player"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
     }
     for (const char *line : {"AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn",
@@ -342,8 +347,7 @@ TEST_F(GainControlTest, SupportCheck)
     }
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste")).isEmpty());
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent | Defined$ Self")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent")).isEmpty());
     // TARGETS-NONE-2: the card comes from Defined$ when the link has no ValidTgts.
     for (const char *form : {"Self", "Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ GainControl | Defined$ %1").arg(form))),
@@ -450,7 +454,7 @@ TEST_F(GainControlTest, UnsupportedShapesStayManual)
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     EXPECT_EQ(castAt(players[0], "Test Aura Steal", bear), Response::RespContextError); // LeavesPlay duration
-    EXPECT_EQ(castAt(players[0], "Test Giver", bear), Response::RespContextError);      // player target
+    EXPECT_EQ(castAt(players[0], "Test Giver", bear), Response::RespContextError);      // no player was targeted
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
 }
@@ -574,6 +578,32 @@ protected:
         return player->getZones().value(ZoneNames::TABLE)->getCards().size();
     }
 };
+
+TEST_F(GainControlDurationTest, ADefinedSelfIsGivenToTheTargetedOpponentAndUndoGivesItBack)
+{
+    startGame();
+    Server_Card *jinx = put(players[0], "Test Jinx", ZoneNames::TABLE);
+    Command_ActivateAbility activate;
+    activate.set_card_id(jinx->getId());
+    activate.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, ges), Response::RespOk);
+    Server_Card *token = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    Command_CreateArrow cmd;
+    cmd.set_start_player_id(players[0]->getPlayerId());
+    cmd.set_start_zone(ZoneNames::STACK);
+    cmd.set_start_card_id(token->getId());
+    cmd.set_target_player_id(players[2]->getPlayerId());
+    ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    ASSERT_EQ(resolve(players[0], token), Response::RespOk);
+    EXPECT_EQ(tableSize(players[0]), 0);
+    ASSERT_EQ(tableSize(players[2]), 1);
+    EXPECT_EQ(players[2]->getZones().value(ZoneNames::TABLE)->getCards().first(), jinx);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(tableSize(players[0]), 1);
+    EXPECT_EQ(tableSize(players[2]), 0);
+}
 
 TEST_F(GainControlDurationTest, TheCardGoesBackWhenTheSourceLeavesTheBattlefield)
 {
