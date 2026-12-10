@@ -211,6 +211,8 @@ bool definedPlayerSupported(const QString &who, const TriggerScope &scope)
         case PlayerSpec::Kind::EnchantedOwner:
         case PlayerSpec::Kind::EquippedController:
         case PlayerSpec::Kind::EquippedOwner:
+        // `Player.Other`, the one spelling of the opponents not already in supportedDefinedPlayers().
+        case PlayerSpec::Kind::Opponents:
             return true;
         default:
             return false;
@@ -658,7 +660,8 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("Choices") && ability.api == QLatin1String("ChoosePlayer")) {
-            if (value.trimmed() != QLatin1String("Player") && value.trimmed() != QLatin1String("Player.Opponent")) {
+            const PlayerSpec::Kind choices = PlayerSpec::parse(value).kind;
+            if (choices != PlayerSpec::Kind::Each && choices != PlayerSpec::Kind::Opponents) {
                 reasons.append(QStringLiteral("valid:ChoosePlayer.") + value.trimmed());
             }
             continue;
