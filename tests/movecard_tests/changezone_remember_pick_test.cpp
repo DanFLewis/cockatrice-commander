@@ -99,11 +99,10 @@ const char *kScripts[][2] = {
      "Chooser$ You | ChangeType$ Zombie | ChangeNum$ 1 | Mandatory$ True | RememberChanged$ True | "
      "SubAbility$ DBGain\n"
      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
-    {"test snatch",
-     "Name:Test Snatch\nManaCost:1 B\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Hand | Destination$ Exile | Chooser$ You | "
-     "ChangeType$ Zombie | ChangeNum$ 1 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBGain\n"
-     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
+    {"test snatch", "Name:Test Snatch\nManaCost:1 B\nTypes:Sorcery\n"
+                    "A:SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Hand | Destination$ Exile | Chooser$ You | "
+                    "ChangeType$ Zombie | ChangeNum$ 1 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBGain\n"
+                    "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
 };
 
 std::string makeDeck()
