@@ -5,6 +5,7 @@
 
 #include "game/server_abstract_participant.h"
 #include "game/server_abstract_player.h"
+#include "game/server_deck_validation_strategy.h"
 #include "game/server_game.h"
 #include "libcockatrice/protocol/pb/event_prerelease.pb.h"
 #include "libcockatrice/protocol/pb/game_event_container.pb.h"
@@ -225,6 +226,8 @@ protected:
     {
         Server_Game *game = matchGame();
         ASSERT_NE(game, nullptr);
+        // Results, not deck legality, are under test here (server_prerelease_deck_test covers the pool check).
+        game->setDeckValidationStrategy(new Server_DefaultDeckValidationStrategy);
         for (auto *participant : game->getPlayers()) {
             GameCommand deck;
             deck.MutableExtension(Command_DeckSelect::ext)->set_deck(DeckList().writeToString_Native().toStdString());

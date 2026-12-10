@@ -183,6 +183,7 @@ set(PROTO_FILES
     response_deck_history_list.proto
     response_report_issue.proto
     response_submit_priority_deck.proto
+    response_deck_validation.proto
     response_prerelease_pool.proto
     response_submit_issue_report.proto
     response_list_submissions.proto
