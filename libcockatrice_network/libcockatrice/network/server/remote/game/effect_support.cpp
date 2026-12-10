@@ -1176,6 +1176,16 @@ void noticeEffectPrevented(GameEventStorage &ges,
 
 namespace
 {
+/// `Op n` of a `DamageAmount$` / `PresentCompare$` bound.
+bool inBound(const QString &op, int value, int n)
+{
+    return op == QLatin1String("LE")   ? value <= n
+           : op == QLatin1String("LT") ? value < n
+           : op == QLatin1String("GE") ? value >= n
+           : op == QLatin1String("GT") ? value > n
+                                       : value == n;
+}
+
 /// One damage line (a Prevention's filters) against this damage. @p holder is the permanent carrying the line (null for
 /// an Effect's line, which is not on the battlefield and so is nobody's `Self`); @p holderId its controller.
 bool damageLineHits(const rules::CardScriptLibrary &library,
@@ -1188,7 +1198,8 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
                     const Server_Card *victimCard,
                     bool combat,
                     int amount,
-                    int activePlayerId)
+                    int activePlayerId,
+                    const CombatState &combatState)
 {
     if (combat ? p.nonCombatOnly : p.combatOnly) {
         return false;
@@ -1197,13 +1208,19 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
     if (p.playerTurn && (!holder || activePlayerId != holderId)) {
         return false;
     }
-    if (!p.amountOp.isEmpty()) {
-        const bool inRange = p.amountOp == QLatin1String("LE")   ? amount <= p.amountN
-                             : p.amountOp == QLatin1String("LT") ? amount < p.amountN
-                             : p.amountOp == QLatin1String("GE") ? amount >= p.amountN
-                             : p.amountOp == QLatin1String("GT") ? amount > p.amountN
-                                                                 : amount == p.amountN;
-        if (!inRange) {
+    if (!p.amountOp.isEmpty() && !inBound(p.amountOp, amount, p.amountN)) {
+        return false;
+    }
+    if (p.blockedByHolder || p.blockingHolder) {
+        if (!source || !holder) {
+            return false;
+        }
+        // The attacker's entry lists its blockers: the source for `blockedBySource`, the holder for `blockingSource`.
+        const auto sourceKey = qMakePair(sourceControllerId, source->getId());
+        const auto holderKey = qMakePair(holderId, holder->getId());
+        const auto &attacker = p.blockedByHolder ? sourceKey : holderKey;
+        const CombatAttack *attack = combatState.findAttack(attacker.first, attacker.second);
+        if (!attack || !attack->blockers.contains(p.blockedByHolder ? holderKey : sourceKey)) {
             return false;
         }
     }
@@ -1275,7 +1292,7 @@ bool effectPreventsDamage(Server_Game *game,
     }
     const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId) {
         return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat,
-                              amount, game->getActivePlayer());
+                              amount, game->getActivePlayer(), game->getCombat());
     };
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         for (const rules::ScriptAbility &line : entry.lines) {
@@ -1346,7 +1363,8 @@ int replacedDamageAmount(Server_Game *game,
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                 if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
                     !damageLineHits(library, spec.damageAmount.filter, holder, holderPlayer->getPlayerId(), source,
-                                    sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer())) {
+                                    sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                    game->getCombat())) {
                     continue;
                 }
                 switch (spec.damageAmount.mode) {
@@ -1441,12 +1459,32 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
                 if (spec.kind != rules::ReplacementSpec::UntapPrevention) {
                     continue;
                 }
+                if (spec.untapBlock.hasPresent) {
+                    int present = 0;
+                    for (Server_AbstractPlayer *other : game->getPlayers()) {
+                        auto *player = qobject_cast<Server_Player *>(other);
+                        Server_CardZone *zone =
+                            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+                        for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                            if (card->getFaceDown() || card->isOfferedTrigger()) {
+                                continue;
+                            }
+                            const rules::CardFacts facts =
+                                serverrules::factsOf(library, card, player == holderPlayer, card == holder,
+                                                     holder->getParentCard() == card, holder);
+                            present += spec.untapBlock.present.matches(facts) == rules::Match::Yes ? 1 : 0;
+                        }
+                    }
+                    if (!inBound(spec.untapBlock.presentOp, present, spec.untapBlock.presentN)) {
+                        continue;
+                    }
+                }
                 for (const Server_Card *card : activeTable->getCards()) {
                     if (!card->getTapped() || card->getFaceDown() || card->isOfferedTrigger()) {
                         continue;
                     }
                     const rules::CardFacts facts = serverrules::factsOf(
-                        library, card, holderPlayer == active, card == holder, holder->getParentCard() == card);
+                        library, card, holderPlayer == active, card == holder, holder->getParentCard() == card, holder);
                     const std::pair<int, int> entry{activePlayerId, card->getId()};
                     if (spec.untapBlock.validCard.matches(facts) == rules::Match::Yes && !out.contains(entry)) {
                         out.append(entry);

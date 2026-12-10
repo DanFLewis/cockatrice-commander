@@ -204,6 +204,8 @@ struct ReplacementSpec
         bool nonCombatOnly = false; ///< `IsCombat$ False`
         bool anySource = true;     ///< no ValidSource$
         ValidSelector source;      ///< ValidSource$ (a card)
+        bool blockedByHolder = false; ///< `blockedBySource`: only a source the line's holder is blocking
+        bool blockingHolder = false;  ///< `blockingSource`: only a source that is blocking the holder
         bool playerTurn = false;   ///< `PlayerTurn$ True`: only during the turn of the line's holder (its controller)
         QString amountOp;          ///< `DamageAmount$ LE3`: LE, LT, GE, GT or EQ; empty when the amount is not read
         int amountN = 0;           ///< the number of `DamageAmount$`
@@ -252,6 +254,10 @@ struct ReplacementSpec
     struct UntapBlock
     {
         ValidSelector validCard;
+        bool hasPresent = false; ///< `IsPresent$`: the line works only while enough permanents match `present`
+        ValidSelector present;
+        QString presentOp = QStringLiteral("GE"); ///< `PresentCompare$`: LE, LT, GE, GT or EQ
+        int presentN = 1;
     } untapBlock;
 
     /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)
