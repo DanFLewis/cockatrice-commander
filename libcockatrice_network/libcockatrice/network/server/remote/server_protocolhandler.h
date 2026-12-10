@@ -40,6 +40,7 @@ class Command_RoomSay;
 class Command_RoomChannelSay;
 class Command_CreateGame;
 class Command_JoinGame;
+class Command_PrereleaseNextRound;
 
 class Server_ProtocolHandler : public QObject, public Server_AbstractUserInterface
 {
@@ -104,6 +105,8 @@ private:
     cmdRoomChannelSay(const Command_RoomChannelSay &cmd, Server_Room *room, ResponseContainer &rc);
     Response::ResponseCode cmdCreateGame(const Command_CreateGame &cmd, Server_Room *room, ResponseContainer &rc);
     Response::ResponseCode cmdJoinGame(const Command_JoinGame &cmd, Server_Room *room, ResponseContainer &rc);
+    Response::ResponseCode
+    cmdPrereleaseNextRound(const Command_PrereleaseNextRound &cmd, Server_Room *room, ResponseContainer &rc);
 
     Response::ResponseCode processSessionCommandContainer(const CommandContainer &cont, ResponseContainer &rc);
     virtual Response::ResponseCode

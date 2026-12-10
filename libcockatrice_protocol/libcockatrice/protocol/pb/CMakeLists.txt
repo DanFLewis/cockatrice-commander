@@ -142,6 +142,7 @@ set(PROTO_FILES
     event_prompt_closed.proto
     event_prompt_request.proto
     event_stack_changed.proto
+    event_prerelease.proto
     event_player_properties_changed.proto
     event_remove_from_list.proto
     event_remove_messages.proto
