@@ -110,7 +110,7 @@ TEST(AnimateSpec, GrantedAbilitiesAreUnsupported)
 TEST(AnimateSpec, UnsupportedShapes)
 {
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Duration$ Perpetual | Types$ Creature").unsupported.contains("duration:Perpetual"));
-    EXPECT_TRUE(parse("AB$ Animate | Defined$ Remembered | Types$ Creature").unsupported.contains("defined:Remembered"));
+    EXPECT_TRUE(parse("AB$ Animate | Defined$ Imprinted | Types$ Creature").unsupported.contains("defined:Imprinted"));
     EXPECT_TRUE(
         parse("AB$ Animate | Defined$ Self | Types$ RememberedType").unsupported.contains("types:RememberedType"));
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | Colors$ ChosenColor").unsupported.contains("colors:ChosenColor"));

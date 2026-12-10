@@ -402,7 +402,7 @@ TEST_F(CharmNumTest, SupportCheckAcceptsComputedCharmCounts)
     const QMap<QString, QString> svars{{"X", "Count$Kicked.0.1"}, {"DBA", "DB$ GainLife | LifeAmount$ 1"}};
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Charm | MinCharmNum$ X | CharmNum$ 3 | Choices$ DBA"), false, &svars), QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Charm | CharmNum$ Count$Bogus | Choices$ DBA"), false, &svars)
-                    .contains("expr:Charm.CharmNum"));
+                    .contains("count:Bogus"));
 }
 
 TEST_F(CharmNumTest, UpToCountComesFromTheBoardAndAllowsNone)
