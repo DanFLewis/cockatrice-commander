@@ -132,7 +132,7 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
 {
     const QMap<QString, QString> allowed = {
         // Rules outcomes, not automation gaps (the engine did what the rules say):
-        {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason("), QStringLiteral("fizzle / illegal-target notice is a rules outcome")},
+        {QStringLiteral("server_card_effects.cpp|dropNotice.set_reason(QStringLiteral(\"%1: %2\")"), QStringLiteral("fizzle / illegal-target / lapsed-condition notice is a rules outcome")},
         // Refusals of a player command (cast, pay, undo, unearth...). The activate/resolve wrappers and the cast checks
         // record the unsupported-shape cases; the rest are rules or permission refusals. GAP-LOG-3 hooked the generic ones with reason codes.
         {QStringLiteral("server_player.cpp|event.set_reason(partialWarning.toStdString());"), QStringLiteral("partial resolve warning already recorded by resolve wrapper codes")},
