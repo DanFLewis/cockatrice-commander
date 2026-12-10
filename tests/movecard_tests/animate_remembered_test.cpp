@@ -260,7 +260,8 @@ protected:
         return player->cmdUndoResolve(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player, unsigned promptId, unsigned option, GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, unsigned option, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
