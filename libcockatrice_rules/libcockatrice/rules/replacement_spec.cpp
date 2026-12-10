@@ -78,9 +78,9 @@ bool parseEntryCounters(const CardFace &face, const QString &svar, ReplacementSp
     return true;
 }
 
-/// Self enters-tapped (unconditional, with or without literal counters, conditional on battlefield/opponents/life, or unless pay life) and self
-/// doesn't-untap. Every key must be understood (or ignored); sub-abilities, reveal costs and other ReplaceWith bodies
-/// stay Unsupported.
+/// Self enters-tapped (unconditional, with or without literal counters, conditional on battlefield/opponents/life, or
+/// unless pay life) and self doesn't-untap. Every key must be understood (or ignored); other sub-abilities, reveal costs
+/// and other ReplaceWith bodies stay Unsupported.
 ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility &r, ReplacementSpec::EnterTapped &enterTapped)
 {
     if (r.kind != QLatin1String("Event") || r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
@@ -713,8 +713,9 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
 static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock &out)
 {
     // `AddSVar$` only feeds Forge's AI.
-    static const QSet<QString> keys = {"ValidCard", "ValidStepTurnToController", "Layer",          "ActiveZones",
-                                       "Secondary", "IsPresent",                 "PresentCompare", "AddSVar"};
+    static const QSet<QString> keys = {
+        "ValidCard", "ValidStepTurnToController", "Layer", "ActiveZones", "Secondary", "IsPresent", "PresentCompare",
+        "AddSVar"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Untap") || r.has(QStringLiteral("ReplaceWith")) ||
         !onlyKeys(r, keys) || r.param(QStringLiteral("ValidStepTurnToController")).trimmed() != QLatin1String("You") ||
         r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
