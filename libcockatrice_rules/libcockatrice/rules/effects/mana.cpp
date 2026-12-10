@@ -2,7 +2,9 @@
 // library. The spell's or trigger's controller adds fixed mana to their pool, or mana of one chosen colour
 // (`Produced$ Any`, picked through a prompt, amount computed as for any other effect). `RestrictValid$` mana is added
 // like any other, as for mana abilities: the pool does not track what it may be spent on, and the resolve says so.
-// Persistent mana, mana for another player and conditions stay manual.
+// `PersistentMana$ True` ("until end of turn, you don't lose this mana as steps and phases end") needs nothing more:
+// the server never empties a mana pool itself, players do, so the mana is already there as long as the card says.
+// Mana for another player and conditions stay manual.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
@@ -15,12 +17,16 @@ namespace
 
 QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Produced", "RestrictValid"};
+    static const QSet<QString> allowed = {"Produced", "RestrictValid", "PersistentMana"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Amount") || pair.first == QLatin1String("Defined");
     });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    if (ability.has(QStringLiteral("PersistentMana")) &&
+        ability.param(QStringLiteral("PersistentMana")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:Mana.PersistentMana"));
+    }
     const QStringList tokens = ability.param(QStringLiteral("Produced")).trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
     // `Produced$ Any`: the player picks one colour and all of the mana is that colour.
     // `Produced$ Combo Any` / `Combo B G`: the player splits the amount among those colours (W10-STAPLES-MANA-AMOUNT).
