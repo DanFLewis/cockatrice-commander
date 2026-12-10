@@ -21,13 +21,13 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/server_message.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -91,16 +91,18 @@ public:
     }
 };
 
-const char *kCurse =
-    "Name:Test Curse\nManaCost:B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\nT:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.EnchantedBy | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
-const char *kOppCurse =
-    "Name:Test Opp Curse\nManaCost:B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\nT:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Opponent.EnchantedBy | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
-const char *kAura =
-    "Name:Test Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\nT:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.EnchantedController | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
-const char *kClock =
-    "Name:Test Clock\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ Main | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
-const char *kBear =
-    "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
+const char *kCurse = "Name:Test Curse\nManaCost:B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\nT:Mode$ Phase | "
+                     "Phase$ Upkeep | ValidPlayer$ Player.EnchantedBy | TriggerZones$ Battlefield | Execute$ "
+                     "TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
+const char *kOppCurse = "Name:Test Opp Curse\nManaCost:B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\nT:Mode$ "
+                        "Phase | Phase$ Upkeep | ValidPlayer$ Opponent.EnchantedBy | TriggerZones$ Battlefield | "
+                        "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
+const char *kAura = "Name:Test Aura\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\nT:Mode$ Phase | Phase$ "
+                    "Upkeep | ValidPlayer$ Player.EnchantedController | TriggerZones$ Battlefield | Execute$ "
+                    "TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
+const char *kClock = "Name:Test Clock\nManaCost:2\nTypes:Artifact\nT:Mode$ Phase | Phase$ Main | ValidPlayer$ You | "
+                     "TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n";
+const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 
 std::string makeDeck()
 {
