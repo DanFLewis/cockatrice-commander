@@ -359,10 +359,16 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         }
     }
     if (result.kind == MustAttack && ability.has(QStringLiteral("MustAttack"))) {
-        // "attacks you if able": only the controller; a remembered or chosen player stays manual.
+        // "attacks you / another player / this planeswalker if able"; a remembered or chosen player stays manual.
         result.defender = ability.param(QStringLiteral("MustAttack")).trimmed();
         if (result.defender == QLatin1String("You")) {
             result.defenderMask = ControllerPlayer;
+        } else if (result.defender == QLatin1String("Player.Other")) {
+            result.defenderMask = OtherPlayer;
+        } else if (result.defender == QLatin1String("EffectSource")) {
+            result.defenderMask = SourcePermanent;
+        } else if (result.defender == QLatin1String("EnchantedController")) {
+            result.defenderMask = EnchantedController;
         } else {
             result.reasons.append(QStringLiteral("defender:") + result.defender);
         }

@@ -41,6 +41,10 @@ struct CombatRestriction
     {
         AnyDefender = 0,           ///< no Target$ filter: applies regardless of what is attacked
         ControllerPlayer = 1 << 0, ///< `You`: attacking the static's controller
+        // MustAttack$ only:
+        OtherPlayer = 1 << 1,         ///< `Player.Other`: a player other than the static's controller
+        SourcePermanent = 1 << 2,     ///< `EffectSource`: the planeswalker or battle that made the effect
+        EnchantedController = 1 << 3, ///< `EnchantedController`: who controls the permanent the source is attached to
     };
 
     /// One test of `UnlessDefender$` on the player (or planeswalker controller) being attacked.

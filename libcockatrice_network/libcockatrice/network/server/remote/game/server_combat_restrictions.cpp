@@ -191,6 +191,65 @@ bool defenderMatches(Context &ctx,
     return false;
 }
 
+/// The player a `MustAttack$ EffectSource` / `EnchantedController` requirement points at: who has the source (or the
+/// permanent it is attached to) on the battlefield. -1 when there is none.
+int requiredDefender(Context &ctx, const rules::CombatRestriction &restriction, const Server_Card *source)
+{
+    const Server_Card *wanted = restriction.defenderMask == rules::CombatRestriction::EnchantedController
+                                    ? source->getParentCard()
+                                    : source;
+    for (const Server_Player *player : serverrules::livePlayers(ctx.game)) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        if (wanted && table && table->getCards().contains(const_cast<Server_Card *>(wanted))) {
+            return player->getPlayerId();
+        }
+    }
+    return -1;
+}
+
+/// Whether @p attack ignores whom a MustAttack static wants attacked although another declaration would obey it.
+bool missesRequiredDefender(Context &ctx,
+                            const rules::CombatRestriction &restriction,
+                            const CombatAttack &attack,
+                            int controllerId,
+                            const Server_Card *source)
+{
+    using R = rules::CombatRestriction;
+    const int attackerId = attack.attackerPlayerId;
+    if (restriction.defenderMask == R::ControllerPlayer) {
+        return controllerId != attackerId && (attack.defenderPlayerId != controllerId || attack.defenderCardId >= 0);
+    }
+    if (restriction.defenderMask == R::OtherPlayer) {
+        const QList<Server_Player *> players = serverrules::livePlayers(ctx.game);
+        return attack.defenderPlayerId == controllerId &&
+               std::any_of(players.begin(), players.end(), [&](const Server_Player *other) {
+                   return other->getPlayerId() != attackerId && other->getPlayerId() != controllerId;
+               });
+    }
+    if (restriction.defenderMask == R::SourcePermanent || restriction.defenderMask == R::EnchantedController) {
+        const int wanted = requiredDefender(ctx, restriction, source);
+        const int wantedCard = restriction.defenderMask == R::SourcePermanent ? source->getId() : -1;
+        return wanted >= 0 && wanted != attackerId &&
+               (attack.defenderPlayerId != wanted || attack.defenderCardId != wantedCard);
+    }
+    return false;
+}
+
+QString mustAttackReason(const rules::CombatRestriction &restriction)
+{
+    using R = rules::CombatRestriction;
+    switch (restriction.defenderMask) {
+        case R::OtherPlayer:
+            return QStringLiteral("%1 must attack a player other than %2's controller if able");
+        case R::SourcePermanent:
+            return QStringLiteral("%1 must attack %2 if able");
+        case R::EnchantedController:
+            return QStringLiteral("%1 must attack the controller of what %2 enchants if able");
+        default:
+            return QStringLiteral("%1 must attack %2's controller if able");
+    }
+}
+
 int countOn(Context &ctx, const Server_Player *player, const QString &type)
 {
     int count = 0;
@@ -568,18 +627,28 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                     for (const CombatAttack &attack : attacks) {
                         declared.insert({attack.attackerPlayerId, attack.attackerCardId});
                         // "attacks you if able": a matching attacker declared against anything else is reported.
-                        const bool elsewhere = restriction.defenderMask == R::ControllerPlayer &&
-                                               controllerId != activePlayer &&
-                                               (attack.defenderPlayerId != controllerId || attack.defenderCardId >= 0);
-                        const Server_Card *attacker = elsewhere && attack.attackerPlayerId == activePlayer
+                        const bool elsewhere = attack.attackerPlayerId == activePlayer &&
+                                               missesRequiredDefender(ctx, restriction, attack, controllerId, source);
+                        const Server_Card *attacker = elsewhere
                                                           ? cardOf(game, activePlayer, attack.attackerCardId)
                                                           : nullptr;
                         if (attacker && matches(ctx, restriction.attacker, attacker, source, activePlayer, controllerId,
                                                 holder.effect)) {
                             ctx.add(activePlayer, attacker->getId(),
-                                    QStringLiteral("%1 must attack %2's controller if able")
-                                        .arg(nameOf(attacker), nameOf(source)));
+                                    mustAttackReason(restriction).arg(nameOf(attacker), nameOf(source)));
                         }
+                    }
+                    // "attack this planeswalker / that player" asks nothing once there is no such player to attack, and
+                    // a `Secondary$` "other than you" line leaves the "attacks if able" report to its companion.
+                    if (restriction.defenderMask == R::SourcePermanent ||
+                        restriction.defenderMask == R::EnchantedController) {
+                        const int wanted = requiredDefender(ctx, restriction, source);
+                        if (wanted < 0 || wanted == activePlayer) {
+                            continue;
+                        }
+                    }
+                    if (restriction.defenderMask == R::OtherPlayer && ability.has(QStringLiteral("Secondary"))) {
+                        continue;
                     }
                     for (Server_Player *candidatePlayer : serverrules::livePlayers(game)) {
                         if (candidatePlayer->getPlayerId() != activePlayer) {
