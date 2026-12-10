@@ -2073,11 +2073,34 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
         }
     }
     effecthandlers::endGainedControlWhileSource(*this, ges);
+    // PUMP-DURATIONS: buffs that last only while their source stays (tapped, under the same controller).
+    for (int i = eotBuffs.size() - 1; i >= 0; --i) {
+        if (eotBuffs[i].whileSource != 0 && !buffSourceHolds(eotBuffs[i])) {
+            eotBuffs.removeAt(i);
+        }
+    }
     pruneEffectStatics();
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
         recomputePtStatics(this, *library, ges, &sbaState.ptUncertain);
         syncHasteStatics(this, *library, ges);
     }
+}
+
+bool Server_Game::buffSourceHolds(const EndOfTurnBuff &buff) const
+{
+    for (Server_AbstractParticipant *participant : getPlayers().values()) {
+        auto *player = qobject_cast<Server_Player *>(participant);
+        Server_CardZone *table =
+            player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *source : table ? table->getCards() : QList<Server_Card *>()) {
+            if (reinterpret_cast<quintptr>(source) == buff.whileSource) {
+                return source->getZoneChanges() == buff.whileSourceZoneChanges &&
+                       (buff.whileSourceController < 0 || player->getPlayerId() == buff.whileSourceController) &&
+                       (!buff.whileSourceTapped || source->getTapped());
+            }
+        }
+    }
+    return false;
 }
 
 void Server_Game::addEndStepDuty(EndStepDuty duty)
