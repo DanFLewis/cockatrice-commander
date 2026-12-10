@@ -161,23 +161,26 @@ protected:
 
     void startGame()
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 3,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = true};
+        GameConfig config{
+            .creatorInfo = users[0],
+            .gameId = 1,
+            .description = QString(),
+            .password = QString(),
+            .maxPlayers = 3,
+            .gameTypes = QList<int>(),
+            .onlyBuddies = false,
+            .onlyRegistered = false,
+            .spectatorsAllowed = false,
+            .spectatorsNeedPassword = false,
+            .spectatorsCanTalk = false,
+            .spectatorsSeeEverything = false,
+            .startingLifeTotal = 40,
+            .shareDecklistsOnLoad = false,
+            .shufflePlayers = false,
+            .commanderRules =
+                std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()).find("Commander") !=
+                std::string::npos,
+            .automateCardEffects = true};
         game = new Server_Game(config, &room);
         ResponseContainer rc(0);
         for (auto *ui : uis) {
@@ -311,10 +314,14 @@ TEST_F(FixedTokensTest, CommanderCastCountReadsTheTax)
 {
     startGame();
     Server_Card *commander = put(players[0], "Test Bear", ZoneNames::COMMAND);
-    GameEventStorage ges;
-    players[0]->registerCommander(commander, &ges, true);
+    ASSERT_TRUE(commander->isCommander()); // entering your own command zone designates it
     castFrom(players[0], commander, ZoneNames::COMMAND);
-    Server_Card *spell = put(players[0], "Test Investigate Casts", ZoneNames::STACK);
+    put(players[0], "Test Investigate Casts", ZoneNames::STACK);
+    Server_Card *spell = nullptr; // the stack inserts at the front, so find the sorcery by name
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        spell = card->getName() == QLatin1String("Test Investigate Casts") ? card : spell;
+    }
+    ASSERT_NE(spell, nullptr);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0]), 1);
 }
