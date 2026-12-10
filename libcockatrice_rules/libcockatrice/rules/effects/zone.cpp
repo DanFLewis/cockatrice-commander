@@ -453,6 +453,29 @@ QStringList checkChangeZoneExiledWith(const ScriptAbility &ability, bool playerC
     return reasons;
 }
 
+/// FACEDOWN: `FaceDown$ True` (ChangeZone only) on a `Defined$` graveyard-to-battlefield move (Yarus, Roar of the Old
+/// Gods; Ashcloud Phoenix): the card enters face down (CR 708.2a) as a 2/2 with no text or types unless
+/// `FaceDownPower$`/`FaceDownToughness$` give it a custom P/T (both or neither). `FaceDownSetType$` (giving it types
+/// while face down) stays manual: it falls through to the generic unknown-param check.
+QStringList faceDownDefinedReasons(const ScriptAbility &ability, const QString &origin, const QString &destination)
+{
+    if (!ability.has(QStringLiteral("FaceDown")) && !ability.has(QStringLiteral("FaceDownPower")) &&
+        !ability.has(QStringLiteral("FaceDownToughness"))) {
+        return {};
+    }
+    const bool hasPower = ability.has(QStringLiteral("FaceDownPower"));
+    bool powerOk = false;
+    ability.param(QStringLiteral("FaceDownPower")).trimmed().toInt(&powerOk);
+    bool toughnessOk = false;
+    ability.param(QStringLiteral("FaceDownToughness")).trimmed().toInt(&toughnessOk);
+    if (ability.param(QStringLiteral("FaceDown")).trimmed() != QLatin1String("True") ||
+        origin != QLatin1String("Graveyard") || destination != QLatin1String("Battlefield") ||
+        hasPower != ability.has(QStringLiteral("FaceDownToughness")) || (hasPower && (!powerOk || !toughnessOk))) {
+        return {QStringLiteral("param:ChangeZone.FaceDown")};
+    }
+    return {};
+}
+
 /// DEFINED-S1: the move names its card with `Defined$` (Self, Targeted, Enchanted, Equipped; defined_spec.h) instead of
 /// an arrow of its own. The card moves out of the battlefield or a graveyard, as for a targeted move.
 QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
@@ -460,9 +483,10 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     if (ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith")) {
         return checkChangeZoneExiledWith(ability, playerChosen);
     }
-    static const QSet<QString> allowed = {"Origin",           "Destination",        "LibraryPosition", "Defined",
-                                          "Tapped",           "RememberChanged",    "Imprint",         "Attacking",
-                                          "WithCountersType", "WithCountersAmount", "Shuffle",         "StaticEffect"};
+    static const QSet<QString> allowed = {"Origin",           "Destination",        "LibraryPosition",   "Defined",
+                                          "Tapped",           "RememberChanged",    "Imprint",           "Attacking",
+                                          "WithCountersType", "WithCountersAmount", "Shuffle",           "StaticEffect",
+                                          "FaceDown",         "FaceDownPower",      "FaceDownToughness", "GainControl"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(imprintReasons(ability));
@@ -516,6 +540,13 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     if ((tapped != QLatin1String("True") && tapped != QLatin1String("False")) ||
         (tapped == QLatin1String("True") && destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
+    }
+    reasons.append(faceDownDefinedReasons(ability, origin, destination)); // FACEDOWN
+    // "Return it under your control": only from a graveyard onto the battlefield, as for a targeted move.
+    if (ability.has(QStringLiteral("GainControl")) &&
+        (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
+         origin != QLatin1String("Graveyard") || destination != QLatin1String("Battlefield"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
     return reasons;
 }

@@ -15,10 +15,17 @@ bool ZoneMoveSpec::zoneFromName(const QString &name, Zone &out)
         Zone zone;
     };
     static const Entry table[] = {
-        {"Battlefield", Zone::Battlefield}, {"Hand", Zone::Hand},       {"Graveyard", Zone::Graveyard},
-        {"Library", Zone::Library},         {"Exile", Zone::Exile},     {"Stack", Zone::Stack},
-        {"Command", Zone::Command},         {"Ante", Zone::Ante},       {"Sideboard", Zone::Sideboard},
-        {"Any", Zone::Any},                 {"All", Zone::Any},
+        {"Battlefield", Zone::Battlefield},
+        {"Hand", Zone::Hand},
+        {"Graveyard", Zone::Graveyard},
+        {"Library", Zone::Library},
+        {"Exile", Zone::Exile},
+        {"Stack", Zone::Stack},
+        {"Command", Zone::Command},
+        {"Ante", Zone::Ante},
+        {"Sideboard", Zone::Sideboard},
+        {"Any", Zone::Any},
+        {"All", Zone::Any},
     };
     for (const Entry &e : table) {
         if (name == QLatin1String(e.name)) {
@@ -100,12 +107,12 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
 
     // Parameters that only affect targeting prompts, text or bookkeeping, not where cards go.
     static const QSet<QString> harmless = {
-        QStringLiteral("Cost"),       QStringLiteral("SubAbility"),      QStringLiteral("ValidTgts"),
-        QStringLiteral("TgtPrompt"),  QStringLiteral("TargetMin"),       QStringLiteral("TargetMax"),
-        QStringLiteral("Mandatory"),  QStringLiteral("ChangeTypeDesc"),
-        QStringLiteral("IsCurse"),    QStringLiteral("ActivationZone"), // checked where the ability is activated
-            QStringLiteral("SelectPrompt"),
-        QStringLiteral("TgtZone"), // checked against Origin by the support check
+        QStringLiteral("Cost"),           QStringLiteral("SubAbility"),     QStringLiteral("ValidTgts"),
+        QStringLiteral("TgtPrompt"),      QStringLiteral("TargetMin"),      QStringLiteral("TargetMax"),
+        QStringLiteral("Mandatory"),      QStringLiteral("ChangeTypeDesc"), QStringLiteral("IsCurse"),
+        QStringLiteral("ActivationZone"), // checked where the ability is activated
+        QStringLiteral("SelectPrompt"),
+        QStringLiteral("TgtZone"),        // checked against Origin by the support check
         QStringLiteral("ActivationZone"), // where an activated ability may be activated; read by the activation command
     };
 
@@ -161,12 +168,33 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.gainControl);
         } else if (key == QLatin1String("Transformed") && !spec.all) {
             isTrue(key, value, spec.transformed);
+        } else if (key == QLatin1String("FaceDown") && !spec.all) {
+            isTrue(key, value, spec.faceDown); // FACEDOWN
+        } else if (key == QLatin1String("FaceDownPower") && !spec.all) {
+            bool ok = false;
+            const int n = value.toInt(&ok);
+            if (ok) {
+                spec.faceDownPower = n;
+                spec.hasFaceDownPower = true;
+            } else {
+                refuse(QStringLiteral("expr:ChangeZone.FaceDownPower"));
+            }
+        } else if (key == QLatin1String("FaceDownToughness") && !spec.all) {
+            bool ok = false;
+            const int n = value.toInt(&ok);
+            if (ok) {
+                spec.faceDownToughness = n;
+                spec.hasFaceDownToughness = true;
+            } else {
+                refuse(QStringLiteral("expr:ChangeZone.FaceDownToughness"));
+            }
         } else if (key == QLatin1String("StaticEffect") && !spec.all) {
             spec.staticEffect = value; // CHANGEZONE-STATIC
         } else if (key == QLatin1String("Imprint") && !spec.all) {
             isTrue(key, value, spec.imprint); // CHOSEN-STATE: the moved cards are imprinted on the source
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay") && !spec.all) {
-            spec.untilHostLeaves = true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
+            spec.untilHostLeaves =
+                true; // CHANGEZONE-DURATION: the exiled card returns when the source leaves the battlefield
         } else if (key == QLatin1String("TargetsWithDefinedController") && !spec.all) {
             spec.targetsController = value;
         } else if (key == QLatin1String("WithCountersType") && !spec.all) {
@@ -229,6 +257,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     }
     if (spec.hasAlternative != !spec.alternativeDecider.isEmpty()) {
         refuse(QStringLiteral("zone-param:AlternativeDecider"));
+    }
+    if (spec.hasFaceDownPower != spec.hasFaceDownToughness) { // FACEDOWN: given together or not at all
+        refuse(QStringLiteral("param:ChangeZone.FaceDownPower"));
     }
     return spec;
 }
