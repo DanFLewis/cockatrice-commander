@@ -396,6 +396,10 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
         reason = QStringLiteral("this spell targets an opponent, not you");
         return Legality::Illegal;
     }
+    if (spec.activeOnly && player->getPlayerId() != player->getGame()->getActivePlayer()) {
+        reason = QStringLiteral("this spell targets the opponent whose turn it is");
+        return Legality::Illegal;
+    }
     if (library && targeting) {
         // CANT-TARGET: a `Mode$ CantTarget` static on the board names this player.
         reason = serverrules::cantTargetPlayerRefusal(player->getGame(), *library, caster, targeting, player);
@@ -1870,7 +1874,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             PromptSpec spec;
             spec.kind = PromptSpec::PickPlayer;
             spec.text = link.param(QStringLiteral("ChoiceTitle"), QStringLiteral("Choose a player"));
-            const bool opponentsOnly = link.param(QStringLiteral("Choices")).trimmed() == QLatin1String("Player.Opponent");
+            const bool opponentsOnly = rules::PlayerSpec::parse(link.param(QStringLiteral("Choices"))).kind ==
+                                       rules::PlayerSpec::Kind::Opponents;
             for (Server_Player *p : players) {
                 if (!opponentsOnly || p != caster) {
                     spec.options.append({QStringLiteral("p%1").arg(p->getPlayerId()),

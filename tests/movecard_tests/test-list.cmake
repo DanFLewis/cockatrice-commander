@@ -187,6 +187,7 @@ set(MOVECARD_STANDARD_TESTS
   play_damage_dig_test
   play_exile_test
   play_permission_test
+  player_forms_server_test
   player_order_test
   player_protection_test
   populate_test
