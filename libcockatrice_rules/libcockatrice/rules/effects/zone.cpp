@@ -5,6 +5,7 @@
 // move out of the caster's own hand to the battlefield or the top or bottom of their library, one card picked by the
 // caster from the cards matching `ChangeType$`.
 
+#include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
@@ -428,14 +429,26 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerC
 /// Any other shape stays manual.
 QStringList staticEffectReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars)
 {
+    const bool checked = ability.has(QStringLiteral("StaticEffectCheckSVar"));
+    const bool compared = ability.has(QStringLiteral("StaticEffectSVarCompare"));
     if (!ability.has(QStringLiteral("StaticEffect"))) {
-        return {};
+        return checked || compared ? QStringList{QStringLiteral("param:ChangeZone.StaticEffect")} : QStringList();
     }
     QStringList reasons;
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
     static const QMap<QString, QString> none;
     (void)ZoneMoveSpec::animateOfStaticEffect(ability.param(QStringLiteral("StaticEffect")).trimmed(),
                                               svars ? *svars : none, reasons);
+    const QString check = ability.param(QStringLiteral("StaticEffectCheckSVar")).trimmed();
+    if (checked && (!svars || !svars->contains(check) || !CountExpr::parseAmount(check, *svars).isSupported())) {
+        reasons.append(QStringLiteral("param:ChangeZone.StaticEffectCheckSVar"));
+    }
+    ConditionCompare compare;
+    if (compared && (!checked ||
+                     !ConditionCompare::parse(ability.param(QStringLiteral("StaticEffectSVarCompare")), compare) ||
+                     !compare.operandSVar.isEmpty())) {
+        reasons.append(QStringLiteral("param:ChangeZone.StaticEffectSVarCompare"));
+    }
     // The server applies it only to a card moved from the battlefield or a graveyard (zone_handler.cpp), without
     // Attacking$ or Transformed$.
     const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
@@ -527,7 +540,8 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                                           "Tapped",           "RememberChanged",    "Imprint",           "Attacking",
                                           "WithCountersType", "WithCountersAmount", "Shuffle",           "StaticEffect",
                                           "FaceDown",         "FaceDownPower",      "FaceDownToughness", "GainControl",
-                                          "Transformed",      "FaceDownSetType"};
+                                          "Transformed",      "FaceDownSetType",
+                                          "StaticEffectCheckSVar", "StaticEffectSVarCompare"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(imprintReasons(ability));
@@ -710,6 +724,8 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
                                           "Shuffle",
                                           "TargetsWithDefinedController",
                                           "StaticEffect",
+                                          "StaticEffectCheckSVar",
+                                          "StaticEffectSVarCompare",
                                           "DefinedPlayer",
                                           "FaceDown",
                                           "FaceDownPower",

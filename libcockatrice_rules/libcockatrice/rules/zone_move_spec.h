@@ -3,6 +3,7 @@
 
 #include "animate_spec.h"
 #include "card_script.h"
+#include "static_condition.h"
 
 #include <QList>
 #include <QMap>
@@ -84,16 +85,24 @@ struct ZoneMoveSpec
     /// CHANGEZONE-STATIC `StaticEffect$ <SVar>`: the continuous effect the moved cards get for as long as they stay
     /// on the battlefield (the Enduring cycle's "it's an enchantment").
     QString staticEffect;
+    /// `StaticEffectCheckSVar$ <SVar> | StaticEffectSVarCompare$ <GEn...>`: the moved cards get `staticEffect` only
+    /// when the SVar passes the test as the link resolves ("if X is 6 or more, those permanents are 4/4 creatures").
+    QString staticEffectCheck;
+    ConditionCompare staticEffectCompare;
     /// ORIGIN-ALT `OriginAlternative$` (`Graveyard`, `Hand`, `Sideboard`): zones a library search also looks in
     /// ("search your library and/or graveyard").
     QStringList originAlternatives;
     QStringList unsupported;
 
     /// CHANGEZONE-STATIC: reads the SVar a `StaticEffect$` names (`Mode$ Continuous | Affected$ Card.IsRemembered |
-    /// AddType$ ... | RemoveCardTypes$ True | SetPower$ ... | AddKeyword$ ...`) as the permanent Animate it stands for.
+    /// AddType$ ... | RemoveCardTypes$ True | SetPower$ ... | AddKeyword$ ... | AddAbility$ ... | AddTrigger$ ...`) as
+    /// the permanent Animate it stands for. `Affected$ Creature.IsRemembered` sets @p creaturesOnly.
     /// Anything the animation has no field for is added to @p reasons (`param:ChangeZone.StaticEffect`).
     static AnimateSpec
-    animateOfStaticEffect(const QString &svarName, const QMap<QString, QString> &svars, QStringList &reasons);
+    animateOfStaticEffect(const QString &svarName,
+                          const QMap<QString, QString> &svars,
+                          QStringList &reasons,
+                          bool *creaturesOnly = nullptr);
 
     /// Parses a `ChangeZone` or `ChangeZoneAll` link. Other APIs yield `unsupported = {"api:<x>"}`.
     static ZoneMoveSpec parse(const ScriptAbility &ability);
