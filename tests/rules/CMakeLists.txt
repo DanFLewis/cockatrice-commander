@@ -18,6 +18,7 @@ cockatrice_add_test(NAME commander_pairing_test SOURCES commander_pairing_test.c
 cockatrice_add_test(NAME cost_modifier_test SOURCES cost_modifier_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME keyword_grant_test SOURCES keyword_grant_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME ability_grant_test SOURCES ability_grant_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME effect_zone_grant_test SOURCES effect_zone_grant_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME station_addstatic_test SOURCES station_addstatic_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME station_static_test SOURCES station_static_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_move_spec_test SOURCES zone_move_spec_test.cpp LIBS libcockatrice_rules)
