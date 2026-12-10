@@ -107,18 +107,30 @@ public:
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\n"},
-    {"shield", "Name:Test Shield\nManaCost:1 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You\n"},
-    {"nomad", "Name:Test Nomad\nManaCost:1 R\nTypes:Creature Nomad\nPT:1/1\nR:Event$ DamageDone | Prevent$ True | ValidSource$ Creature.Bear | ValidTarget$ Creature.Self\n"},
-    {"cond", "Name:Test Cond\nManaCost:1 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | PlayerTurn$ False\n"},
-    {"sanctuary", "Name:Test Sanctuary\nManaCost:2 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | PlayerTurn$ True\n"},
-    {"giant", "Name:Test Giant\nManaCost:4 R R\nTypes:Creature Giant\nPT:7/7\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Card.Self | DamageAmount$ LE3\n"},
-    {"armor", "Name:Test Armor\nManaCost:1 W\nTypes:Enchantment Aura\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature.EnchantedBy | ValidSource$ Card.ChosenColor\n"},
-    {"bind", "Name:Test Bind\nManaCost:1 U\nTypes:Enchantment Aura\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | ValidStepTurnToController$ You | Layer$ CantHappen\n"},
-    {"netwall", "Name:Test Netwall\nManaCost:2\nTypes:Creature Wall\nPT:0/4\nR:Event$ DamageDone | Prevent$ True | ValidSource$ Creature.blockedBySource | ValidTarget$ Creature.Self\n"},
-    {"thorn", "Name:Test Thorn\nManaCost:2\nTypes:Creature Wall\nPT:0/4\nR:Event$ DamageDone | Prevent$ True | ValidSource$ Creature.blockingSource | ValidTarget$ Creature.Self\n"},
-    {"dome", "Name:Test Dome\nManaCost:2\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidSource$ Spell | ValidTarget$ You\n"},
-    {"snare", "Name:Test Snare\nManaCost:2\nTypes:Enchantment\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.Bear | ValidStepTurnToController$ You | Layer$ CantHappen | IsPresent$ Ogre.YouCtrl\n"},
-    {"tide", "Name:Test Tide\nManaCost:2\nTypes:Enchantment\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.ChosenType | ValidStepTurnToController$ You | Layer$ CantHappen\n"},
+    {"shield", "Name:Test Shield\nManaCost:1 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | "
+               "Prevent$ True | ValidTarget$ You\n"},
+    {"nomad", "Name:Test Nomad\nManaCost:1 R\nTypes:Creature Nomad\nPT:1/1\nR:Event$ DamageDone | Prevent$ True | "
+              "ValidSource$ Creature.Bear | ValidTarget$ Creature.Self\n"},
+    {"cond", "Name:Test Cond\nManaCost:1 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | "
+             "Prevent$ True | ValidTarget$ You | PlayerTurn$ False\n"},
+    {"sanctuary", "Name:Test Sanctuary\nManaCost:2 W\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ "
+                  "Battlefield | Prevent$ True | ValidTarget$ You | PlayerTurn$ True\n"},
+    {"giant", "Name:Test Giant\nManaCost:4 R R\nTypes:Creature Giant\nPT:7/7\nR:Event$ DamageDone | ActiveZones$ "
+              "Battlefield | Prevent$ True | ValidTarget$ Card.Self | DamageAmount$ LE3\n"},
+    {"armor", "Name:Test Armor\nManaCost:1 W\nTypes:Enchantment Aura\nR:Event$ DamageDone | ActiveZones$ Battlefield | "
+              "Prevent$ True | ValidTarget$ Creature.EnchantedBy | ValidSource$ Card.ChosenColor\n"},
+    {"bind", "Name:Test Bind\nManaCost:1 U\nTypes:Enchantment Aura\nR:Event$ Untap | ActiveZones$ Battlefield | "
+             "ValidCard$ Creature.EnchantedBy | ValidStepTurnToController$ You | Layer$ CantHappen\n"},
+    {"netwall", "Name:Test Netwall\nManaCost:2\nTypes:Creature Wall\nPT:0/4\nR:Event$ DamageDone | Prevent$ True | "
+                "ValidSource$ Creature.blockedBySource | ValidTarget$ Creature.Self\n"},
+    {"thorn", "Name:Test Thorn\nManaCost:2\nTypes:Creature Wall\nPT:0/4\nR:Event$ DamageDone | Prevent$ True | "
+              "ValidSource$ Creature.blockingSource | ValidTarget$ Creature.Self\n"},
+    {"dome", "Name:Test Dome\nManaCost:2\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ "
+             "True | ValidSource$ Spell | ValidTarget$ You\n"},
+    {"snare", "Name:Test Snare\nManaCost:2\nTypes:Enchantment\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ "
+              "Creature.Bear | ValidStepTurnToController$ You | Layer$ CantHappen | IsPresent$ Ogre.YouCtrl\n"},
+    {"tide", "Name:Test Tide\nManaCost:2\nTypes:Enchantment\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ "
+             "Creature.ChosenType | ValidStepTurnToController$ You | Layer$ CantHappen\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -260,11 +272,11 @@ protected:
                         if (!before.contains(moved)) {
                             // The server only knows P/T from the client's card database; tests set it.
                             static const QMap<QString, QString> pts = {
-                                {"Test Bear", "2/2"},   {"Test Ogre", "3/3"},        {"Test Striker", "2/2"},
-                                {"Test Duelist", "3/1"}, {"Test Vampire", "2/3"},    {"Test Plague Rat", "2/2"},
-                                {"Test Toxic", "1/1"},  {"Test Star", "*/2"},        {"Test Wall", "0/4"},
-                                {"Test Spider", "1/3"}, {"Test Trampler", "4/4"},    {"Test Assassin", "1/1"},
-                                {"Test Golem", "3/3"}, {"Test Giant", "7/7"},      {"Test Netwall", "0/4"},
+                                {"Test Bear", "2/2"},    {"Test Ogre", "3/3"},     {"Test Striker", "2/2"},
+                                {"Test Duelist", "3/1"}, {"Test Vampire", "2/3"},  {"Test Plague Rat", "2/2"},
+                                {"Test Toxic", "1/1"},   {"Test Star", "*/2"},     {"Test Wall", "0/4"},
+                                {"Test Spider", "1/3"},  {"Test Trampler", "4/4"}, {"Test Assassin", "1/1"},
+                                {"Test Golem", "3/3"},   {"Test Giant", "7/7"},    {"Test Netwall", "0/4"},
                                 {"Test Thorn", "0/4"}};
                             moved->setPT(pts.value(name));
                             return moved;
@@ -513,7 +525,8 @@ TEST_F(CombatDamageTest, ABlockersShieldStopsDamageFromTheCreatureItBlocks)
     ASSERT_EQ(block(players[1], wall, 0, bear->getId(), c), Response::RespOk);
     ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
     EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], wall, 2, true, nullptr));
-    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, ogre, 0, players[1], wall, 3, false, nullptr));
+    EXPECT_FALSE(
+        effectsupport::effectPreventsDamage(game, server.library, ogre, 0, players[1], wall, 3, false, nullptr));
 }
 
 TEST_F(CombatDamageTest, AnAttackersShieldStopsDamageFromTheCreaturesBlockingIt)
@@ -530,8 +543,10 @@ TEST_F(CombatDamageTest, AnAttackersShieldStopsDamageFromTheCreaturesBlockingIt)
     GameEventStorage c;
     ASSERT_EQ(block(players[1], blocker, 0, thorn->getId(), c), Response::RespOk);
     ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
-    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, blocker, 1, players[0], thorn, 2, true, nullptr));
-    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, idle, 1, players[0], thorn, 3, false, nullptr));
+    EXPECT_TRUE(
+        effectsupport::effectPreventsDamage(game, server.library, blocker, 1, players[0], thorn, 2, true, nullptr));
+    EXPECT_FALSE(
+        effectsupport::effectPreventsDamage(game, server.library, idle, 1, players[0], thorn, 3, false, nullptr));
 }
 
 TEST_F(CombatDamageTest, ASpellSourceFilterCoversOnlyDamageFromTheStack)
@@ -540,9 +555,10 @@ TEST_F(CombatDamageTest, ASpellSourceFilterCoversOnlyDamageFromTheStack)
     put(players[1], "Test Dome");
     Server_Card *permanent = put(players[0], "Test Bear");
     Server_Card *spell = put(players[0], "Test Bear", ZoneNames::STACK);
-    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, spell, 0, players[1], nullptr, 2, false, nullptr));
-    EXPECT_FALSE(
-        effectsupport::effectPreventsDamage(game, server.library, permanent, 0, players[1], nullptr, 2, false, nullptr));
+    EXPECT_TRUE(
+        effectsupport::effectPreventsDamage(game, server.library, spell, 0, players[1], nullptr, 2, false, nullptr));
+    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, permanent, 0, players[1], nullptr, 2, false,
+                                                     nullptr));
 }
 
 TEST_F(CombatDamageTest, AnUntapLineWithIsPresentHoldsOnlyWhileItIsTrue)

@@ -546,7 +546,8 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
         out.blockedByHolder = props.removeAll(QStringLiteral("blockedBySource")) > 0;
         out.blockingHolder = props.removeAll(QStringLiteral("blockingSource")) > 0;
         if (out.blockedByHolder || out.blockingHolder) {
-            source = props.isEmpty() ? source.left(dot) : source.left(dot) + QLatin1Char('.') + props.join(QLatin1Char('+'));
+            source =
+                props.isEmpty() ? source.left(dot) : source.left(dot) + QLatin1Char('.') + props.join(QLatin1Char('+'));
             reasons.append(QStringLiteral("prevent:ValidSource"));
         }
     }
@@ -677,12 +678,12 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
     return false;
 }
 
-/// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent, optionally
-/// only while `IsPresent$` (with `PresentCompare$`) holds.
+/// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent,
+/// optionally only while `IsPresent$` (with `PresentCompare$`) holds.
 static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock &out)
 {
-    static const QSet<QString> keys = {"ValidCard", "ValidStepTurnToController", "Layer",         "ActiveZones",
-                                       "Secondary", "IsPresent",                 "PresentCompare"};
+    static const QSet<QString> keys = {
+        "ValidCard", "ValidStepTurnToController", "Layer", "ActiveZones", "Secondary", "IsPresent", "PresentCompare"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Untap") || r.has(QStringLiteral("ReplaceWith")) ||
         !onlyKeys(r, keys) || r.param(QStringLiteral("ValidStepTurnToController")).trimmed() != QLatin1String("You") ||
         r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
@@ -693,10 +694,12 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
         return false;
     }
     const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
-    // `ChosenType` / `ChosenColor` read the choice on the permanent carrying the line; other chosen objects stay manual.
+    // `ChosenType` / `ChosenColor` read the choice on the permanent carrying the line; other chosen objects stay
+    // manual.
     const QString unchosen =
         QString(subject).remove(QStringLiteral("ChosenType")).remove(QStringLiteral("ChosenColor"));
-    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) || unchosen.contains(QLatin1String("Chosen"))) {
+    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) ||
+        unchosen.contains(QLatin1String("Chosen"))) {
         return false;
     }
     out.validCard = ValidSelector::parse(subject);
