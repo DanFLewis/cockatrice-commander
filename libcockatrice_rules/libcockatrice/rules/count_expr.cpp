@@ -1396,6 +1396,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::HighestOppControlled;
         return node;
     }
+    if (head == QLatin1String("PlayerCountPropertyYou$LifeLostThisTurn")) {
+        node->kind = Node::HistoryLifeLost; // the same read as Count$LifeYouLostThisTurn
+        return node;
+    }
     if (head == QLatin1String("PlayerCountOpponents$HighestLifeLostThisTurn") ||
         head == QLatin1String("PlayerCountRegisteredOpponents$HighestLifeLostThisTurn")) {
         node->kind = Node::HighestOppLifeLost;
@@ -1626,6 +1630,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("LifeYouGainedThisTurn") && arg.isEmpty()) {
         node->kind = Node::HistoryLifeGained;
+        return node;
+    }
+    if (keyword == QLatin1String("LifeYourTeamGainedThisTurn") && arg.isEmpty()) {
+        node->kind = Node::HistoryLifeGained; // no team formats: your team is you
         return node;
     }
     if (keyword == QLatin1String("LifeOppsLostThisTurn") && arg.isEmpty()) {

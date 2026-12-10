@@ -104,3 +104,35 @@ TEST(PhaseGateMeasure, TriggeredPlayerEffectAmountIsAutomatedOnAPhaseTrigger)
         "SVar:Go:DB$ DealDamage | Defined$ TriggeredPlayer | NumDmg$ X\nSVar:X:TriggeredPlayer$CardsInHand\n"));
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
+
+TEST(PhaseGateMeasure, TurnPlayersHandPresenceIsReadAsItsHandSize)
+{
+    const TriggerSpec spec = TriggerSpec::parse(
+        CardScript::parse(phaseCard(QStringLiteral("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | "
+                                                   "TriggerZones$ Battlefield | Execute$ Go | "
+                                                   "IsPresent$ Card.ControlledBy TriggeredPlayer | "
+                                                   "PresentZone$ Hand | PresentCompare$ GE5"),
+                                    QStringLiteral("Number$0")))
+            .faces.first()
+            .triggers.first());
+    ASSERT_TRUE(spec.supported()) << spec.unsupported.join(",").toStdString();
+    BoardView board;
+    board.triggeredPlayerHand = 5;
+    EXPECT_EQ(spec.gate.evaluate(spec.gate.measure(board, {})), Match::Yes);
+    board.triggeredPlayerHand = 4;
+    EXPECT_EQ(spec.gate.evaluate(spec.gate.measure(board, {})), Match::No);
+}
+
+TEST(PhaseGateMeasure, LibraryPresenceAndLifeAliasesAreAutomated)
+{
+    const QString head = QStringLiteral("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | "
+                                        "TriggerZones$ Battlefield | Execute$ Go | ");
+    EXPECT_TRUE(reasonsFor(phaseCard(head + QStringLiteral("IsPresent$ Card.YouCtrl | PresentZone$ Library | "
+                                                           "PresentCompare$ GE200"),
+                                     QStringLiteral("Number$0")))
+                    .isEmpty());
+    for (const char *expr : {"PlayerCountPropertyYou$LifeLostThisTurn", "Count$LifeYourTeamGainedThisTurn"}) {
+        EXPECT_TRUE(reasonsFor(phaseCard(head + QStringLiteral("CheckSVar$ X"), QString::fromLatin1(expr))).isEmpty())
+            << expr;
+    }
+}
