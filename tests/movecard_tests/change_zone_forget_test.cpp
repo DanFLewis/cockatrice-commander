@@ -111,6 +111,18 @@ const char *kScripts[][2] = {
                "RememberChanged$ True | ForgetOtherRemembered$ True | "
                "SubAbility$ DBGain\n"
                "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
+    {"mill", "Name:Test Mill\nManaCost:U\nTypes:Sorcery\n"
+             "A:SP$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True | SubAbility$ DBPick\n"
+             "SVar:DBPick:DB$ ChangeZone | Hidden$ True | Origin$ Graveyard,Exile | Destination$ Hand | "
+             "ChangeType$ Bear.IsRemembered | RememberChanged$ True | ForgetOtherRemembered$ True | "
+             "SubAbility$ DBGain\n"
+             "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
+    {"again", "Name:Test Again\nManaCost:U\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | ChangeType$ Bear.YouOwn | "
+              "ChangeNum$ 2 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBNext\n"
+              "SVar:DBNext:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | "
+              "RememberChanged$ True | ForgetOtherRemembered$ True | SubAbility$ DBGain\n"
+              "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\n"},
 };
@@ -118,7 +130,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pick", "Test Back", "Test Search"}) {
+    for (const char *name : {"Test Pick", "Test Back", "Test Search", "Test Mill", "Test Again"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -392,6 +404,56 @@ TEST_F(ChangeZoneForgetTest, ASearchKeepsOnlyTheFoundCardRemembered)
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], pick.prompt().prompt_id(), {0}, done), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), life + 1);
+}
+
+TEST_F(ChangeZoneForgetTest, GraveyardOrExilePickSupportCheck)
+{
+    const char *base = "DB$ ChangeZone | Hidden$ True | Origin$ Graveyard,Exile | Destination$ Hand | "
+                       "RememberChanged$ True | ForgetOtherRemembered$ True | ChangeType$ ";
+    EXPECT_EQ(reasonsFor((std::string(base) + "Land.IsRemembered,Creature.cmcLE3+IsRemembered").c_str()),
+              QStringList{});
+    EXPECT_FALSE(reasonsFor((std::string(base) + "Land.IsRemembered,Creature").c_str()).isEmpty());
+    EXPECT_FALSE(reasonsFor((std::string(base) + "Land.!IsRemembered").c_str()).isEmpty());
+    EXPECT_EQ(reasonsFor("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
+                         "RememberChanged$ True | ForgetOtherRemembered$ True"),
+              QStringList{});
+}
+
+TEST_F(ChangeZoneForgetTest, AMilledCardCanBePickedAndUndone)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::GRAVE); // not milled by this spell: not offered
+    Server_Card *spell = put(players[0], "Test Mill", ZoneNames::STACK);
+    for (const char *name : {"Test Pick", "Test Back", "Test Search", "Test Again"}) {
+        put(players[0], name, ZoneNames::EXILE); // so the top three cards are bears
+    }
+    const int life = players[0]->getLifeTotal();
+    const QList<int> deck = library(players[0]);
+    const int inHand = count(players[0], ZoneNames::HAND, "Test Bear");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const Event_PromptRequest pick = requestOf(ges);
+    ASSERT_EQ(pick.prompt().options_size(), 3);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], pick.prompt().prompt_id(), {0}, done), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), inHand + 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 3);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]).size(), deck.size());
+    EXPECT_EQ(count(players[0], ZoneNames::HAND, "Test Bear"), inHand);
+}
+
+TEST_F(ChangeZoneForgetTest, MovedRememberedCardsStayRememberedWithRememberChanged)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Again", ZoneNames::STACK);
+    const int life = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 2);
 }
 
 } // namespace

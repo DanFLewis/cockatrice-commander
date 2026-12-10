@@ -14,6 +14,7 @@
 #include "../zone_move_spec.h"
 
 #include <QMap>
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -389,6 +390,27 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
     return reasons;
 }
 
+/// `Origin$ Graveyard,Exile`: the graveyard pick among the cards this resolve remembered ("a land card from among the
+/// cards milled this way"), wherever of the two they went. Only an all-`IsRemembered` type: any other pick across both
+/// zones, and a move to exile, stay manual.
+QStringList checkChangeZoneFromGraveyardOrExile(const ScriptAbility &ability,
+                                                bool playerChosen,
+                                                const QMap<QString, QString> *svars)
+{
+    QStringList reasons = checkChangeZoneFromGraveyard(ability, playerChosen, svars);
+    const QStringList types = ability.param(QStringLiteral("ChangeType")).split(QLatin1Char(','));
+    const bool remembered = std::all_of(types.cbegin(), types.cend(), [](const QString &type) {
+        return type.trimmed().split(QRegularExpression(QStringLiteral("[.+]"))).contains(QLatin1String("IsRemembered"));
+    });
+    if (!remembered) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + ability.param(QStringLiteral("Origin")).trimmed());
+    }
+    if (ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
+        reasons.append(QStringLiteral("zone:ChangeZone.Destination.Exile"));
+    }
+    return reasons;
+}
+
 /// CZ-TYPE: the caster picks permanents off the battlefield, untargeted (`Hidden$ True`, `ChangeType$`, `ChangeNum$`):
 /// "return a creature you control to its owner's hand". The candidates are every permanent matching `ChangeType$`
 /// (`YouCtrl` and the like narrow it), picked by the caster, then moved like a targeted battlefield move. Destinations:
@@ -423,8 +445,13 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerC
 {
     static const QSet<QString> allowed = {
         "ForgetOtherRemembered", "Origin",      "Destination",      "LibraryPosition",    "Defined",  "Tapped",
-        "Transformed",           "GainControl", "WithCountersType", "WithCountersAmount", "Attacking"};
+        "Transformed",           "GainControl", "WithCountersType", "WithCountersAmount", "Attacking",
+        "RememberChanged"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (ability.has(QStringLiteral("RememberChanged")) &&
+        ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
+    }
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Remembered")); // read here
     // CHANGEZONE-V2/W13-COUNTERS: "return it with a +1/+1 counter on it" on a remembered move from a graveyard or
     // exile to the battlefield (a blink, a Saga return, a suspend-like exile return...).
@@ -752,6 +779,11 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     if (picks && !ability.has(QStringLiteral("Defined")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Graveyard")) {
         return checkChangeZoneFromGraveyard(ability, playerChosen, svars);
+    }
+    const QString zones = ability.param(QStringLiteral("Origin")).trimmed();
+    if (!ability.has(QStringLiteral("ValidTgts")) && !ability.has(QStringLiteral("Defined")) &&
+        (zones == QLatin1String("Graveyard,Exile") || zones == QLatin1String("Exile,Graveyard"))) {
+        return checkChangeZoneFromGraveyardOrExile(ability, playerChosen, svars);
     }
     if (picks && !ability.has(QStringLiteral("Defined")) && ability.has(QStringLiteral("ChangeType")) &&
         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield")) {

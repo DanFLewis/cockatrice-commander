@@ -914,7 +914,7 @@ TEST_F(ZoneEffectTest, RememberedSupportCheck)
                      ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Command | Destination$ Hand"))
                      .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | "
-                                                       "ChangeType$ Enchantment.YouOwn+IsRemembered | Hidden$ True"))
+                                                       "ChangeType$ Enchantment.YouOwn | Hidden$ True"))
                      .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
                                       "DB$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True | Reveal$ True"))
