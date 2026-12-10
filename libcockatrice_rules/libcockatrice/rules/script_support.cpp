@@ -905,19 +905,30 @@ void checkParams(const ScriptAbility &ability,
         }
         if (key == QLatin1String("DamageSource") && allowed.contains(key)) {
             // DAMAGE-SOURCE: which object deals the damage. The effect's own source needs no reading; the permanent
-            // that set an Entered trigger off is read from the event. Any other form (Remembered, ...) stays manual.
+            // it is attached to is read live; the others come from the trigger's event or the chain's targets. Any other
+            // form (Remembered, TriggeredSource, ...) stays manual.
             const QString who = value.trimmed();
             const bool own = who == QLatin1String("Self") || who == QLatin1String("EffectSource") ||
                              who == QLatin1String("OriginalHost");
             const bool triggered =
                 (who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) &&
                 triggerScope.hasTriggeredCard;
+            const bool attached = who == QLatin1String("Enchanted") || who == QLatin1String("Equipped");
+            const bool damaged =
+                (who == QLatin1String("TriggeredTarget") || who == QLatin1String("TriggeredTargetLKICopy")) &&
+                triggerScope.hasTriggeredTargetCard;
+            const bool attacker =
+                (who == QLatin1String("TriggeredAttacker") || who == QLatin1String("TriggeredAttackerLKICopy")) &&
+                triggerScope.hasTriggeredAttacker;
             // TARGET-DAMAGE-SOURCE: a card an earlier targeted link of the chain chose (a bite: "target creature you
-            // control deals damage equal to its power to ..."). The link's own arrows never name its source.
+            // control deals damage equal to its power to ..."). ParentTarget never names the link's own arrows.
             const bool chosen =
                 hasTarget && (who == QLatin1String("ParentTarget") ||
                               (who == QLatin1String("Targeted") && !ability.has(QStringLiteral("ValidTgts"))));
-            if (!own && !triggered && !chosen) {
+            // "Target creature deals damage to itself": the link's own target, when no earlier link has one.
+            const bool itself = !hasTarget && who == QLatin1String("Targeted") &&
+                                ability.api == QLatin1String("DealDamage") && ability.has(QStringLiteral("ValidTgts"));
+            if (!own && !triggered && !attached && !damaged && !attacker && !chosen && !itself) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             }
             continue;

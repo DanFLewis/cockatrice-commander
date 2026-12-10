@@ -3392,8 +3392,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             } else if (from == QLatin1String("Targeted") || from == QLatin1String("ParentTarget")) {
                 // TARGET-DAMAGE-SOURCE: a card an earlier targeted link chose deals the damage. Its own keywords,
                 // protection and prevention apply, not the spell's. A source that is no longer a legal target
-                // deals no damage (608.2b), and the rest of the spell still happens.
-                if ((from == QLatin1String("Targeted") && targeted) ||
+                // deals no damage (608.2b), and the rest of the spell still happens. A Targeted link with its own arrows
+                // and no earlier targeted link names its own target (a creature damaging itself).
+                if ((from == QLatin1String("Targeted") && targeted &&
+                     (!parentTargets.isEmpty() || skippedTargetedBefore.at(linkIndex))) ||
                     (from == QLatin1String("ParentTarget") && skippedTargetedBefore.at(linkIndex))) {
                     return QStringLiteral("damage from %1 is not read by the server here; resolve it by hand").arg(from);
                 }
@@ -3416,6 +3418,25 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 effectDamageSourceController = chosenController->getPlayerId();
                 namedSource = chosen;
                 namedSourceMine = chosenController == caster;
+            } else if (const rules::DefinedSpec spec = rules::DefinedSpec::parse(from);
+                       spec.kind == rules::DefinedSpec::Enchanted || spec.kind == rules::DefinedSpec::Equipped ||
+                       spec.kind == rules::DefinedSpec::TriggeredTarget ||
+                       spec.kind == rules::DefinedSpec::TriggeredAttacker) {
+                // The attached-to permanent, or the damaged or attacking creature of the trigger. One that can't be
+                // identified now (unattached, moved, phased out) leaves the damage to the players.
+                QList<EffectTarget> named;
+                if (const QString unread =
+                        definedresolver::resolveCards(spec, handlerContext, QLatin1String(ZoneNames::TABLE), named);
+                    !unread.isEmpty()) {
+                    return unread;
+                }
+                if (named.size() != 1 || !serverrules::exists(named.first().card)) {
+                    return QStringLiteral("the damage source can't be identified; deal the damage by hand");
+                }
+                effectDamageSource = named.first().card;
+                effectDamageSourceController = named.first().controller->getPlayerId();
+                namedSource = named.first().card;
+                namedSourceMine = named.first().controller == caster;
             } else if (!from.isEmpty() && from != QLatin1String("Self") && from != QLatin1String("EffectSource") &&
                        from != QLatin1String("OriginalHost")) {
                 return QStringLiteral("damage from %1 is not read by the server; resolve it by hand").arg(from);
