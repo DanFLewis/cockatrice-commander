@@ -1932,8 +1932,8 @@ QList<Server_Card *> altPickCards(Server_Game *game,
                 continue;
             }
             // COST-LEAVE-EXILE: only "exile it instead" is applied to a cost; any other outcome stays by hand.
-            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
-                library, players, card, player, owner, QStringLiteral("Battlefield"), to);
+            const effectsupport::MoveVerdict verdict =
+                effectsupport::moveVerdict(library, players, card, player, owner, QStringLiteral("Battlefield"), to);
             if (verdict.blocker || (verdict.redirector && verdict.zone != QLatin1String(ZoneNames::EXILE))) {
                 continue;
             }
@@ -2084,7 +2084,8 @@ void applyAltPicks(Server_Game *game,
                                                  player->getPlayerId(), card->getId()});
             }
         }
-        // Leaving drops the permanent's until-end-of-turn effects (the exile replacement among them): undo gives them back.
+        // Leaving drops the permanent's until-end-of-turn effects (the exile replacement among them): undo gives them
+        // back.
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (buff.targetPlayerId == player->getPlayerId() && buff.targetCardId == card->getId()) {
                 step.addedBuffs.append(buff);

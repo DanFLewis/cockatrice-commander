@@ -213,9 +213,9 @@ struct MoveVerdict
 bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller);
 
 /// The verdict for an automated move of @p affected from @p origin to @p destination (Forge zone names), judged
-/// as seen from the live board per call. Apart from exiledIfLeaves() and unearthed permanents, only moves to the graveyard are redirected
-/// (self "would die" and global graveyard-to-exile lines); one applicable redirect applies, conditional, optional and
-/// two-replacer cases refuse through `blocker`. Manual moves never call this.
+/// as seen from the live board per call. Apart from exiledIfLeaves() and unearthed permanents, only moves to the
+/// graveyard are redirected (self "would die" and global graveyard-to-exile lines); one applicable redirect applies,
+/// conditional, optional and two-replacer cases refuse through `blocker`. Manual moves never call this.
 MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QList<Server_Player *> &players,
                         const Server_Card *affected,
