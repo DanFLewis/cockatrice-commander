@@ -129,7 +129,8 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       spectatorsAllowed(config.spectatorsAllowed), spectatorsNeedPassword(config.spectatorsNeedPassword),
       spectatorsCanTalk(config.spectatorsCanTalk), spectatorsSeeEverything(config.spectatorsSeeEverything),
       startingLifeTotal(config.startingLifeTotal), shareDecklistsOnLoad(config.shareDecklistsOnLoad),
-      shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules), automateCardEffects(config.automateCardEffects), inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0),
+      shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
+      automateCardEffects(config.automateCardEffects), inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0),
       firstGameStarted(false), turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
       deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
@@ -1031,8 +1032,8 @@ void Server_Game::captureEventCardFacts(TriggerEvent &event) const
     if (event.facts.typesKnown || event.facts.powerKnown || event.facts.cmcKnown || event.faceDown) {
         return;
     }
-    if (!rules::triggerScopeFor(event.kind).hasTriggeredCardFacts || event.kind == rules::TriggerSpec::Event::ZoneChanged ||
-        event.kind == rules::TriggerSpec::Event::SpellCast) {
+    if (!rules::triggerScopeFor(event.kind).hasTriggeredCardFacts ||
+        event.kind == rules::TriggerSpec::Event::ZoneChanged || event.kind == rules::TriggerSpec::Event::SpellCast) {
         return; // a hidden move stays hidden; a cast spell carries its own SpellFacts
     }
     const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
@@ -1358,7 +1359,8 @@ QList<QPointer<QObject>> Server_Game::enteredCards() const
 void Server_Game::dropEnteredEvent(const QObject *card)
 {
     for (int i = pendingTriggerEvents.size() - 1; i >= 0; --i) {
-        if (pendingTriggerEvents[i].kind == rules::TriggerSpec::Event::Entered && pendingTriggerEvents[i].subject == card) {
+        if (pendingTriggerEvents[i].kind == rules::TriggerSpec::Event::Entered &&
+            pendingTriggerEvents[i].subject == card) {
             pendingTriggerEvents.removeAt(i);
         }
     }
@@ -1451,10 +1453,12 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             tapCard(controller, table, card);
         }
         // PW-LOYALTY: a planeswalker enters with counters equal to its printed loyalty (an integer `Loyalty:` line).
-        if (!face->loyalty.isEmpty() && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Planeswalker"))) {
+        if (!face->loyalty.isEmpty() &&
+            face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Planeswalker"))) {
             bool loyaltyOk = false;
             const int startLoyalty = face->loyalty.trimmed().toInt(&loyaltyOk);
-            if (loyaltyOk && startLoyalty > 0 && card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0) == 0) {
+            if (loyaltyOk && startLoyalty > 0 &&
+                card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0) == 0) {
                 // COUNTER-REPLACE: starting loyalty is counters put on it as it enters.
                 const int landing =
                     effectsupport::replacedCounterCount(*library, serverrules::livePlayers(this), card, controller,
@@ -1578,7 +1582,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                 notice.set_card_id(card->getId());
                 notice.set_card_name(card->getName().toStdString());
                 notice.set_zone_name(ZoneNames::TABLE);
-                notice.set_reason("enters tapped unless you pay life by hand: another question is waiting for an answer");
+                notice.set_reason(
+                    "enters tapped unless you pay life by hand: another question is waiting for an answer");
                 ges.enqueueGameEvent(notice, playerId);
             } else {
                 PendingResolve pending;
@@ -1623,7 +1628,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                 notice.set_card_id(card->getId());
                 notice.set_card_name(card->getName().toStdString());
                 notice.set_zone_name(ZoneNames::TABLE);
-                notice.set_reason("enters tapped unless you reveal a card by hand: another question is waiting for an answer");
+                notice.set_reason(
+                    "enters tapped unless you reveal a card by hand: another question is waiting for an answer");
                 ges.enqueueGameEvent(notice, playerId);
             } else {
                 PendingResolve pending;
@@ -1637,7 +1643,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                 pending.spec.responderId = playerId;
                 pending.spec.min = 1;
                 pending.spec.max = 1;
-                pending.spec.text = QStringLiteral("Reveal a card from your hand so %1 enters untapped?").arg(card->getName());
+                pending.spec.text =
+                    QStringLiteral("Reveal a card from your hand so %1 enters untapped?").arg(card->getName());
                 for (const auto &choice : choices) {
                     pending.spec.options.append({choice.first, choice.second});
                 }
@@ -1653,9 +1660,8 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
     }
 }
 
-Response::ResponseCode Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending,
-                                                             const QStringList &keys,
-                                                             GameEventStorage &ges)
+Response::ResponseCode
+Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges)
 {
     auto *controller = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
     Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -1815,8 +1821,8 @@ void Server_Game::pruneEffectStatics()
 {
     for (int i = effectStatics.size() - 1; i >= 0; --i) {
         if (effectStatics[i].exileLink || effectStatics[i].exiledWith) {
-            // CHANGEZONE-DURATION: kept while the exiled card sits in exile, even once its host (or a token's object) is gone;
-            // exilelinks::returnOrphaned acts on it.
+            // CHANGEZONE-DURATION: kept while the exiled card sits in exile, even once its host (or a token's object)
+            // is gone; exilelinks::returnOrphaned acts on it.
             if (effectStatics[i].remembered.isEmpty() ||
                 !serverrules::rememberedObjectPresent(this, effectStatics[i].remembered.first())) {
                 effectStatics.removeAt(i);
@@ -1954,11 +1960,13 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
         parts.append(QStringLiteral("loses its subtypes"));
     }
     if (!types.isEmpty()) {
-        parts.append((removesCardTypes ? QStringLiteral("becomes ") : QStringLiteral("is also ")) + types.join(QLatin1Char(' ')));
+        parts.append((removesCardTypes ? QStringLiteral("becomes ") : QStringLiteral("is also ")) +
+                     types.join(QLatin1Char(' ')));
     }
     for (const EndOfTurnBuff &buff : eotBuffs) {
         if (buff.changesColors && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            const QString names = buff.colors.isEmpty() ? QStringLiteral("colorless") : buff.colors.join(QLatin1Char(' '));
+            const QString names =
+                buff.colors.isEmpty() ? QStringLiteral("colorless") : buff.colors.join(QLatin1Char(' '));
             parts.append((buff.overwriteColors ? QStringLiteral("becomes ") : QStringLiteral("is also ")) + names);
         }
     }
@@ -1968,7 +1976,7 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
     }
     if (const int shield = preventShieldOf(playerId, cardId); shield > 0) {
         parts.append(shield >= EndOfTurnBuff::kPreventAll ? QStringLiteral("prevents all damage")
-                                                         : QStringLiteral("prevents the next %1 damage").arg(shield));
+                                                          : QStringLiteral("prevents the next %1 damage").arg(shield));
     }
     return parts.join(QStringLiteral(", "));
 }
@@ -2064,9 +2072,11 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     // Drop buffs whose card is no longer on a live player's battlefield (concede, leave).
     for (int i = eotBuffs.size() - 1; i >= 0; --i) {
         auto *player = qobject_cast<Server_Player *>(getPlayers().value(eotBuffs[i].targetPlayerId, nullptr));
-        Server_CardZone *table = player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_CardZone *table =
+            player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         // A buff on a player (card id -1, a damage prevention shield) lives while the player does.
-        if (!player || player->getConceded() || (eotBuffs[i].targetCardId != -1 && (!table || !table->getCard(eotBuffs[i].targetCardId)))) {
+        if (!player || player->getConceded() ||
+            (eotBuffs[i].targetCardId != -1 && (!table || !table->getCard(eotBuffs[i].targetCardId)))) {
             eotBuffs.removeAt(i);
         }
     }
@@ -2353,7 +2363,8 @@ void Server_Game::clearEotBuffsAtTurnEnd()
     // ANIM-S2: a permanent animation stays until its permanent leaves the battlefield.
     const auto dropExpired = [this]() {
         const int before = eotBuffs.size();
-        eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(), [](const EndOfTurnBuff &b) { return !b.permanent && b.untilControllerId < 0; }),
+        eotBuffs.erase(std::remove_if(eotBuffs.begin(), eotBuffs.end(),
+                                      [](const EndOfTurnBuff &b) { return !b.permanent && b.untilControllerId < 0; }),
                        eotBuffs.end());
         return before - int(eotBuffs.size());
     };
@@ -2386,7 +2397,8 @@ void Server_Game::clearEffectStaticsAtTurnEnd()
     int expired = 0;
     for (int i = effectStatics.size() - 1; i >= 0; --i) {
         if (effectStatics[i].delayed) {
-            // DELAY-S1: a delayed trigger outlives the turn unless it was for this turn only or has fired and been dealt with.
+            // DELAY-S1: a delayed trigger outlives the turn unless it was for this turn only or has fired and been
+            // dealt with.
             EffectStatic &entry = effectStatics[i];
             if ((entry.fired && !delayedOfferPending(entry.id)) || (entry.thisTurn && entry.armed)) {
                 effectStatics.removeAt(i);
@@ -2417,8 +2429,8 @@ void Server_Game::clearEffectStaticsAtTurnEnd()
 
 void Server_Game::clearUntilNextTurnAtTurnStart()
 {
-    // DURATIONS: `UntilYourNextTurn` ends at its controller's next untap. Turn-ended hooks run with activePlayer already
-    // set to the player whose turn begins, so what that player made for "until your next turn" lapses now.
+    // DURATIONS: `UntilYourNextTurn` ends at its controller's next untap. Turn-ended hooks run with activePlayer
+    // already set to the player whose turn begins, so what that player made for "until your next turn" lapses now.
     int expired = 0;
     for (int i = effectStatics.size() - 1; i >= 0; --i) {
         if (effectStatics[i].untilNextTurn && effectStatics[i].controllerId == activePlayer) {
@@ -2626,8 +2638,8 @@ void Server_Game::untapForOtherPlayerStatics()
                             !serverrules::exists(card)) {
                             continue;
                         }
-                        const rules::CardFacts facts = serverrules::factsOf(
-                            *library, card, owner == source, card == holder, false, holder);
+                        const rules::CardFacts facts =
+                            serverrules::factsOf(*library, card, owner == source, card == holder, false, holder);
                         if (spec.valid.matches(facts) != rules::Match::Yes) {
                             continue;
                         }
@@ -2801,7 +2813,8 @@ void Server_Game::notifyPhaseStops(int fromPhase, int toPhase)
             GameEventContainer *cont = prepareGameEvent(notice, it.key());
             cont->set_game_id(gameId);
             for (auto *participant : participants.values()) {
-                if (canSeePrivateEventsFor(participant, it.key()) || canSeePrivateEventsFor(participant, activePlayer)) {
+                if (canSeePrivateEventsFor(participant, it.key()) ||
+                    canSeePrivateEventsFor(participant, activePlayer)) {
                     participant->sendGameEvent(*cont);
                 }
             }
@@ -2842,6 +2855,12 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
     GameEventStorage ges;
     ::offerTriggers(this, events, ges);
     for (const TriggerEvent &event : events) {
+        if (event.phase == 1 && commanderRules && initiativeId == turnPlayerId) {
+            if (auto *holder = qobject_cast<Server_Player *>(getPlayers().value(turnPlayerId, nullptr));
+                holder && !holder->getConceded()) {
+                effecthandlers::offerInitiativeUpkeepVenture(this, holder, ges);
+            }
+        }
         if (event.phase == 3) {
             offerSagaDrawLore(this, turnPlayerId, ges); // after the draw step: the first main phase
         }
@@ -3591,7 +3610,8 @@ void Server_Game::returnCardsFromPlayer(GameEventStorage &ges, Server_AbstractPl
                 continue;
             }
 
-            mutators::moveCard(player, ges, playerTable, QList<const CardToMove *>() << &cardToMove, targetZone, 0, 0, false);
+            mutators::moveCard(player, ges, playerTable, QList<const CardToMove *>() << &cardToMove, targetZone, 0, 0,
+                               false);
             break;
         }
     }

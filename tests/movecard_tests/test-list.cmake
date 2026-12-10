@@ -151,6 +151,7 @@ set(MOVECARD_STANDARD_TESTS
   granted_mana_test
   graveyard_redirect_mill_counter_test
   immediate_trigger_play_test
+  initiative_undercity_test
   issue_sweep_test
   keyword_statics_test
   kicker_test
