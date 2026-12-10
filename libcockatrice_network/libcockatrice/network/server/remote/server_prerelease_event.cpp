@@ -9,6 +9,7 @@
 #include "server_response_containers.h"
 #include "server_room.h"
 
+#include <QMetaObject>
 #include <QRandomGenerator>
 #include <libcockatrice/protocol/pb/event_prerelease.pb.h>
 
@@ -138,6 +139,7 @@ Response::ResponseCode Server_PrereleaseEvent::startNextRound(const QString &req
             continue;
         }
         game->setPrereleaseMatch(lobbyGameId, {table.first, table.second});
+        game->setMatchResultStrategy(new Server_PrereleaseMatchResult(sharedFromThis(), table.first, table.second));
         for (const QString &name : {table.first, table.second}) {
             // A paired player who isn't connected can still join the game from the room's list.
             if (Server_AbstractUserInterface *ui = getUserInterface(name)) {
@@ -176,6 +178,40 @@ bool Server_PrereleaseEvent::correctResult(const swiss::MatchResult &result)
     }
     sendStandings();
     return true;
+}
+
+Response::ResponseCode Server_PrereleaseEvent::setResult(const QString &requester,
+                                                         int round,
+                                                         int table,
+                                                         int winsA,
+                                                         int winsB,
+                                                         int draws,
+                                                         bool agreedDraw)
+{
+    if (requester != hostName) {
+        return Response::RespFunctionNotAllowed;
+    }
+    QMutexLocker locker(&mutex);
+    // Only the current round: before the next round pairs, or the final round once it is over.
+    if (round < 1 || round != event.roundNumber()) {
+        return Response::RespContextError;
+    }
+    const QList<swiss::Pairing> &tables = event.pairings(round);
+    if (table < 1 || table > tables.size() || tables.at(table - 1).isBye()) {
+        return Response::RespContextError;
+    }
+    const int maxGames = Server_PrereleaseMatchResult::kMaxGames;
+    const int maxWins = Server_PrereleaseMatchResult::kWinsNeeded;
+    if (winsA < 0 || winsB < 0 || draws < 0 || winsA > maxWins || winsB > maxWins || winsA + winsB + draws > maxGames) {
+        return Response::RespContextError;
+    }
+    const swiss::Pairing &pairing = tables.at(table - 1);
+    const swiss::MatchResult result{pairing.first, pairing.second, winsA, winsB, draws, agreedDraw};
+    if (!event.report(result) && !event.correct(result)) {
+        return Response::RespContextError;
+    }
+    sendStandings();
+    return Response::RespOk;
 }
 
 Server_Game *Server_PrereleaseEvent::createMatchGame(const GameConfig &config, int &outGameId)
@@ -244,4 +280,76 @@ void Server_PrereleaseEvent::sendStandings() const
         line->set_dropped(s.dropped);
     }
     sendToLobby(standingsEvent);
+}
+
+Server_PrereleaseMatchResult::Server_PrereleaseMatchResult(QWeakPointer<Server_PrereleaseEvent> _event,
+                                                           const QString &_playerA,
+                                                           const QString &_playerB)
+    : event(std::move(_event)), playerA(_playerA), playerB(_playerB)
+{
+}
+
+bool Server_PrereleaseMatchResult::onGameFinished(Server_Game *game, int playing, Server_AbstractPlayer *lastPlayer)
+{
+    if (decided) {
+        return true;
+    }
+    const QString winner =
+        playing == 1 && lastPlayer ? QString::fromStdString(lastPlayer->getUserInfo()->name()) : QString();
+    if (winner == playerA) {
+        ++winsA;
+    } else if (winner == playerB) {
+        ++winsB;
+    } else {
+        ++draws; // nobody left standing: a drawn game
+    }
+    const int games = winsA + winsB + draws;
+    decided = winsA >= kWinsNeeded || winsB >= kWinsNeeded || games >= kMaxGames;
+    sendScore(game);
+    if (decided) {
+        deliver();
+    }
+    return decided;
+}
+
+void Server_PrereleaseMatchResult::agreeDraw(Server_Game *game)
+{
+    if (decided) {
+        return;
+    }
+    decided = true;
+    agreed = true;
+    sendScore(game);
+    deliver();
+}
+
+void Server_PrereleaseMatchResult::sendScore(Server_Game *game) const
+{
+    Event_MatchScore score;
+    for (const auto &[name, wins] : {std::pair{playerA, winsA}, std::pair{playerB, winsB}}) {
+        ServerInfo_MatchScoreLine *line = score.add_players();
+        line->set_player_name(name.toStdString());
+        line->set_wins(wins);
+    }
+    score.set_draws(draws);
+    score.set_games_played(winsA + winsB + draws);
+    score.set_decided(decided);
+    score.set_agreed_draw(agreed);
+    game->sendGameEventContainer(game->prepareGameEvent(score, -1));
+}
+
+void Server_PrereleaseMatchResult::deliver() const
+{
+    const QSharedPointer<Server_PrereleaseEvent> strong = event.toStrongRef();
+    if (!strong) {
+        return; // the event lobby closed: nobody to tell
+    }
+    QMetaObject::invokeMethod(
+        strong->getRoom(),
+        [weak = event, matchResult = result()] {
+            if (const QSharedPointer<Server_PrereleaseEvent> e = weak.toStrongRef()) {
+                e->reportResult(matchResult);
+            }
+        },
+        Qt::QueuedConnection);
 }

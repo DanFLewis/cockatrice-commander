@@ -766,7 +766,18 @@ Response::ResponseCode Server_AbstractParticipant::dispatchGameCommand(const Gam
                                                                        ResponseContainer &rc,
                                                                        GameEventStorage &ges)
 {
-    switch ((GameCommand::GameCommandType)getPbExtension(command)) {
+    const auto commandType = (GameCommand::GameCommandType)getPbExtension(command);
+    const bool drawCommand = commandType == GameCommand::OFFER_DRAW || commandType == GameCommand::ACCEPT_DRAW;
+    if (!drawCommand && commandType != GameCommand::GAME_SAY && !isSpectator()) {
+        game->withdrawDrawOffer(ges); // a pending draw offer lasts until the next game action
+    }
+    if (drawCommand) {
+        if (isSpectator() || ges.getForcedByJudge() != -1) {
+            return Response::RespFunctionNotAllowed;
+        }
+        return commandType == GameCommand::OFFER_DRAW ? game->offerDraw(playerId, ges) : game->acceptDraw(playerId, ges);
+    }
+    switch (commandType) {
         case GameCommand::KICK_FROM_GAME:
             return cmdKickFromGame(command.GetExtension(Command_KickFromGame::ext), rc, ges);
             break;

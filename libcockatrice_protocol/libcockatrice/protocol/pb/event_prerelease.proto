@@ -44,3 +44,29 @@ message Event_PrereleaseStandings {
     optional bool finished = 2;
     repeated ServerInfo_PrereleaseStanding standings = 3;
 }
+
+// A prerelease match game: a player offered a draw (player_id), or the pending offer was withdrawn (-1).
+message Event_DrawOffer {
+    extend GameEvent {
+        optional Event_DrawOffer ext = 2052;
+    }
+    optional sint32 player_id = 1 [default = -1];
+}
+
+message ServerInfo_MatchScoreLine {
+    optional string player_name = 1;
+    optional uint32 wins = 2;
+}
+
+// A prerelease match game's score, sent after each game and when the match ends.
+message Event_MatchScore {
+    extend GameEvent {
+        optional Event_MatchScore ext = 2053;
+    }
+    repeated ServerInfo_MatchScoreLine players = 1;
+    optional uint32 draws = 2;
+    optional uint32 games_played = 3;
+    // the match is over (2 wins, 3 games, or an agreed draw); the game closes
+    optional bool decided = 4;
+    optional bool agreed_draw = 5;
+}
