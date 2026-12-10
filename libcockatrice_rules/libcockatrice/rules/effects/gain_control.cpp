@@ -3,9 +3,10 @@
 // controller is not the caster (e.g. a chosen or targeted player); it reuses every check and the handler below.
 // The parsing is rules::ControlSpec (CTRL-S1a). Only a targeted permanent that the caster gains, for good or until
 // end of turn, is resolved (`Untap$` and, for until-end-of-turn, `AddKWs$` included), as is a `Defined$` card given to
-// a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl, ControlPlayer and control statics stay manual.
-// GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the source leaves, changes
-// controller or untaps) and a new controller named by an earlier link (`NewController$ ParentTarget`).
+// a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl, ControlPlayer
+// and control statics stay manual. GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the
+// source leaves, changes controller or untaps) and a new controller named by an earlier link (`NewController$
+// ParentTarget`).
 
 #include "../control_spec.h"
 #include "../count_expr.h"

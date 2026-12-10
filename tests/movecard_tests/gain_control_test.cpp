@@ -347,8 +347,7 @@ TEST_F(GainControlTest, SupportCheck)
     }
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste")).isEmpty());
-    EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Opponent")).isEmpty());
     // TARGETS-NONE-2: the card comes from Defined$ when the link has no ValidTgts.
     for (const char *form : {"Self", "Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ GainControl | Defined$ %1").arg(form))),

@@ -457,8 +457,8 @@ public:
         if (spec.controllerIsTarget && ctx.targets.isEmpty() && spec.targetMin == 0) {
             return {}; // "up to one" with none chosen
         }
-        Server_Player *taker = spec.controllerIsTarget ? (ctx.targeted ? ctx.targetPlayer : nullptr)
-                                                       : newControllerOf(spec, ctx, why);
+        Server_Player *taker =
+            spec.controllerIsTarget ? (ctx.targeted ? ctx.targetPlayer : nullptr) : newControllerOf(spec, ctx, why);
         if (spec.controllerIsTarget && (!taker || taker->getConceded())) {
             return QStringLiteral("this effect needs a player as its target");
         }
