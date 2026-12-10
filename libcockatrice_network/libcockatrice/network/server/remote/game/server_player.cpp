@@ -1,4 +1,6 @@
 #include "server_player.h"
+
+#include "server_prerelease_deck_validation.h"
 #include "server_gap_recorder.h"
 
 #include "../server.h"
@@ -42,6 +44,8 @@
 #include <QtGlobal>
 #include <algorithm>
 #include <google/protobuf/stubs/port.h>
+#include <libcockatrice/deck_list/tree/deck_list_card_node.h>
+#include <libcockatrice/deck_list/tree/inner_deck_list_node.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_change_zone_properties.pb.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
@@ -843,6 +847,11 @@ Server_Player::cmdDeckSelect(const Command_DeckSelect &cmd, ResponseContainer &r
     if (!newDeck) {
         return Response::RespInternalError;
     }
+    const Response::ResponseCode verdict = game->getDeckValidationStrategy()->validate(game, this, newDeck, rc);
+    if (verdict != Response::RespOk) {
+        delete newDeck;
+        return verdict;
+    }
 
     // Card art rules apply to playmats as well: never broadcast a DENY-listed
     // printing as a playmat. Stripping keeps the deck selectable while hiding
@@ -904,8 +913,19 @@ Response::ResponseCode Server_Player::cmdSetSideboardPlan(const Command_SetSideb
     }
 
     QList<MoveCard_ToZone> sideboardPlan;
+    int mainAfterPlan = 0;
+    for (const DecklistCardNode *node : deck->getCardNodes({DECK_ZONE_MAIN})) {
+        mainAfterPlan += node->getNumber();
+    }
     for (int i = 0; i < cmd.move_list_size(); ++i) {
-        sideboardPlan.append(cmd.move_list(i));
+        const MoveCard_ToZone &move = cmd.move_list(i);
+        sideboardPlan.append(move);
+        mainAfterPlan += (move.target_zone() == DECK_ZONE_MAIN) - (move.start_zone() == DECK_ZONE_MAIN);
+    }
+    // Sideboarding keeps a prerelease deck inside its pool, but not necessarily at 40 cards.
+    if (dynamic_cast<Server_PrereleaseDeckValidation *>(game->getDeckValidationStrategy()) &&
+        mainAfterPlan < Server_PrereleaseDeckValidation::kMinMainDeck) {
+        return Response::RespContextError;
     }
     deck->setCurrentSideboardPlan(sideboardPlan);
 

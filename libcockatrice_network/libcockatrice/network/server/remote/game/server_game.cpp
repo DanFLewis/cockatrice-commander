@@ -31,8 +31,6 @@
 #include "game/server_arrowtarget.h"
 #include "game/server_deck_validation_strategy.h"
 #include "game/server_game_lifecycle_strategy.h"
-#include "server_prerelease_event.h"
-#include <libcockatrice/protocol/pb/event_prerelease.pb.h>
 #include "game/server_keyword_statics.h"
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
@@ -64,6 +62,8 @@
 #include "server_mutators.h"
 #include "server_phasing.h"
 #include "server_player.h"
+#include "server_prerelease_deck_validation.h"
+#include "server_prerelease_event.h"
 #include "server_response_containers.h"
 #include "server_saga.h"
 #include "server_spectator.h"
@@ -95,6 +95,7 @@
 #include <libcockatrice/protocol/pb/event_leave.pb.h>
 #include <libcockatrice/protocol/pb/event_player_order_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
+#include <libcockatrice/protocol/pb/event_prerelease.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/event_replay_added.pb.h>
@@ -132,8 +133,9 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       spectatorsCanTalk(config.spectatorsCanTalk), spectatorsSeeEverything(config.spectatorsSeeEverything),
       startingLifeTotal(config.startingLifeTotal), shareDecklistsOnLoad(config.shareDecklistsOnLoad),
       shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
-      automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent), inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0),
-      firstGameStarted(false), turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
+      automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent), inactivityCounter(0),
+      startTimeOfThisGame(0), secondsElapsed(0), firstGameStarted(false), turnOrderReversed(false),
+      startTime(QDateTime::currentDateTime()), pingClock(nullptr),
       deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
       gameMutex()
@@ -141,6 +143,7 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
     registerTurnHooks();
     if (prereleaseEvent) {
         lifecycleStrategy.reset(new Server_PrereleaseLobbyLifecycle);
+        deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(gameId));
     }
     currentReplay = new GameReplay;
     currentReplay->set_replay_id(room->getServer()->getDatabaseInterface()->getNextReplayId());
@@ -3706,4 +3709,11 @@ void Server_Game::withdrawDrawOffer(GameEventStorage &ges)
     drawOfferedBy = -1;
     Event_DrawOffer cleared;
     ges.enqueueGameEvent(cleared, offeredBy);
+}
+
+void Server_Game::setPrereleaseMatch(int eventId, const QStringList &players)
+{
+    prereleaseEventId = eventId;
+    reservedPlayers = players;
+    deckValidationStrategy.reset(new Server_PrereleaseDeckValidation(eventId));
 }

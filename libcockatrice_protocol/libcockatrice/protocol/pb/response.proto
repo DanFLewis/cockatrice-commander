@@ -93,6 +93,7 @@ message Response {
         LIST_SUBMISSIONS = 1114;         // Response listing submissions (moderator)
         ACK_SUBMISSIONS = 1115;          // Response to acknowledging submissions (moderator)
         PRERELEASE_POOL = 1116;          // Response with a prerelease event pool
+        DECK_VALIDATION = 1117;          // Why a deck was refused (prerelease pool check)
         FETCH_EXTERNAL_DECK = 1120;      // Response with a deck fetched from Archidekt/Moxfield
         DECK_HISTORY_LIST = 1108;       // Response listing deck versions
         TAP_FOR_MANA = 1310;            // Response asking for the mana choices of a tap for mana
