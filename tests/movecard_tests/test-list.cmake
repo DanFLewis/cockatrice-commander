@@ -230,6 +230,7 @@ set(MOVECARD_STANDARD_TESTS
   saddle_test
   saga_chapters_test
   sba_test
+  search_each_test
   seek_make_card_test
   set_pt_test
   set_state_gate_test
