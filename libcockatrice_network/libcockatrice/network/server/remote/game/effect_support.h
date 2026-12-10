@@ -264,6 +264,21 @@ int replacedDamageAmount(Server_Game *game,
 /// player's untap step. Empty with card effects off.
 QList<std::pair<int, int>> untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library, int activePlayerId);
 
+/// PREVENT-TOKEN: an Effect's line that prevents this combat damage and makes that many tokens.
+struct DamageTokenPrevention
+{
+    Server_Player *controller = nullptr; ///< who gets the tokens; null when no such line applies
+    QString tokenScript;
+    QString effectName;
+};
+DamageTokenPrevention effectTokenPrevention(Server_Game *game,
+                                            const rules::CardScriptLibrary &library,
+                                            const Server_Card *source,
+                                            int sourceControllerId,
+                                            const Server_Player *victim,
+                                            const Server_Card *victimCard,
+                                            int amount);
+
 /// The DAMAGE_PREVENTED notice for damage an effect stopped (effectPreventsDamage), sent to @p noticePlayerId's view.
 void noticeEffectPrevented(GameEventStorage &ges, int noticePlayerId, const Server_Card *victimCard, int amount, const QString &effectName);
 

@@ -638,6 +638,34 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
     return out;
 }
 
+/// PREVENT-TOKEN: "prevent that damage and create that many tokens". Only combat damage (the one path that makes the
+/// tokens), tokens for "you", and a body that does nothing else.
+static ReplacementSpec::Prevention parsePreventionTokens(const CardFace &face, const ScriptAbility &r)
+{
+    if (r.param(QStringLiteral("PreventionEffect")).trimmed() != QLatin1String("True")) {
+        return {};
+    }
+    const ScriptAbility body =
+        ScriptAbility::parse(face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed()));
+    static const QSet<QString> bodyKeys = {"TokenScript", "TokenAmount", "TokenOwner"};
+    static const QRegularExpression scriptName(QStringLiteral("^[A-Za-z0-9_]+$"));
+    const QString script = body.param(QStringLiteral("TokenScript")).trimmed();
+    const QString owner = body.param(QStringLiteral("TokenOwner")).trimmed();
+    if (!body.isValid() || body.kind != QLatin1String("DB") || body.api != QLatin1String("Token") ||
+        !onlyKeys(body, bodyKeys) || !scriptName.match(script).hasMatch() ||
+        (!owner.isEmpty() && owner != QLatin1String("You")) ||
+        face.svars.value(body.param(QStringLiteral("TokenAmount")).trimmed()).trimmed() !=
+            QLatin1String("ReplaceCount$DamageAmount")) {
+        return {};
+    }
+    ReplacementSpec::Prevention out = parsePrevention(r, true);
+    if (!out.combatOnly) {
+        out.reasons.append(QStringLiteral("prevent:IsCombat"));
+    }
+    out.tokenScript = script;
+    return out;
+}
+
 /// DAMAGE-AMOUNT: a permanent's `Event$ DamageDone | ReplaceWith$ <SVar>` line that doubles the damage, adds or
 /// prevents a literal N of it, or raises an amount below the holder's power to that power. Sets @p out and returns true
 /// only when the filters and the body are understood.
@@ -833,6 +861,11 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     if (spec.prevention.permanentSupported()) {
         spec.kind = DamagePrevention;
         return spec;
+    }
+
+    // PREVENT-TOKEN: applied only when an Effect holds the line; the kind stays Unsupported for a permanent's own.
+    if (const Prevention tokens = parsePreventionTokens(face, line); tokens.present) {
+        spec.prevention = tokens;
     }
 
     // A supported redirect is applied by the server's replacement layer; the others stay Unsupported.
