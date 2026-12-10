@@ -141,8 +141,8 @@ struct EndOfTurnBuff
     int untilControllerId = -1;
     /// PUMP-DURATIONS: `Duration$ UntilEndOfCombat`: also ends with the combat phase (expireEndOfCombatEffects).
     bool untilEndOfCombat = false;
-    /// PUMP-DURATIONS: `UntilUntaps`, `AsLongAsControl`, `AsLongAsInPlay`: the source permanent's address (0: not tied to
-    /// one; never dereferenced, only compared with the live battlefields) and zone-change count. The buff ends in
+    /// PUMP-DURATIONS: `UntilUntaps`, `AsLongAsControl`, `AsLongAsInPlay`: the source permanent's address (0: not tied
+    /// to one; never dereferenced, only compared with the live battlefields) and zone-change count. The buff ends in
     /// Server_Game::recomputeStatics once the source leaves, changes hands (`whileSourceController` >= 0) or untaps
     /// (`whileSourceTapped`). `permanent` is set too, so the turn's end keeps it.
     quintptr whileSource = 0;

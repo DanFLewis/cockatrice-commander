@@ -94,9 +94,12 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"charm", "Name:Test Charm\nManaCost:2\nTypes:Artifact\nA:AB$ Pump | Cost$ T | ValidTgts$ Creature | NumAtt$ +2 | Duration$ UntilUntaps\n"},
-    {"seal", "Name:Test Seal\nManaCost:2\nTypes:Artifact\nA:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ +1 | Duration$ AsLongAsControl\n"},
-    {"charge", "Name:Test Charge\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | Duration$ UntilEndOfCombat\n"},
+    {"charm", "Name:Test Charm\nManaCost:2\nTypes:Artifact\nA:AB$ Pump | Cost$ T | ValidTgts$ Creature | NumAtt$ +2 | "
+              "Duration$ UntilUntaps\n"},
+    {"seal", "Name:Test Seal\nManaCost:2\nTypes:Artifact\nA:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ +1 | "
+             "Duration$ AsLongAsControl\n"},
+    {"charge", "Name:Test Charge\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | Duration$ "
+               "UntilEndOfCombat\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -263,7 +266,8 @@ protected:
     void activateAt(Server_Card *source, Server_Card *bear, bool untapFirst = false)
     {
         GameEventStorage tap; // the {T} cost, paid by hand
-        players[0]->setCardAttrHelper(tap, players[0]->getPlayerId(), ZoneNames::TABLE, source->getId(), AttrTapped, "1");
+        players[0]->setCardAttrHelper(tap, players[0]->getPlayerId(), ZoneNames::TABLE, source->getId(), AttrTapped,
+                                      "1");
         Command_ActivateAbility cmd;
         cmd.set_card_id(source->getId());
         cmd.set_ability_index(0);
@@ -292,7 +296,8 @@ protected:
 TEST_F(PumpDurationsTest, SupportCheck)
 {
     for (const char *duration : {"UntilUntaps", "AsLongAsControl", "AsLongAsInPlay", "UntilEndOfCombat"}) {
-        const QString line = QStringLiteral("AB$ Pump | Cost$ T | Defined$ Self | NumAtt$ 1 | Duration$ %1").arg(duration);
+        const QString line =
+            QStringLiteral("AB$ Pump | Cost$ T | Defined$ Self | NumAtt$ 1 | Duration$ %1").arg(duration);
         EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(line)).isEmpty()) << duration;
     }
     EXPECT_TRUE(rules::checkAbilityLink(

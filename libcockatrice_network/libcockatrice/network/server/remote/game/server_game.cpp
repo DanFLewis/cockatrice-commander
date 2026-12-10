@@ -2089,7 +2089,8 @@ bool Server_Game::buffSourceHolds(const EndOfTurnBuff &buff) const
 {
     for (Server_AbstractParticipant *participant : getPlayers().values()) {
         auto *player = qobject_cast<Server_Player *>(participant);
-        Server_CardZone *table = player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_CardZone *table =
+            player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *source : table ? table->getCards() : QList<Server_Card *>()) {
             if (reinterpret_cast<quintptr>(source) == buff.whileSource) {
                 return source->getZoneChanges() == buff.whileSourceZoneChanges &&

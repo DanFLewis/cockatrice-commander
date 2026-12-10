@@ -828,9 +828,9 @@ void checkParams(const ScriptAbility &ability,
             // DURATIONS-PUMP: Permanent and UntilYourNextTurn run, as do UntilEndOfCombat and the "for as long as the
             // source" forms (PUMP-DURATIONS); every other duration (Perpetual, ...) stays manual.
             // PUMP-PARAMS: EOT, EndOfTurn and UntilEndOfTurn spell out the default (until end of turn).
-            static const QSet<QString> runs = {"Permanent",        "UntilYourNextTurn", "EOT",
-                                               "EndOfTurn",        "UntilEndOfTurn",    "UntilEndOfCombat",
-                                               "UntilUntaps",      "AsLongAsControl",   "AsLongAsInPlay"};
+            static const QSet<QString> runs = {"Permanent",   "UntilYourNextTurn", "EOT",
+                                               "EndOfTurn",   "UntilEndOfTurn",    "UntilEndOfCombat",
+                                               "UntilUntaps", "AsLongAsControl",   "AsLongAsInPlay"};
             if (!runs.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:%1.Duration").arg(ability.api));
             }
