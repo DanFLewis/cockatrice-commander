@@ -87,7 +87,8 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
-         {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT", "PumpZone"}},
+         {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT",
+          "PumpZone"}},
         {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
@@ -831,10 +832,9 @@ void checkParams(const ScriptAbility &ability,
             // DURATIONS-PUMP: Permanent and UntilYourNextTurn run, as do UntilEndOfCombat and the "for as long as the
             // source" forms (PUMP-DURATIONS), and Perpetual (PUMP-PERPETUAL); every other duration stays manual.
             // PUMP-PARAMS: EOT, EndOfTurn and UntilEndOfTurn spell out the default (until end of turn).
-            static const QSet<QString> runs = {"Permanent",   "UntilYourNextTurn", "EOT",
-                                               "EndOfTurn",   "UntilEndOfTurn",    "UntilEndOfCombat",
-                                               "UntilUntaps", "AsLongAsControl",   "AsLongAsInPlay",
-                                               "Perpetual"};
+            static const QSet<QString> runs = {"Permanent",      "UntilYourNextTurn", "EOT",         "EndOfTurn",
+                                               "UntilEndOfTurn", "UntilEndOfCombat",  "UntilUntaps", "AsLongAsControl",
+                                               "AsLongAsInPlay", "Perpetual"};
             if (!runs.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:%1.Duration").arg(ability.api));
             }

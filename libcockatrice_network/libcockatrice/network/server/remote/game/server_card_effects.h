@@ -1,21 +1,21 @@
 #ifndef SERVER_CARD_EFFECTS_H
 #define SERVER_CARD_EFFECTS_H
 
+#include "server_arrow.h"
+#include "server_card.h"
+#include "server_prompt.h"
+
 #include <QList>
 #include <QMap>
 #include <QPair>
 #include <QPointer>
 #include <QSet>
-#include "server_arrow.h"
-#include "server_card.h"
-#include "server_prompt.h"
-
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
 #include <libcockatrice/protocol/pb/color.pb.h>
-#include <memory>
 #include <libcockatrice/rules/turn_history.h>
+#include <memory>
 
 class CombatState;
 class GameEventStorage;
@@ -171,15 +171,14 @@ struct EndOfTurnBuff
         const bool sameSubject = (perpetualCard || o.perpetualCard)
                                      ? perpetualCard == o.perpetualCard
                                      : targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId;
-        return sameSubject && addPower == o.addPower &&
-               addToughness == o.addToughness && addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
-               goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
-               mustBlockAttackerPlayerId == o.mustBlockAttackerPlayerId &&
+        return sameSubject && addPower == o.addPower && addToughness == o.addToughness &&
+               addKeywords == o.addKeywords && removeKeywords == o.removeKeywords && goadedBy == o.goadedBy &&
+               detainedBy == o.detainedBy && mustBlockAttackerPlayerId == o.mustBlockAttackerPlayerId &&
                mustBlockAttackerCardId == o.mustBlockAttackerCardId && combatFog == o.combatFog &&
-               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies && exileIfLeaves == o.exileIfLeaves &&
-               preventAmount == o.preventAmount && setsPT == o.setsPT && setPower == o.setPower &&
-               setToughness == o.setToughness && addTypes == o.addTypes && permanent == o.permanent &&
-               untilControllerId == o.untilControllerId && addTriggers == o.addTriggers &&
+               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
+               exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount && setsPT == o.setsPT &&
+               setPower == o.setPower && setToughness == o.setToughness && addTypes == o.addTypes &&
+               permanent == o.permanent && untilControllerId == o.untilControllerId && addTriggers == o.addTriggers &&
                addAbilities == o.addAbilities && grantProviderId == o.grantProviderId &&
                removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
                removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&

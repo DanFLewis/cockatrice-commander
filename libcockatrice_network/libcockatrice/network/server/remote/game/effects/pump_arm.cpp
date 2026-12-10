@@ -329,8 +329,8 @@ QString planPumpArm(PlanArmContext &arm,
                     const rules::Match m = selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         // A card in a hand is hidden information: the message doesn't name it.
-                        const QString who = zoneName == QLatin1String(ZoneNames::HAND) ? QStringLiteral("a card")
-                                                                                       : nameOf(each);
+                        const QString who =
+                            zoneName == QLatin1String(ZoneNames::HAND) ? QStringLiteral("a card") : nameOf(each);
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(who, valid);
                     }
                     if (m == rules::Match::Yes) {

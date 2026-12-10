@@ -96,8 +96,9 @@ public:
 const char *kScripts[][2] = {
     {"gift", "Name:Test Gift\nManaCost:G\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ +1 | "
              "Duration$ Perpetual\n"},
-    {"lesson", "Name:Test Lesson\nManaCost:G\nTypes:Sorcery\nA:SP$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ +2 | "
-               "PumpZone$ Hand | Duration$ Perpetual\n"},
+    {"lesson",
+     "Name:Test Lesson\nManaCost:G\nTypes:Sorcery\nA:SP$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ +2 | "
+     "PumpZone$ Hand | Duration$ Perpetual\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -288,8 +289,10 @@ TEST_F(PumpPerpetualTest, SupportCheck)
     const auto check = [](const char *line) {
         return rules::checkAbilityLink(rules::ScriptAbility::parse(QString::fromLatin1(line)));
     };
-    EXPECT_TRUE(check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Battlefield,Exile | Duration$ Perpetual").isEmpty());
-    EXPECT_TRUE(check("DB$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ 1 | PumpZone$ Hand | Duration$ Perpetual").isEmpty());
+    EXPECT_TRUE(
+        check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Battlefield,Exile | Duration$ Perpetual").isEmpty());
+    EXPECT_TRUE(check("DB$ PumpAll | ValidCards$ Creature.YouOwn | NumAtt$ 1 | PumpZone$ Hand | Duration$ Perpetual")
+                    .isEmpty());
     EXPECT_TRUE(check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Hand").contains("param:Pump.PumpZone"));
     EXPECT_TRUE(check("DB$ Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Library | Duration$ Perpetual")
                     .contains("param:Pump.PumpZone"));
