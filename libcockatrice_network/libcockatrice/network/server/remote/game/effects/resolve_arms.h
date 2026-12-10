@@ -58,6 +58,8 @@ struct Step
     int x = 0;
     /// LeaveBattlefield: the cards are sacrificed (noted for Mode$ Sacrificed triggers and TurnHistory::sacrifices)
     bool sacrificed = false;
+    /// LeaveBattlefield: the permanent whose exploit ability this sacrifice is (Mode$ Exploited); null otherwise
+    Server_Card *exploiter = nullptr;
     /// LeaveBattlefield: the permanent whose graveyard redirect sent these cards to `destination` (one notice per step)
     const Server_Card *redirector = nullptr;
     /// Designation: a Command_SetDesignation::Designation value
@@ -131,6 +133,13 @@ struct PlanArmContext
         dyingExile{}; ///< DAMAGE-PARAMS: creatures planDyingExile marked (not in the aggregate init)
 };
 
+/// KW-EXPLOIT (effects/discard_sacrifice_arm.cpp): notes that @p exploiter is about to exploit @p sacrificed, both
+/// still on the battlefield.
+void noteExploited(Server_Game *game,
+                   const rules::CardScriptLibrary &library,
+                   Server_Card *sacrificed,
+                   int controllerId,
+                   Server_Card *exploiter);
 /// DAMAGE-PARAMS (effects/deal_damage_arm.cpp): reads `ReplaceDyingDefined$` of a DealDamage / DamageAll link after its
 /// damage is planned and plans the "exile instead of dying this turn" marks. Returns the refusal, or empty.
 QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link);

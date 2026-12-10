@@ -2624,6 +2624,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     redirected.x = verdict.libraryPosition;
                     redirected.redirector = verdict.redirector;
                     redirected.sacrificed = step.sacrificed;
+                    redirected.exploiter = step.exploiter;
                     it = redirectedSteps.insert(key, redirected);
                 } else if (step.sacrificed) {
                     it->sacrificed = true;
@@ -4531,6 +4532,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     for (auto it = step.cards.cbegin(); it != step.cards.cend(); ++it) {
                         for (Server_Card *permanent : it.value()) {
                             game->noteSacrificed(permanent, it.key().first->getPlayerId());
+                            if (step.exploiter) {
+                                resolvearms::noteExploited(game, library, permanent, it.key().first->getPlayerId(),
+                                                           step.exploiter);
+                            }
                         }
                     }
                 }

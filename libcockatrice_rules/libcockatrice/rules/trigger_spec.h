@@ -66,7 +66,8 @@ struct TriggerSpec
         Transformed,  ///< a double-faced permanent on a battlefield turned to its other face (triggers/transformed.cpp)
         CounterAdded, ///< one counter was put on a permanent, noted once per counter (triggers/counter_added.cpp)
         ExhaustActivated, ///< a player activated an exhaust ability (Mode$ AbilityCast; triggers/ability_cast.cpp)
-        Clashed, ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
+        Clashed,          ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
+        Exploited,        ///< a creature was sacrificed to an exploit ability (CR 702.110; triggers/exploited.cpp)
     };
     enum class PlayerFilter
     {
