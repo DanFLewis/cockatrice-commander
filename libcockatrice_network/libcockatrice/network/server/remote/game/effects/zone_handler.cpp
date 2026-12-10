@@ -374,6 +374,7 @@ public:
     /// @p _counterType / @p _counterAmount (CHANGEZONE-V2): counters the card enters the battlefield with.
     /// @p _faceDown (FACEDOWN): the card enters face down (CR 708.2a); @p _hasFaceDownPT, when set, gives it a custom
     /// P/T instead of the usual 2/2 (`FaceDownPower$`/`FaceDownToughness$`).
+    /// @p _enterFace, when set, is the back face the card enters with (`Transformed$ True`).
     LeaveGraveyardEffect(Server_Game *_game,
                          Server_Card *_card,
                          Server_Player *_owner,
@@ -386,10 +387,12 @@ public:
                          bool _faceDown = false,
                          bool _hasFaceDownPT = false,
                          int _faceDownPower = 0,
-                         int _faceDownToughness = 0)
+                         int _faceDownToughness = 0,
+                         QString _enterFace = QString())
         : game(_game), card(_card), owner(_owner), destination(std::move(_destination)), x(_x), taker(_taker),
           counterType(std::move(_counterType)), counterAmount(_counterAmount), tapped(_tapped), faceDown(_faceDown),
-          hasFaceDownPT(_hasFaceDownPT), faceDownPower(_faceDownPower), faceDownToughness(_faceDownToughness)
+          hasFaceDownPT(_hasFaceDownPT), faceDownPower(_faceDownPower), faceDownToughness(_faceDownToughness),
+          enterFace(std::move(_enterFace))
     {
     }
 
@@ -421,7 +424,7 @@ public:
                 card->setPtOverride(true);
             }
         } else {
-            moveCards(ges, owner, grave, {card}, to, x);
+            moveCards(ges, owner, grave, {card}, to, x, enterFace);
         }
         if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
             // CHANGEZONE-V2: "return it with a +1/+1 counter on it". The counters are state of this battlefield
@@ -473,6 +476,7 @@ private:
     bool hasFaceDownPT;
     int faceDownPower;
     int faceDownToughness;
+    QString enterFace;
 };
 
 /// A card leaves the caster's hand for the battlefield or the library. Undo records the destination and the card's
@@ -1037,6 +1041,13 @@ public:
         // CHANGEZONE-V2: or for a targeted card returned from a graveyard to the battlefield.
         const bool graveCounters =
             ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) && destination == QLatin1String(ZoneNames::TABLE);
+        // "When this dies, return it": Defined$ names the card that set the trigger off, in a graveyard.
+        const rules::DefinedSpec::Kind definedKind = rules::DefinedSpec::parse(spec.defined).kind;
+        const bool triggeredGrave = !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
+                                    (definedKind == rules::DefinedSpec::Triggered ||
+                                     definedKind == rules::DefinedSpec::TriggeredNew);
+        const bool transformedGrave = triggeredGrave && spec.transformed &&
+                                      destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown;
         // W13-COUNTERS: or for a remembered / exiled-with card returned from a graveyard or exile to the battlefield
         // (Defined$ Remembered or ExiledWith; Origin$ All is excluded, the per-card origin isn't known until execute).
         const bool definedCounters =
@@ -1046,7 +1057,7 @@ public:
             (origin == QLatin1String(ZoneNames::GRAVE) || origin == QLatin1String(ZoneNames::EXILE)) &&
             destination == QLatin1String(ZoneNames::TABLE);
         if (spec.withCountersAmount > 0 &&
-            (!(handSelf || graveCounters || definedCounters) || spec.withCountersType.isEmpty())) {
+            (!(handSelf || graveCounters || definedCounters || transformedGrave) || spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
@@ -1093,7 +1104,7 @@ public:
              spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered"))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
-        if (spec.transformed && (spec.defined != QLatin1String("Remembered") || ctx.targeted)) {
+        if (spec.transformed && !transformedGrave && (spec.defined != QLatin1String("Remembered") || ctx.targeted)) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // CHOSEN-STATE: Imprint$ True keeps the moved cards on the source permanent (Defined$ Imprinted later); only a
@@ -1167,7 +1178,19 @@ public:
             if (!defined.reasons(QStringLiteral("ChangeZone"), false).isEmpty()) {
                 return QStringLiteral("Defined$ %1 is not resolved by the server yet").arg(spec.defined);
             }
-            if (const QString reason = definedresolver::resolveCards(defined, ctx, origin, named); !reason.isEmpty()) {
+            const TriggerEventRecord *event =
+                triggeredGrave && ctx.spell && ctx.spell->isOfferedTrigger() ? &ctx.spell->getOfferedEvent() : nullptr;
+            if (event && event->newCardZoneChanges >= 0) {
+                // CR 400.7: only the object it became is returned. Once it has left that graveyard, nothing happens.
+                Server_Card *card = event->newCardPtr();
+                Server_CardZone *zone = card ? card->getZone() : nullptr;
+                auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+                if (!holder || zone->getName() != QLatin1String(ZoneNames::GRAVE)) {
+                    return {};
+                }
+                named.append({nullptr, card, holder});
+            } else if (const QString reason = definedresolver::resolveCards(defined, ctx, origin, named);
+                       !reason.isEmpty()) {
                 return reason;
             }
         }
@@ -1291,7 +1314,7 @@ public:
                 if (const QString reason = planFromGraveyard(
                         ctx, each.card, each.controller, destination, x, out, spec.gainControl ? ctx.caster : nullptr,
                         spec.withCountersType, spec.withCountersAmount, spec.tapped, spec.faceDown,
-                        spec.hasFaceDownPower, spec.faceDownPower, spec.faceDownToughness);
+                        spec.hasFaceDownPower, spec.faceDownPower, spec.faceDownToughness, spec.transformed);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -2110,17 +2133,7 @@ private:
             }
             QString enterFace;
             if (spec.transformed) {
-                // The card comes back with its other face up: the second face of its own script.
-                const auto lookup = ctx.library->find(card->getName());
-                if (!lookup || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty()) {
-                    return QStringLiteral("no card script for %1; return it by hand").arg(nameOf(card));
-                }
-                const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
-                if (!layout.doubleFaced || layout.faceNames.size() != 2 || lookup.script->faces.size() != 2) {
-                    return QStringLiteral("%1 has no other face to return as; do it by hand").arg(nameOf(card));
-                }
-                enterFace = layout.faceNames.at(1);
-                if (const QString reason = faceEntersReason(&lookup.script->faces[1], enterFace); !reason.isEmpty()) {
+                if (const QString reason = backFaceToEnter(ctx, card, enterFace); !reason.isEmpty()) {
                     return reason;
                 }
                 // GainControl$ True returns it under the caster's control; a card owned by someone else stays manual.
@@ -2168,6 +2181,22 @@ private:
         return {};
     }
 
+    /// The name of the other face of @p card (the second face of its own script), which it enters with when returned
+    /// transformed. Returns why the server can't do that, or an empty string.
+    static QString backFaceToEnter(const EffectPlanContext &ctx, const Server_Card *card, QString &enterFace)
+    {
+        const auto lookup = ctx.library->find(card->getName());
+        if (!lookup || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty()) {
+            return QStringLiteral("no card script for %1; return it by hand").arg(nameOf(card));
+        }
+        const rules::FaceLayout layout = rules::FaceLayout::of(*lookup.script);
+        if (!layout.doubleFaced || layout.faceNames.size() != 2 || lookup.script->faces.size() != 2) {
+            return QStringLiteral("%1 has no other face to return as; do it by hand").arg(nameOf(card));
+        }
+        enterFace = layout.faceNames.at(1);
+        return faceEntersReason(&lookup.script->faces[1], enterFace);
+    }
+
     static QString planFromGraveyard(const EffectPlanContext &ctx,
                                      Server_Card *card,
                                      Server_Player *owner,
@@ -2181,7 +2210,8 @@ private:
                                      bool faceDown = false,
                                      bool hasFaceDownPT = false,
                                      int faceDownPower = 0,
-                                     int faceDownToughness = 0)
+                                     int faceDownToughness = 0,
+                                     bool transformed = false)
     {
         Server_CardZone *grave = owner ? owner->getZones().value(ZoneNames::GRAVE) : nullptr;
         if (!card->getZone() || card->getZone()->getName() != QLatin1String(ZoneNames::GRAVE) || !grave ||
@@ -2201,8 +2231,11 @@ private:
         }
         // FACEDOWN: a face-down permanent's printed face has no triggers or statics while it is face down (CR
         // 708.2a), so the usual entersBattlefieldReason checks (which read the printed face) do not apply.
+        QString enterFace;
         if (destination == QLatin1String(ZoneNames::TABLE) && !faceDown) {
-            if (const QString reason = entersBattlefieldReason(ctx, card); !reason.isEmpty()) {
+            if (const QString reason =
+                    transformed ? backFaceToEnter(ctx, card, enterFace) : entersBattlefieldReason(ctx, card);
+                !reason.isEmpty()) {
                 return reason;
             }
         }
@@ -2212,7 +2245,8 @@ private:
         }
         out.effects.append(std::make_shared<LeaveGraveyardEffect>(ctx.game, card, owner, destination, x, taker,
                                                                   counterType, counterAmount, tapped, faceDown,
-                                                                  hasFaceDownPT, faceDownPower, faceDownToughness));
+                                                                  hasFaceDownPT, faceDownPower, faceDownToughness,
+                                                                  enterFace));
         return {};
     }
 };
