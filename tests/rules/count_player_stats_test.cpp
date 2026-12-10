@@ -130,6 +130,8 @@ TEST(CountPlayerStats, TargetedPlayerValues)
     view.targetPlayerLife = 25;
     auto history = std::make_shared<rules::TurnHistory>();
     history->lifeLost.insert(2, 3);
+    history->discarded.insert(1, 2);
+    history->discarded.insert(2, 5);
     view.turnHistory = history;
     rules::CardFacts creature;
     creature.typesKnown = true;
@@ -153,7 +155,6 @@ TEST(CountPlayerStats, TargetedPlayerValues)
     EXPECT_EQ(eval("PlayerCountPropertyYou$HasPropertyActive", view), 1);
 
     EXPECT_TRUE(rules::CountExpr::parse("TargetedPlayer$Valid Creature.YouCtrl", {}).usesTarget());
-    // Other graveyards are not listed, and the discard count has no tracker.
+    // Other graveyards are not listed.
     EXPECT_FALSE(rules::CountExpr::parse("TargetedPlayer$ValidGraveyard Creature", {}).isSupported());
-    EXPECT_FALSE(rules::CountExpr::parse("PlayerCountPropertyYou$CardsDiscardedThisTurn", {}).isSupported());
 }
