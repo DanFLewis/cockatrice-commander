@@ -1,7 +1,7 @@
 /** @file must_attack_defender_test.cpp
-*  @brief Parsing of the `MustAttack$` defender forms.
-*  @ingroup Tests
-*/
+ *  @brief Parsing of the `MustAttack$` defender forms.
+ *  @ingroup Tests
+ */
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/combat_restriction.h>

@@ -195,9 +195,8 @@ bool defenderMatches(Context &ctx,
 /// permanent it is attached to) on the battlefield. -1 when there is none.
 int requiredDefender(Context &ctx, const rules::CombatRestriction &restriction, const Server_Card *source)
 {
-    const Server_Card *wanted = restriction.defenderMask == rules::CombatRestriction::EnchantedController
-                                    ? source->getParentCard()
-                                    : source;
+    const Server_Card *wanted =
+        restriction.defenderMask == rules::CombatRestriction::EnchantedController ? source->getParentCard() : source;
     for (const Server_Player *player : serverrules::livePlayers(ctx.game)) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         if (wanted && table && table->getCards().contains(const_cast<Server_Card *>(wanted))) {
@@ -629,9 +628,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                         // "attacks you if able": a matching attacker declared against anything else is reported.
                         const bool elsewhere = attack.attackerPlayerId == activePlayer &&
                                                missesRequiredDefender(ctx, restriction, attack, controllerId, source);
-                        const Server_Card *attacker = elsewhere
-                                                          ? cardOf(game, activePlayer, attack.attackerCardId)
-                                                          : nullptr;
+                        const Server_Card *attacker =
+                            elsewhere ? cardOf(game, activePlayer, attack.attackerCardId) : nullptr;
                         if (attacker && matches(ctx, restriction.attacker, attacker, source, activePlayer, controllerId,
                                                 holder.effect)) {
                             ctx.add(activePlayer, attacker->getId(),
