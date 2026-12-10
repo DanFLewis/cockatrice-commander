@@ -171,11 +171,18 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             continue;
         }
         const rules::CardFace *face = faceOf(library, card);
-        EffectReplacementSource source{controller, card, face, {}};
+        EffectReplacementSource source{controller, card, face, {}, {}, {}};
         for (const QString &name : entry.replacements) {
-            const rules::ScriptAbility line = face ? rules::ScriptAbility::parse(face->svars.value(name)) : rules::ScriptAbility();
-            if (line.isValid()) {
-                source.lines.append(line);
+            const rules::EffectReplacementLine read =
+                face ? rules::effectReplacementLine(face->svars.value(name)) : rules::EffectReplacementLine();
+            if (read.line.isValid()) {
+                source.lines.append(read.line);
+                source.needsRemembered.append({read.sourceRemembered, read.targetRemembered});
+            }
+        }
+        for (const RememberedObject &object : entry.remembered) {
+            if (rememberedObjectPresent(game, object)) {
+                source.remembered.append(object.card);
             }
         }
         if (face && source.lines.size() == entry.replacements.size()) {

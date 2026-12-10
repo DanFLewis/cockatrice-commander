@@ -144,6 +144,9 @@ const char *kScripts[][2] = {
     {"hush", "Name:Test Hush\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ReplacementEffects$ Stop | Duration$ EOT\n"
              "SVar:Stop:Event$ DamageDone | Prevent$ True | ActiveZones$ Command | ValidTarget$ Creature.YouCtrl | "
              "Description$ Prevent all damage to your creatures.\n"},
+    {"muzzle", "Name:Test Muzzle\nManaCost:W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
+               "Targeted | ExileOnMoved$ Battlefield | ReplacementEffects$ Mute\n"
+               "SVar:Mute:Event$ DamageDone | Prevent$ True | ValidTarget$ Card.IsRemembered\n"},
     {"spark", "Name:Test Spark\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
     // W13: the targeted player owns the effect, a ThisTargetedCard remember, and a ConditionPresent$ gate.
     {"lend", "Name:Test Lend\nManaCost:1 W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Player | EffectOwner$ Targeted | "
@@ -194,7 +197,7 @@ std::string makeDeck()
          {"Test Rally", "Test Rally", "Test Rally", "Test Bond",  "Test Bond",  "Test Charter", "Test Vow",
           "Test Seal",  "Test Odd",   "Test Smoke", "Test Junk",  "Test Gust",  "Test Boon",    "Test Gift",
           "Test Pall",  "Test Twin",  "Test Hush",  "Test Lend",  "Test Mark",  "Test Pack",    "Test Pack",
-          "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Roam"}) {
+          "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Spark", "Test Roam", "Test Muzzle"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -538,6 +541,25 @@ TEST_F(EffectStaticTest, PreventEffectStopsSpellDamageToMyCreaturesUntilUndone)
     ASSERT_EQ(resolve(players[0], bolt3, ges4), Response::RespOk) << refusalOf(ges4).toStdString();
     EXPECT_EQ(mine->getDamage(), 1);
 }
+TEST_F(EffectStaticTest, PreventEffectCoversOnlyTheRememberedCreature)
+{
+    startGame();
+    Server_Card *chosen = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *other = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *muzzle = put(players[0], "Test Muzzle", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], muzzle, chosen), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], muzzle, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    for (Server_Card *target : {chosen, other}) {
+        Server_Card *bolt = put(players[0], "Test Spark", ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], bolt, target), Response::RespOk);
+        GameEventStorage boltGes;
+        ASSERT_EQ(resolve(players[0], bolt, boltGes), Response::RespOk) << refusalOf(boltGes).toStdString();
+    }
+    EXPECT_EQ(chosen->getDamage(), 0);
+    EXPECT_EQ(other->getDamage(), 1);
+}
+
 TEST_F(EffectStaticTest, TwoStaticsBothApplyAndUndoRemovesBoth)
 {
     startGame();

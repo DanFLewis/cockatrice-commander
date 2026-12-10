@@ -1295,9 +1295,12 @@ bool effectPreventsDamage(Server_Game *game,
                               amount, game->getActivePlayer(), game->getCombat());
     };
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
-        for (const rules::ScriptAbility &line : entry.lines) {
-            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, line);
-            if (!spec.prevention.supported() || !lineHits(spec.prevention, nullptr, entry.controller->getPlayerId())) {
+        for (int i = 0; i < entry.lines.size(); ++i) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
+            const auto &[bySource, byTarget] = entry.needsRemembered[i];
+            if ((bySource && !entry.remembered.contains(source)) ||
+                (byTarget && !entry.remembered.contains(victimCard)) || !spec.prevention.supported() ||
+                !lineHits(spec.prevention, nullptr, entry.controller->getPlayerId())) {
                 continue;
             }
             if (effectName) {
