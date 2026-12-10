@@ -302,8 +302,7 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
     static const QSet<QString> allowed = {"Origin",     "Destination",     "LibraryPosition", "ChangeNum",
                                           "ChangeType", "Mandatory",       "Tapped",          "Attacking",
                                           "Hidden",     "RememberChanged", "SelectPrompt",    "ChangeTypeDesc",
-                                          "Imprint",    "DefinedPlayer",   "Reorder",
-                                          "GainControl"};
+                                          "Imprint",    "DefinedPlayer",   "Reorder",         "GainControl"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     reasons.append(reorderReasons(ability));
     reasons.append(chooserReasons(ability, false));
@@ -690,8 +689,8 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
                                           "StaticEffect",
                                           "DefinedPlayer"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
-    // W15-GAINCONTROL: on a targeted card move `DefinedPlayer$` only restates who gets the card (GainControl$'s player);
-    // the targets already say whose zone it is. Any other use stays manual.
+    // W15-GAINCONTROL: on a targeted card move `DefinedPlayer$` only restates who gets the card (GainControl$'s
+    // player); the targets already say whose zone it is. Any other use stays manual.
     const QString definedPlayer = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
     if (ability.has(QStringLiteral("DefinedPlayer")) &&
         (definedPlayer == QLatin1String("True") ||
