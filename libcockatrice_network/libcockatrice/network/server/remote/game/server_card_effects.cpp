@@ -1601,6 +1601,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         each.append(p);
                     }
                 }
+                if (!plan.startingWith.isEmpty()) {
+                    each = effectsupport::inTurnOrderFrom(game, each, caster,
+                                                          plan.startingWith == QLatin1String("Opponent"));
+                }
                 if (each.size() * plan.chain.size() > 64) {
                     halted = true;
                     prompts.refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");

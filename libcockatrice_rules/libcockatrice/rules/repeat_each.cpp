@@ -139,7 +139,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     }
     static const QSet<QString> allowed = {
         "RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap",   "ChangeZoneTable", "Cost",
-        "RepeatCards",   "DefinedCards",     "Zone",       "ChooseOrder", "Planeswalker",    "Ultimate"};
+        "RepeatCards",   "DefinedCards",     "Zone",       "ChooseOrder", "Planeswalker",    "Ultimate",
+        "StartingWith"};
     for (const auto &[key, value] : link.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
             continue;
@@ -191,6 +192,16 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
             plan.chooseOrder = true;
         } else if (order != QLatin1String("False")) {
             r << QStringLiteral("param:RepeatEach.ChooseOrder:%1").arg(order);
+        }
+    }
+    if (link.has(QStringLiteral("StartingWith"))) {
+        const QString first = link.param(QStringLiteral("StartingWith")).trimmed();
+        if (plan.over != Over::Players) {
+            r << QStringLiteral("param:RepeatEach.StartingWith");
+        } else if (first == QLatin1String("You") || first == QLatin1String("Opponent")) {
+            plan.startingWith = first;
+        } else {
+            r << QStringLiteral("param:RepeatEach.StartingWith:%1").arg(first);
         }
     }
     const bool overCards = plan.over != Over::Players;
