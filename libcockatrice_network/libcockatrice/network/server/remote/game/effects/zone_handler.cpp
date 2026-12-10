@@ -1031,7 +1031,13 @@ public:
                                (spec.chooser == link.param(QStringLiteral("DefinedPlayer")).trimmed() ||
                                 (spec.chooser == QLatin1String("You") && !link.has(QStringLiteral("DefinedPlayer"))));
         if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch) ||
-            (playerPick && (spec.imprint || spec.rememberChanged)) ||
+            // A target player's pick is remembered only from a hand or graveyard into a public zone, and never with
+            // ForgetOtherRemembered$ (each of several players would forget the one before).
+            (playerPick && (spec.imprint || spec.forgetOtherRemembered ||
+                            (spec.rememberChanged && ((origin != QLatin1String(ZoneNames::HAND) &&
+                                                       origin != QLatin1String(ZoneNames::GRAVE)) ||
+                                                      (destination != QLatin1String(ZoneNames::TABLE) &&
+                                                       destination != QLatin1String(ZoneNames::EXILE)))))) ||
             (pickLink && (spec.untilHostLeaves || (playerPick && spec.transformed)))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
