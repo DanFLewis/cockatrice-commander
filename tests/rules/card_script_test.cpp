@@ -242,7 +242,7 @@ TEST(ScriptSupport, SacrificeAmountIsComputed)
     face.svars.insert("X", "Count$Valid Land.YouCtrl/HalfUp");
     EXPECT_TRUE(checkSupport(face).abilities[0].reasons.isEmpty());
     face.svars.insert("X", "Count$ChosenNumber");
-    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"expr:Sacrifice.Amount"});
+    EXPECT_EQ(checkSupport(face).abilities[0].reasons, QStringList{"count:ChosenNumber"});
 }
 
 TEST(ScriptSupport, PicksThatFollowAChangeStayManual)
@@ -1448,11 +1448,11 @@ TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
     EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Creature | NumDmg$ P").isEmpty());
     EXPECT_EQ(check("SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ P"),
               QStringList{"expr:DealDamage.NumDmg"}); // nothing targeted to read
-    EXPECT_EQ(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ Q"), QStringList{"expr:DealDamage.NumDmg"});
+    EXPECT_EQ(check("SP$ DealDamage | ValidTgts$ Any | NumDmg$ Q"), QStringList{"count:ChromaInGrave"});
     // Without the face's SVars only integers pass, as before.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ DealDamage | ValidTgts$ Any | NumDmg$ X")),
               QStringList{"expr:DealDamage.NumDmg"});
-    EXPECT_EQ(check("SP$ Mill | ValidTgts$ Player | NumCards$ Q"), QStringList{"expr:Mill.NumCards"});
+    EXPECT_EQ(check("SP$ Mill | ValidTgts$ Player | NumCards$ Q"), QStringList{"count:ChromaInGrave"});
 }
 
 TEST(CountExpr, CountsBattlefieldCardsAndAppliesSuffixes)

@@ -106,7 +106,8 @@ struct LinkGate
     bool stateDependent = false;
     /// The selector reads control (`YouCtrl` ...): only a board change (GainControl counts as one) can alter it.
     bool controlDependent = false;
-    QStringList reasons; ///< why it can't be measured (`param:<api>.ConditionPresent` ...)
+    /// Why it can't be measured: `valid:<part>`, `defined:<form>`, or `param:<api>.Condition*` for the keys' own shape.
+    QStringList reasons;
 
     [[nodiscard]] bool isSupported() const
     {
@@ -146,7 +147,10 @@ struct LinkGate
         }
         const QString present = link.param(QStringLiteral("ConditionPresent")).trimmed();
         out.selector = ValidSelector::parse(present, true);
-        if (!out.selector.isSupported()) {
+        for (const QString &part : out.selector.unsupported) {
+            out.reasons.append(QStringLiteral("valid:") + part);
+        }
+        if (!out.selector.isSupported() && out.selector.unsupported.isEmpty()) {
             out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
         }
         static const QRegularExpression changing(
@@ -164,7 +168,7 @@ struct LinkGate
             static const QList<Kind> readable = {Kind::Self,       Kind::Targeted,  Kind::Enchanted,  Kind::Equipped,
                                                  Kind::Remembered, Kind::Triggered, Kind::ChosenCard, Kind::Imprinted};
             if (!out.parentTarget && (!out.defined.isSupported() || !readable.contains(out.defined.kind))) {
-                out.reasons.append(prefix + QStringLiteral("ConditionDefined"));
+                out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
         if (link.has(QStringLiteral("ConditionZone")) &&

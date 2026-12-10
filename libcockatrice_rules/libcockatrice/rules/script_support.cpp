@@ -392,13 +392,28 @@ const QSet<QString> &computedAmountParams()
     return params;
 }
 
-/// True when the non-integer amount @p value of @p key is one the server computes at resolve time.
-bool amountIsComputable(const ScriptAbility &ability,
-                        const QString &key,
-                        const QString &value,
-                        const QMap<QString, QString> *svars,
-                        const TriggerScope &triggerScope,
-                        bool hasTarget)
+/// BLOCKER-ATTRIBUTION: names what really blocks a value (`count:<head>`, `count-math:<op>`, `valid:<part>`) when the
+/// reader knows it, so the audit groups by missing reader and not by API; else @p fallback. `svar-missing:` is no root
+/// cause: a keyword amount (`Double`) reads as one.
+static void appendRootCauses(QStringList &reasons, const QStringList &causes, const QString &fallback)
+{
+    bool named = false;
+    for (const QString &cause : causes) {
+        if (cause.startsWith(QLatin1String("svar-missing:"))) {
+            continue;
+        }
+        named = true;
+        if (!reasons.contains(cause)) {
+            reasons.append(cause);
+        }
+    }
+    if (!named) {
+        reasons.append(fallback);
+    }
+}
+
+/// True when @p key of @p ability is an amount the server reads through an expression at all.
+static bool readsComputedAmount(const ScriptAbility &ability, const QString &key)
 {
     // EXPR-AMOUNTS-3: a Sacrifice's Amount is read through the same amountOf as the other computed amounts.
     const bool sacrificeAmount = ability.api == QLatin1String("Sacrifice") && key == QLatin1String("Amount");
@@ -408,7 +423,18 @@ bool amountIsComputable(const ScriptAbility &ability,
     // planner as `Token | TokenAmount$`, so it reads a computed amount the same way.
     const FixedTokenMaker *fixedMaker = fixedTokenMaker(ability.api);
     const bool fixedTokenAmount = fixedMaker && key == QLatin1String(fixedMaker->amountParam);
-    if (!svars || !(computedAmountParams().contains(key) || sacrificeAmount || untapAmount || fixedTokenAmount)) {
+    return computedAmountParams().contains(key) || sacrificeAmount || untapAmount || fixedTokenAmount;
+}
+
+/// True when the non-integer amount @p value of @p key is one the server computes at resolve time.
+bool amountIsComputable(const ScriptAbility &ability,
+                        const QString &key,
+                        const QString &value,
+                        const QMap<QString, QString> *svars,
+                        const TriggerScope &triggerScope,
+                        bool hasTarget)
+{
+    if (!svars || !readsComputedAmount(ability, key)) {
         return false;
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
@@ -555,7 +581,10 @@ void checkParams(const ScriptAbility &ability,
             }
             if (!isInteger(value)) {
                 if (!targetBoundIsComputable(ability, value, svars)) {
-                    reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
+                    const QStringList causes = svars && ability.has(QStringLiteral("ValidTgts"))
+                                                   ? CountExpr::parseAmount(value, *svars).unsupported
+                                                   : QStringList();
+                    appendRootCauses(reasons, causes, QStringLiteral("expr:%1.%2").arg(ability.api, key));
                 }
                 continue;
             }
@@ -608,20 +637,23 @@ void checkParams(const ScriptAbility &ability,
             const bool ok = expr.isSupported() && triggerValuesAvailable(expr, triggerScope) &&
                             (!expr.usesTarget() || targetAvailable);
             if (!ok) {
-                reasons.append(QStringLiteral("param:%1.ConditionCheckSVar").arg(ability.api));
+                appendRootCauses(reasons, expr.unsupported,
+                                 QStringLiteral("param:%1.ConditionCheckSVar").arg(ability.api));
             }
             continue;
         }
         if (key == QLatin1String("ConditionSVarCompare")) {
             ConditionCompare cmp;
             bool ok = ability.has(QStringLiteral("ConditionCheckSVar")) && ConditionCompare::parse(value, cmp);
+            QStringList causes;
             if (ok && !cmp.operandSVar.isEmpty()) {
                 const CountExpr rhs = svars ? CountExpr::parseAmount(cmp.operandSVar, *svars) : CountExpr();
                 ok = rhs.isSupported() && triggerValuesAvailable(rhs, triggerScope) &&
                      (!rhs.usesTarget() || targetAvailable);
+                causes = rhs.unsupported;
             }
             if (!ok) {
-                reasons.append(QStringLiteral("param:%1.ConditionSVarCompare").arg(ability.api));
+                appendRootCauses(reasons, causes, QStringLiteral("param:%1.ConditionSVarCompare").arg(ability.api));
             }
             continue;
         }
@@ -893,7 +925,10 @@ void checkParams(const ScriptAbility &ability,
                      value.trimmed() ==
                          QLatin1String("Double")) && // EXPR-COUNT-2: each subject's own power (toughness)
                    !amountIsComputable(ability, key, value, svars, triggerScope, hasTarget)) {
-            reasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
+            const QStringList causes = svars && readsComputedAmount(ability, key)
+                                           ? CountExpr::parseAmount(value, *svars).unsupported
+                                           : QStringList();
+            appendRootCauses(reasons, causes, QStringLiteral("expr:%1.%2").arg(ability.api, key));
         }
     }
 }
@@ -1610,13 +1645,13 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
     if (linkGate.present && !linkGate.compare.operandSVar.isEmpty()) {
         const CountExpr rhs = svars ? CountExpr::parseAmount(linkGate.compare.operandSVar, *svars) : CountExpr();
         if (!rhs.isSupported() || !triggerValuesAvailable(rhs, triggerScope) || (rhs.usesTarget() && !hasTarget)) {
-            reasons.append(QStringLiteral("param:%1.ConditionCompare").arg(ability.api));
+            appendRootCauses(reasons, rhs.unsupported, QStringLiteral("param:%1.ConditionCompare").arg(ability.api));
         }
     }
     if (linkGate.present && linkGate.selector.usesX()) {
         const CountExpr x = svars ? CountExpr::parseAmount(linkGate.selector.xVar, *svars) : CountExpr();
         if (!x.isSupported() || !triggerValuesAvailable(x, triggerScope) || (x.usesTarget() && !hasTarget)) {
-            reasons.append(QStringLiteral("param:%1.ConditionPresent").arg(ability.api));
+            appendRootCauses(reasons, x.unsupported, QStringLiteral("param:%1.ConditionPresent").arg(ability.api));
         }
     }
     if (linkGate.present && !linkGate.onBattlefield && linkGate.defined.usesTriggered() &&
