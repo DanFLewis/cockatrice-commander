@@ -55,10 +55,17 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/protocol/pb/session_event.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/ability_grant.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_spec.h>
+#include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -413,6 +420,55 @@ TEST_F(CountResolvedAmountTest, ActivatedAbilityIsCountedApartFromTheTrigger)
     activate(host);
     resolveAbility();
     EXPECT_EQ(life(players[0]), before + 3);
+}
+
+TEST_F(CountResolvedAmountTest, NonPrintedOfferSentinelsLeaveResolvedThisTurnUnset)
+{
+    startGame();
+    Server_Card *host = watcher("Test Host");
+    ASSERT_NE(host, nullptr);
+    activate(host);
+    resolveAbility(); // increments resolvedAbilityKey(0) = 300000 on host
+
+    const QMap<QString, QString> svars{{"X", "Count$ResolvedThisTurn"}};
+    Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
+    ASSERT_NE(stack, nullptr);
+    Server_Card *probe = inHand(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(probe, nullptr);
+    ASSERT_EQ(moveCmd(players[0], {probe}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+
+    EffectPlanContext ctx;
+    ctx.game = game;
+    ctx.caster = players[0];
+    ctx.library = &server.library;
+    ctx.spell = probe;
+    ctx.svars = &svars;
+    ctx.sourcePermanent = host;
+    ctx.players = {players[0], players[1]};
+
+    int value = -1;
+    // Printed ability 0 already resolved once this turn, so the next resolution sees 2; printed trigger 0 sees 1.
+    probe->setOfferedAbility(0, host);
+    EXPECT_TRUE(effectsupport::evalAmount(QStringLiteral("X"), ctx, &value));
+    EXPECT_EQ(value, 2);
+
+    probe->setOfferedAbility(-1, nullptr);
+    probe->setOfferedTrigger(0, host);
+    EXPECT_TRUE(effectsupport::evalAmount(QStringLiteral("X"), ctx, &value));
+    EXPECT_EQ(value, 1);
+
+    // Granted ability and every non-T: trigger sentinel (including Effect offers at 100000 that previously collided
+    // with resolvedAbilityKey(0) = 300000) must leave ResolvedThisTurn unset.
+    probe->setOfferedAbility(rules::kGrantedAbilityOffer, host);
+    EXPECT_FALSE(effectsupport::evalAmount(QStringLiteral("X"), ctx, &value));
+
+    probe->setOfferedAbility(-1, nullptr);
+    for (int sentinel : {rules::effectTriggerOfferIndex(0, 0), rules::kChapterOfferBase, rules::kReadAheadOffer,
+                         rules::kLoreOffer, rules::kTypeCyclingOfferBase, rules::kWardOfferBase,
+                         rules::kImmediateTriggerOffer, rules::kGrantedTriggerOffer, rules::kAttackCostOffer}) {
+        probe->setOfferedTrigger(sentinel, host);
+        EXPECT_FALSE(effectsupport::evalAmount(QStringLiteral("X"), ctx, &value)) << "sentinel=" << sentinel;
+    }
 }
 
 TEST_F(CountResolvedAmountTest, CounterAddedOnceAmountIsTheCountersPutOn)

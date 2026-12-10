@@ -77,7 +77,8 @@ struct BoardView
     /// cards a ChangesZoneAll trigger matched; unset outside those triggers.
     std::optional<int> triggerAmount;
     /// `Count$ResolvedThisTurn`: which resolution of this ability of this permanent it is this turn (1 = the first);
-    /// unset for a spell, a granted ability and a trigger with no source permanent.
+    /// unset for a spell, a non-printed offer (granted, effect, Saga, Ward, etc.) and a trigger with no source
+    /// permanent.
     std::optional<int> resolvedThisTurn;
     /// KW-STORM: the spells cast this turn, by every player, before the spell a SpellCast trigger is about, counted
     /// when that spell was cast (`TriggerCount$CurrentStormCount`); unset outside those triggers.

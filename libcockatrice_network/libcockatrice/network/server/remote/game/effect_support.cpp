@@ -28,11 +28,15 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/triggers/chapter.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
@@ -167,6 +171,16 @@ QString planTokens(const rules::CardScriptLibrary &library,
         }
     }
     return {};
+}
+
+/// True when @p trigger is an index into the permanent's own `T:` lines (the only trigger offers counted for
+/// `Count$ResolvedThisTurn`), rather than a Saga/TypeCycling/Ward/immediate/granted/attack-cost/effect sentinel.
+static bool isPrintedTriggerOffer(int trigger)
+{
+    return trigger >= 0 && !rules::isSagaOffer(trigger) && !rules::isTypeCyclingOffer(trigger) &&
+           !rules::isWardOffer(trigger) && trigger != rules::kImmediateTriggerOffer &&
+           trigger != rules::kGrantedTriggerOffer && trigger != rules::kAttackCostOffer &&
+           !rules::isEffectTriggerOffer(trigger);
 }
 
 /// What a count can see from the caster's side, when the effect resolves. Face-down permanents carry no types.
@@ -304,14 +318,18 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         board.triggerStormCount = ctx.spell->getOfferedEventAmount();    // SpellCast: spells cast before it (KW-STORM)
         board.triggerAttackerCount = ctx.spell->getOfferedEventAmount(); // AttackersDeclared: matched attackers
     }
-    // Count$ResolvedThisTurn: the resolutions already counted on the source (resolveSpell), plus this one.
+    // Count$ResolvedThisTurn: the resolutions already counted on the source (resolveSpell), plus this one. Only the
+    // permanent's own activated abilities and `T:` triggers are counted; granted/effect/Saga/Ward/etc. offers stay
+    // unset so `Count$ResolvedThisTurn` stays manual instead of reading a wrong or colliding count.
     if (ctx.spell && ctx.game && ctx.spell->getOfferedTriggerSource()) {
         const int ability = ctx.spell->getOfferedAbility();
         const int trigger = ctx.spell->getOfferedTrigger();
         int key = -1;
-        if (ability >= 0 && ability != rules::kGrantedAbilityOffer) {
-            key = rules::TriggerSpec::resolvedAbilityKey(ability);
-        } else if (trigger >= 0 && trigger != rules::kGrantedTriggerOffer) {
+        if (ability >= 0) {
+            if (ability != rules::kGrantedAbilityOffer) {
+                key = rules::TriggerSpec::resolvedAbilityKey(ability);
+            }
+        } else if (isPrintedTriggerOffer(trigger)) {
             key = rules::TriggerSpec::resolvedKey(trigger);
         }
         if (key >= 0) {
