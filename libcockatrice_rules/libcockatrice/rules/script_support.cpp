@@ -1381,13 +1381,12 @@ void checkChain(const CardFace &face,
     // PLAY-SELF / PLAY-EXILE: these name the source card or cards kept on it, not a remembering of this chain.
     static const QStringList playKept = {"Self", "ChosenCard", "Imprinted", "ExiledWith"};
     // NOTED-PLAY: a copy of the card an Animate of this face noted on the permanent (RememberObjects$).
-    const bool playNoted =
-        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("RememberedLKI") &&
-        ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True") &&
-        std::any_of(face.svars.cbegin(), face.svars.cend(), [](const QString &line) {
-            return line.startsWith(QLatin1String("DB$ Animate")) &&
-                   line.contains(QLatin1String("RememberObjects$ RememberedLKI"));
-        });
+    const bool playNoted = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("RememberedLKI") &&
+                           ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True") &&
+                           std::any_of(face.svars.cbegin(), face.svars.cend(), [](const QString &line) {
+                               return line.startsWith(QLatin1String("DB$ Animate")) &&
+                                      line.contains(QLatin1String("RememberObjects$ RememberedLKI"));
+                           });
     if (ability.api == QLatin1String("Play") && !flow.remembers && !playZonePool && !playNoted &&
         !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));

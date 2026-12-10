@@ -86,8 +86,8 @@ public:
                             EndOfTurnBuff _buff,
                             Server_Card *_chooser,
                             bool _note = false)
-        : game(_game), players(std::move(_players)), cards(std::move(_cards)), buff(std::move(_buff)), chooser(_chooser),
-          note(_note)
+        : game(_game), players(std::move(_players)), cards(std::move(_cards)), buff(std::move(_buff)),
+          chooser(_chooser), note(_note)
     {
     }
 
@@ -110,10 +110,9 @@ public:
                     one.targetCardId = card->getId();
                     buffs.append(one);
                     if (note) {
-                        undoNotes.append(
-                            QVariantMap{{QStringLiteral("player"), p->getPlayerId()},
-                                        {QStringLiteral("card"), card->getId()},
-                                        {QStringLiteral("before"), card->getNotedCards()}});
+                        undoNotes.append(QVariantMap{{QStringLiteral("player"), p->getPlayerId()},
+                                                     {QStringLiteral("card"), card->getId()},
+                                                     {QStringLiteral("before"), card->getNotedCards()}});
                         card->setNotedCards(noted);
                     }
                     break;

@@ -118,8 +118,8 @@ public:
         }
         const QString name = noted ? notedName : card->getName();
         const QString annotation = QStringLiteral("Copy of %1 (cast without paying its mana cost)").arg(name);
-        Server_Card *copy = caster->createTokenCard(stack, {name, noted ? notedProviderId : card->getProviderId()}, stack->getCards().size(), 0,
-                                                    annotation, true, ges);
+        Server_Card *copy = caster->createTokenCard(stack, {name, noted ? notedProviderId : card->getProviderId()},
+                                                    stack->getCards().size(), 0, annotation, true, ges);
         copy->setCopyOf(name);
         if (!noted && !card->getActiveFace().isEmpty()) {
             copy->setActiveFace(card->getActiveFace());
