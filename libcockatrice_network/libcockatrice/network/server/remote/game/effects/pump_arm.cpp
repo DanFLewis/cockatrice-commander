@@ -204,6 +204,28 @@ QString planPumpArm(PlanArmContext &arm,
             step.noUntap.append({proto.targetPlayerId, proto.targetCardId});
         }
     };
+    const bool readsTokens =
+        api == QLatin1String("PumpAll")
+            ? link.param(QStringLiteral("ValidCards")).endsWith(QLatin1String(".IsRemembered"))
+            : !targeted && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered");
+    if (readsTokens && !arm.remembered.pendingTokenGroups.isEmpty()) {
+        // W16-REMEMBER-TOKENS: the tokens don't exist yet, so each group gets a step with a template buff that the
+        // execution copies onto every token the group made.
+        if (!arm.remembered.cards.isEmpty() || noUntap || endStepAction != 0 || doubleAtt || doubleDef) {
+            return QStringLiteral("this pumps tokens made earlier in this resolve; resolve it by hand");
+        }
+        if (hasBuff && !durationOver) {
+            for (int group : arm.remembered.pendingTokenGroups) {
+                Step grant{Step::Pump, {}, 0};
+                grant.tokenGroup = group;
+                grant.buffs.append(proto);
+                steps.append(grant);
+            }
+        }
+        ++supportedEffects;
+        outcome = ArmOutcome::Continue;
+        return {};
+    }
     if (api == QLatin1String("Pump") && !targeted && rules::isPlayerProtectionPump(link)) {
         // PLAYER-PROTECTION: `Defined$ You | KW$ Protection from everything`. The buff sits on the player (card id -1)
         // until the duration ends; damage to that player is prevented (effectPreventsDamage).

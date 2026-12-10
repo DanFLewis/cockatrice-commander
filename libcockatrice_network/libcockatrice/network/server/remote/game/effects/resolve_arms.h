@@ -73,7 +73,8 @@ struct Step
     /// CreateTokens: EXPR-COUNT-2: `TokenPower$`/`TokenToughness$` worked out at plan time ("3/3"); empty keeps the script's P/T.
     QString tokenPt;
     /// CreateTokens / NamedCounter: TOKEN-ATEOT: `RememberTokens$`. A CreateTokens step with a group id files the tokens it
-    /// made under it; a NamedCounter step with the same id (no card) puts its counters on each of them.
+    /// made under it; a NamedCounter or Pump step with the same id (no card) puts its counters or its template buff on
+    /// each of them.
     int tokenGroup = -1;
     /// CreateTokens: TOKEN-ATTACKING: the tokens join the combat attacking this player (and planeswalker/battle, or -1)
     bool attackIn = false;

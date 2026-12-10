@@ -3234,8 +3234,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     if (!serverrules::exists(permanent)) {
                         continue; // PHASING
                     }
-                    const rules::Match m = selector.matches(
-                        factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent));
+                    rules::CardFacts facts =
+                        factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent);
+                    if (!remembered.pendingTokenGroups.isEmpty()) {
+                        // W16-REMEMBER-TOKENS: the remembered tokens aren't made yet, so nothing here is one of them.
+                        facts.rememberedKnown = true;
+                        facts.isRemembered = remembered.cards.contains(permanent);
+                    }
+                    const rules::Match m = selector.matches(facts);
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                             .arg(nameOf(permanent), valid);
@@ -4498,6 +4504,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 break;
             }
             case Step::Pump:
+                if (step.tokenGroup >= 0) {
+                    // W16-REMEMBER-TOKENS: a later Pump of the tokens; each one still on the battlefield gets a copy.
+                    Step grant{Step::Pump, {}, 0};
+                    for (Server_Card *token : tokenGroupCards.value(step.tokenGroup)) {
+                        Server_CardZone *tokenZone = token->getZone();
+                        auto *holder = tokenZone ? qobject_cast<Server_Player *>(tokenZone->getPlayer()) : nullptr;
+                        if (!holder || tokenZone->getName() != QLatin1String(ZoneNames::TABLE)) {
+                            continue;
+                        }
+                        EndOfTurnBuff buff = step.buffs.first();
+                        buff.targetPlayerId = holder->getPlayerId();
+                        buff.targetCardId = token->getId();
+                        grant.buffs.append(buff);
+                    }
+                    resolvearms::executePumpStep(game, grant, record.steps, ges);
+                    break;
+                }
                 resolvearms::executePumpStep(game, step, record.steps, ges);
                 break;
             case Step::Counter: {
