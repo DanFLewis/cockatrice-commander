@@ -19,15 +19,15 @@
 #include <QFile>
 #include <QProcessEnvironment>
 #include <gtest/gtest.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/game_commands.pb.h>
+#include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -94,11 +94,12 @@ const char *kScripts[][2] = {
     {"wolf", "Name:Test Wolf\nManaCost:1 G\nTypes:Creature Wolf\nPT:3/3\n"},
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
     {"mirror", "Name:Test Mirror\nManaCost:B\nTypes:Instant\n"
-        "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ X | DamageSource$ Targeted\n"
-        "SVar:X:Targeted$CardPower\n"},
+               "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ X | DamageSource$ Targeted\n"
+               "SVar:X:Targeted$CardPower\n"},
     {"lash", "Name:Test Lash\nManaCost:R\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
-        "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
-        "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | DamageSource$ Enchanted\n"},
+             "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
+             "TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+             "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | DamageSource$ Enchanted\n"},
 };
 
 /// Real Forge scripts (FORGE_CARDSFOLDER), by file; the tests skip when it is unset.
@@ -111,7 +112,6 @@ QString realScript(const QString &file)
     QFile f(folder + "/" + file);
     return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
-
 
 std::string makeDeck()
 {
@@ -280,9 +280,7 @@ protected:
     }
 };
 
-
 } // namespace
-
 
 namespace
 {

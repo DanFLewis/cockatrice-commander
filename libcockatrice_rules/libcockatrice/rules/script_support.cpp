@@ -905,8 +905,8 @@ void checkParams(const ScriptAbility &ability,
         }
         if (key == QLatin1String("DamageSource") && allowed.contains(key)) {
             // DAMAGE-SOURCE: which object deals the damage. The effect's own source needs no reading; the permanent
-            // it is attached to is read live; the others come from the trigger's event or the chain's targets. Any other
-            // form (Remembered, TriggeredSource, ...) stays manual.
+            // it is attached to is read live; the others come from the trigger's event or the chain's targets. Any
+            // other form (Remembered, TriggeredSource, ...) stays manual.
             const QString who = value.trimmed();
             const bool own = who == QLatin1String("Self") || who == QLatin1String("EffectSource") ||
                              who == QLatin1String("OriginalHost");

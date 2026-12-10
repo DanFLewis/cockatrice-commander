@@ -3392,8 +3392,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             } else if (from == QLatin1String("Targeted") || from == QLatin1String("ParentTarget")) {
                 // TARGET-DAMAGE-SOURCE: a card an earlier targeted link chose deals the damage. Its own keywords,
                 // protection and prevention apply, not the spell's. A source that is no longer a legal target
-                // deals no damage (608.2b), and the rest of the spell still happens. A Targeted link with its own arrows
-                // and no earlier targeted link names its own target (a creature damaging itself).
+                // deals no damage (608.2b), and the rest of the spell still happens. A Targeted link with its own
+                // arrows and no earlier targeted link names its own target (a creature damaging itself).
                 if ((from == QLatin1String("Targeted") && targeted &&
                      (!parentTargets.isEmpty() || skippedTargetedBefore.at(linkIndex))) ||
                     (from == QLatin1String("ParentTarget") && skippedTargetedBefore.at(linkIndex))) {
