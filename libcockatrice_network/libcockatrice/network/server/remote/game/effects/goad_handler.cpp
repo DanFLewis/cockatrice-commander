@@ -62,6 +62,39 @@ private:
     QString sourceName;
 };
 
+/// Goads a card an earlier link of the same resolve puts onto the battlefield: its controller is only known once it
+/// is there. A card that did not arrive is left alone.
+class GrantArrivingEffect : public PlannedEffect
+{
+public:
+    GrantArrivingEffect(Server_Game *_game,
+                        QList<Server_Player *> _players,
+                        Server_Card *_card,
+                        int _casterId,
+                        const QString &_sourceName)
+        : game(_game), players(std::move(_players)), card(_card), casterId(_casterId), sourceName(_sourceName)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        for (Server_Player *player : players) {
+            const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+            if (table && table->getCards().contains(card)) {
+                GrantEffect(game, card, player, casterId, sourceName).execute(ges, undoSteps);
+                return;
+            }
+        }
+    }
+
+private:
+    Server_Game *game;
+    QList<Server_Player *> players;
+    Server_Card *card;
+    int casterId;
+    QString sourceName;
+};
+
 class Handler : public EffectHandler
 {
 public:
@@ -83,6 +116,14 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         QList<EffectTarget> subjects;
+        if (!link.has(QStringLiteral("ValidTgts")) &&
+            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted") && ctx.caster &&
+            ctx.targetCard && (ctx.targetZone == ZoneNames::GRAVE || ctx.targetZone == ZoneNames::EXILE)) {
+            out.effects.append(std::make_shared<GrantArrivingEffect>(
+                ctx.game, ctx.players, ctx.targetCard, ctx.caster->getPlayerId(),
+                ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString()));
+            return {};
+        }
         if (link.has(QStringLiteral("ValidTgts"))) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");

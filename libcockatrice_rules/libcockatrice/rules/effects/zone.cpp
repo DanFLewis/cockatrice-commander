@@ -384,7 +384,17 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerC
     // it in exile or a graveyard when the move runs; a card that isn't in either is skipped.
     static const QSet<QString> origins = {"Graveyard", "Exile", "All"};
     static const QSet<QString> destinations = {"Battlefield", "Hand", "Graveyard", "Exile", "Library"};
-    if (!origins.contains(origin)) {
+    // "Exile it at the beginning of the next end step": a remembered permanent leaves the battlefield. Only the plain
+    // move; any enters-the-battlefield parameter has nothing to apply to.
+    const bool leaves = origin == QLatin1String("Battlefield");
+    if (leaves) {
+        for (const char *key : {"Tapped", "Transformed", "GainControl", "Attacking"}) {
+            if (ability.has(QString::fromLatin1(key))) {
+                reasons.append(QStringLiteral("param:ChangeZone.") + QString::fromLatin1(key));
+            }
+        }
+    }
+    if (!leaves && !origins.contains(origin)) {
         reasons.append(QStringLiteral("zone:ChangeZone.Origin.") + origin);
     }
     if (!destinations.contains(destination) || destination == origin) {

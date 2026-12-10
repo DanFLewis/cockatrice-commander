@@ -145,6 +145,13 @@ public:
         }
         // The permanents to animate: (controller, card).
         QList<QPair<Server_AbstractPlayer *, Server_Card *>> chosen;
+        // "Put target creature card onto the battlefield. It gains haste": the target is still in a graveyard or exile
+        // while the chain is planned, so like a remembered card it is looked for as the effect runs.
+        QList<Server_Card *> arriving;
+        if (!spec.all && !spec.defineRemembered && !spec.hasTargets && spec.defineTargeted && ctx.targetCard &&
+            (ctx.targetZone == ZoneNames::GRAVE || ctx.targetZone == ZoneNames::EXILE)) {
+            arriving.append(ctx.targetCard);
+        }
         if (spec.all) {
             if (ctx.targeted || !ctx.library) {
                 return QStringLiteral("this AnimateAll is applied by hand");
@@ -173,6 +180,8 @@ public:
             if (chosen.size() > kMaxAnimated) {
                 return QStringLiteral("more than %1 permanents match; animate them by hand").arg(kMaxAnimated);
             }
+        } else if (!arriving.isEmpty()) {
+            // nothing to choose now
         } else if (spec.defineRemembered) {
             // Tokens made earlier in this resolve have no card yet, and a remembering from another resolve isn't kept.
             if (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty()) {
@@ -269,9 +278,10 @@ public:
             buff.setPower = power;
             buff.setToughness = toughness;
         }
-        if (spec.defineRemembered) {
+        if (spec.defineRemembered || !arriving.isEmpty()) {
             out.effects.append(std::make_shared<AnimateRememberedEffect>(
-                ctx.game, ctx.players, ctx.remembered->cards, buff, spec.chosenType ? ctx.sourcePermanent : nullptr));
+                ctx.game, ctx.players, spec.defineRemembered ? ctx.remembered->cards : arriving, buff,
+                spec.chosenType ? ctx.sourcePermanent : nullptr));
             return {};
         }
         QList<EndOfTurnBuff> buffs;
