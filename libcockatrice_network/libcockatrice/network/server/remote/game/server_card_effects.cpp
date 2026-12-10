@@ -2387,10 +2387,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 fizzled = true;
             } else if ((card->isOfferedTrigger() || charmModeChosen || auraSpell) && arrows.isEmpty() &&
                        !hasStackTargetLink) {
-                // An Aura spell (303.4a), an offered trigger or chapter with no arrow, or a spell whose chosen Charm mode needs targets (the
-                // mode is only known now, so no arrow could have been drawn): the controller picks each link's targets
-                // from what is legal, so nobody has to know to draw one. An arrow, when there is one, wins (the branch
-                // below).
+                // An Aura spell (303.4a), an offered trigger or chapter with no arrow, or a spell whose chosen Charm
+                // mode needs targets (the mode is only known now, so no arrow could have been drawn): the controller
+                // picks each link's targets from what is legal, so nobody has to know to draw one. An arrow, when there
+                // is one, wins (the branch below).
                 int legalTotal = 0;
                 for (const LinkRange &range : ranges) {
                     const rules::ScriptAbility &link = supportedLinks.at(range.index);
@@ -4791,13 +4791,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         dropNotice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         dropNotice.set_card_name(nameOf(card).toStdString());
         dropNotice.set_value(droppedTargets.size());
-        dropNotice.set_reason(
-            QStringLiteral("%1: %2")
-                .arg(conditionLapsed ? QStringLiteral("condition no longer true")
-                             : fizzled ? QStringLiteral("fizzled, every target is illegal")
-                             : QStringLiteral("some targets are illegal and were dropped"),
-                     droppedTargets.join(QStringLiteral("; ")))
-                .toStdString());
+        dropNotice.set_reason(QStringLiteral("%1: %2")
+                                  .arg(conditionLapsed ? QStringLiteral("condition no longer true")
+                                       : fizzled       ? QStringLiteral("fizzled, every target is illegal")
+                                                       : QStringLiteral("some targets are illegal and were dropped"),
+                                       droppedTargets.join(QStringLiteral("; ")))
+                                  .toStdString());
         notices.append(dropNotice);
     }
     for (const Event_GameLogNotice &notice : notices) {
