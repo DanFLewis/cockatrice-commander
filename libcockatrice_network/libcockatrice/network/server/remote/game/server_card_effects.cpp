@@ -1332,6 +1332,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             firstLink = face.abilities[spell];
+            // KW-OVERLOAD (CR 702.96): cast for its overload cost, the spell does its "each" text instead; it has no
+            // targets, so it can't fizzle for lack of them.
+            if (card->isOverloaded() && face.svars.contains(rules::kOverloadSpellSVar)) {
+                firstLink = rules::ScriptAbility::parse(face.svars.value(rules::kOverloadSpellSVar));
+            }
         }
     }
 

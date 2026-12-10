@@ -2033,6 +2033,23 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-EVOKE: CardScript::parse expands the keyword into an AlternativeCost static and a sacrifice trigger,
             // which the `S:` and `T:` checks judge; a cost the static can't read is reported there.
             entry.recognised = true;
+        } else if (entry.family == QLatin1String("Overload")) {
+            // KW-OVERLOAD: CardScript::parse expands the keyword into an AlternativeCost static (judged by the `S:`
+            // checks) and stores the "each" form of the spell, judged here like any chain. No stored form: the spell
+            // line has no "each" version the server knows, so overloading stays manual.
+            entry.recognised = true;
+            if (!face.svars.contains(kOverloadSpellSVar)) {
+                QString reason;
+                for (const ScriptAbility &a : face.abilities) {
+                    if (a.kind == QLatin1String("SP")) {
+                        overloadedSpell(a, face.svars, reason);
+                        break;
+                    }
+                }
+                entry.reasons.append(QStringLiteral("keyword:Overload.") + (reason.isEmpty() ? QStringLiteral("spell") : reason));
+            } else {
+                prefixed(checkAbilityChain(face, ScriptAbility::parse(face.svars.value(kOverloadSpellSVar))));
+            }
         } else if (entry.family == QLatin1String("Exploit")) {
             // KW-EXPLOIT: CardScript::parse expands the keyword into an enters trigger, judged by the `T:` checks.
             entry.recognised = true;
