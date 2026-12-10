@@ -37,6 +37,7 @@
 // ServerInfo_Game is passed by value to the gameInfoChanged() signal, so the
 // moc-generated code needs the complete type.
 #include <QDateTime>
+#include <functional>
 #include <QHash>
 #include <QList>
 #include <QMap>
@@ -246,6 +247,7 @@ private:
         int remaining = 1;        ///< `NumPhases$` copies still to insert
         bool active = false;      ///< true while a copy is in progress (undo refuses once this has ever been true)
         int capturedResumePhase = -1; ///< the phase the game was leaving `afterPhase` for, before the first redirect
+        std::function<void()> onStart; ///< `ExtraPhaseDelayedTrigger$`: run as each inserted copy begins
     };
     QList<ExtraPhaseEntry> extraPhaseQueue;
     int nextExtraPhaseId = 1;
@@ -253,6 +255,8 @@ private:
     /// when the game is leaving @p fromPhase forward past that entry's `AfterPhase$`. Returns @p intendedPhase
     /// unchanged when nothing queued matches.
     int takeExtraPhaseRedirect(int fromPhase, int intendedPhase);
+    /// The onStart of the copy takeExtraPhaseRedirect just began, until setActivePhase has run it.
+    std::function<void()> startingExtraPhase;
     QDateTime startTime;
     QTimer *pingClock;
     QList<GameReplay *> replayList;
@@ -870,7 +874,12 @@ public:
     /// to insert the next @p count times the game leaves @p afterPhase forward (`AfterPhase$`), resuming at
     /// @p followedByPhase (-1 = wherever the game would otherwise have gone) once they are all used. Cleared, like
     /// the rest of this turn's phase bookkeeping, when the turn changes. Returns the entry id, for undo.
-    int addExtraPhase(int afterPhase, int startPhase, int exitPhase, int followedByPhase, int count);
+    int addExtraPhase(int afterPhase,
+                      int startPhase,
+                      int exitPhase,
+                      int followedByPhase,
+                      int count,
+                      std::function<void()> onStart = {});
     /// Undo of addExtraPhase: removes the entry by id. False, changing nothing, once it has redirected at least once.
     bool removeExtraPhase(int id);
     /// True once the AddPhase entry @p id has redirected at least once, or no longer exists (every copy used):
