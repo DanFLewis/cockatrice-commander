@@ -298,6 +298,7 @@ public:
         const bool permissionsOnly = entry.statics.isEmpty() && spec.triggers.isEmpty() && spec.replacements.isEmpty();
         entry.permanent = spec.permanent && !permissionsOnly;
         entry.untilNextTurn = spec.untilNextTurn && !permissionsOnly;
+        entry.untilEndOfCombat = spec.untilEndOfCombat;
         if (spec.rememberObjects.isEmpty()) {
             out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry));
             return {};
