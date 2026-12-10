@@ -3251,6 +3251,16 @@ bool Server_Game::extraPhaseStarted(int id) const
     return true; // gone: every copy already ran
 }
 
+void Server_Game::forgetPhasesReached(int firstPhase, int lastPhase)
+{
+    // An extra phase is a new step of its own (CR 500.8): its "at the beginning of" triggers and phase stops happen
+    // again, though the same step earlier this turn already used them.
+    for (int phase = qMax(0, firstPhase); phase <= lastPhase && phase < 31; ++phase) {
+        offeredPhasesThisTurn &= ~(1 << phase);
+        stopsNotifiedThisTurn &= ~(1 << phase);
+    }
+}
+
 int Server_Game::takeExtraPhaseRedirect(int fromPhase, int intendedPhase)
 {
     for (int i = 0; i < extraPhaseQueue.size(); ++i) {
@@ -3263,6 +3273,7 @@ int Server_Game::takeExtraPhaseRedirect(int fromPhase, int intendedPhase)
             --entry.remaining;
             entry.active = true;
             startingExtraPhase = entry.onStart;
+            forgetPhasesReached(entry.startPhase, entry.exitPhase);
             return entry.startPhase;
         }
         // Leaving the inserted phase(s) forward: another copy if one is still owed, else resume and drop the entry.
@@ -3270,6 +3281,7 @@ int Server_Game::takeExtraPhaseRedirect(int fromPhase, int intendedPhase)
             if (entry.remaining > 0) {
                 --entry.remaining;
                 startingExtraPhase = entry.onStart;
+                forgetPhasesReached(entry.startPhase, entry.exitPhase);
                 return entry.startPhase;
             }
             const int resumePhase = entry.followedByPhase != -1 ? entry.followedByPhase : entry.capturedResumePhase;

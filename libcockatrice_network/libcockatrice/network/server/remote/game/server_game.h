@@ -251,6 +251,8 @@ private:
     };
     QList<ExtraPhaseEntry> extraPhaseQueue;
     int nextExtraPhaseId = 1;
+    /// Lets the steps @p firstPhase..@p lastPhase offer their triggers and stops again (an extra phase began).
+    void forgetPhasesReached(int firstPhase, int lastPhase);
     /// Redirects @p intendedPhase to a queued AddPhase entry's start (or its resume target, once every copy has run)
     /// when the game is leaving @p fromPhase forward past that entry's `AfterPhase$`. Returns @p intendedPhase
     /// unchanged when nothing queued matches.
