@@ -5,16 +5,16 @@
 
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
-#include "game/server_mutators.h"
-#include "game/server_trigger_offers.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mutators.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
+#include "game/server_trigger_offers.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -226,11 +226,8 @@ protected:
     }
 };
 
-std::optional<int> count(Server_Game *game,
-                         const char *text,
-                         int viewer,
-                         int opponent,
-                         const Server_Card *source = nullptr)
+std::optional<int>
+count(Server_Game *game, const char *text, int viewer, int opponent, const Server_Card *source = nullptr)
 {
     const rules::CountExpr expr = rules::CountExpr::parse(QString::fromLatin1(text), {});
     EXPECT_TRUE(expr.isSupported()) << text;
@@ -281,8 +278,8 @@ TEST_F(DamageCounterHistoryTest, CountersAddedAreCountedByKindPutterAndPermanent
     Server_Card *giant = move(players[0], "Test Giant", ZoneNames::DECK, ZoneNames::TABLE);
     ASSERT_NE(giant, nullptr);
     GameEventStorage ges;
-    ASSERT_TRUE(mutators::setCardCounterByType(ges, a, zone(players[0], ZoneNames::TABLE), giant,
-                                               QStringLiteral("+1/+1"), 2));
+    ASSERT_TRUE(
+        mutators::setCardCounterByType(ges, a, zone(players[0], ZoneNames::TABLE), giant, QStringLiteral("+1/+1"), 2));
     game->offerZoneBatches(ges);
     EXPECT_EQ(count(game, "Count$CountersAddedThisTurn P1P1 You Creature.YouCtrl", a, b), 2);
     EXPECT_EQ(count(game, "Count$CountersAddedThisTurn Any You Creature", a, b), 2);

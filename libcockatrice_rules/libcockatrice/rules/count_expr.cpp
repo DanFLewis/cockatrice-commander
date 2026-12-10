@@ -2137,7 +2137,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
          keyword == QLatin1String("TotalDamageReceivedThisTurn")) &&
         arg.isEmpty()) {
         node->kind = Node::HistorySourceDamage;
-        node->listProp = keyword.contains(QLatin1String("DoneBy")) ? QStringLiteral("DoneBy") : QStringLiteral("Received");
+        node->listProp =
+            keyword.contains(QLatin1String("DoneBy")) ? QStringLiteral("DoneBy") : QStringLiteral("Received");
         return node;
     }
     if (keyword == QLatin1String("LeftGraveyardThisTurn") && !arg.isEmpty()) {
