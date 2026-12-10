@@ -23,7 +23,7 @@
 // one the script was written with); cards use it for a NewController$ other than You.
 //
 // Generic over every card: it reads the script's GainControl link and never a card name. Anything the spec does not
-// model (player targets, Defined$ cards, other durations, exchanges, control statics) stays manual.
+// model (other player-target shapes, other durations, exchanges, control statics) stays manual.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -453,7 +453,15 @@ public:
         }
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
         QString why;
-        Server_Player *taker = newControllerOf(spec, ctx, why);
+        // PLAYER-TARGET-GAIN: the targeted player is the new controller; the card is the Defined$ one.
+        if (spec.controllerIsTarget && ctx.targets.isEmpty() && spec.targetMin == 0) {
+            return {}; // "up to one" with none chosen
+        }
+        Server_Player *taker = spec.controllerIsTarget ? (ctx.targeted ? ctx.targetPlayer : nullptr)
+                                                       : newControllerOf(spec, ctx, why);
+        if (spec.controllerIsTarget && (!taker || taker->getConceded())) {
+            return QStringLiteral("this effect needs a player as its target");
+        }
         if (!taker) {
             return why;
         }
@@ -482,7 +490,7 @@ public:
             }
         }
         QList<EffectTarget> subjects;
-        if (spec.validTgts.isEmpty()) {
+        if (spec.validTgts.isEmpty() || spec.controllerIsTarget) {
             // TARGETS-NONE-2: Defined$ Self / Targeted / Enchanted / Equipped / Remembered.
             if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
                                                                      ZoneNames::TABLE, subjects);
