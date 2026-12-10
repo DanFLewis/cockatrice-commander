@@ -57,6 +57,29 @@ QString continuousAffectedSelector(const ScriptAbility &ability, QStringList &un
     return selector;
 }
 
+bool effectZoneNames(const ScriptAbility &ability, const QString &zoneWord)
+{
+    const QString zones = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield"));
+    for (const QString &zone : zones.split(QLatin1Char(','))) {
+        if (zone.trimmed() == zoneWord || zone.trimmed() == QLatin1String("All")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool effectZonesWalked(const ScriptAbility &ability)
+{
+    static const QSet<QString> walked = {"Battlefield", "Graveyard", "Exile"};
+    const QString zones = ability.param(QStringLiteral("EffectZone"), QStringLiteral("Battlefield"));
+    for (const QString &zone : zones.split(QLatin1Char(','))) {
+        if (!walked.contains(zone.trimmed())) {
+            return false;
+        }
+    }
+    return true;
+}
+
 KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     KeywordGrant result;
@@ -92,8 +115,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability, const QMap<QStrin
             result.unsupported.append(result.condition.unmeasurable(svars));
         }
     }
-    if (ability.has(QStringLiteral("EffectZone")) &&
-        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+    if (!effectZonesWalked(ability)) {
         result.unsupported.append(QStringLiteral("param:EffectZone"));
     }
 
