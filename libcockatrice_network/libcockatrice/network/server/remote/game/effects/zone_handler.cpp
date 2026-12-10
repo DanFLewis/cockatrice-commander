@@ -965,8 +965,16 @@ public:
 
     static QString planMove(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
-        const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
+        rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(link);
         QStringList unsupported = spec.unsupported;
+        // W15-GAINCONTROL: `GainControl$ <player>` names who gets the card; resolved below.
+        const QString controller = link.param(QStringLiteral("GainControl")).trimmed();
+        const bool namedTaker =
+            !controller.isEmpty() && controller != QLatin1String("True") && controller != QLatin1String("False");
+        if (namedTaker) {
+            unsupported.removeAll(QStringLiteral("zone-param:GainControl"));
+            spec.gainControl = true;
+        }
         unsupported.removeAll(QStringLiteral("zone-param:Optional")); // read by planChosen
         unsupported.removeAll(QStringLiteral("zone-param:Reveal"));   // read by planLibrarySearch
         unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
@@ -1018,7 +1026,7 @@ public:
                                 (spec.chooser == QLatin1String("You") && !link.has(QStringLiteral("DefinedPlayer"))));
         if ((!spec.chooser.isEmpty() && !pickLink && !ownSearch) ||
             (playerPick && (spec.imprint || spec.rememberChanged)) ||
-            (pickLink && (spec.untilHostLeaves || (playerPick && (spec.gainControl || spec.transformed))))) {
+            (pickLink && (spec.untilHostLeaves || (playerPick && spec.transformed)))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         // Only the picks and the library search ask for an order.
@@ -1097,6 +1105,26 @@ public:
              (spec.defined != QLatin1String("Remembered") && spec.defined != QLatin1String("ExiledWith") &&
               origin != QLatin1String(ZoneNames::GRAVE)))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
+        Server_Player *taker = spec.gainControl ? ctx.caster : nullptr;
+        if (namedTaker) {
+            // Only a targeted or Defined$ card leaving a graveyard reads a named player.
+            if (origin != QLatin1String(ZoneNames::GRAVE) || playerPick || (!ctx.targeted && spec.defined.isEmpty()) ||
+                spec.defined == QLatin1String("Remembered") || spec.defined == QLatin1String("ExiledWith")) {
+                return QStringLiteral("this ChangeZone is not resolved by the server yet");
+            }
+            QList<Server_Player *> named;
+            if (controller == QLatin1String("ParentTarget")) {
+                effecthandlers::parentTargetPlayers(ctx, named);
+            } else if (const QString reason =
+                           definedresolver::resolvePlayers(rules::PlayerSpec::parse(controller), ctx, named);
+                       !reason.isEmpty()) {
+                return reason;
+            }
+            if (named.size() != 1 || named.first()->getConceded()) {
+                return QStringLiteral("can't tell who gets control; resolve it by hand");
+            }
+            taker = named.first();
         }
         // FACEDOWN: only the graveyard-to-battlefield path below turns the card face down.
         if (spec.faceDown &&
@@ -1323,9 +1351,9 @@ public:
                                                                      spec.withCountersAmount));
             } else if (origin == QLatin1String(ZoneNames::GRAVE)) {
                 if (const QString reason = planFromGraveyard(
-                        ctx, each.card, each.controller, destination, x, out, spec.gainControl ? ctx.caster : nullptr,
-                        spec.withCountersType, spec.withCountersAmount, spec.tapped, spec.faceDown,
-                        spec.hasFaceDownPower, spec.faceDownPower, spec.faceDownToughness, spec.transformed);
+                        ctx, each.card, each.controller, destination, x, out, taker, spec.withCountersType,
+                        spec.withCountersAmount, spec.tapped, spec.faceDown, spec.hasFaceDownPower, spec.faceDownPower,
+                        spec.faceDownToughness, spec.transformed);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -1749,16 +1777,37 @@ private:
             }
             selectorX = xv;
         }
+        // W15-GAINCONTROL: "put a creature card from a graveyard onto the battlefield under your control": every
+        // graveyard, unless the script names a player (DefinedPlayer$, a player target) or says the cards are yours.
+        const QStringList alternatives = valid.split(QLatin1Char(','));
+        const bool anyGrave =
+            !fromHand && spec.gainControl && !link.has(QStringLiteral("DefinedPlayer")) &&
+            !link.has(QStringLiteral("ValidTgts")) &&
+            !std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
+                return each.contains(QLatin1String("YouOwn")) || each.contains(QLatin1String("YouCtrl"));
+            });
         QList<Server_Card *> candidates;
         QList<Server_Card *> pool = source->getCards();
+        QHash<Server_Card *, Server_Player *> holders; // only the cards of another player's graveyard
+        if (anyGrave) {
+            for (Server_Player *p : ctx.players) {
+                Server_CardZone *zone = p == caster ? nullptr : p->getZones().value(origin);
+                for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    holders.insert(card, p);
+                    pool.append(card);
+                }
+            }
+        }
+        auto holderOf = [&](const Server_Card *card) { return holders.value(const_cast<Server_Card *>(card), caster); };
         const QList<Server_Card *> drawn =
             fromHand && ctx.plannedDrawn ? ctx.plannedDrawn->value(caster) : QList<Server_Card *>();
         pool.append(drawn); // PROMPT-AFTER: "draw a card, then put a land from your hand" may take the drawn one
         for (Server_Card *card : pool) {
-            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+            const bool yours = holderOf(card) == caster;
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, yours, false);
             facts.xValue = selectorX;
             facts.ownerKnown = true; // a hand or graveyard holds its owner's cards
-            facts.youOwn = true;
+            facts.youOwn = yours;
             const rules::Match m = selector.matches(facts);
             if (m == rules::Match::Unknown) {
                 return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);
@@ -1785,11 +1834,17 @@ private:
             }
         }
         const bool own = decider == caster;
+        auto keyOf = [&](const Server_Card *card) {
+            // card ids are per player, so a card of another graveyard names its holder too
+            const Server_Player *holder = holderOf(card);
+            return holder == caster ? QStringLiteral("c%1").arg(card->getId())
+                                    : QStringLiteral("p%1c%2").arg(holder->getPlayerId()).arg(card->getId());
+        };
         auto optionFor = [&](const Server_Card *card) {
             PromptOption o;
-            o.key = QStringLiteral("c%1").arg(card->getId());
+            o.key = keyOf(card);
             o.label = card->getName();
-            o.playerId = caster->getPlayerId();
+            o.playerId = holderOf(card)->getPlayerId();
             o.zoneName = origin;
             o.cardId = card->getId();
             return o;
@@ -1809,7 +1864,9 @@ private:
             prompt.max = most;
             const QString what = wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted);
             const QString whose = own ? QStringLiteral("your") : QStringLiteral("that player's");
-            const QString where = whose + (fromHand ? QStringLiteral(" hand") : QStringLiteral(" graveyard"));
+            const QString where = anyGrave
+                                      ? QStringLiteral("a graveyard")
+                                      : whose + (fromHand ? QStringLiteral(" hand") : QStringLiteral(" graveyard"));
             prompt.text =
                 destination == QLatin1String(ZoneNames::TABLE)
                     ? QStringLiteral("Choose %1 from %2 to put onto the battlefield").arg(what, where)
@@ -1831,7 +1888,7 @@ private:
             for (const QString &key : keys) {
                 Server_Card *picked = nullptr;
                 for (Server_Card *card : candidates) {
-                    if (card->getId() == key.mid(1).toInt()) {
+                    if (keyOf(card) == key) {
                         picked = card;
                     }
                 }
@@ -1866,7 +1923,7 @@ private:
             QList<Server_Card *> ordered;
             for (const QString &key : keys) {
                 for (Server_Card *card : chosen) {
-                    if (card->getId() == key.mid(1).toInt() && !ordered.contains(card)) {
+                    if (keyOf(card) == key && !ordered.contains(card)) {
                         ordered.append(card);
                     }
                 }
@@ -1921,12 +1978,13 @@ private:
                 out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, caster, destination, x,
                                                                      spec.tapped, QString(), 0, depth));
             } else {
-                out.effects.append(std::make_shared<LeaveRememberedEffect>(ctx.game, card, caster, origin, destination,
-                                                                           x, spec.tapped));
+                out.effects.append(std::make_shared<LeaveRememberedEffect>(
+                    ctx.game, card, holderOf(card), origin, destination, x, spec.tapped, QString(), false,
+                    spec.gainControl ? ctx.caster : nullptr));
             }
             if (attackDefenderPlayerId >= 0) {
-                out.effects.append(
-                    std::make_shared<EnterAttackingDefenderEffect>(ctx.game, card, caster, attackDefenderPlayerId));
+                out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(
+                    ctx.game, card, spec.gainControl ? ctx.caster : caster, attackDefenderPlayerId));
             }
         }
         return {};

@@ -128,6 +128,15 @@ QStringList attackingReasons(const ScriptAbility &ability)
     return {};
 }
 
+/// W15-GAINCONTROL: who controls a card put from a graveyard onto the battlefield by a targeted or Defined$ move:
+/// `True` (the caster), `You`, the parent link's target ("target opponent ... under their control") or a Triggered*
+/// player. Any other form (a chosen or remembered player) stays manual.
+bool gainControlForm(const QString &who)
+{
+    return who == QLatin1String("True") || who == QLatin1String("You") || who == QLatin1String("ParentTarget") ||
+           PlayerSpec::parse(who).usesTriggered();
+}
+
 /// CHANGEZONE-V2: "its owner puts it on the top or bottom of their library": `AlternativeDecider$ TargetedOwner |
 /// Destination$ Library | DestinationAlternative$ Library | LibraryPositionAlternative$ -1`, on a targeted move. The
 /// target's owner picks. `LibraryPosition$` is the top (0, or left out) or second from the top (1, Deem Inferior;
@@ -284,19 +293,26 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
 /// ZONE-S3: the caster picks cards from their own graveyard, untargeted (`Hidden$ True`, `ChangeType$`, `ChangeNum$`):
 /// "return up to two creature cards from your graveyard to your hand". The graveyard is public, so the options are
 /// shown to the chooser only as a courtesy of the prompt. Destinations: hand, battlefield (`Tapped$`), library (top or
-/// bottom) and exile. Another player's graveyard (`DefinedPlayer$`, `Chooser$`) stays manual.
+/// bottom) and exile. `DefinedPlayer$` / `Chooser$` name whose graveyard and who picks. W15-GAINCONTROL: `GainControl$
+/// True` puts the card onto the battlefield under the caster's control; without `DefinedPlayer$`, a player target or a
+/// `YouOwn` type it is picked from any graveyard.
 QStringList
 checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"Origin",     "Destination",     "LibraryPosition", "ChangeNum",
                                           "ChangeType", "Mandatory",       "Tapped",          "Attacking",
                                           "Hidden",     "RememberChanged", "SelectPrompt",    "ChangeTypeDesc",
-                                          "Imprint",    "DefinedPlayer",   "Reorder"};
+                                          "Imprint",    "DefinedPlayer",   "Reorder",         "GainControl"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
     reasons.append(reorderReasons(ability));
     reasons.append(chooserReasons(ability, false));
     reasons.append(playerTargetPickReasons(ability));
     reasons.append(definedPlayerReasons(ability));
+    if (ability.has(QStringLiteral("GainControl")) &&
+        (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
+         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield"))) {
+        reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
+    }
     if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("You")) {
         reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
     }
@@ -561,7 +577,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     reasons.append(faceDownDefinedReasons(ability, origin, destination)); // FACEDOWN
     // "Return it under your control": only from a graveyard onto the battlefield, as for a targeted move.
     if (ability.has(QStringLiteral("GainControl")) &&
-        (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
+        (!gainControlForm(ability.param(QStringLiteral("GainControl")).trimmed()) ||
          origin != QLatin1String("Graveyard") || destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
@@ -670,8 +686,17 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
                                           "Tapped",
                                           "Shuffle",
                                           "TargetsWithDefinedController",
-                                          "StaticEffect"};
+                                          "StaticEffect",
+                                          "DefinedPlayer"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    // W15-GAINCONTROL: on a targeted card move `DefinedPlayer$` only restates who gets the card (GainControl$'s
+    // player); the targets already say whose zone it is. Any other use stays manual.
+    const QString definedPlayer = ability.param(QStringLiteral("DefinedPlayer")).trimmed();
+    if (ability.has(QStringLiteral("DefinedPlayer")) &&
+        (definedPlayer == QLatin1String("True") ||
+         definedPlayer != ability.param(QStringLiteral("GainControl")).trimmed())) {
+        reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
+    }
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(targetsControllerReasons(ability));   // CHANGEZONE-V6
     reasons.append(graveyardCounterReasons(ability));    // CHANGEZONE-V2
@@ -700,7 +725,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         reasons.append(QStringLiteral("param:ChangeZone.RememberTargets"));
     }
     if (ability.has(QStringLiteral("GainControl")) &&
-        (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
+        (!gainControlForm(ability.param(QStringLiteral("GainControl")).trimmed()) ||
          ability.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Graveyard") ||
          ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
