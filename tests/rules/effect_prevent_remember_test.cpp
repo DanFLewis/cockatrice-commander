@@ -20,9 +20,9 @@ const QMap<QString, QString> kSvars{
 
 EffectStaticSpec parse(const QString &replacement, const QString &remember = "RememberObjects$ Targeted | ")
 {
-    return EffectStaticSpec::parse(ScriptAbility::parse("DB$ Effect | ValidTgts$ Creature | " + remember +
-                                                        "ReplacementEffects$ " + replacement),
-                                   kSvars);
+    return EffectStaticSpec::parse(
+        ScriptAbility::parse("DB$ Effect | ValidTgts$ Creature | " + remember + "ReplacementEffects$ " + replacement),
+        kSvars);
 }
 } // namespace
 
