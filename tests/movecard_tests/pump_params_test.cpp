@@ -371,7 +371,7 @@ TEST_F(PumpParamsTest, SupportCheck)
                                   false, nullptr)
                      .isEmpty());
     EXPECT_FALSE(
-        checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | Duration$ Perpetual"), false, nullptr)
+        checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | Duration$ UntilYourNextUpkeep"), false, nullptr)
             .isEmpty());
 }
 

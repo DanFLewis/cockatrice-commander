@@ -1844,7 +1844,11 @@ void Server_Game::pruneEotBuffsOf(int playerId, int cardId)
 {
     for (int i = eotBuffs.size() - 1; i >= 0; --i) {
         if (eotBuffs[i].targetPlayerId == playerId && eotBuffs[i].targetCardId == cardId) {
-            eotBuffs.removeAt(i);
+            if (eotBuffs[i].perpetualCard) {
+                eotBuffs[i].targetCardId = EndOfTurnBuff::kOffBattlefield; // PUMP-PERPETUAL: stays with the card
+            } else {
+                eotBuffs.removeAt(i);
+            }
         }
     }
 }
@@ -2116,8 +2120,27 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     if (!automateCardEffects || !gameStarted) {
         return;
     }
+    // PUMP-PERPETUAL: follow each perpetual buff's card to wherever it is now.
+    for (EndOfTurnBuff &buff : eotBuffs) {
+        const auto *card = qobject_cast<Server_Card *>(buff.perpetualCard.data());
+        if (!card) {
+            continue;
+        }
+        Server_CardZone *zone = card->getZone();
+        const bool onTable = zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && zone->getPlayer();
+        if (onTable) {
+            buff.targetPlayerId = zone->getPlayer()->getPlayerId();
+        }
+        buff.targetCardId = onTable ? card->getId() : EndOfTurnBuff::kOffBattlefield;
+    }
     // Drop buffs whose card is no longer on a live player's battlefield (concede, leave).
     for (int i = eotBuffs.size() - 1; i >= 0; --i) {
+        if (eotBuffs[i].targetCardId == EndOfTurnBuff::kOffBattlefield) {
+            if (!eotBuffs[i].perpetualCard) {
+                eotBuffs.removeAt(i); // the card object is gone (a token that left)
+            }
+            continue;
+        }
         auto *player = qobject_cast<Server_Player *>(getPlayers().value(eotBuffs[i].targetPlayerId, nullptr));
         Server_CardZone *table =
             player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;

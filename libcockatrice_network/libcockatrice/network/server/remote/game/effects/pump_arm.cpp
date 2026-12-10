@@ -124,7 +124,7 @@ QString planPumpArm(PlanArmContext &arm,
         // DURATIONS-PUMP: `Duration$ Permanent` is never undone; `UntilYourNextTurn` lapses when the
         // controller's next turn begins (Server_Game::clearUntilNextTurnAtTurnStart).
         const QString duration = link.param(QStringLiteral("Duration")).trimmed();
-        if (duration == QLatin1String("Permanent")) {
+        if (duration == QLatin1String("Permanent") || duration == QLatin1String("Perpetual")) {
             proto.permanent = true;
         } else if (duration == QLatin1String("UntilYourNextTurn")) {
             if (!caster) {
@@ -169,6 +169,34 @@ QString planPumpArm(PlanArmContext &arm,
             return QStringLiteral("this pump ends with an effect the server does not run; resolve it by hand");
         }
     }
+    // PUMP-PERPETUAL: the buff is tied to the card object, so PumpZone$ may name cards off the battlefield.
+    const bool perpetual = link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Perpetual");
+    QStringList pumpZones;
+    for (const QString &name : link.param(QStringLiteral("PumpZone")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString zone = name.trimmed();
+        if (zone == QLatin1String("Battlefield")) {
+            pumpZones.append(QLatin1String(ZoneNames::TABLE));
+        } else if (perpetual && zone == QLatin1String("Hand")) {
+            pumpZones.append(QLatin1String(ZoneNames::HAND));
+        } else if (perpetual && zone == QLatin1String("Graveyard")) {
+            pumpZones.append(QLatin1String(ZoneNames::GRAVE));
+        } else if (perpetual && zone == QLatin1String("Exile")) {
+            pumpZones.append(QLatin1String(ZoneNames::EXILE));
+        } else {
+            return QStringLiteral("this pump works in a zone the server does not pump; apply it by hand");
+        }
+    }
+    if (pumpZones.isEmpty()) {
+        pumpZones.append(QLatin1String(ZoneNames::TABLE));
+    }
+    // Points the buff at @p subject, held by @p holder.
+    auto aim = [&](Server_Card *subject, Server_Player *holder) {
+        proto.targetPlayerId = holder->getPlayerId();
+        const Server_CardZone *zone = subject->getZone();
+        const bool offTable = perpetual && zone && zone->getName() != QLatin1String(ZoneNames::TABLE);
+        proto.targetCardId = offTable ? EndOfTurnBuff::kOffBattlefield : subject->getId();
+        proto.perpetualCard = perpetual ? subject : nullptr;
+    };
     Step step{Step::Pump, {}, endStepAction};
     QString doubleFailure;
     auto addSubject = [&]() {
@@ -248,15 +276,29 @@ QString planPumpArm(PlanArmContext &arm,
             arm.skippedWarnings.append(
                 QStringLiteral("Hexproof or Shroud for the player part of %1").arg(definedSpec.form));
         }
-        if (const QString reason = definedresolver::resolveCards(
-                definedSpec, handlerContext,
-                ZoneNames::TABLE, subjects);
-            !reason.isEmpty()) {
-            return reason;
+        // A card is in one zone: the value is read in each pumped zone, and fails only if it fails in all of them.
+        QString failure;
+        bool resolved = false;
+        for (const QString &zoneName : pumpZones) {
+            QList<EffectTarget> found;
+            const QString reason = definedresolver::resolveCards(definedSpec, handlerContext, zoneName, found);
+            if (!reason.isEmpty()) {
+                failure = reason;
+                continue;
+            }
+            resolved = true;
+            for (const EffectTarget &each : found) {
+                if (std::none_of(subjects.cbegin(), subjects.cend(),
+                                 [&](const EffectTarget &have) { return have.card == each.card; })) {
+                    subjects.append(each);
+                }
+            }
+        }
+        if (!resolved) {
+            return failure;
         }
         for (const EffectTarget &each : subjects) {
-            proto.targetPlayerId = each.controller->getPlayerId();
-            proto.targetCardId = each.card->getId();
+            aim(each.card, each.controller);
             addSubject();
         }
     } else if (api == QLatin1String("Pump")) {
@@ -267,27 +309,34 @@ QString planPumpArm(PlanArmContext &arm,
             if (!each.card || !each.controller) {
                 return QStringLiteral("this spell targets a player, not a card");
             }
-            proto.targetPlayerId = each.controller->getPlayerId();
-            proto.targetCardId = each.card->getId();
+            aim(each.card, each.controller);
             addSubject();
         }
     } else {
         const QString valid = link.param(QStringLiteral("ValidCards"));
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
         for (Server_Player *p : players) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                const rules::Match m = selector.matches(
-                    factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent,
-                        sourcePermanent && sourcePermanent->getParentCard() == permanent));
-                if (m == rules::Match::Unknown) {
-                    return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
-                        .arg(nameOf(permanent), valid);
-                }
-                if (m == rules::Match::Yes) {
-                    proto.targetPlayerId = p->getPlayerId();
-                    proto.targetCardId = permanent->getId();
-                    addSubject();
+            for (const QString &zoneName : pumpZones) {
+                Server_CardZone *zone = p->getZones().value(zoneName);
+                for (Server_Card *each : zone ? zone->getCards() : QList<Server_Card *>()) {
+                    rules::CardFacts facts =
+                        factsOf(library, each, p == caster, sourcePermanent && each == sourcePermanent,
+                                sourcePermanent && sourcePermanent->getParentCard() == each);
+                    if (zoneName != QLatin1String(ZoneNames::TABLE)) {
+                        facts.ownerKnown = true; // a hand, graveyard or exile card is in its owner's zone
+                        facts.youOwn = p == caster;
+                    }
+                    const rules::Match m = selector.matches(facts);
+                    if (m == rules::Match::Unknown) {
+                        // A card in a hand is hidden information: the message doesn't name it.
+                        const QString who =
+                            zoneName == QLatin1String(ZoneNames::HAND) ? QStringLiteral("a card") : nameOf(each);
+                        return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(who, valid);
+                    }
+                    if (m == rules::Match::Yes) {
+                        aim(each, p);
+                        addSubject();
+                    }
                 }
             }
         }
