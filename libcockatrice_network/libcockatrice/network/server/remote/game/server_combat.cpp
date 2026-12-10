@@ -1810,6 +1810,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     QList<creaturedamage::Damaged> damaged;
     QMap<QPair<int, int>, QString> damagedNames;
     QSet<int> hitInitiativeHolder;
+    QSet<int> hitMonarch;
     int preventedTotal = 0;
     // PREVENT-TOKEN: tokens owed for prevented damage, per (player, script); made once all the damage is dealt.
     QMap<QPair<int, QString>, int> tokensOwed;
@@ -1932,6 +1933,11 @@ QString CombatResolver::deal(Server_Player *dealer,
                 controller->getPlayerId() != victim->getPlayerId()) {
                 hitInitiativeHolder.insert(controller->getPlayerId());
             }
+            if (game->getCommanderRules() &&
+                game->getDesignationHolder(Command_SetDesignation::MONARCH) == victim->getPlayerId() &&
+                controller->getPlayerId() != victim->getPlayerId()) {
+                hitMonarch.insert(controller->getPlayerId());
+            }
         }
         if (a.lifelink()) {
             ResolveUndoStep gain;
@@ -1953,6 +1959,15 @@ QString CombatResolver::deal(Server_Player *dealer,
     for (int attackerId : stealers) {
         if (Server_Player *attacker = findLivePlayer(game, attackerId)) {
             if (Server_Card *offer = effecthandlers::offerInitiativeCombatSteal(game, attacker, ges)) {
+                record.offeredTokens.append({attackerId, offer->getId()});
+            }
+        }
+    }
+    QList<int> monarchStealers = hitMonarch.values();
+    std::sort(monarchStealers.begin(), monarchStealers.end());
+    for (int attackerId : monarchStealers) {
+        if (Server_Player *attacker = findLivePlayer(game, attackerId)) {
+            if (Server_Card *offer = effecthandlers::offerMonarchCombatSteal(game, attacker, ges)) {
                 record.offeredTokens.append({attackerId, offer->getId()});
             }
         }

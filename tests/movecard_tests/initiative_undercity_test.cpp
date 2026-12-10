@@ -42,6 +42,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -103,6 +104,21 @@ public:
 const char *kScripts[][2] = {
     {"test_initiative", "Name:Test Initiative\nManaCost:2 W\nTypes:Sorcery\nA:SP$ TakeInitiative | SpellDescription$ "
                         "You take the initiative.\n"},
+    {"test_targeted_initiative",
+     "Name:Test Targeted Initiative\nManaCost:2 U\nTypes:Sorcery\nA:SP$ TakeInitiative | ValidTgts$ Player | "
+     "Defined$ Targeted | SpellDescription$ Target player takes the initiative.\n"},
+    {"test_dungeon_lord",
+     "Name:Test Dungeon Lord\nManaCost:2 W\nTypes:Creature Human Knight\nPT:2/2\n"
+     "S:Mode$ Continuous | Affected$ Creature.YouCtrl+Other | AddPower$ 1 | AddToughness$ 1 | "
+     "CheckSVar$ CompletedCheck | SVarCompare$ GE1 | Description$ Other creatures you control get +1/+1 as long as "
+     "you've completed a dungeon.\n"
+     "SVar:CompletedCheck:DungeonsCompleted$Amount\n"},
+    {"test_dungeon_branch", "Name:Test Dungeon Branch\nManaCost:1 W\nTypes:Sorcery\n"
+                            "A:SP$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE1 | "
+                            "TrueSubAbility$ DBGainTwo | FalseSubAbility$ DBGainOne\n"
+                            "SVar:DBGainTwo:DB$ GainLife | LifeAmount$ 2\n"
+                            "SVar:DBGainOne:DB$ GainLife | LifeAmount$ 1\n"
+                            "SVar:X:DungeonsCompleted$Amount\n"},
     {"venture",
      "Name:Test Venture\nManaCost:1 W\nTypes:Sorcery\nA:SP$ Venture | SpellDescription$ Venture into the dungeon.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -165,6 +181,11 @@ std::string makeDeck()
     }
     for (int i = 0; i < 6; ++i) {
         deck.addCard("Forest", "main");
+    }
+    for (int i = 0; i < 4; ++i) {
+        deck.addCard("Test Targeted Initiative", "main");
+        deck.addCard("Test Dungeon Lord", "main");
+        deck.addCard("Test Dungeon Branch", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -254,6 +275,7 @@ protected:
     {
         Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
         Server_CardZone *to = player->getZones().value(zone);
+        const QList<Server_Card *> before = to->getCards();
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
@@ -261,7 +283,12 @@ protected:
                 move.set_card_id(i);
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                for (Server_Card *c : to->getCards()) {
+                    if (!before.contains(c)) {
+                        return c;
+                    }
+                }
+                return nullptr;
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -593,7 +620,11 @@ TEST_F(InitiativeUndercityTest, FullUndercityPathForgeArenaCatacombsThroneAndCom
     }
     EXPECT_TRUE(sawHexproof);
 
-    // 6. Completing Undercity replaces it and re-enters Secret Entrance
+    // CR 704.5t: once Throne of the Dead Three leaves the stack, Undercity is removed and recorded as completed.
+    EXPECT_EQ(dungeonOf(a), nullptr);
+    EXPECT_EQ(a->getCompletedDungeons(), (QStringList{QStringLiteral("Undercity")}));
+
+    // 6. Entering Undercity again starts a fresh Undercity at Secret Entrance.
     GameEventStorage g6;
     ASSERT_EQ(resolve(a, put(a, "Test Initiative", ZoneNames::STACK), g6), Response::RespOk);
     Server_Card *reentered = dungeonOf(a);
@@ -810,6 +841,205 @@ TEST_F(InitiativeUndercityTest, CombatDamageStealOffersOnceAndUndoWithdraws)
     ASSERT_NE(dungeon, nullptr);
     EXPECT_EQ(dungeon->getName(), QStringLiteral("Undercity"));
     EXPECT_EQ(roomOf(dungeon), 1);
+}
+
+TEST_F(InitiativeUndercityTest, DungeonsCompletedCountExprParsing)
+{
+    rules::BoardView board;
+    board.completedDungeons = QStringList{QStringLiteral("Undercity"), QStringLiteral("Undercity"),
+                                          QStringLiteral("Lost Mine of Phandelver")};
+
+    const auto eval = [&](const QString &expr, int expected) {
+        const rules::CountExpr parsed = rules::CountExpr::parse(expr, {});
+        ASSERT_TRUE(parsed.isSupported()) << expr.toStdString();
+        const auto out = parsed.evaluate(board);
+        ASSERT_TRUE(out.has_value()) << expr.toStdString();
+        EXPECT_EQ(*out, expected) << expr.toStdString();
+    };
+
+    eval(QStringLiteral("DungeonsCompleted$Amount"), 3);
+    eval(QStringLiteral("DungeonsCompleted$DifferentCardNames"), 2);
+    eval(QStringLiteral("DungeonsCompleted$DifferentCardNames/Twice"), 4);
+    eval(QStringLiteral("DungeonsCompleted$Valid Card.namedUndercity"), 2);
+    eval(QStringLiteral("DungeonsCompleted$Valid Card.namedLost Mine of Phandelver"), 1);
+    eval(QStringLiteral("DungeonsCompleted$Valid Card.namedDungeon of the Mad Mage"), 0);
+
+    EXPECT_FALSE(rules::CountExpr::parse(QStringLiteral("DungeonsCompleted$Unsupported"), {}).isSupported());
+}
+
+TEST_F(InitiativeUndercityTest, Cr704_5t_CompletionSbaAndDungeonsCompletedConditions)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
+    Server_Card *lord = put(a, "Test Dungeon Lord", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(lord, nullptr);
+    GameEventStorage sbaGes;
+    game->recomputeStatics(sbaGes);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
+
+    // 1. Enter Test Crypt (Gate -> Left Hall -> Vault) and resolve Gate + Left Hall.
+    GameEventStorage v1;
+    ASSERT_EQ(resolve(a, put(a, "Test Venture", ZoneNames::STACK), v1), Response::RespOk);
+    GameEventStorage gateRes;
+    ASSERT_EQ(resolve(a, topOfStack(a), gateRes), Response::RespOk);
+
+    GameEventStorage v2;
+    ASSERT_EQ(resolve(a, put(a, "Test Venture", ZoneNames::STACK), v2), Response::RespOk);
+    GameEventStorage leftEntered;
+    pick(a, v2, 0, leftEntered);
+    GameEventStorage leftRes;
+    ASSERT_EQ(resolve(a, topOfStack(a), leftRes), Response::RespOk);
+
+    // 2. Reach bottom room (Vault) WITHOUT resolving its trigger yet: Test Crypt stays in COMMAND per CR 704.5t.
+    GameEventStorage v3;
+    ASSERT_EQ(resolve(a, put(a, "Test Venture", ZoneNames::STACK), v3), Response::RespOk);
+    Server_Card *vaultOffer = topOfStack(a);
+    ASSERT_NE(vaultOffer, nullptr);
+    ASSERT_NE(dungeonOf(a), nullptr);
+    EXPECT_EQ(dungeonOf(a)->getName(), QStringLiteral("Test Crypt"));
+    EXPECT_EQ(roomOf(dungeonOf(a)), 4);
+    EXPECT_TRUE(a->getCompletedDungeons().isEmpty());
+
+    // BranchConditionSVar$ X is still 0 (false branch: gain 1 life) and lord does not buff yet.
+    const int lifeBefore = lifeOf(a);
+    GameEventStorage branchFalse;
+    ASSERT_EQ(resolve(a, put(a, "Test Dungeon Branch", ZoneNames::STACK), branchFalse), Response::RespOk);
+    EXPECT_EQ(lifeOf(a), lifeBefore + 1);
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
+
+    // 3. Resolve Vault trigger: CR 704.5t moves Test Crypt out of COMMAND, records completion, and enables buffs.
+    GameEventStorage vaultRes;
+    ASSERT_EQ(resolve(a, vaultOffer, vaultRes), Response::RespOk);
+    game->recomputeStatics(sbaGes);
+    EXPECT_EQ(dungeonOf(a), nullptr);
+    EXPECT_EQ(a->getCompletedDungeons(), (QStringList{QStringLiteral("Test Crypt")}));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("3/3"));
+
+    const int lifeMid = lifeOf(a);
+    GameEventStorage branchTrue;
+    ASSERT_EQ(resolve(a, put(a, "Test Dungeon Branch", ZoneNames::STACK), branchTrue), Response::RespOk);
+    EXPECT_EQ(lifeOf(a), lifeMid + 2);
+
+    // 4. Undo branchTrue then undo Vault resolution.
+    ASSERT_EQ(undoResolve(a), Response::RespOk); // undo Test Dungeon Branch (true)
+    EXPECT_EQ(lifeOf(a), lifeMid);
+    ASSERT_EQ(undoResolve(a), Response::RespOk); // undo Vault resolution
+    game->recomputeStatics(sbaGes);
+    Server_Card *restored = dungeonOf(a);
+    ASSERT_NE(restored, nullptr);
+    EXPECT_EQ(restored->getName(), QStringLiteral("Test Crypt"));
+    EXPECT_EQ(roomOf(restored), 4);
+    EXPECT_TRUE(a->getCompletedDungeons().isEmpty());
+    EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
+    ASSERT_NE(topOfStack(a), nullptr);
+}
+
+TEST_F(InitiativeUndercityTest, TakeInitiativeWithDefinedTargetedVenturesForTargetPlayer)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Player *b = players[1];
+
+    // 1. Player A resolves TakeInitiative | Defined$ Targeted targeting player B while nobody holds it.
+    Server_Card *firstSpell = put(a, "Test Targeted Initiative", ZoneNames::STACK);
+    ASSERT_EQ(arrowPlayer(a, firstSpell, b), Response::RespOk);
+    GameEventStorage firstRes;
+    ASSERT_EQ(resolve(a, firstSpell, firstRes), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::INITIATIVE), b->getPlayerId());
+    EXPECT_EQ(dungeonOf(a), nullptr);
+    ASSERT_NE(dungeonOf(b), nullptr);
+    EXPECT_EQ(dungeonOf(b)->getName(), QStringLiteral("Undercity"));
+    EXPECT_EQ(roomOf(dungeonOf(b)), 1);
+
+    // Undo reverts both the initiative holder and B's newly entered Undercity.
+    ASSERT_EQ(undoResolve(a), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::INITIATIVE), -1);
+    EXPECT_EQ(dungeonOf(b), nullptr);
+
+    // 2. Re-resolve targeting B (undo already restored the targeting arrow), clear Secret Entrance offer, then target B
+    // a second time so the branch prompt is sent to B (not A).
+    firstSpell = topOfStack(a);
+    ASSERT_NE(firstSpell, nullptr);
+    GameEventStorage reRes;
+    ASSERT_EQ(resolve(a, firstSpell, reRes), Response::RespOk);
+    GameEventStorage bEntAsk;
+    ASSERT_EQ(resolve(b, topOfStack(b), bEntAsk), Response::RespOk);
+    GameEventStorage bEntDone;
+    pick(b, bEntAsk, 0, bEntDone);
+
+    Server_Card *secondSpell = put(a, "Test Targeted Initiative", ZoneNames::STACK);
+    ASSERT_EQ(arrowPlayer(a, secondSpell, b), Response::RespOk);
+    GameEventStorage askBranch;
+    ASSERT_EQ(resolve(a, secondSpell, askBranch), Response::RespOk);
+    const Event_PromptRequest req = requestOf(askBranch);
+    ASSERT_TRUE(req.has_prompt());
+    EXPECT_EQ(req.prompt().responder_player_id(), b->getPlayerId());
+
+    GameEventStorage picked;
+    pick(b, askBranch, 1, picked); // Lost Well
+    ASSERT_NE(dungeonOf(b), nullptr);
+    EXPECT_EQ(dungeonOf(b)->getAnnotation(), QStringLiteral("Room: Lost Well"));
+
+    // Undo reverts B's room back to Secret Entrance.
+    ASSERT_EQ(undoResolve(a), Response::RespOk);
+    ASSERT_NE(dungeonOf(b), nullptr);
+    EXPECT_EQ(roomOf(dungeonOf(b)), 1);
+    EXPECT_EQ(dungeonOf(b)->getAnnotation(), QStringLiteral("Room: Secret Entrance"));
+}
+
+TEST_F(InitiativeUndercityTest, MonarchCombatDamageStealOffersOnceAndUndoWithdraws)
+{
+    startGame();
+    Server_Player *a = players[0];
+    Server_Player *b = players[1];
+    GameEventStorage desigGes;
+    game->setDesignationHolder(Command_SetDesignation::MONARCH, b->getPlayerId(), desigGes);
+    game->setDesignationHolder(Command_SetDesignation::INITIATIVE, b->getPlayerId(), desigGes);
+
+    Server_Card *bear1 = put(a, "Test Bear", ZoneNames::TABLE);
+    Server_Card *bear2 = put(a, "Test Bear", ZoneNames::TABLE);
+    game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+    ASSERT_EQ(declare(a, bear1, b->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(declare(a, bear2, b->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(confirmCombat(a), Response::RespOk);
+    game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+    ASSERT_EQ(confirmBlocks(b), Response::RespOk);
+
+    CombatAssignment a1;
+    a1.set_source_player_id(0);
+    a1.set_source_card_id(bear1->getId());
+    a1.set_target_player_id(1);
+    a1.set_amount(2);
+    CombatAssignment a2;
+    a2.set_source_player_id(0);
+    a2.set_source_card_id(bear2->getId());
+    a2.set_target_player_id(1);
+    a2.set_amount(2);
+    ASSERT_EQ(dealCombat(a, {a1, a2}), Response::RespOk);
+
+    EXPECT_EQ(count(a, ZoneNames::STACK, "The Monarch"), 1);
+    EXPECT_EQ(count(a, ZoneNames::STACK, "The Initiative"), 1);
+
+    // Undo withdraws both combat steal offers.
+    ASSERT_EQ(undoResolve(a), Response::RespOk);
+    EXPECT_EQ(count(a, ZoneNames::STACK, "The Monarch"), 0);
+    EXPECT_EQ(count(a, ZoneNames::STACK, "The Initiative"), 0);
+
+    // Re-deal and resolve "The Monarch" offer -> transfers Monarch to player A.
+    ASSERT_EQ(dealCombat(a, {a1, a2}), Response::RespOk);
+    Server_Card *monarchOffer = nullptr;
+    for (Server_Card *c : a->getZones().value(ZoneNames::STACK)->getCards()) {
+        if (c && c->getOfferedTriggerSvar() == effecthandlers::kMonarchStealSvar) {
+            monarchOffer = c;
+            break;
+        }
+    }
+    ASSERT_NE(monarchOffer, nullptr);
+    GameEventStorage stealRes;
+    ASSERT_EQ(resolve(a, monarchOffer, stealRes), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), a->getPlayerId());
 }
 
 } // namespace

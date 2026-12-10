@@ -110,6 +110,7 @@ struct CountExpr::Node
         HighestNonTriggered,   ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
                                ///< any other player controls
         HistoryLandsPlayed,    ///< PlayerCountPropertyYou$LandsPlayed
+        DungeonsCompleted,     ///< DungeonsCompleted$Amount / $DifferentCardNames / $Valid Card.named<Name>
     };
     struct Op
     {
@@ -897,6 +898,27 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::Monarch:
             if (board.youAreMonarch) {
                 value = *board.youAreMonarch ? node.number : node.number2;
+            }
+            break;
+        case Node::DungeonsCompleted:
+            if (board.completedDungeons) {
+                if (node.listProp == QLatin1String("Amount")) {
+                    value = int(board.completedDungeons->size());
+                } else if (node.listProp == QLatin1String("DifferentCardNames")) {
+                    QSet<QString> distinct;
+                    for (const QString &name : *board.completedDungeons) {
+                        distinct.insert(name.toLower());
+                    }
+                    value = int(distinct.size());
+                } else if (!node.namedCard.isEmpty()) {
+                    int n = 0;
+                    for (const QString &name : *board.completedDungeons) {
+                        if (name.compare(node.namedCard, Qt::CaseInsensitive) == 0) {
+                            ++n;
+                        }
+                    }
+                    value = n;
+                }
             }
             break;
         case Node::HighestOppControlled:
@@ -1827,6 +1849,21 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             node->listName = grave ? QStringLiteral("Graveyard") : QStringLiteral("Battlefield");
             return node;
         }
+    }
+    if (head.startsWith(QLatin1String("DungeonsCompleted$"))) {
+        const QString prop = head.mid(18).trimmed();
+        if (prop == QLatin1String("Amount") || prop == QLatin1String("DifferentCardNames")) {
+            node->kind = Node::DungeonsCompleted;
+            node->listProp = prop;
+            return node;
+        }
+        if (prop.startsWith(QLatin1String("Valid Card.named")) && prop.size() > 16) {
+            node->kind = Node::DungeonsCompleted;
+            node->namedCard = prop.mid(16).trimmed();
+            return node;
+        }
+        reasons.append(QStringLiteral("count:DungeonsCompleted$") + prop);
+        return nullptr;
     }
     if (head == QLatin1String("TriggeredDefendingPlayer$CardsInHand")) {
         node->kind = Node::DefenderHand;
