@@ -87,7 +87,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"PutCounterAll", {"CounterType", "CounterNum", "ValidCards"}},
         // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
         {"Pump",
-         {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT"}},
+         {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT", "PumpZone"}},
         {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
@@ -829,20 +829,31 @@ void checkParams(const ScriptAbility &ability,
         if (key == QLatin1String("Duration") && allowed.contains(key) &&
             (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
             // DURATIONS-PUMP: Permanent and UntilYourNextTurn run, as do UntilEndOfCombat and the "for as long as the
-            // source" forms (PUMP-DURATIONS); every other duration (Perpetual, ...) stays manual.
+            // source" forms (PUMP-DURATIONS), and Perpetual (PUMP-PERPETUAL); every other duration stays manual.
             // PUMP-PARAMS: EOT, EndOfTurn and UntilEndOfTurn spell out the default (until end of turn).
             static const QSet<QString> runs = {"Permanent",   "UntilYourNextTurn", "EOT",
                                                "EndOfTurn",   "UntilEndOfTurn",    "UntilEndOfCombat",
-                                               "UntilUntaps", "AsLongAsControl",   "AsLongAsInPlay"};
+                                               "UntilUntaps", "AsLongAsControl",   "AsLongAsInPlay",
+                                               "Perpetual"};
             if (!runs.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:%1.Duration").arg(ability.api));
             }
             continue;
         }
-        if (key == QLatin1String("PumpZone") && allowed.contains(key) && ability.api == QLatin1String("PumpAll")) {
-            // W12-EXPR-PUMP-AND-TAP: `PumpZone$ Battlefield` spells out the default; P/T in a hidden zone stays manual.
-            if (value.trimmed() != QLatin1String("Battlefield")) {
-                reasons.append(QStringLiteral("param:PumpAll.PumpZone"));
+        if (key == QLatin1String("PumpZone") && allowed.contains(key) &&
+            (ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll"))) {
+            // W12-EXPR-PUMP-AND-TAP: `PumpZone$ Battlefield` spells out the default. PUMP-PERPETUAL: a perpetual pump
+            // also reaches cards in hands, graveyards and exile (not through targets); other pumps there stay manual.
+            const bool perpetual = ability.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Perpetual") &&
+                                   !ability.has(QStringLiteral("ValidTgts"));
+            for (const QString &zone : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                const QString name = zone.trimmed();
+                if (name != QLatin1String("Battlefield") &&
+                    !(perpetual && (name == QLatin1String("Hand") || name == QLatin1String("Graveyard") ||
+                                    name == QLatin1String("Exile")))) {
+                    reasons.append(QStringLiteral("param:%1.PumpZone").arg(ability.api));
+                    break;
+                }
             }
             continue;
         }

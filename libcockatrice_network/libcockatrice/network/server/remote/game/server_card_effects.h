@@ -4,6 +4,7 @@
 #include <QList>
 #include <QMap>
 #include <QPair>
+#include <QPointer>
 #include <QSet>
 #include "server_arrow.h"
 #include "server_card.h"
@@ -159,9 +160,18 @@ struct EndOfTurnBuff
     /// `sourceName`) the permanent has until the buff ends; grantedAbilitiesOf reads them while the buff stands.
     QStringList addAbilities;
     QString grantProviderId;
+    /// PUMP-PERPETUAL: `Duration$ Perpetual`: the card object (a Server_Card) the buff stays with in every zone.
+    /// Server_Game::recomputeStatics points targetPlayerId/targetCardId at it while it is on a battlefield, and at
+    /// kOffBattlefield otherwise. Null for every other buff; `permanent` is set too, so the turn's end keeps it.
+    QPointer<QObject> perpetualCard;
+    static constexpr int kOffBattlefield = -2;
     bool operator==(const EndOfTurnBuff &o) const
     {
-        return targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId && addPower == o.addPower &&
+        // A perpetual buff is re-pointed as its card moves, so it is matched by the card, not by where it was.
+        const bool sameSubject = (perpetualCard || o.perpetualCard)
+                                     ? perpetualCard == o.perpetualCard
+                                     : targetPlayerId == o.targetPlayerId && targetCardId == o.targetCardId;
+        return sameSubject && addPower == o.addPower &&
                addToughness == o.addToughness && addKeywords == o.addKeywords && removeKeywords == o.removeKeywords &&
                goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
                mustBlockAttackerPlayerId == o.mustBlockAttackerPlayerId &&
