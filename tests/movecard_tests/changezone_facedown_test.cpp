@@ -91,10 +91,14 @@ const char *kReturner = "Name:Test Returner\nManaCost:1 B\nTypes:Creature Phoeni
 const char *kBigReturner = "Name:Test Big Returner\nManaCost:1 B\nTypes:Creature Bear\nPT:1/1\n" DIES_TRIGGER
                            " | FaceDownPower$ 4 | FaceDownToughness$ 4\n";
 
+// `FaceDownSetType$`: extra types while face down.
+const char *kCyberReturner = "Name:Test Cyber Returner\nManaCost:1 B\nTypes:Creature Bear\nPT:1/1\n" DIES_TRIGGER
+                             " | FaceDownSetType$ Artifact & Creature & Cyberman\n";
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Returner", "Test Big Returner"}) {
+    for (const char *name : {"Test Returner", "Test Big Returner", "Test Cyber Returner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -119,6 +123,7 @@ protected:
         rng = &testRng;
         server.library.addScript("returner", kReturner);
         server.library.addScript("bigreturner", kBigReturner);
+        server.library.addScript("cyberreturner", kCyberReturner);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -272,6 +277,24 @@ TEST_F(ChangeZoneFaceDownTest, EntersFaceDownWithACustomPT)
     EXPECT_TRUE(entered->getFaceDown());
     EXPECT_TRUE(entered->getPtOverride()) << "a custom P/T is not recomputed to 2/2";
     EXPECT_EQ(entered->getPT(), QStringLiteral("4/4"));
+}
+
+TEST_F(ChangeZoneFaceDownTest, EntersFaceDownWithTheSetTypes)
+{
+    startGame();
+    Server_Card *offer = die("Test Cyber Returner");
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    Server_Card *entered = zone(players[0], ZoneNames::TABLE)->getCards().first();
+    ASSERT_TRUE(entered->getFaceDown());
+    QStringList types{QStringLiteral("Creature")};
+    EXPECT_TRUE(game->eotApplyTypes(players[0]->getPlayerId(), entered->getId(), types));
+    EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
+    EXPECT_TRUE(types.contains(QStringLiteral("Cyberman")));
+    EXPECT_EQ(types.count(QStringLiteral("Creature")), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
 }
 
 TEST_F(ChangeZoneFaceDownTest, UndoReturnsTheCardFaceUpToTheGraveyard)

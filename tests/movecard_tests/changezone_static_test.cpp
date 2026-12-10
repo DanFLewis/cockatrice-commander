@@ -97,6 +97,11 @@ const char *kScripts[][2] = {
      "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | "
      "Destination$ Battlefield | StaticEffect$ Animate\n"
      "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Enchantment | RemoveCardTypes$ True\n"},
+    {"hide", "Name:Test Hide\nManaCost:1 B\nTypes:Sorcery\n"
+             "A:SP$ ChangeZone | ValidTgts$ Instant.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | "
+             "Destination$ Battlefield | FaceDown$ True | FaceDownPower$ 3 | FaceDownToughness$ 3 | "
+             "FaceDownSetType$ Artifact & Creature\n"},
+    {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
     {"badraise",
      "Name:Test Bad Raise\nManaCost:1 B\nTypes:Sorcery\n"
      "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | Destination$ Hand | "
@@ -121,7 +126,7 @@ QString realScript(const QString &relative)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Raise", "Test Bad Raise", "Test Bear", "Test Zombie"}) {
+    for (const char *name : {"Test Raise", "Test Bad Raise", "Test Bear", "Test Zombie", "Test Hide", "Test Bolt"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -336,6 +341,24 @@ TEST_F(ChangeZoneStaticTest, SupportCheck)
             EXPECT_FALSE(reason.contains(QLatin1String("StaticEffect"))) << reason.toStdString();
         }
     }
+}
+
+TEST_F(ChangeZoneStaticTest, TargetedInstantEntersFaceDownWithItsTypesAndUndoTakesItBack)
+{
+    startGame();
+    Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::GRAVE);
+    ASSERT_NE(bolt, nullptr);
+    ASSERT_EQ(castAt(players[0], "Test Hide", bolt), Response::RespOk);
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 1);
+    Server_Card *entered = table->getCards().first();
+    EXPECT_TRUE(entered->getFaceDown());
+    EXPECT_EQ(entered->getPT(), QStringLiteral("3/3"));
+    QStringList types{QStringLiteral("Creature")};
+    EXPECT_TRUE(game->eotApplyTypes(players[0]->getPlayerId(), entered->getId(), types));
+    EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(table->getCards().isEmpty());
 }
 
 TEST_F(ChangeZoneStaticTest, ReturnedCardBecomesAnEnchantmentAndUndoTakesItBack)

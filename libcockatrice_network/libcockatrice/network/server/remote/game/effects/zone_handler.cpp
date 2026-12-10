@@ -1131,7 +1131,7 @@ public:
         // FACEDOWN: only the graveyard-to-battlefield path below turns the card face down.
         if (spec.faceDown &&
             (origin != QLatin1String(ZoneNames::GRAVE) || destination != QLatin1String(ZoneNames::TABLE) ||
-             spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered"))) {
+             (!ctx.targeted && spec.defined.isEmpty()) || spec.defined == QLatin1String("Remembered"))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         if (spec.transformed && !transformedGrave && (spec.defined != QLatin1String("Remembered") || ctx.targeted)) {
@@ -1405,7 +1405,10 @@ public:
             }
             imprint(ctx, imprintOn, moved, out);
         }
-        if (!spec.staticEffect.isEmpty()) {
+        // `FaceDownSetType$`: types beyond the face-down "Creature" last like a StaticEffect$ does.
+        const bool faceDownTypes = std::any_of(spec.faceDownSetType.cbegin(), spec.faceDownSetType.cend(),
+                                               [](const QString &type) { return type != QLatin1String("Creature"); });
+        if (!spec.staticEffect.isEmpty() || faceDownTypes) {
             QList<Server_Card *> moved;
             for (const EffectTarget &each : targets) {
                 moved.append(each.card);
@@ -1428,14 +1431,16 @@ public:
         static const QMap<QString, QString> none;
         QStringList reasons;
         const rules::AnimateSpec animate =
-            rules::ZoneMoveSpec::animateOfStaticEffect(spec.staticEffect, svars ? *svars : none, reasons);
+            spec.staticEffect.isEmpty()
+                ? rules::AnimateSpec()
+                : rules::ZoneMoveSpec::animateOfStaticEffect(spec.staticEffect, svars ? *svars : none, reasons);
         if (!reasons.isEmpty() || zoneNameFor(spec.destination) != QLatin1String(ZoneNames::TABLE)) {
             return QStringLiteral("this ChangeZone's StaticEffect$ is applied by hand");
         }
         EndOfTurnBuff buff;
         buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
         buff.addKeywords = animate.keywords;
-        buff.addTypes = animate.types + animate.subTypes;
+        buff.addTypes = animate.types + animate.subTypes + spec.faceDownSetType;
         buff.permanent = true;
         buff.removeCardTypes = animate.removeCardTypes;
         buff.removeSubTypes = animate.removeSubTypes;

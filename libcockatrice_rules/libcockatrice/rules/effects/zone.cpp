@@ -480,14 +480,15 @@ QStringList checkChangeZoneExiledWith(const ScriptAbility &ability, bool playerC
     return reasons;
 }
 
-/// FACEDOWN: `FaceDown$ True` (ChangeZone only) on a `Defined$` graveyard-to-battlefield move (Yarus, Roar of the Old
-/// Gods; Ashcloud Phoenix): the card enters face down (CR 708.2a) as a 2/2 with no text or types unless
-/// `FaceDownPower$`/`FaceDownToughness$` give it a custom P/T (both or neither). `FaceDownSetType$` (giving it types
-/// while face down) stays manual: it falls through to the generic unknown-param check.
-QStringList faceDownDefinedReasons(const ScriptAbility &ability, const QString &origin, const QString &destination)
+/// FACEDOWN: `FaceDown$ True` (ChangeZone only) on a targeted or `Defined$` graveyard-to-battlefield move (Yarus,
+/// Roar of the Old Gods; Ashcloud Phoenix): the card enters face down (CR 708.2a) as a 2/2 with no text or types
+/// unless `FaceDownPower$`/`FaceDownToughness$` give it a custom P/T (both or neither). `FaceDownSetType$` gives it
+/// more types while face down; the list must include `Creature`.
+QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin, const QString &destination)
 {
+    const bool hasSetType = ability.has(QStringLiteral("FaceDownSetType"));
     if (!ability.has(QStringLiteral("FaceDown")) && !ability.has(QStringLiteral("FaceDownPower")) &&
-        !ability.has(QStringLiteral("FaceDownToughness"))) {
+        !ability.has(QStringLiteral("FaceDownToughness")) && !hasSetType) {
         return {};
     }
     const bool hasPower = ability.has(QStringLiteral("FaceDownPower"));
@@ -495,12 +496,24 @@ QStringList faceDownDefinedReasons(const ScriptAbility &ability, const QString &
     ability.param(QStringLiteral("FaceDownPower")).trimmed().toInt(&powerOk);
     bool toughnessOk = false;
     ability.param(QStringLiteral("FaceDownToughness")).trimmed().toInt(&toughnessOk);
+    QStringList reasons;
+    // The server does not turn a remembered card face down (zone_handler.cpp).
     if (ability.param(QStringLiteral("FaceDown")).trimmed() != QLatin1String("True") ||
         origin != QLatin1String("Graveyard") || destination != QLatin1String("Battlefield") ||
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") ||
         hasPower != ability.has(QStringLiteral("FaceDownToughness")) || (hasPower && (!powerOk || !toughnessOk))) {
-        return {QStringLiteral("param:ChangeZone.FaceDown")};
+        reasons.append(QStringLiteral("param:ChangeZone.FaceDown"));
     }
-    return {};
+    if (hasSetType) {
+        QStringList types = ability.param(QStringLiteral("FaceDownSetType")).split(QLatin1Char('&'));
+        for (QString &type : types) {
+            type = type.trimmed();
+        }
+        if (!types.contains(QStringLiteral("Creature"))) {
+            reasons.append(QStringLiteral("param:ChangeZone.FaceDownSetType"));
+        }
+    }
+    return reasons;
 }
 
 /// DEFINED-S1: the move names its card with `Defined$` (Self, Targeted, Enchanted, Equipped; defined_spec.h) instead of
@@ -514,7 +527,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                                           "Tapped",           "RememberChanged",    "Imprint",           "Attacking",
                                           "WithCountersType", "WithCountersAmount", "Shuffle",           "StaticEffect",
                                           "FaceDown",         "FaceDownPower",      "FaceDownToughness", "GainControl",
-                                          "Transformed"};
+                                          "Transformed",      "FaceDownSetType"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(imprintReasons(ability));
@@ -584,7 +597,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         (tapped == QLatin1String("True") && destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
     }
-    reasons.append(faceDownDefinedReasons(ability, origin, destination)); // FACEDOWN
+    reasons.append(faceDownReasons(ability, origin, destination)); // FACEDOWN
     // "Return it under your control": only from a graveyard onto the battlefield, as for a targeted move.
     if (ability.has(QStringLiteral("GainControl")) &&
         (!gainControlForm(ability.param(QStringLiteral("GainControl")).trimmed()) ||
@@ -697,7 +710,11 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
                                           "Shuffle",
                                           "TargetsWithDefinedController",
                                           "StaticEffect",
-                                          "DefinedPlayer"};
+                                          "DefinedPlayer",
+                                          "FaceDown",
+                                          "FaceDownPower",
+                                          "FaceDownToughness",
+                                          "FaceDownSetType"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // W15-GAINCONTROL: on a targeted card move `DefinedPlayer$` only restates who gets the card (GainControl$'s
     // player); the targets already say whose zone it is. Any other use stays manual.
@@ -713,6 +730,8 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     reasons.append(shuffleReasons(ability));             // CHANGEZONE-V4
     reasons.append(tappedReasons(ability));
     reasons.append(alternativeReasons(ability));
+    reasons.append(faceDownReasons(ability, ability.param(QStringLiteral("Origin")).trimmed(),
+                                   ability.param(QStringLiteral("Destination")).trimmed())); // FACEDOWN
     // CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` on a targeted battlefield-to-exile move (an O-Ring); any
     // other duration, or another move, stays manual.
     if (ability.has(QStringLiteral("Duration")) &&

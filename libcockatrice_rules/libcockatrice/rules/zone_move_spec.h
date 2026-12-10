@@ -55,6 +55,9 @@ struct ZoneMoveSpec
     int faceDownPower = 0;
     bool hasFaceDownToughness = false; ///< `FaceDownToughness$` given; always with `FaceDownPower$` (both or neither).
     int faceDownToughness = 0;
+    /// `FaceDownSetType$ Artifact & Creature & Cyberman`: the types of the face-down permanent. Always includes
+    /// `Creature` (a non-creature face-down permanent is not represented).
+    QStringList faceDownSetType;
     bool rememberChanged = false; ///< `RememberChanged$ True`: later links of the resolve read the moved cards.
     bool rememberTargets =
         false; ///< `RememberTargets$ True` (ChangeZone only): the targeted cards are remembered, as `RememberChanged$`.
