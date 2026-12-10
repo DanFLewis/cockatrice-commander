@@ -43,6 +43,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_exiled_with_test
   changezone_facedown_test
   changezone_reorder_test
+  changezone_self_default_test
   changezone_static_test
   changezone_transformed_return_test
   changezone_v4_test

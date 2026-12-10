@@ -1170,7 +1170,9 @@ public:
         QList<EffectTarget> named;
         const bool useDefined = !ctx.targeted && !spec.defined.isEmpty();
         if (useDefined) {
-            if (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE) && !handSelf) {
+            const bool exileSelf = spec.defined == QLatin1String("Self") && origin == QLatin1String(ZoneNames::EXILE);
+            if (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE) && !handSelf &&
+                !exileSelf) {
                 return QStringLiteral("ChangeZone from %1 is not resolved by the server yet")
                     .arg(link.param(QStringLiteral("Origin")));
             }
@@ -1192,6 +1194,15 @@ public:
             } else if (const QString reason = definedresolver::resolveCards(defined, ctx, origin, named);
                        !reason.isEmpty()) {
                 return reason;
+            }
+            // ZONE-SELF: the source card returns from exile like a remembered one.
+            if (exileSelf) {
+                Server_Card *card = named.first().card;
+                if (spec.rememberChanged && ctx.remembered) {
+                    ctx.remembered->cards.append(card);
+                    ctx.remembered->produced = true;
+                }
+                return planCards(spec, ctx, {card}, origin, destination, libraryX(spec), out);
             }
         }
         if (!useDefined && picking && origin == QLatin1String(ZoneNames::TABLE) && !spec.changeType.isEmpty()) {
