@@ -137,6 +137,14 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link);
 /// DealDamage `Defined$ TriggeredTarget` (effects/deal_damage_arm.cpp): true when the damage that set the trigger off
 /// hit a permanent. @p out then holds it, or no card when it has since left the battlefield (nothing is dealt).
 bool triggeredTargetPermanent(const PlanArmContext &arm, const QString &defined, Target &out);
+/// DealDamage's other card-valued `Defined$` forms (Self, Enchanted, Equipped, Remembered, TriggeredCard,
+/// TriggeredAttacker; effects/deal_damage_arm.cpp). False when @p defined is not one of these (the caller falls back
+/// to damagePlayers); true with @p reason set is a refusal, true with @p reason empty hands back the cards to damage
+/// in @p out (possibly none, e.g. an empty Remembered).
+bool resolveDamageDefinedCards(const PlanArmContext &arm,
+                               const QString &defined,
+                               QList<EffectTarget> &out,
+                               QString &reason);
 /// The lethal-damage pass's leave(): a creature marked by planDyingExile goes to exile (its own step) instead of @p
 /// step's zone.
 QString leaveOrExile(PlanArmContext &arm, Server_Card *creature, Server_Player *battlefield, Step &step);

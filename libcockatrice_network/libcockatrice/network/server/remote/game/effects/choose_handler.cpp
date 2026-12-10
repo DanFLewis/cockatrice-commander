@@ -376,8 +376,13 @@ public:
         if (spec.fromRemembered) {
             pool = ctx.remembered->cards;
         } else {
-            const QString zoneName = spec.exile ? QString(ZoneNames::EXILE) : QString(ZoneNames::TABLE);
+            const QString zoneName = spec.exile       ? QString(ZoneNames::EXILE)
+                                     : spec.graveyard ? QString(ZoneNames::GRAVE)
+                                                      : QString(ZoneNames::TABLE);
             for (Server_Player *player : ctx.players) {
+                if (spec.ofRememberedPlayer && player->getPlayerId() != spec.controllerId) {
+                    continue;
+                }
                 if (Server_CardZone *zone = player->getZones().value(zoneName)) {
                     for (Server_Card *card : zone->getCards()) {
                         if (!spec.exile || !card->getFaceDown()) {
@@ -402,7 +407,7 @@ public:
             const bool attachedTo = source && source->getParentCard() == card;
             rules::CardFacts facts =
                 serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source, attachedTo, source);
-            if (spec.exile) {
+            if (spec.exile || spec.graveyard) {
                 facts.ownerKnown = true; // outside the battlefield the zone's player owns the card
                 facts.youOwn = player == ctx.caster;
                 facts.rememberedKnown = ctx.remembered->produced;
@@ -416,6 +421,29 @@ public:
                 candidates.append(card);
             }
         }
+        if (!spec.greatest.isEmpty()) {
+            const bool power = spec.greatest == QLatin1String("Power");
+            QList<Server_Card *> best;
+            int top = 0;
+            for (Server_Card *card : candidates) {
+                auto *player = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+                const rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source, false, source);
+                if (power ? !facts.powerKnown : !facts.cmcKnown) {
+                    return QStringLiteral("can't tell the %1 of %2; choose by hand")
+                        .arg(power ? QStringLiteral("power") : QStringLiteral("mana value"), nameOf(card));
+                }
+                const int value = power ? facts.power : facts.cmc;
+                if (best.isEmpty() || value > top) {
+                    best.clear();
+                    top = value;
+                }
+                if (value == top) {
+                    best.append(card);
+                }
+            }
+            candidates = best;
+        }
         const int most = qMin(spec.amount, int(candidates.size()));
         const int least = qMin(spec.minAmount >= 0 ? spec.minAmount : (spec.mandatory ? spec.amount : 0), most);
         QList<Server_Card *> chosen;
@@ -428,6 +456,7 @@ public:
         if (chosen.isEmpty() && most > 0) {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
+            prompt.responderId = spec.chooserId;
             prompt.min = least;
             prompt.max = most;
             const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();

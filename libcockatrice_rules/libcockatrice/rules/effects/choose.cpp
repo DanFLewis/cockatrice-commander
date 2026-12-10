@@ -7,6 +7,7 @@
 // ChooseDirectionHandler in the same network file. A choice made by another player stays manual.
 
 #include "../choose_spec.h"
+#include "../repeat_each.h"
 #include "../effect_registry.h"
 #include "../valid_selector.h"
 
@@ -171,12 +172,19 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
 {
     ChooseCardSpec spec;
     const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-    if (defined != QLatin1String("You")) {
+    if (isRememberedPlayer(defined)) {
+        spec.chooserId = rememberedPlayerId(defined);
+    } else if (defined != QLatin1String("You")) {
         spec.reasons.append(QStringLiteral("choosecard:defined"));
     }
+    const QString of = link.param(QStringLiteral("ChoiceController")).trimmed();
+    spec.ofRememberedPlayer = isRememberedPlayer(of);
+    spec.controllerId = rememberedPlayerId(of);
+    spec.greatest = link.param(QStringLiteral("ChoiceGreatest")).trimmed();
     const QString zone = link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed();
     spec.exile = zone == QLatin1String("Exile");
-    if (!spec.exile && zone != QLatin1String("Battlefield")) {
+    spec.graveyard = spec.ofRememberedPlayer && zone == QLatin1String("Graveyard");
+    if (!spec.exile && !spec.graveyard && zone != QLatin1String("Battlefield")) {
         spec.reasons.append(QStringLiteral("choosecard:zone.") + zone);
     }
     spec.choices = link.param(QStringLiteral("Choices")).trimmed();
@@ -232,6 +240,9 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
                                        "ChoiceTitle",
                                        "RememberChosen",
                                        "ImprintChosen",
+                                       "Reveal",            // every zone read here is public
+                                       "ChoiceController",  // written by RepeatEachPlan
+                                       "ChoiceGreatest",    // written by RepeatEachPlan
                                        "AILogic",
                                        "ForgetOtherRemembered"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);

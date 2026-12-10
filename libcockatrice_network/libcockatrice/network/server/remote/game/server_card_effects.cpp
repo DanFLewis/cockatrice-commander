@@ -3546,7 +3546,23 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     reason = damageCard(hit.card, hit.controller, amount);
                 }
             } else {
-                reason = damagePlayers(definedPlayers(defined));
+                // DAMAGE-DEFINED: Self, Enchanted, Equipped, Remembered, TriggeredCard, TriggeredAttacker; false
+                // falls back to the player-named forms (You, Opponent, ...).
+                QList<EffectTarget> definedCards;
+                QString definedReason;
+                if (resolvearms::resolveDamageDefinedCards(armContext, defined, definedCards, definedReason)) {
+                    if (!definedReason.isEmpty()) {
+                        return definedReason;
+                    }
+                    for (const EffectTarget &each : definedCards) {
+                        reason = damageCard(each.card, each.controller, amount);
+                        if (!reason.isEmpty()) {
+                            return reason;
+                        }
+                    }
+                } else {
+                    reason = damagePlayers(definedPlayers(defined));
+                }
             }
             if (!reason.isEmpty()) {
                 return reason;

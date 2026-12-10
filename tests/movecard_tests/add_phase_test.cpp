@@ -101,13 +101,18 @@ const char *kScripts[][2] = {
      "ConditionPlayerTurn$ True\n"},
     {"Test Add Delayed", "Name:Test Add Delayed\nManaCost:1\nTypes:Sorcery\nA:SP$ AddPhase | ExtraPhase$ Combat | "
                          "ExtraPhaseDelayedTrigger$ DBDelTrig\n"},
+    {"Test Add Static Untap",
+     "Name:Test Add Static Untap\nManaCost:1\nTypes:Sorcery\nA:SP$ AddPhase | ExtraPhase$ Combat | "
+     "ExtraPhaseDelayedTrigger$ Del | ExtraPhaseDelayedTriggerExecute$ Run\n"
+     "SVar:Del:Mode$ Phase | Static$ True | Phase$ BeginCombat\nSVar:Run:DB$ UntapAll | ValidCards$ Creature.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Add Upkeep", "Test Add Condition True", "Test Add Delayed"}) {
+    for (const char *name : {"Test Add Upkeep", "Test Add Condition True", "Test Add Delayed",
+                             "Test Add Static Untap"}) {
         for (int copy = 0; copy < 3; ++copy) {
             deck.addCard(name, "main");
         }
@@ -234,6 +239,24 @@ TEST_F(AddPhaseTest, SupportChecks)
               QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ AddPhase | ExtraPhase$ Bogus")).isEmpty());
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("AddPhase")), nullptr);
+}
+
+TEST_F(AddPhaseTest, StaticDelayedTriggerRunsAsTheExtraCombatBegins)
+{
+    startGame();
+    game->setActivePhase(kMain1);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Add Static Untap", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
+    bear->setTapped(true);
+    EXPECT_TRUE(bear->getTapped()); // nothing happens until the extra combat begins
+
+    game->setActivePhase(kBeginCombat); // leaving Main1: the inserted combat
+    EXPECT_FALSE(bear->getTapped());
 }
 
 TEST_F(AddPhaseTest, QueuedExtraPhaseRedirectsLeavingAfterPhaseThenResumes)

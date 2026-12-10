@@ -379,6 +379,9 @@ public:
                     facts.youOwn = p == ctx.caster;
                 }
                 facts.xValue = selectorX;
+                // `Card.IsRemembered`: what this resolve remembered (e.g. each player's ChooseCard in a RepeatEach).
+                facts.rememberedKnown = ctx.remembered && ctx.remembered->produced;
+                facts.isRemembered = facts.rememberedKnown && ctx.remembered->cards.contains(card);
                 const rules::Match m = useDefined ? rules::Match::Yes : selector.matches(facts);
                 if (m == rules::Match::Unknown) {
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand").arg(nameOf(card), valid);

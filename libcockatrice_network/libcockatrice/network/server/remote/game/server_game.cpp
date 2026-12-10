@@ -2648,6 +2648,10 @@ void Server_Game::setActivePhase(int newPhase)
     event.set_phase(activePhase);
     sendGameEventContainer(prepareGameEvent(event, -1));
 
+    // A static delayed trigger of the extra phase that just began applies before anything triggers off the step.
+    if (const auto onStart = std::exchange(startingExtraPhase, {}); onStart && automateCardEffects && gameStarted) {
+        onStart();
+    }
     if (commanderRules && gameStarted && activePhase == END_PHASE && !endStepHandled) {
         runEndStepHooks();
     }
@@ -3170,7 +3174,12 @@ bool Server_Game::takeSkippedTurn(int playerId)
     return true;
 }
 
-int Server_Game::addExtraPhase(int afterPhase, int startPhase, int exitPhase, int followedByPhase, int count)
+int Server_Game::addExtraPhase(int afterPhase,
+                               int startPhase,
+                               int exitPhase,
+                               int followedByPhase,
+                               int count,
+                               std::function<void()> onStart)
 {
     QMutexLocker locker(&gameMutex);
     ExtraPhaseEntry entry;
@@ -3180,6 +3189,7 @@ int Server_Game::addExtraPhase(int afterPhase, int startPhase, int exitPhase, in
     entry.exitPhase = exitPhase;
     entry.followedByPhase = followedByPhase;
     entry.remaining = count;
+    entry.onStart = std::move(onStart);
     extraPhaseQueue.append(entry);
     return entry.id;
 }
@@ -3221,12 +3231,14 @@ int Server_Game::takeExtraPhaseRedirect(int fromPhase, int intendedPhase)
             entry.capturedResumePhase = intendedPhase;
             --entry.remaining;
             entry.active = true;
+            startingExtraPhase = entry.onStart;
             return entry.startPhase;
         }
         // Leaving the inserted phase(s) forward: another copy if one is still owed, else resume and drop the entry.
         if (entry.active && entry.exitPhase == fromPhase && intendedPhase > fromPhase) {
             if (entry.remaining > 0) {
                 --entry.remaining;
+                startingExtraPhase = entry.onStart;
                 return entry.startPhase;
             }
             const int resumePhase = entry.followedByPhase != -1 ? entry.followedByPhase : entry.capturedResumePhase;

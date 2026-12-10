@@ -87,6 +87,7 @@ set(MOVECARD_STANDARD_TESTS
   damage_exile_test
   damage_source_test
   damaged_by_trigger_test
+  deal_damage_defined_test
   defined_resolver_test
   delayed_trigger_test
   destroy_remember_test
@@ -192,6 +193,7 @@ set(MOVECARD_STANDARD_TESTS
   reducecost_amount_test
   regenerate_test
   remembered_play_test
+  repeat_choose_card_test
   repeat_each_test
   repl_moved_2_test
   repl_untap_prevent_test
