@@ -710,6 +710,22 @@ void checkParams(const ScriptAbility &ability, const QSet<QString> &allowed, QSt
             value.trimmed() == QLatin1String("OppNonRememberedOwner")) {
             continue; // the opponents owning no remembered card; checkChain wants an earlier link that remembers
         }
+        if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("DealDamage")) {
+            // DAMAGE-DEFINED: besides the player forms playerSupported reads, DealDamage also damages one
+            // card-valued Defined$ subject (deal_damage_arm.cpp / definedresolver::resolveCards); ValidTgts is
+            // the targeted path instead, so the two never combine.
+            const DefinedSpec defined = DefinedSpec::parse(value.trimmed());
+            const bool cardForm = defined.kind == DefinedSpec::Self || defined.kind == DefinedSpec::Enchanted ||
+                                  defined.kind == DefinedSpec::Equipped || defined.kind == DefinedSpec::Remembered ||
+                                  (defined.kind == DefinedSpec::Triggered && triggerScope.hasTriggeredCard) ||
+                                  (defined.kind == DefinedSpec::TriggeredAttacker && triggerScope.hasTriggeredAttacker);
+            if (cardForm && ability.has(QStringLiteral("ValidTgts"))) {
+                reasons.append(QStringLiteral("defined:DealDamage.with-ValidTgts"));
+            } else if (!cardForm && !playerSupported(value.trimmed())) {
+                reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
+            }
+            continue;
+        }
         if (key == QLatin1String("Defined") && allowed.contains(key) &&
             !playerSupported(value.trimmed())) {
             reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
@@ -1299,6 +1315,13 @@ void checkChain(const CardFace &face,
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner") &&
         !flow.remembers) {
         reasons.append(QStringLiteral("defined:Draw.Remembered-without-producer"));
+    }
+    // DAMAGE-DEFINED: DealDamage is not in takesDefinedCards (its Defined$ also names players), so its own
+    // Remembered-without-producer check sits here instead.
+    if (ability.api == QLatin1String("DealDamage") &&
+        DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::Remembered &&
+        !flow.remembers) {
+        reasons.append(QStringLiteral("defined:DealDamage.Remembered-without-producer"));
     }
     for (const auto &[key, value] : ability.params) {
         // RememberDamaged fills no Remembered list (DAMAGE-PARAMS reads the damage directly), so it is no producer.
