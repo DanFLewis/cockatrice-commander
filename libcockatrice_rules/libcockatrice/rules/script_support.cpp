@@ -76,7 +76,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Mill", {"NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberMilled"}},
         // Designations the server already tracks for Commander games (monarch, the initiative).
         {"BecomeMonarch", {"Defined"}},
-        {"TakeInitiative", {"Defined"}},
+        {"TakeInitiative", {"Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // Counters a spell on the stack (TargetType$ Spell only); remembered counters and so on are refused.
         // UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
         {"Counter", {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
@@ -533,7 +533,8 @@ void checkParams(const ScriptAbility &ability,
                 ability.has(QStringLiteral("ValidTgts"))) ||
                (who == QLatin1String("Targeted") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
                 (ability.api == QLatin1String("LoseLife") || ability.api == QLatin1String("GainLife") ||
-                 ability.api == QLatin1String("DealDamage")));
+                 ability.api == QLatin1String("DealDamage"))) ||
+               (who == QLatin1String("Targeted") && targetAvailable && ability.api == QLatin1String("TakeInitiative"));
     };
     const bool playerProtection = isPlayerProtectionPump(ability);
     for (const auto &[key, value] : ability.params) {
@@ -1006,7 +1007,8 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             reasons.append(QStringLiteral("expr:DealDamage.NumDmg"));
         }
         if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife") || api == QLatin1String("Mill") ||
-            api == QLatin1String("Draw") || api == QLatin1String("Discard") || api == QLatin1String("Sacrifice")) {
+            api == QLatin1String("Draw") || api == QLatin1String("Discard") || api == QLatin1String("Sacrifice") ||
+            api == QLatin1String("TakeInitiative")) {
             for (const QString &term : spec.cardTerms) {
                 reasons.append(QStringLiteral("valid:") + term);
             }

@@ -160,6 +160,7 @@ void Server_Player::setupZones()
     addCounter(new Server_Counter(6, "x", makeColor(255, 255, 255), 20, 0));
     addCounter(new Server_Counter(7, "storm", makeColor(255, 150, 30), 20, 0));
     poisonCounterId = -1;
+    completedDungeons.clear();
     if (game->getCommanderRules()) {
         poisonCounterId = createCounter("poison", makeColor(150, 220, 90), 0, nullptr)->getId();
     }
@@ -561,6 +562,7 @@ void Server_Player::clearZones()
     commanderDamageCounters.clear();
     detachedCommanderDamage.clear();
     poisonCounterId = -1;
+    completedDungeons.clear();
     for (Server_Counter *counter : counters) {
         delete counter;
     }
@@ -1231,6 +1233,7 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
     }
     if (poisonCounterId == counterId) {
         poisonCounterId = -1;
+    completedDungeons.clear();
     }
 
     Event_DelCounter event;
@@ -2916,5 +2919,22 @@ void Server_Player::getInfo(ServerInfo_Player *info,
 
     for (Server_Counter *counter : counters) {
         counter->getInfo(info->add_counter_list());
+    }
+}
+
+void Server_Player::addCompletedDungeon(const QString &name)
+{
+    if (!name.isEmpty()) {
+        completedDungeons.append(name);
+    }
+}
+
+void Server_Player::popCompletedDungeon(const QString &name)
+{
+    for (int i = int(completedDungeons.size()) - 1; i >= 0; --i) {
+        if (completedDungeons.at(i) == name) {
+            completedDungeons.removeAt(i);
+            return;
+        }
     }
 }

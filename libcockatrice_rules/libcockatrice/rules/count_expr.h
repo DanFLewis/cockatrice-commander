@@ -124,6 +124,9 @@ struct BoardView
     QList<PlayerStats> playerStats;
     /// Whether you are the monarch (`Count$Monarch.A.B`); unset when the game does not track it.
     std::optional<bool> youAreMonarch;
+    /// Names of dungeons this player has completed (CR 704.5t, `DungeonsCompleted$Amount` / `$DifferentCardNames` /
+    /// `$Valid Card.named...`); unset when the server does not track it.
+    std::optional<QStringList> completedDungeons;
     /// The most cards any one player discarded in an earlier `RememberDiscarded$ True` Discard of this resolve
     /// (`PlayerCountPlayers$HighestValid... Card.IsRemembered+YouOwn`); unset when none ran, so the amount stays
     /// manual.

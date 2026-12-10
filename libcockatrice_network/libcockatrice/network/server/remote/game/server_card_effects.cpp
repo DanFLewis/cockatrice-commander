@@ -1049,8 +1049,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         (card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer)
             ? card->getOfferedTriggerSvar().trimmed()
             : QString();
-    const bool syntheticInitiativeOffer =
-        immediateSvar == effecthandlers::kInitiativeUpkeepSvar || immediateSvar == effecthandlers::kInitiativeStealSvar;
+    const bool syntheticInitiativeOffer = immediateSvar == effecthandlers::kInitiativeUpkeepSvar ||
+                                          immediateSvar == effecthandlers::kInitiativeStealSvar ||
+                                          immediateSvar == effecthandlers::kMonarchStealSvar;
     const FaceChoice choice = syntheticInitiativeOffer ? FaceChoice{} : chooseFace(library, card, faceName);
     if (!syntheticInitiativeOffer && !choice.script) {
         return QStringLiteral("no card script for this card");
@@ -1190,6 +1191,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ Venture | Undercity$ True"));
             } else if (execute == effecthandlers::kInitiativeStealSvar) {
                 firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ TakeInitiative"));
+            } else if (execute == effecthandlers::kMonarchStealSvar) {
+                firstLink = rules::ScriptAbility::parse(QStringLiteral("DB$ BecomeMonarch"));
             } else if (execute.isEmpty() || !face.svars.contains(execute)) {
                 return QStringLiteral("this trigger's effect (%1) is missing from the card").arg(execute);
             } else {
@@ -4790,6 +4793,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
 
+    const QString resolvedDungeonScript =
+        (card->isOfferedTrigger() && card->getOfferedTrigger() == rules::kImmediateTriggerOffer &&
+         !syntheticInitiativeOffer)
+            ? card->getTokenScript()
+            : QString();
+
     if (prompts.truncated) {
         record.noSpell = true; // the spell stays on the stack for the players to finish by hand
     } else if (!spellPlaced) {
@@ -4864,6 +4873,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (spellOwner != caster) {
                 record.spellMovedCardId = card->getId(); // it has a new id there
             }
+        }
+        if (!resolvedDungeonScript.isEmpty()) {
+            effecthandlers::completeDungeonIfDone(game, library, caster, resolvedDungeonScript, ges, record.steps);
         }
     }
 
@@ -4997,7 +5009,8 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     }
     if (spell->isOfferedTrigger() && spell->getOfferedTrigger() == rules::kImmediateTriggerOffer) {
         const QString svar = spell->getOfferedTriggerSvar().trimmed();
-        if (svar == effecthandlers::kInitiativeUpkeepSvar || svar == effecthandlers::kInitiativeStealSvar) {
+        if (svar == effecthandlers::kInitiativeUpkeepSvar || svar == effecthandlers::kInitiativeStealSvar ||
+            svar == effecthandlers::kMonarchStealSvar) {
             refuse(Response_ValidTargets::NO_TARGETS, QStringLiteral("this trigger has no target"));
             return;
         }

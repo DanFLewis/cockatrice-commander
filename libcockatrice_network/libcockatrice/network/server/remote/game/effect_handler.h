@@ -422,13 +422,23 @@ std::shared_ptr<const EffectHandler> makePlayHandler();
 /// LIFE-END (effects/life_end_handler.cpp): LosesGame, WinsGame, SetLife and Poison.
 std::shared_ptr<const EffectHandler> makeLifeEndHandler();
 
-/// Synthetic immediate-trigger SVars for The Initiative (CR 725, effects/venture_handler.cpp).
+/// Synthetic immediate-trigger SVars for The Initiative and The Monarch (CR 725, CR 724, effects/venture_handler.cpp).
 inline const QString kInitiativeUpkeepSvar = QStringLiteral("__venture_undercity__");
 inline const QString kInitiativeStealSvar = QStringLiteral("__take_initiative__");
+inline const QString kMonarchStealSvar = QStringLiteral("__become_monarch__");
 /// Offers @p player's upkeep "venture into Undercity" trigger when they hold the initiative (CR 725.2).
 Server_Card *offerInitiativeUpkeepVenture(Server_Game *game, Server_Player *player, GameEventStorage &ges);
 /// Offers @p attacker's "you take the initiative" trigger after dealing combat damage to the holder (CR 725.2).
 Server_Card *offerInitiativeCombatSteal(Server_Game *game, Server_Player *attacker, GameEventStorage &ges);
+/// Offers @p attacker's "you become the monarch" trigger after dealing combat damage to the monarch (CR 724.2).
+Server_Card *offerMonarchCombatSteal(Server_Game *game, Server_Player *attacker, GameEventStorage &ges);
+/// CR 704.5t: removes a dungeon in @p caster's command zone when its bottom room trigger is no longer on the stack.
+void completeDungeonIfDone(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           Server_Player *caster,
+                           const QString &tokenScript,
+                           GameEventStorage &ges,
+                           QList<ResolveUndoStep> &undoSteps);
 } // namespace effecthandlers
 
 #endif

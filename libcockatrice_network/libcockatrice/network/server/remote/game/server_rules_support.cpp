@@ -576,6 +576,7 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
     if (controller->getGame() && controller->getGame()->getAutomateCardEffects()) {
         board.youAreMonarch =
             controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) == controller->getPlayerId();
+        board.completedDungeons = controller->getCompletedDungeons();
     }
     for (const Server_Player *player : players) {
         if (player->getConceded()) {
