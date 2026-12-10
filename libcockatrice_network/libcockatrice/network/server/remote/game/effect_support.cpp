@@ -1018,8 +1018,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     MoveVerdict verdict;
     verdict.blocker =
         firstBlocker(library, players, rules::ReplacementSpec::MoveEvent, affected, origin, destination, false);
-    const bool leaving = origin == QLatin1String("Battlefield") && destination != QLatin1String("Exile") &&
-                         exiledIfLeaves(affected, affectedController);
+    const bool leaving = origin == QLatin1String("Battlefield") && destination != QLatin1String("Exile") && affected &&
+                         (affected->isUnearthed() || exiledIfLeaves(affected, affectedController));
     if (!verdict.blocker && leaving && destination != QLatin1String("Graveyard")) {
         verdict.redirector = affected;
         verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
