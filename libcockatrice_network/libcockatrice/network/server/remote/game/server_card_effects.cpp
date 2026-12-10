@@ -1085,6 +1085,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool typeCyclingOffer = false;
     bool conditionLapsed = false; // TRIG-RECHECK: the trigger's intervening-if is false now; it does nothing
     bool wardOffer = false;
+    bool auraSpell = false; // an Aura with only `K:Enchant:`: with no arrow its target is picked
     QString wardCost;
     int resolvedLimitPlayerId = -1; // ResolvedLimit$: identity of the watcher whose count this resolution adds to
     QString resolvedLimitZone;
@@ -1333,10 +1334,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             spell == -1 && face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura")) &&
             card->getVanishedTargets() > 0 && arrowsFrom(caster, card).isEmpty();
         // W10-AURA-ATTACH: an Aura with only `K:Enchant:` and a target resolves as `SP$ Attach` (303.4a): it attaches,
-        // or fizzles to the graveyard when its target is gone or can't be enchanted (608.3b). No arrow: by hand.
+        // or fizzles to the graveyard when its target is gone or can't be enchanted (608.3b). With no arrow the caster
+        // picks the target; a restriction the server can't read stays by hand.
         rules::ScriptAbility auraLink;
-        const bool auraAttach = spell == -1 && effecthandlers::auraSpellLink(face, auraLink) &&
-                                (auraLostTarget || !arrowsFrom(caster, card).isEmpty());
+        const bool auraAttach =
+            spell == -1 && effecthandlers::auraSpellLink(face, auraLink) &&
+            (auraLostTarget || !arrowsFrom(caster, card).isEmpty() ||
+             rules::TargetSpec::parse(auraLink.param(QStringLiteral("ValidTgts")), false).isSupported());
+        auraSpell = auraAttach;
         if (auraAttach) {
             firstLink = auraLink;
         } else if (auraLostTarget) {
@@ -2380,11 +2385,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // FIZZLE-SINGLE-TARGET (608.2b): every target the spell had was legal when it was drawn and has since
                 // left (bounced, killed, taken by another player), which deleted its arrow. Nothing is left to act on.
                 fizzled = true;
-            } else if ((card->isOfferedTrigger() || charmModeChosen) && arrows.isEmpty() && !hasStackTargetLink) {
-                // An offered trigger or chapter with no arrow, or a spell whose chosen Charm mode needs targets (the
-                // mode is only known now, so no arrow could have been drawn): the controller picks each link's targets
-                // from what is legal, so nobody has to know to draw one. An arrow, when there is one, wins (the branch
-                // below).
+            } else if ((card->isOfferedTrigger() || charmModeChosen || auraSpell) && arrows.isEmpty() &&
+                       !hasStackTargetLink) {
+                // An Aura spell (303.4a), an offered trigger or chapter with no arrow, or a spell whose chosen Charm
+                // mode needs targets (the mode is only known now, so no arrow could have been drawn): the controller
+                // picks each link's targets from what is legal, so nobody has to know to draw one. An arrow, when there
+                // is one, wins (the branch below).
                 int legalTotal = 0;
                 for (const LinkRange &range : ranges) {
                     const rules::ScriptAbility &link = supportedLinks.at(range.index);
@@ -2415,6 +2421,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     QList<Target> picked;
                     const int lo = qMin(range.min, int(candidates.size()));
                     const int hi = qMin(range.max, int(candidates.size()));
+                    if (hi == 0 && auraSpell) {
+                        // Nothing was ever targeted, so nothing fizzles: refuse and leave the Aura on the stack.
+                        return QStringLiteral("nothing here can be enchanted; draw an arrow to the target or move the "
+                                              "Aura by hand");
+                    }
                     if (hi > 0) {
                         PromptSpec spec;
                         spec.kind = PromptSpec::PickCards;
@@ -4780,13 +4791,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         dropNotice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         dropNotice.set_card_name(nameOf(card).toStdString());
         dropNotice.set_value(droppedTargets.size());
-        dropNotice.set_reason(
-            QStringLiteral("%1: %2")
-                .arg(conditionLapsed ? QStringLiteral("condition no longer true")
-                             : fizzled ? QStringLiteral("fizzled, every target is illegal")
-                             : QStringLiteral("some targets are illegal and were dropped"),
-                     droppedTargets.join(QStringLiteral("; ")))
-                .toStdString());
+        dropNotice.set_reason(QStringLiteral("%1: %2")
+                                  .arg(conditionLapsed ? QStringLiteral("condition no longer true")
+                                       : fizzled       ? QStringLiteral("fizzled, every target is illegal")
+                                                       : QStringLiteral("some targets are illegal and were dropped"),
+                                       droppedTargets.join(QStringLiteral("; ")))
+                                  .toStdString());
         notices.append(dropNotice);
     }
     for (const Event_GameLogNotice &notice : notices) {
@@ -4991,6 +5001,10 @@ static bool targetedLink(const rules::CardFace &face,
     }
     status = Response_ValidTargets::NO_TARGETS;
     if (spell == -1) {
+        // An Aura spell targets what its `K:Enchant:` keyword says (303.4a).
+        if (effecthandlers::auraSpellLink(face, link)) {
+            return true;
+        }
         reason = QStringLiteral("not a spell with an effect");
         return false;
     }
