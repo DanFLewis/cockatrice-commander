@@ -13,7 +13,8 @@ namespace rules
  * A `ValidTgts$` expression split into the players and the cards it allows, e.g. `Any`,
  * `Player`, `Opponent`, `Creature,Player`, `Creature.OppCtrl`. `Any` is any player plus a
  * creature, planeswalker or battle. Player terms other than `Player`, `Opponent`,
- * `Player.Opponent`, `Player.Other` and `Player.Opponent+Active` are unsupported, as is anything the card selector can't evaluate.
+ * `Player.Opponent`, `Player.Other` and `Player.Opponent+Active` are unsupported, as is anything the card selector
+ * can't evaluate.
  */
 struct TargetSpec
 {
