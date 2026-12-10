@@ -845,9 +845,11 @@ TEST_F(ZoneEffectTest, RememberedSupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | RememberChanged$ True")),
               QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | Destination$ Exile")),
+              QStringList{});
     // What stays manual: other origins, a pick among the remembered cards, other remembered-reading effects.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Battlefield | Destination$ Exile")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Exile")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Command | Destination$ Hand")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | ChangeType$ Enchantment.YouOwn+IsRemembered | Hidden$ True")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True | Reveal$ True")).isEmpty());
 }

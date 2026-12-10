@@ -261,10 +261,11 @@ TEST_F(PumpDurationTest, SupportCheck)
 {
     for (const char *line : {"SP$ Pump | ValidTgts$ Creature | NumAtt$ 2 | NumDef$ 2 | Duration$ Permanent",
                              "SP$ Pump | ValidTgts$ Creature | KW$ Vigilance | Duration$ UntilYourNextTurn",
-                             "SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | NumDef$ 1 | Duration$ UntilYourNextTurn"}) {
+                             "SP$ PumpAll | ValidCards$ Creature | NumAtt$ 1 | NumDef$ 1 | Duration$ UntilYourNextTurn",
+                             "SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilEndOfCombat"}) {
         EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(line), false, nullptr).isEmpty()) << line;
     }
-    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilEndOfCombat"), false, nullptr).isEmpty());
+    EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ Perpetual"), false, nullptr).isEmpty());
 }
 
 TEST_F(PumpDurationTest, PermanentSurvivesTurnsUndoRemovesIt)
