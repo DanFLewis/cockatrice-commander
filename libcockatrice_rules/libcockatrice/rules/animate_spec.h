@@ -40,6 +40,7 @@ struct AnimateSpec
     /// Animate: the animated permanent. `Defined$ Self`.
     bool defineSelf = false;
     bool defineTargeted = false; ///< `Defined$ Targeted`: the target chosen earlier in the chain
+    bool defineRemembered = false; ///< `Defined$ Remembered`: the cards an earlier link of the chain remembered
     TargetSpec targets;          ///< `ValidTgts$`
     bool hasTargets = false;
     ValidSelector validCards; ///< AnimateAll's `ValidCards$`
