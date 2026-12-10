@@ -198,6 +198,21 @@ void offerTriggers(Server_Game *game,
         if (event.kind == rules::TriggerSpec::Event::DamageDone && !event.combatDamage && event.eventAmount > 0) {
             game->noteNonCombatDamage({event.controllerId, event.eventAmount, event.facts});
         }
+        if (event.kind == rules::TriggerSpec::Event::DamageDone && event.eventAmount > 0) {
+            game->noteDamageTally(event);
+        }
+        if (event.kind == rules::TriggerSpec::Event::CounterAddedOnce && event.eventAmount > 0) {
+            const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
+            if (card) {
+                const QString &type = event.counterType;
+                const QString forge = type == QLatin1String("+1/+1")   ? QStringLiteral("P1P1")
+                                      : type == QLatin1String("-1/-1") ? QStringLiteral("M1M1")
+                                                                       : type.toUpper();
+                game->noteCountersAdded({event.counterPutter, event.controllerId, forge, event.eventAmount,
+                                         qMakePair(quintptr(card), event.subjectZoneChanges),
+                                         serverrules::factsOf(*library, card, true)});
+            }
+        }
         const auto *source = qobject_cast<const Server_Card *>(event.subject.data());
         const auto *victim = qobject_cast<const Server_Card *>(event.damagedCard.data());
         if (event.kind == rules::TriggerSpec::Event::DamageDone && source && victim && event.eventAmount > 0) {

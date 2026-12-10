@@ -46,6 +46,17 @@ struct TurnDamage
     CardFacts facts;
 };
 
+/// Counters put on a permanent this turn, with the permanent as it was then.
+struct TurnCounters
+{
+    int putterId = -1;     ///< who put them
+    int controllerId = -1; ///< who controlled the permanent
+    QString kind;          ///< the Forge counter name (`P1P1`, `LORE`, ...)
+    int amount = 0;
+    QPair<quintptr, int> card; ///< identity and zone-change count
+    CardFacts facts;
+};
+
 /**
  * What happened this turn, for the Forge counts that look back (`Count$LifeYouGainedThisTurn`, `Count$Morbid`,
  * `Count$ThisTurnEntered_...`, `Count$ThisTurnCast_...`, `Count$YouDrewThisTurn`, `Count$AttackersDeclared`,
@@ -77,6 +88,13 @@ struct TurnHistory
     QList<TurnCast> casts;
     QList<TurnSacrifice> sacrifices;
     QList<TurnDamage> nonCombatDamage;
+    QList<TurnCounters> countersAdded;
+    /// Damage dealt to each player this turn, and the combat part of it.
+    QHash<int, int> damageTaken;
+    QHash<int, int> combatDamageTaken;
+    /// Damage each object dealt and was dealt this turn, keyed by card identity and zone-change count.
+    QHash<QPair<quintptr, int>, int> damageDoneBy;
+    QHash<QPair<quintptr, int>, int> damageReceived;
     /// THIS-TURN-ENTERED: the zone each object that changed zone this turn came from (ZoneNames; empty: no zone, as a
     /// token), keyed by the card's identity (its address, which is only compared, never followed). A card absent here
     /// did not enter its zone this turn. Being part of the history it is cleared when a turn begins and put back with
@@ -89,11 +107,20 @@ struct TurnHistory
     bool castsTruncated = false;
     bool sacrificesTruncated = false;
     bool damageTruncated = false;
+    bool countersTruncated = false;
 
     void addMove(const TurnMove &move);
     void addCast(const TurnCast &cast);
     void addSacrifice(const TurnSacrifice &sac);
     void addNonCombatDamage(const TurnDamage &damage);
+    void addCounters(const TurnCounters &counters);
+    /// Counters of @p kind (`Any`: every kind) put this turn, by @p viewerId only when @p byViewer, on permanents
+    /// matching @p selector (@p source is `Self`); nullopt when one could not be judged or entries were dropped.
+    [[nodiscard]] std::optional<int> countCounters(const QString &kind,
+                                                   bool byViewer,
+                                                   const ValidSelector &selector,
+                                                   int viewerId,
+                                                   const std::optional<QPair<quintptr, int>> &source) const;
 
     /// Total noncombat damage dealt this turn by sources matching @p source as seen by @p viewerId; nullopt when a
     /// source could not be judged or entries were dropped.

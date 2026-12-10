@@ -160,6 +160,9 @@ struct BoardView
     /// from viewerId with opponentIds as the opposing players; unset when the server does not track it, so those
     /// amounts stay manual.
     std::shared_ptr<const TurnHistory> turnHistory;
+    /// The source permanent's identity and zone-change count while it is on a battlefield, for the history counts
+    /// about it (`Count$TotalDamageDoneByThisTurn`, `Count$CountersAddedThisTurn ... Card.Self`); unset otherwise.
+    std::optional<QPair<quintptr, int>> sourceKey;
     int viewerId = -1;
     QList<int> opponentIds;
     /// Every opponent's player id whether or not the game keeps history, and the controller of each `battlefield` card
@@ -182,6 +185,9 @@ struct BoardView
  * and `SVar$Name`, `Count$YourCounters<Kind>`, `Count$Monarch.A.B`, `Count$ValidLibrary Card.YouOwn`,
  * `PlayerCount{Players,Opponents}${Highest,Lowest}{LifeTotal,CardsInHand,CardsInGraveyard,CardsInLibrary,Counters.<Kind>}`,
  * `PlayerCount{Players,Opponents,RegisteredOpponents}$HasPropertyLostLifeThisTurn`,
+ * `PlayerCount{Players,Opponents,RegisteredOpponents}$HasPropertywasDealt{,Combat,NonCombat}DamageThisTurn`,
+ * `{PlayerCountPropertyYou,TargetedPlayer}$DamageThisTurn`, `Count$MaxOppDamageThisTurn`,
+ * `Count$TotalDamage{DoneBy,Received}ThisTurn`, `Count$CountersAddedThisTurn <kind> {You,Player} <sel>`,
  * `TargetedPlayer${LifeTotal,LifeLostThisTurn,CardsDrawn,CreaturesInPlay,DomainPlayer,Valid <sel>,ValidGraveyard
  * <sel>}`, `PlayerCountPropertyYou${Valid <sel>,CardsInLibrary,DomainPlayer,HasPropertyActive}`, each followed by any
  * of the suffixes `/Plus.N`, `/Minus.N`, `/Times.N`, `/NMinus.N`, `/LimitMax.N`,

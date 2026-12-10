@@ -1008,7 +1008,10 @@ QString CardEffectResolver::resolve(Server_Card *card,
     gaplog::GapScope scope(game, card->getName(), card->isOfferedTrigger() ? QStringLiteral("T") : QStringLiteral("SP"),
                            {}, card->getZone() ? card->getZone()->getPlayer() : nullptr);
     const int before = game->gapRecorder().total();
+    const Server_AbstractPlayer *resolving = card->getZone() ? card->getZone()->getPlayer() : nullptr;
+    const int actorBefore = game->setCounterActor(resolving ? resolving->getPlayerId() : -1);
     const QString refusal = resolveImpl(card, stack, ges, recordOut, warningOut, cursor, faceName);
+    game->setCounterActor(actorBefore);
     if (!refusal.isEmpty() && game->gapRecorder().total() == before) {
         gaplog::recordGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, {}, refusal,
                           QStringLiteral("resolve"));
@@ -4306,6 +4309,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         if (damageSource && damageSourceController != -1 && victim) {
             damageEvents.append(effectsupport::damageEvent(library, damageSource, damageSourceController, victim,
                                                            victimCard, false, false, amount));
+        } else if (victim && !victimCard && game->getAutomateCardEffects()) {
+            game->notePlayerDamage(victim->getPlayerId(), amount, false); // no known source, still damage
         }
     };
     for (const auto &[preventedCard, preventedAmount, preventedBy] : effectPrevented) {
