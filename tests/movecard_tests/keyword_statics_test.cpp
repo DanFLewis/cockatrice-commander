@@ -186,6 +186,8 @@ const char *kScripts[][2] = {
         "ManaCost:2 W\n"
         "Types:Enchantment Aura\n"
         "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddPower$ 2 | AddToughness$ 2 | AddKeyword$ Flying | AddType$ Angel\n"},
+    {"nightform", "Name:Test Nightform\nManaCost:2\nTypes:Artifact\n"
+                  "S:Mode$ Continuous | AffectedDefined$ Self | Condition$ PlayerTurn | AddType$ Creature & Golem\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"wonder", "Name:Test Wonder\nManaCost:3 U\nTypes:Creature Incarnation\nPT:2/2\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | EffectZone$ Graveyard | AddKeyword$ Flying | "
@@ -203,7 +205,7 @@ std::string makeDeck()
     for (const char *name : {"Test Bear", "Test Bear", "Test Anthem", "Test Selfish", "Test Charger", "Test Grower", "Test Hive", "Test Riotous", "Test Aura", "Test Aura", "Test Sword",
                              "Test Warding", "Test Saga", "Test Saga", "Test Bombadil", "Test Thrall", "Test Banner",
                              "Test Mystery", "Test Lorebanner", "Test Dimbanner", "Test Dasher", "Test Hellbender", "Test Halo",
-                             "Test Wonder", "Test Beacon", "Test Portal"}) {
+                             "Test Wonder", "Test Beacon", "Test Portal", "Test Nightform"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -692,6 +694,16 @@ TEST_F(KeywordStaticsTest, PlayerTurnGateFollowsTheActivePlayer)
     game->setActivePlayer(theirs);
     EXPECT_TRUE(kw(dasher).keywords.isEmpty());
     EXPECT_FALSE(kw(dasher).unknown);
+}
+
+TEST_F(KeywordStaticsTest, TypeGrantFollowsItsGate)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Nightform", ZoneNames::TABLE);
+    game->setActivePlayer(players[0]->getPlayerId());
+    EXPECT_EQ(serverrules::grantedTypesOf(server.library, card), (QStringList{"Creature", "Golem"}));
+    game->setActivePlayer(players[1]->getPlayerId());
+    EXPECT_TRUE(serverrules::grantedTypesOf(server.library, card).isEmpty());
 }
 
 TEST_F(KeywordStaticsTest, HellbentPtStaticFollowsYourHandSize)

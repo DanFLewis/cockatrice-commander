@@ -2296,10 +2296,10 @@ TEST(ScriptSupport, ContinuousLayersAddTypeConditionAddAbility)
           "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | Condition$ Threshold"}) {
         EXPECT_FALSE(reasons(line).vetoedByStatic) << line;
     }
-    // A type the server cannot read, or one that depends on a condition, stays manual and says why.
+    // A type the server cannot read, or one behind a condition it cannot read, stays manual and says why.
     EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ ChosenType2")
                     .vetoReasons.contains("type:ChosenType2"));
-    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ Angel | Condition$ Threshold")
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ Angel | Condition$ Blessing")
                     .vetoReasons.contains("static-param:Continuous.Condition"));
     EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying | Condition$ Blessing").vetoedByStatic);
     // A granted ability is not run: the reason names its kind when the SVar is there.

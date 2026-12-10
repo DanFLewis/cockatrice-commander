@@ -443,7 +443,7 @@ QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraT
     return result;
 }
 
-TypeGrant TypeGrant::parse(const ScriptAbility &ability)
+TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     TypeGrant result;
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || ability.api != QLatin1String("Continuous") ||
@@ -463,8 +463,16 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability)
         // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =
             param.first == QLatin1String("AddStaticAbility") && ability.has(QStringLiteral("Station"));
-        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) && !stationGrant) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
+            !StaticCondition::isGateKey(param.first) && !stationGrant) {
             result.unsupported.append(QStringLiteral("param:") + param.first);
+        }
+    }
+    result.condition = StaticCondition::parseParams(ability);
+    if (result.condition.conditional) {
+        result.unsupported.append(result.condition.reasons);
+        if (result.condition.isSupported()) {
+            result.unsupported.append(result.condition.unmeasurable(svars));
         }
     }
     if (ability.has(QStringLiteral("EffectZone")) &&

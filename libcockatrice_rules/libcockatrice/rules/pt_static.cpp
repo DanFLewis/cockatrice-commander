@@ -88,21 +88,19 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
                              : hasDefined                              ? definedSelector
                              : ability.has(QStringLiteral("Affected")) ? ability.param(QStringLiteral("Affected"))
                                                                        : QStringLiteral("Card"));
-    static const QSet<QString> additiveKeys = {
-        "Affected",     "AffectedDefined", "AddPower",    "AddToughness",   "AddKeyword",
-        "AffectedZone", "CheckSVar",       "SVarCompare", "IsPresent",      "PresentCompare",
-        "PresentZone",  "AddType",         "Condition",   "CanBlockAmount", "CanBlockAny",
-        "Station",      "AddAbility",      "AddTrigger"}; // CanBlock*, AddType, Add{Ability,Trigger}: other readers
+    // CanBlock*, AddType, Add{Ability,Trigger}: other readers. Gate keys are StaticCondition's.
+    static const QSet<QString> additiveKeys = {"Affected",    "AffectedDefined", "AddPower",   "AddToughness",
+                                               "AddKeyword",  "AffectedZone",    "AddType",    "CanBlockAmount",
+                                               "CanBlockAny", "Station",         "AddAbility", "AddTrigger"};
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
                                                "SetToughness"};
     // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It
     // can't also add (AddPower$ belongs to 7c, a later sublayer of the same line) and may be gated by `Station$ N`.
     const bool sets =
         !result.defining && (ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")));
-    static const QSet<QString> setKeys = {
-        "Affected",  "AffectedDefined", "SetPower",   "SetToughness",   "AddKeyword",  "AffectedZone",
-        "CheckSVar", "SVarCompare",     "IsPresent",  "PresentCompare", "PresentZone", "AddType",
-        "Condition", "Station",         "EffectZone", "AddAbility",     "AddTrigger"};
+    static const QSet<QString> setKeys = {"Affected",   "AffectedDefined", "SetPower",  "SetToughness",
+                                          "AddKeyword", "AffectedZone",    "AddType",   "Station",
+                                          "EffectZone", "AddAbility",      "AddTrigger"};
     if (sets && (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")))) {
         return result;
     }
@@ -111,7 +109,8 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =
             key == QLatin1String("AddStaticAbility") && !result.defining && ability.has(QStringLiteral("Station"));
-        if (!isIgnoredParam(key) && !allowed.contains(key) && !stationGrant) {
+        const bool gate = !result.defining && StaticCondition::isGateKey(key);
+        if (!isIgnoredParam(key) && !allowed.contains(key) && !gate && !stationGrant) {
             return result;
         }
     }
