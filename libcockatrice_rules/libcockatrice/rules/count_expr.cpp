@@ -1538,8 +1538,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         // Other `PlayerCountPropertyYou$` forms are a `Count$` the server already reads.
         const QString mine = QStringLiteral("PlayerCountPropertyYou$");
         const QString prop = head.startsWith(mine) ? head.mid(mine.size()) : QString();
-        const QString count = prop == QLatin1String("CardsInLibrary") ? QStringLiteral("ValidLibrary Card.YouOwn")
-                              : prop == QLatin1String("DomainPlayer") ? QStringLiteral("Domain")
+        const QString count = prop == QLatin1String("CardsInLibrary")    ? QStringLiteral("ValidLibrary Card.YouOwn")
+                              : prop == QLatin1String("DomainPlayer")    ? QStringLiteral("Domain")
                               : prop.startsWith(QLatin1String("Valid ")) ? prop
                                                                          : QString();
         if (!count.isEmpty()) {
@@ -1660,7 +1660,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->listProp = QStringLiteral("Life");
         return node;
     }
-    if (head == QLatin1String("TargetedPlayer$LifeLostThisTurn") || head == QLatin1String("TargetedPlayer$CardsDrawn")) {
+    if (head == QLatin1String("TargetedPlayer$LifeLostThisTurn") ||
+        head == QLatin1String("TargetedPlayer$CardsDrawn")) {
         node->kind = Node::TargetHistory;
         node->listProp = head.section(QLatin1Char('$'), 1);
         return node;

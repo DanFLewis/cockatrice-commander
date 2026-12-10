@@ -16,6 +16,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -30,8 +32,6 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
-#include <QFile>
-#include <QProcessEnvironment>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -77,7 +77,6 @@ public:
     {
     }
 };
-
 
 class ScriptedServer : public FakeServer
 {

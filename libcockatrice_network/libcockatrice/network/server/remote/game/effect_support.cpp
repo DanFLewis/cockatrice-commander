@@ -314,7 +314,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     }
     if (ctx.spell && ctx.spell->getOfferedEventAmount() >= 0) {
         board.triggerLifeAmount = ctx.spell->getOfferedEventAmount();
-        board.triggerDamageAmount = ctx.spell->getOfferedEventAmount();  // gated by the trigger's TriggerScope
+        board.triggerDamageAmount = ctx.spell->getOfferedEventAmount(); // gated by the trigger's TriggerScope
         board.triggerAmount = ctx.spell->getOfferedEventAmount();
         board.triggerStormCount = ctx.spell->getOfferedEventAmount();    // SpellCast: spells cast before it (KW-STORM)
         board.triggerAttackerCount = ctx.spell->getOfferedEventAmount(); // AttackersDeclared: matched attackers
