@@ -707,6 +707,7 @@ rules::Match phaseGateHolds(Server_Game *game,
         if (turnPlayer->getPlayerId() != game->getActivePlayer()) {
             continue;
         }
+        board.triggeredPlayerId = turnPlayer->getPlayerId();
         if (const Server_CardZone *hand = turnPlayer->getZones().value(ZoneNames::HAND)) {
             board.triggeredPlayerHand = static_cast<int>(hand->getCards().size());
         }

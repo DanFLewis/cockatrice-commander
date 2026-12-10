@@ -143,6 +143,10 @@ struct BoardView
     /// The hand size and life total of the player whose phase began (`TriggeredPlayer$CardsInHand`, `$LifeTotal`);
     /// unset outside a Phase trigger's gate.
     std::optional<int> triggeredPlayerHand;
+    /// That player's id, for the counts of their permanents and spells (`ControlledBy TriggeredPlayer`,
+    /// `TriggeredPlayer$DomainPlayer`, `PlayerCountDefinedNonTriggeredPlayer$HighestValid`); unset when the server
+    /// doesn't say.
+    std::optional<int> triggeredPlayerId;
     std::optional<int> triggeredPlayerLife;
     /// What happened this turn (`Count$LifeYouGainedThisTurn`, `Count$Morbid`, `Count$ThisTurnEntered_...`, ...), seen
     /// from viewerId with opponentIds as the opposing players; unset when the server does not track it, so those
@@ -210,7 +214,8 @@ public:
     [[nodiscard]] bool usesTriggeredSpell() const;
     /// The expression reads the attacked player of an attack trigger (`TriggeredDefendingPlayer$CardsInHand`).
     [[nodiscard]] bool usesTriggeredDefendingPlayer() const;
-    /// The expression reads the player whose phase began (`TriggeredPlayer$CardsInHand`, `TriggeredPlayer$LifeTotal`).
+    /// The expression reads the player whose phase began (`TriggeredPlayer$CardsInHand`, `TriggeredPlayer$LifeTotal`,
+    /// `TriggeredPlayer$DomainPlayer`, a `ThisTurnCast_` count of their spells, the other players' permanents).
     [[nodiscard]] bool usesTriggeredPlayer() const;
     /// The expression reads permanents sacrificed this turn (`PlayerCount*$SacrificedThisTurn`).
     [[nodiscard]] bool usesSacrificedThisTurn() const;
