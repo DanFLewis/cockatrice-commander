@@ -49,8 +49,9 @@ struct Subject
 class CounterDefinedEffect : public PlannedEffect
 {
 public:
-    CounterDefinedEffect(QList<Subject> _subjects, QString _type, bool _adapt, bool _monstrosity)
-        : subjects(std::move(_subjects)), type(std::move(_type)), adapt(_adapt), monstrosity(_monstrosity)
+    CounterDefinedEffect(QList<Subject> _subjects, QString _type, bool _adapt, bool _monstrosity, int _number)
+        : subjects(std::move(_subjects)), type(std::move(_type)), adapt(_adapt), monstrosity(_monstrosity),
+          number(_number)
     {
     }
 
@@ -92,7 +93,8 @@ public:
                 subject.card->setMonstrous(true);
                 if (!subject.card->getFaceDown() && !subject.card->isOfferedTrigger()) {
                     subject.controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::BecomeMonstrous,
-                                                                 subject.card);
+                                                                 subject.card, -1, nullptr, QString(), QString(),
+                                                                 number); // TriggerCount$Amount: the N
                 }
                 ResolveUndoStep undoStep;
                 undoStep.kind = ResolveUndoStep::Handler;
@@ -115,6 +117,7 @@ private:
     QString type;
     bool adapt;
     bool monstrosity;
+    int number; ///< the link's amount before counter replacements
 };
 
 /// PLAYER-COUNTERS: counters of a player kind (energy, experience, poison, ticket; rules::playerCounterName) on each
@@ -566,7 +569,7 @@ public:
                                                                                   it.key(), it.value(), ctx.caster)
                                             : it.value();
             }
-            out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, it.key(), adapt, monstrosity));
+            out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, it.key(), adapt, monstrosity, count));
         }
         return {};
     }

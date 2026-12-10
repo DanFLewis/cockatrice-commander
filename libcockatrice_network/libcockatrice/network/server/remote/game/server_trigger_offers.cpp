@@ -762,6 +762,7 @@ void offerTriggers(Server_Game *game,
                                 matchedBatch.append(b);
                             }
                         }
+                        dealtAmount = static_cast<int>(matchedBatch.size()); // TriggerCount$Amount
                     }
                     candidates.append(
                         {e, w, i, rankOf(watcher.controller->getPlayerId()), -1, dealtAmount, matchedBatch});

@@ -76,6 +76,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_triggeredcards_test
   cost_change_test
   cost_paid_lki_test
+  count_resolved_amount_test
   counter_defined_test
   counter_pick_test
   crew_test

@@ -73,6 +73,13 @@ struct BoardView
     std::optional<int> triggerLifeAmount;
     /// The damage a DamageDone trigger's event dealt (`TriggerCount$DamageAmount`); unset outside those triggers.
     std::optional<int> triggerDamageAmount;
+    /// `TriggerCount$Amount`: the counters a CounterAddedOnce event put on, the N of a BecomeMonstrous one, or the
+    /// cards a ChangesZoneAll trigger matched; unset outside those triggers.
+    std::optional<int> triggerAmount;
+    /// `Count$ResolvedThisTurn`: which resolution of this ability of this permanent it is this turn (1 = the first);
+    /// unset for a spell, a non-printed offer (granted, effect, Saga, Ward, etc.) and a trigger with no source
+    /// permanent.
+    std::optional<int> resolvedThisTurn;
     /// KW-STORM: the spells cast this turn, by every player, before the spell a SpellCast trigger is about, counted
     /// when that spell was cast (`TriggerCount$CurrentStormCount`); unset outside those triggers.
     std::optional<int> triggerStormCount;
@@ -189,6 +196,8 @@ public:
     [[nodiscard]] bool usesTriggerLifeAmount() const;
     /// The expression reads the damage dealt in a DamageDone trigger event (`TriggerCount$DamageAmount`).
     [[nodiscard]] bool usesTriggerDamageAmount() const;
+    /// The expression reads the count a trigger event carried (`TriggerCount$Amount`).
+    [[nodiscard]] bool usesTriggerAmount() const;
     /// The expression reads the spells cast before a SpellCast trigger's spell (`TriggerCount$CurrentStormCount`).
     [[nodiscard]] bool usesTriggerStormCount() const;
     /// The expression reads an AttackersDeclared trigger's matched attackers (`TriggerObjectsAttackers$Amount`).

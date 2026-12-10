@@ -56,6 +56,8 @@ struct CountExpr::Node
         TriggerLifeAmount,
         TriggerDamageAmount,
         TriggerStormCount,    ///< TriggerCount$CurrentStormCount
+        TriggerAmount,        ///< TriggerCount$Amount
+        ResolvedThisTurn,     ///< Count$ResolvedThisTurn
         TriggerAttackerCount, ///< TriggerObjectsAttackers$Amount
         Compare,
         ListProp,
@@ -1014,6 +1016,12 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TriggerDamageAmount:
             value = board.triggerDamageAmount;
             break;
+        case Node::TriggerAmount:
+            value = board.triggerAmount;
+            break;
+        case Node::ResolvedThisTurn:
+            value = board.resolvedThisTurn;
+            break;
         case Node::TriggerStormCount:
             value = board.triggerStormCount;
             break;
@@ -1256,6 +1264,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("TriggerCount$DamageAmount")) {
         node->kind = Node::TriggerDamageAmount;
+        return node;
+    }
+    if (head == QLatin1String("TriggerCount$Amount")) {
+        node->kind = Node::TriggerAmount;
         return node;
     }
     if (head == QLatin1String("TriggerCount$CurrentStormCount")) {
@@ -1694,6 +1706,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::HistoryAttackers;
         return node;
     }
+    if (keyword == QLatin1String("ResolvedThisTurn") && arg.isEmpty()) {
+        node->kind = Node::ResolvedThisTurn;
+        return node;
+    }
     if (keyword == QLatin1String("Party") && arg.isEmpty()) {
         node->kind = Node::Party;
         return node;
@@ -2124,6 +2140,10 @@ bool nodeUsesTriggerDamageAmount(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerDamageAmount; });
 }
+bool nodeUsesTriggerAmount(const Node &root)
+{
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerAmount; });
+}
 bool nodeUsesTriggerStormCount(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerStormCount; });
@@ -2177,6 +2197,11 @@ bool CountExpr::usesTriggerLifeAmount() const
 bool CountExpr::usesTriggerDamageAmount() const
 {
     return root && nodeUsesTriggerDamageAmount(*root);
+}
+
+bool CountExpr::usesTriggerAmount() const
+{
+    return root && nodeUsesTriggerAmount(*root);
 }
 
 bool CountExpr::usesTriggerStormCount() const
