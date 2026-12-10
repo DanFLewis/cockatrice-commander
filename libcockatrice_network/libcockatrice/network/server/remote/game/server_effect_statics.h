@@ -44,7 +44,7 @@ struct EffectStatic
     QStringList triggers;    ///< FX-S3: the SVars of the source's script that hold the effect's trigger lines
     bool untilNextTurn = false; ///< DURATIONS: `UntilYourNextTurn`; dropped when its controller's next turn begins
     bool permanent = false;  ///< FX-S3: an emblem; kept past the end of the turn
-    bool untilEndOfCombat = false; ///< `UntilEndOfCombat`: see serverrules::expireEndOfCombatEffects
+    bool untilEndOfCombat = false;      ///< `UntilEndOfCombat`: see serverrules::expireEndOfCombatEffects
     QList<RememberedObject> remembered; ///< FX-S4: `RememberObjects$`, what `IsRemembered` in the static means
     bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
     bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set

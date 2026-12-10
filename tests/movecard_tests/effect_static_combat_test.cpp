@@ -118,8 +118,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Taunt", "Test Brace", "Test Rally", "Test Sled", "Test Wall", "Test Wall", "Test Bear",
-                             "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Taunt", "Test Brace", "Test Rally", "Test Sled", "Test Wall", "Test Wall",
+                             "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -332,10 +332,10 @@ TEST_F(EffectStaticCombatTest, BothStaticsOfAnEndOfCombatEffectLapseWithTheComba
     Server_Card *wall = put(players[0], "Test Wall", ZoneNames::TABLE);
     // {phase it is cast in, phases it lasts through, phase that ends it}
     const QList<std::tuple<int, QList<int>, int>> runs{
-        {4, {5, 6, 7, 8}, 9},  // cast at the beginning of combat
-        {3, {4, 5, 8}, 9},     // cast before combat: lasts through the next one
-        {5, {6, 8}, 4},        // an extra combat follows
-        {4, {}, 9},            // no attack at all
+        {4, {5, 6, 7, 8}, 9}, // cast at the beginning of combat
+        {3, {4, 5, 8}, 9},    // cast before combat: lasts through the next one
+        {5, {6, 8}, 4},       // an extra combat follows
+        {4, {}, 9},           // no attack at all
     };
     for (const auto &[castIn, during, after] : runs) {
         game->setActivePhase(castIn);

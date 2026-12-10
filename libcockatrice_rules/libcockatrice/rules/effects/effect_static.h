@@ -120,8 +120,8 @@ struct EffectStaticSpec
     /// Reads @p link (`DB$ Effect | StaticAbilities$ Name | Triggers$ A,B`) against the face's @p svars. Supported:
     /// no `Duration$`, an end-of-turn or end-of-combat one, or `Permanent`; named statics that each have a compute
     /// that evaluates them, triggers whose mode and Execute chain the server
-    /// can run, and no replacements, and remembered cards only as `RememberObjects$` (cards) read by the static. Reasons are stable keys (`param:Effect.X`, `static:...`,
-    /// `trigger:...`).
+    /// can run, and no replacements, and remembered cards only as `RememberObjects$` (cards) read by the static.
+    /// Reasons are stable keys (`param:Effect.X`, `static:...`, `trigger:...`).
     static EffectStaticSpec parse(const ScriptAbility &link, const QMap<QString, QString> &svars);
 };
 
