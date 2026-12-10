@@ -112,6 +112,9 @@ struct EndOfTurnBuff
     /// DAMAGE-PARAMS: `ReplaceDyingDefined$`. If the permanent would die this turn it is exiled instead (a graveyard
     /// move from the battlefield becomes an exile move, see effectsupport::moveVerdict). Lapses with the other buffs.
     bool exileIfDies = false;
+    /// If the permanent would leave the battlefield by an automated move, it is exiled instead
+    /// (effectsupport::exiledIfLeaves). Set by a ChangeZone StaticEffect$'s granted replacement.
+    bool exileIfLeaves = false;
     bool regenShield = false; ///< a regeneration shield: the next destruction this turn is replaced (MASS-S5)
     /// ANIM-S1b: Animate. The permanent becomes a creature (or has these types added) with this base power and
     /// toughness (layer 7b, before statics and counters). Later buffs win over earlier ones.
@@ -163,7 +166,7 @@ struct EndOfTurnBuff
                goadedBy == o.goadedBy && detainedBy == o.detainedBy &&
                mustBlockAttackerPlayerId == o.mustBlockAttackerPlayerId &&
                mustBlockAttackerCardId == o.mustBlockAttackerCardId && combatFog == o.combatFog &&
-               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
+               sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies && exileIfLeaves == o.exileIfLeaves &&
                preventAmount == o.preventAmount && setsPT == o.setsPT && setPower == o.setPower &&
                setToughness == o.setToughness && addTypes == o.addTypes && permanent == o.permanent &&
                untilControllerId == o.untilControllerId && addTriggers == o.addTriggers &&

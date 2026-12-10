@@ -993,6 +993,20 @@ int replacedPlayerCounterCount(const rules::CardScriptLibrary &library,
     return applyCounterLines(lines, count);
 }
 
+bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller)
+{
+    if (!card || !controller || !controller->getGame()) {
+        return false;
+    }
+    for (const EndOfTurnBuff &buff : controller->getGame()->getEotBuffs()) {
+        if (buff.exileIfLeaves && buff.targetPlayerId == controller->getPlayerId() &&
+            buff.targetCardId == card->getId()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         const QList<Server_Player *> &players,
                         const Server_Card *affected,
@@ -1004,6 +1018,13 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     MoveVerdict verdict;
     verdict.blocker =
         firstBlocker(library, players, rules::ReplacementSpec::MoveEvent, affected, origin, destination, false);
+    const bool leaving = origin == QLatin1String("Battlefield") && destination != QLatin1String("Exile") &&
+                         exiledIfLeaves(affected, affectedController);
+    if (!verdict.blocker && leaving && destination != QLatin1String("Graveyard")) {
+        verdict.redirector = affected;
+        verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
+        return verdict;
+    }
     if (verdict.blocker || destination != QLatin1String("Graveyard")) {
         return verdict;
     }
@@ -1109,6 +1130,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             dying = dying || (buff.exileIfDies && buff.targetPlayerId == affectedController->getPlayerId() &&
                               buff.targetCardId == affected->getId());
         }
+        dying = dying || leaving;
         if (dying && verdict.redirector && verdict.zone != QLatin1String(ZoneNames::EXILE)) {
             verdict.blocker = verdict.redirector;
             verdict.redirector = nullptr;
