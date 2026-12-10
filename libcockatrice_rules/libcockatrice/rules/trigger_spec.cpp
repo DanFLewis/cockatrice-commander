@@ -40,9 +40,10 @@ void removeUnsupported(TriggerSpec &spec, const QStringList &keys)
 void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     static const QHash<QString, QString> zones = {{"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},
-                                                  {"Library", "deck"},      {"Exile", "rfg"},        {"Stack", "stack"},
+                                                  {"Library", "deck"},      {"Exile", "rfg"},       {"Stack", "stack"},
                                                   {"Command", "command"}};
-    for (const QString &raw : trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+    for (const QString &raw :
+         trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString zone = zones.value(raw.trimmed(), QStringLiteral("?"));
         if (!spec.watchZones.contains(zone)) {
             spec.watchZones.append(zone);
@@ -80,9 +81,9 @@ void parseZonesAndResolve(const ScriptAbility &trigger, TriggerSpec &spec)
     }
 }
 
-/// A presence count over a zone the board only knows by size is that player's hand or library size, so it is read as the
-/// equivalent `CheckSVar$` count: a Phase trigger's `Card.ControlledBy TriggeredPlayer` in hand (the turn player's hand,
-/// which only a phase gate fills in), or your own library.
+/// A presence count over a zone the board only knows by size is that player's hand or library size, so it is read as
+/// the equivalent `CheckSVar$` count: a Phase trigger's `Card.ControlledBy TriggeredPlayer` in hand (the turn player's
+/// hand, which only a phase gate fills in), or your own library.
 void readZoneSizeAsCount(ScriptAbility &gate, TriggerSpec::Event event)
 {
     const QString selector = gate.param(QStringLiteral("IsPresent")).trimmed();
