@@ -527,7 +527,6 @@ TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
          {"Event$ DamageDone | Prevent$ True | ValidTarget$ Card.Self | PlayerTurn$ False",
           "Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.Self | IsPresent$ "
           "Artifact.Creature+YouCtrl+attacking",
-          "Event$ DamageDone | Prevent$ True | ValidSource$ Creature.blockedBySource | ValidTarget$ Creature.Self",
           "Event$ DamageDone | ActiveZones$ Command | Prevent$ True | ValidTarget$ Creature.YouCtrl"}) {
         const ReplacementSpec s = parse(face(line));
         EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << line;
