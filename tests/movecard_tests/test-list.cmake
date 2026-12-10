@@ -44,6 +44,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_facedown_test
   changezone_reorder_test
   changezone_static_test
+  changezone_transformed_return_test
   changezone_v4_test
   changezone_v6_test
   charm_num_test
