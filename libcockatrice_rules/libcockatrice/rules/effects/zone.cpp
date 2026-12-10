@@ -501,7 +501,13 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     // CHOSEN-STATE: the cards imprinted on the source are usually in exile ("return the exiled card").
     const bool imprinted = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted");
     const bool self = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self");
-    if (imprinted && origin == QLatin1String("Exile")) {
+    if ((imprinted || self) && origin == QLatin1String("Exile")) {
+        // ZONE-SELF: the card's own move out of exile carries none of these.
+        for (const char *key : {"Shuffle", "Imprint", "StaticEffect"}) {
+            if (self && ability.has(QLatin1String(key))) {
+                reasons.append(QStringLiteral("param:ChangeZone.") + QLatin1String(key));
+            }
+        }
         if (!fromExile.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
@@ -562,7 +568,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     return reasons;
 }
 
-/// The untargeted self exile that starts "exile this, then return it transformed": `Origin$ Battlefield |
+/// The untargeted self exile whose card a later link reads back: `Origin$ Battlefield |
 /// Destination$ Exile` with no target and no Defined$ (explicit `Defined$ Self` is handled by checkChangeZoneDefined).
 bool isSelfExile(const ScriptAbility &ability)
 {
@@ -575,30 +581,15 @@ bool isSelfExile(const ScriptAbility &ability)
 QStringList
 checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr);
 
-/// Exile this permanent, remember it, and have the next link return it transformed (the last chapter of a
-/// double-faced Saga, an "exile CARDNAME, then return it transformed" ability). Only that pair is automated: a
-/// bare self exile without Defined$ whose next link is anything else stays manual. The return link is checked as a
-/// link of its own.
-QStringList checkSelfExileReturn(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+/// ZONE-SELF: "exile CARDNAME" without Defined$ that remembers the card (a flicker, "then return it transformed").
+/// The server exiles the source and remembers it; whatever the later links do with it is checked link by link.
+QStringList checkSelfExile(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Origin", "Destination", "RememberChanged", "Defined"};
+    static const QSet<QString> allowed = {"Origin", "Destination", "RememberChanged"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Self"));
     if (ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
-    }
-    const QString sub = ability.param(QStringLiteral("SubAbility")).trimmed();
-    bool returnsTransformed = false;
-    if (svars && svars->contains(sub)) {
-        const ScriptAbility next = ScriptAbility::parse(svars->value(sub));
-        returnsTransformed = next.isValid() && next.api == QLatin1String("ChangeZone") &&
-                             next.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered") &&
-                             next.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Exile") &&
-                             next.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield") &&
-                             next.param(QStringLiteral("Transformed")).trimmed() == QLatin1String("True");
-    }
-    if (!returnsTransformed) {
-        reasons.append(QStringLiteral("targets:none"));
     }
     return reasons;
 }
@@ -606,7 +597,7 @@ QStringList checkSelfExileReturn(const ScriptAbility &ability, bool playerChosen
 QStringList
 checkChangeZoneWithSvars(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    return isSelfExile(ability) ? checkSelfExileReturn(ability, playerChosen, svars)
+    return isSelfExile(ability) ? checkSelfExile(ability, playerChosen)
                                 : checkChangeZone(ability, playerChosen, svars);
 }
 QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)

@@ -41,8 +41,8 @@ namespace
 /// Bolster$, Adapt$ and similar) keep their own refusal reasons.
 void addImplicitSelfZone(ScriptAbility &ability)
 {
-    // ZONE-SELF: "return this card to its owner's hand", "put this card onto the battlefield" from the battlefield or a
-    // graveyard. Searches and picks (ChangeType$, Hidden$, chooser/player params) name their cards another way, and
+    // ZONE-SELF: "return this card to its owner's hand", "put this card onto the battlefield" from the battlefield, a
+    // graveyard or exile. Searches and picks (ChangeType$, Hidden$, chooser/player params) name their cards another way, and
     // the self exile that is followed by a return of the remembered card keeps its own reading.
     static const QStringList other = {"ValidTgts", "Defined", "ChangeType", "Hidden",    "Choices",  "DefinedPlayer",
                                       "Chooser",   "Tgt",     "AllDefined", "ChangeNum", "Mandatory"};
@@ -61,7 +61,8 @@ void addImplicitSelfZone(ScriptAbility &ability)
             remember = pair.second.trimmed() == QLatin1String("True");
         }
     }
-    if (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard")) {
+    if (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard") &&
+        origin != QLatin1String("Exile")) {
         return;
     }
     if (origin == QLatin1String("Battlefield") && destination == QLatin1String("Exile") && remember) {
