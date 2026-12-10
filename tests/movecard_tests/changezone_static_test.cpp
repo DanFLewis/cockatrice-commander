@@ -97,11 +97,10 @@ const char *kScripts[][2] = {
      "A:SP$ ChangeZone | ValidTgts$ Creature.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | "
      "Destination$ Battlefield | StaticEffect$ Animate\n"
      "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Enchantment | RemoveCardTypes$ True\n"},
-    {"hide",
-     "Name:Test Hide\nManaCost:1 B\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | ValidTgts$ Instant.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | "
-     "Destination$ Battlefield | FaceDown$ True | FaceDownPower$ 3 | FaceDownToughness$ 3 | "
-     "FaceDownSetType$ Artifact & Creature\n"},
+    {"hide", "Name:Test Hide\nManaCost:1 B\nTypes:Sorcery\n"
+             "A:SP$ ChangeZone | ValidTgts$ Instant.YouOwn | TgtZone$ Graveyard | Origin$ Graveyard | "
+             "Destination$ Battlefield | FaceDown$ True | FaceDownPower$ 3 | FaceDownToughness$ 3 | "
+             "FaceDownSetType$ Artifact & Creature\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
     {"badraise",
      "Name:Test Bad Raise\nManaCost:1 B\nTypes:Sorcery\n"

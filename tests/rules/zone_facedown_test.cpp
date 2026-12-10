@@ -83,9 +83,9 @@ TEST(ZoneFaceDown, TargetedFaceDownWithSetTypeIsSupported)
 
 TEST(ZoneFaceDown, TargetedFaceDownFromExileStaysManual)
 {
-    const FaceSupport s = supportOf(
-        "Name:Test Exile Face Down\nManaCost:2 R\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Creature | "
-        "Origin$ Exile | Destination$ Battlefield | TgtPrompt$ Select target card | FaceDown$ True\n");
+    const FaceSupport s =
+        supportOf("Name:Test Exile Face Down\nManaCost:2 R\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Creature | "
+                  "Origin$ Exile | Destination$ Battlefield | TgtPrompt$ Select target card | FaceDown$ True\n");
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_FALSE(s.abilities[0].supported);
 }

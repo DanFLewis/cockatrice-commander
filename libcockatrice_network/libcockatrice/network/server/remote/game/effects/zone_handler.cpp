@@ -1406,9 +1406,8 @@ public:
             imprint(ctx, imprintOn, moved, out);
         }
         // `FaceDownSetType$`: types beyond the face-down "Creature" last like a StaticEffect$ does.
-        const bool faceDownTypes =
-            std::any_of(spec.faceDownSetType.cbegin(), spec.faceDownSetType.cend(),
-                        [](const QString &type) { return type != QLatin1String("Creature"); });
+        const bool faceDownTypes = std::any_of(spec.faceDownSetType.cbegin(), spec.faceDownSetType.cend(),
+                                               [](const QString &type) { return type != QLatin1String("Creature"); });
         if (!spec.staticEffect.isEmpty() || faceDownTypes) {
             QList<Server_Card *> moved;
             for (const EffectTarget &each : targets) {
