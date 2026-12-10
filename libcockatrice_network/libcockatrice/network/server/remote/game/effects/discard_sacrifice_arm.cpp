@@ -1,27 +1,26 @@
-#include "resolve_arms.h"
-
+#include "../../server.h"
+#include "../../server_response_containers.h"
+#include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
-#include "../../server_response_containers.h"
-#include "../server_mutators.h"
+#include "resolve_arms.h"
 
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/utility/zone_names.h>
-#include "../../server.h"
-#include "../../server_room.h"
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
@@ -251,7 +250,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             // Forge: an Optional$ Sacrifice is "up to Amount" (min 0), not a yes/no before an exact pick.
             spec.min = optionalPick ? 0 : amount;
             spec.max = qMin(amount, int(candidates.size()));
-            spec.text = discard  ? QStringLiteral("Discard %1 card(s)").arg(amount)
+            spec.text = discard   ? QStringLiteral("Discard %1 card(s)").arg(amount)
                         : exploit ? QStringLiteral("Exploit: you may sacrifice a creature")
                                   : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
             for (Server_Card *c : candidates) {

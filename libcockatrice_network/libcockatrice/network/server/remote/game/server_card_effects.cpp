@@ -4533,7 +4533,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         for (Server_Card *permanent : it.value()) {
                             game->noteSacrificed(permanent, it.key().first->getPlayerId());
                             if (step.exploiter) {
-                                resolvearms::noteExploited(game, library, permanent, it.key().first->getPlayerId(), step.exploiter);
+                                resolvearms::noteExploited(game, library, permanent, it.key().first->getPlayerId(),
+                                                           step.exploiter);
                             }
                         }
                     }
