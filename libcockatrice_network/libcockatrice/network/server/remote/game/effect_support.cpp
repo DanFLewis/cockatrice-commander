@@ -192,6 +192,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     rules::BoardView board;
     if (ctx.game && ctx.caster) {
         board.yourTurn = ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
+        board.commanderCasts = serverrules::commanderCastCount(ctx.caster);
         if (ctx.game->getAutomateCardEffects()) {
             board.turnHistory = ctx.game->getTurnHistory();
             board.viewerId = ctx.caster->getPlayerId();
@@ -298,8 +299,10 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         const QString &zoneName = ctx.spell->getZone()->getName();
         if (zoneName == QLatin1String(ZoneNames::STACK) && !ctx.spell->getCastFromZone().isEmpty()) {
             board.castFromHand = ctx.spell->getCastFromZone() == QLatin1String(ZoneNames::HAND);
+            board.castFromGraveyard = ctx.spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE);
         } else if (zoneName == QLatin1String(ZoneNames::TABLE)) {
             board.castFromHand = ctx.spell->getEnteredCastFrom() == QLatin1String(ZoneNames::HAND);
+            board.castFromGraveyard = ctx.spell->getEnteredCastFrom() == QLatin1String(ZoneNames::GRAVE);
         }
     }
     if (ctx.spell && ctx.spell->getGiftPromisedTo() != -2) {

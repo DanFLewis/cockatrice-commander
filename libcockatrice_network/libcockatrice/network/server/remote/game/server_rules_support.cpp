@@ -44,7 +44,6 @@ QList<Server_Card *> tableCardsOf(const Server_Player *player)
     return table ? table->getCards() : QList<Server_Card *>();
 }
 
-
 QList<Server_Player *> livePlayers(Server_Game *game)
 {
     QList<Server_Player *> players;
@@ -77,8 +76,8 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
                 // A land is played, never cast: on the stack a land face is a stale or wrong face, so the spell is
                 // the card's front face (a modal card's land back must not make the spell resolve as a permanent).
                 const Server_CardZone *zone = card->getZone();
-                if (zone && zone->getName() == ZoneNames::STACK && lookup.script->faces[index].types.split(' ').contains("Land") &&
-                    lookup.script->faces.size() > 1) {
+                if (zone && zone->getName() == ZoneNames::STACK &&
+                    lookup.script->faces[index].types.split(' ').contains("Land") && lookup.script->faces.size() > 1) {
                     continue;
                 }
                 return {lookup.script, index};
@@ -110,7 +109,8 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
     return choice ? &choice.script->faces[choice.face] : nullptr;
 }
 
-std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScriptLibrary &library, const Server_Card *card)
+std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScriptLibrary &library,
+                                                            const Server_Card *card)
 {
     if (card->isOfferedTrigger() || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty()) {
         return nullptr;
@@ -143,7 +143,8 @@ QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server
             continue;
         }
         for (const Server_Card *source : table->getCards()) {
-            const rules::CardFace *face = (source->getFaceDown() || !exists(source)) ? nullptr : faceOf(library, source);
+            const rules::CardFace *face =
+                (source->getFaceDown() || !exists(source)) ? nullptr : faceOf(library, source);
             if (!face) {
                 continue;
             }
@@ -217,10 +218,12 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.attachedBy.append(reinterpret_cast<quintptr>(attached)); // identity only, safe after the card is gone
     }
     facts.attacking = card->getAttacking();
-    if (card->getAttacking() && card->getZone() && card->getZone()->getPlayer() && card->getZone()->getPlayer()->getGame()) {
+    if (card->getAttacking() && card->getZone() && card->getZone()->getPlayer() &&
+        card->getZone()->getPlayer()->getGame()) {
         // KW-NINJUTSU: `unblocked` reads the combat state; blocked stays set when blockers leave (rule 509.1h).
         const CombatState &combatState = card->getZone()->getPlayer()->getGame()->getCombat();
-        if (const CombatAttack *attack = combatState.findAttack(card->getZone()->getPlayer()->getPlayerId(), card->getId())) {
+        if (const CombatAttack *attack =
+                combatState.findAttack(card->getZone()->getPlayer()->getPlayerId(), card->getId())) {
             facts.unblockedKnown = true;
             facts.unblocked = !attack->blocked && attack->blockers.isEmpty() && combatState.getBlockersConfirmed();
         }
@@ -251,7 +254,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     facts.castFromZone = card->getCastFromZone();
     facts.commanderKnown = true;
     facts.isCommander = card->isCommander();
-    // VALID-SELECTOR-EXT: `wasDealtDamageThisTurn` reads the marked damage; `equipped` / `Attached` read the attachments.
+    // VALID-SELECTOR-EXT: `wasDealtDamageThisTurn` reads the marked damage; `equipped` / `Attached` read the
+    // attachments.
     facts.dealtDamageKnown = true;
     facts.dealtDamage = card->getDamage() > 0;
     facts.attachedKnown = true;
@@ -271,7 +275,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         const rules::CardFace *attachedFace = faceOf(library, attachment);
         if (!attachedFace) {
             attachmentsKnown = false;
-        } else if (attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Equipment"))) {
+        } else if (attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts)
+                       .contains(QStringLiteral("Equipment"))) {
             facts.equipped = true;
         }
         if (attachedFace &&
@@ -280,7 +285,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         }
     }
     facts.enchantedKnown = facts.enchanted || attachmentsKnown;
-    facts.equippedKnown = facts.equipped || attachmentsKnown; // a found Equipment is certain; otherwise every attachment must be known
+    facts.equippedKnown =
+        facts.equipped || attachmentsKnown; // a found Equipment is certain; otherwise every attachment must be known
     // `modified`: a counter (named or not), or an Equipment or Aura the card's controller controls attached to it.
     {
         bool anyCounter = false;
@@ -299,7 +305,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                 continue;
             }
             const QStringList attachedTypes = attachedFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-            if ((attachedTypes.contains(QStringLiteral("Equipment")) || attachedTypes.contains(QStringLiteral("Aura"))) &&
+            if ((attachedTypes.contains(QStringLiteral("Equipment")) ||
+                 attachedTypes.contains(QStringLiteral("Aura"))) &&
                 attachedZone->getPlayer() == controller) {
                 ownAttachment = true;
             }
@@ -338,9 +345,9 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     if (card->getFaceDown()) {
         facts.typesKnown = true; // a face-down permanent is a 2/2 creature with no other types
         facts.types = {QStringLiteral("Creature")};
-        facts.cmcKnown = true; // a face-down permanent has mana value 0
+        facts.cmcKnown = true;      // a face-down permanent has mana value 0
         facts.manaCostKnown = true; // and no mana cost
-        facts.colorsKnown = true; // and is colourless
+        facts.colorsKnown = true;   // and is colourless
     } else if (!card->getManualTypes().isEmpty() && card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
         facts.typesKnown = true;
         facts.types = card->getManualTypes();
@@ -447,7 +454,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         }
     }
     // ANIM-S1b / ANIM-POLISH: types an Animate changed on the permanent (layer 4), then its colours (layer 5).
-    if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
+    if (const Server_CardZone *zone = card->getZone();
+        zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
         if (const Server_Game *game = zone->getPlayer()->getGame()) {
             const int playerId = zone->getPlayer()->getPlayerId();
             if (game->eotApplyTypes(playerId, card->getId(), facts.types)) {
@@ -461,7 +469,8 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             }
             bool overwrote = false;
             if (!card->getFaceDown() && game->eotApplyColors(playerId, card->getId(), facts.colors, &overwrote)) {
-                facts.colorsKnown = facts.colorsKnown || overwrote; // a set colour is known; an added one adds to a known list
+                facts.colorsKnown =
+                    facts.colorsKnown || overwrote; // a set colour is known; an added one adds to a known list
             }
         }
     }
@@ -489,12 +498,18 @@ namespace
 QString colorName(QChar letter)
 {
     switch (letter.toLatin1()) {
-        case 'W': return QStringLiteral("White");
-        case 'U': return QStringLiteral("Blue");
-        case 'B': return QStringLiteral("Black");
-        case 'R': return QStringLiteral("Red");
-        case 'G': return QStringLiteral("Green");
-        default: return QString(); // C is colourless, not a colour
+        case 'W':
+            return QStringLiteral("White");
+        case 'U':
+            return QStringLiteral("Blue");
+        case 'B':
+            return QStringLiteral("Black");
+        case 'R':
+            return QStringLiteral("Red");
+        case 'G':
+            return QStringLiteral("Green");
+        default:
+            return QString(); // C is colourless, not a colour
     }
 }
 
@@ -512,8 +527,8 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
     static const QString order = QStringLiteral("WUBRG");
     QSet<QString> found;
     if (!face->colors.trimmed().isEmpty()) {
-        static const QHash<QString, QString> words = {{"white", "White"}, {"blue", "Blue"}, {"black", "Black"},
-                                                      {"red", "Red"},     {"green", "Green"}};
+        static const QHash<QString, QString> words = {
+            {"white", "White"}, {"blue", "Blue"}, {"black", "Black"}, {"red", "Red"}, {"green", "Green"}};
         for (const QString &word : face->colors.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             if (const QString name = words.value(word.trimmed().toLower()); !name.isEmpty()) {
                 found.insert(name);
@@ -601,6 +616,19 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
     }
 }
 
+std::optional<int> commanderCastCount(const Server_Player *player)
+{
+    int casts = 0;
+    for (const Server_Card *commander : player->getCommanders()) {
+        const Server_Counter *tax = player->getCounters().value(player->getCommanderTaxCounterId(commander), nullptr);
+        if (!tax) {
+            return std::nullopt;
+        }
+        casts += tax->getCount() / Server_Player::COMMANDER_TAX_PER_CAST;
+    }
+    return casts;
+}
+
 /// What counts can see from @p source's side of the table. Face-down permanents carry no types.
 rules::BoardView buildBoard(const QList<Server_Player *> &players,
                             const rules::CardScriptLibrary &library,
@@ -611,6 +639,7 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
     rules::BoardView board;
     if (controller && controller->getGame()) {
         board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
+        board.commanderCasts = commanderCastCount(controller);
         // Only an automated game keeps this-turn history; otherwise those counts stay unknown (manual).
         if (controller->getGame()->getAutomateCardEffects()) {
             board.turnHistory = controller->getGame()->getTurnHistory();
@@ -720,7 +749,8 @@ rules::Match phaseGateHolds(Server_Game *game,
         }
     }
     board.playerCount = static_cast<int>(players.size());
-    board.opponentCount = static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);
+    board.opponentCount =
+        static_cast<int>(players.size()) - (players.contains(const_cast<Server_Player *>(controller)) ? 1 : 0);
     return spec.gate.evaluate(spec.gate.measure(board, face.svars));
 }
 
@@ -740,12 +770,14 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
-                // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds factsOf,
-                // so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else, does not.
+                // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds
+                // factsOf, so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else,
+                // does not.
                 if (rules::changesTypes(ability)) {
                     const rules::TypeGrant grant = rules::TypeGrant::parse(ability, face->svars);
-                    static const QStringList cardTypes = {"Artifact", "Battle", "Creature", "Enchantment", "Instant",
-                                                          "Kindred",  "Land",   "Planeswalker", "Sorcery", "Tribal"};
+                    static const QStringList cardTypes = {"Artifact", "Battle",  "Creature", "Enchantment",
+                                                          "Instant",  "Kindred", "Land",     "Planeswalker",
+                                                          "Sorcery",  "Tribal"};
                     bool subtypesOnly = grant.supported();
                     for (const QString &type : grant.types) {
                         subtypesOnly = subtypesOnly && !cardTypes.contains(type);

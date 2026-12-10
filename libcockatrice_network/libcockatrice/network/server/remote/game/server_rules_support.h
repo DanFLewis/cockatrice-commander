@@ -4,11 +4,11 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
-#include <memory>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/trigger_spellcast.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <memory>
 
 class Server_Card;
 class Server_Game;
@@ -94,6 +94,10 @@ bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, 
 /// Fills every player's public numbers and whether @p controller is the monarch into @p board.
 void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &players, const Server_Player *controller);
 
+/// The times @p player has cast their commanders from the command zone (each cast adds one step of commander tax);
+/// unset when a tax counter was deleted by hand.
+std::optional<int> commanderCastCount(const Server_Player *player);
+
 /// What counts and conditions can see from @p source's side of the table: the battlefield, graveyards and
 /// hand sizes. Face-down permanents carry no types.
 rules::BoardView buildBoard(const QList<Server_Player *> &players,
@@ -102,8 +106,9 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                             const Server_Card *source,
                             bool typesMutable);
 
-/// A trigger's intervening-if gate (spec.gate: `CheckSVar$`, `IsPresent$`, `Condition$`) measured from @p controller's side of the table now. Yes when
-/// the trigger has no gate. Unknown when something it reads can't be known; the caller then still offers or resolves.
+/// A trigger's intervening-if gate (spec.gate: `CheckSVar$`, `IsPresent$`, `Condition$`) measured from @p controller's
+/// side of the table now. Yes when the trigger has no gate. Unknown when something it reads can't be known; the caller
+/// then still offers or resolves.
 rules::Match phaseGateHolds(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             const rules::TriggerSpec &spec,
