@@ -1349,6 +1349,35 @@ bool effectPreventsDamage(Server_Game *game,
     return false;
 }
 
+DamageTokenPrevention effectTokenPrevention(Server_Game *game,
+                                            const rules::CardScriptLibrary &library,
+                                            const Server_Card *source,
+                                            int sourceControllerId,
+                                            const Server_Player *victim,
+                                            const Server_Card *victimCard,
+                                            int amount)
+{
+    if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
+        return {};
+    }
+    for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
+        for (int i = 0; i < entry.lines.size(); ++i) {
+            const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
+            const auto &[bySource, byTarget] = entry.needsRemembered[i];
+            if (spec.prevention.tokenScript.isEmpty() || !spec.prevention.supported() ||
+                (bySource && !entry.remembered.contains(source)) ||
+                (byTarget && !entry.remembered.contains(victimCard)) ||
+                !damageLineHits(library, spec.prevention, nullptr, entry.controller->getPlayerId(), source,
+                                sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
+                                game->getCombat())) {
+                continue;
+            }
+            return {entry.controller, spec.prevention.tokenScript, entry.card->getName()};
+        }
+    }
+    return {};
+}
+
 int replacedDamageAmount(Server_Game *game,
                          const rules::CardScriptLibrary &library,
                          const Server_Card *source,

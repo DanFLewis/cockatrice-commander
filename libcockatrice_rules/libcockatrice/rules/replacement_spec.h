@@ -201,7 +201,10 @@ struct ReplacementSpec
      */
     struct Prevention
     {
-        bool present = false;      ///< `Event$ DamageDone | Prevent$ True` with no ReplaceWith
+        bool present = false;      ///< `Event$ DamageDone | Prevent$ True` with no ReplaceWith, or the token form
+        /// PREVENT-TOKEN: `PreventionEffect$ True | ReplaceWith$ <DB$ Token>` whose amount is the damage: the combat
+        /// damage is prevented and that many tokens of this script are made. Empty for a plain prevention.
+        QString tokenScript;
         bool combatOnly = false;   ///< `IsCombat$ True`
         bool nonCombatOnly = false; ///< `IsCombat$ False`
         bool anySource = true;     ///< no ValidSource$

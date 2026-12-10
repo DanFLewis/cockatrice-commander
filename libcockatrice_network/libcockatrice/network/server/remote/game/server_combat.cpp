@@ -4,6 +4,7 @@
 #include "../server_room.h"
 #include "effect_handler.h"
 #include "effect_support.h"
+#include "effects/token_replace.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -1713,6 +1714,59 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
     finish();
 }
 
+namespace
+{
+/// PREVENT-TOKEN: @p amount tokens of @p script for @p owner, as one CreateTokens undo step of the deal.
+void makeOwedTokens(Server_Game *game,
+                    const rules::CardScriptLibrary &library,
+                    Server_Player *owner,
+                    const QString &script,
+                    int amount,
+                    ResolveRecord &record,
+                    GameEventStorage &ges,
+                    QString &summary)
+{
+    Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+    if (!table) {
+        return;
+    }
+    QList<Server_Player *> players;
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        if (auto *player = qobject_cast<Server_Player *>(each); player && !player->getConceded()) {
+            players.append(player);
+        }
+    }
+    effectsupport::TokenPlan plan;
+    QString reason = effectsupport::planTokens(
+        library,
+        rules::ScriptAbility::parse(
+            QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ %2").arg(script).arg(amount)),
+        plan);
+    if (reason.isEmpty()) {
+        reason = effectsupport::applyTokenReplacements(library, players, owner, plan);
+    }
+    if (!reason.isEmpty()) {
+        summary += QStringLiteral("; %1").arg(reason); // the damage stays prevented
+        return;
+    }
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::CreateTokens;
+    step.playerId = owner->getPlayerId();
+    for (const auto &[name, count] : plan.tokens) {
+        const rules::TokenAppearance look = rules::tokenAppearance(library.findToken(name)->faces[0]);
+        for (int i = 0; i < count; ++i) {
+            const int x = qMax(0, table->getFreeGridColumn(-1, look.row, look.name, false));
+            Server_Card *token = owner->createTokenCard(table, {look.name, QString()}, x, look.row, look.annotation,
+                                                        true, ges, false, look.color, look.pt);
+            token->setTokenScript(name);
+            step.createdTokenIds.append(token->getId());
+            game->noteEntered(token);
+        }
+    }
+    record.steps.append(step);
+}
+} // namespace
+
 QString CombatResolver::deal(Server_Player *dealer,
                              const Command_DealCombatDamage &cmd,
                              GameEventStorage &ges,
@@ -1755,6 +1809,8 @@ QString CombatResolver::deal(Server_Player *dealer,
     QList<creaturedamage::Damaged> damaged;
     QMap<QPair<int, int>, QString> damagedNames;
     int preventedTotal = 0;
+    // PREVENT-TOKEN: tokens owed for prevented damage, per (player, script); made once all the damage is dealt.
+    QMap<QPair<int, QString>, int> tokensOwed;
     for (const CombatAssignment &a : plan.assignment()) {
         if (a.amount() <= 0) {
             continue;
@@ -1772,6 +1828,17 @@ QString CombatResolver::deal(Server_Player *dealer,
             Server_Card *victimCard =
                 a.target_card_id() != -1 ? tableCard(game, a.target_player_id(), a.target_card_id()) : nullptr;
             if (a.target_card_id() != -1 && !victimCard) {
+                continue;
+            }
+            // PREVENT-TOKEN: applied ahead of any other prevention or amount change (rule 616.1: the damaged side
+            // picks the order, and this one is the one that gives them something).
+            const effectsupport::DamageTokenPrevention tokens = effectsupport::effectTokenPrevention(
+                game, library, source, controller->getPlayerId(), victim, victimCard, a.amount());
+            if (tokens.controller) {
+                effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, a.amount(),
+                                                     tokens.effectName);
+                preventedTotal += a.amount();
+                tokensOwed[{tokens.controller->getPlayerId(), tokens.tokenScript}] += a.amount();
                 continue;
             }
             // API-SMALL-1: Fog. "Prevent all combat damage that would be dealt this turn."
@@ -1867,6 +1934,10 @@ QString CombatResolver::deal(Server_Player *dealer,
     }
     if (preventedTotal > 0) {
         summary += QStringLiteral("; %1 damage prevented").arg(preventedTotal);
+    }
+    for (auto it = tokensOwed.cbegin(); it != tokensOwed.cend(); ++it) {
+        makeOwedTokens(game, library, findLivePlayer(game, it.key().first), it.key().second, it.value(), record, ges,
+                       summary);
     }
     // DamageDone offers come before the deaths: every source is still on its battlefield for the watchers.
     record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
@@ -1976,6 +2047,15 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 return QStringLiteral("%1 has no life counter").arg(p->getPlayerName());
             }
         }
+        if (step.kind == ResolveUndoStep::CreateTokens) {
+            Server_Player *p = findLivePlayer(game, step.playerId);
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            for (int cardId : step.createdTokenIds) {
+                if (!table || !table->getCard(cardId)) {
+                    return QStringLiteral("a token made by the combat damage has moved or is gone");
+                }
+            }
+        }
         // Damage: damage that is gone already (turn change, card moved by hand) is skipped, not a refusal.
     }
     // Phase 2: the offers the deal made go first, then the inverse of each step, last first.
@@ -1991,6 +2071,17 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
                 const QMap<QPair<int, int>, int> ids = creaturedamage::undoLeaveStep(game, step, ges);
                 for (auto it = ids.cbegin(); it != ids.cend(); ++it) {
                     restored.insert(it.key(), it.value());
+                }
+                break;
+            }
+            case ResolveUndoStep::CreateTokens: {
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                for (int k = step.createdTokenIds.size() - 1; k >= 0; --k) {
+                    if (Server_Card *token = table->getCard(step.createdTokenIds.at(k))) {
+                        // The token is destroyed on leaving the battlefield.
+                        effectsupport::moveCards(ges, p, table, {token}, p->getZones().value(ZoneNames::GRAVE), 0);
+                    }
                 }
                 break;
             }
