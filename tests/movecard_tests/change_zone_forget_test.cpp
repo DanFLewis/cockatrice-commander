@@ -90,27 +90,27 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"pick",
-     "Name:Test Pick\nManaCost:U\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | ChangeType$ Bear.YouOwn | "
-     "ChangeNum$ 2 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBNext\n"
-     "SVar:DBNext:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | Hidden$ True | ChangeType$ Golem.YouOwn | Mandatory$ True | RememberChanged$ True | ForgetOtherRemembered$ True | "
-     "SubAbility$ DBGain\n"
-     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
-    {"back",
-     "Name:Test Back\nManaCost:U\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | ChangeType$ Bear.YouOwn | "
-     "ChangeNum$ 2 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBNext\n"
-     "SVar:DBNext:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | ForgetOtherRemembered$ True | "
-     "SubAbility$ DBGain\n"
-     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
-    {"search",
-     "Name:Test Search\nManaCost:U\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | ChangeType$ Bear.YouOwn | "
-     "ChangeNum$ 2 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBNext\n"
-     "SVar:DBNext:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Golem | RememberChanged$ True | ForgetOtherRemembered$ True | "
-     "SubAbility$ DBGain\n"
-     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
+    {"pick", "Name:Test Pick\nManaCost:U\nTypes:Sorcery\n"
+             "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | ChangeType$ Bear.YouOwn | "
+             "ChangeNum$ 2 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBNext\n"
+             "SVar:DBNext:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | Hidden$ True | ChangeType$ "
+             "Golem.YouOwn | Mandatory$ True | RememberChanged$ True | ForgetOtherRemembered$ True | "
+             "SubAbility$ DBGain\n"
+             "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
+    {"back", "Name:Test Back\nManaCost:U\nTypes:Sorcery\n"
+             "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | ChangeType$ Bear.YouOwn | "
+             "ChangeNum$ 2 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBNext\n"
+             "SVar:DBNext:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | "
+             "ForgetOtherRemembered$ True | "
+             "SubAbility$ DBGain\n"
+             "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
+    {"search", "Name:Test Search\nManaCost:U\nTypes:Sorcery\n"
+               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | ChangeType$ Bear.YouOwn | "
+               "ChangeNum$ 2 | Mandatory$ True | RememberChanged$ True | SubAbility$ DBNext\n"
+               "SVar:DBNext:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Golem | "
+               "RememberChanged$ True | ForgetOtherRemembered$ True | "
+               "SubAbility$ DBGain\n"
+               "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:Remembered$Amount\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Artifact Creature Golem\nPT:3/3\n"},
 };
