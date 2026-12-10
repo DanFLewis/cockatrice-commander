@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -75,9 +76,15 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &) override
+    void sendProtocolItem(const GameEventContainer &container) override
     {
+        for (const GameEvent &ev : container.event_list()) {
+            if (ev.HasExtension(Event_GameStateChanged::ext)) {
+                stateEvents.append(ev.GetExtension(Event_GameStateChanged::ext));
+            }
+        }
     }
+    QList<Event_GameStateChanged> stateEvents;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -104,15 +111,16 @@ const char *kScripts[][2] = {
     {"Test Add Static Untap",
      "Name:Test Add Static Untap\nManaCost:1\nTypes:Sorcery\nA:SP$ AddPhase | ExtraPhase$ Combat | "
      "ExtraPhaseDelayedTrigger$ Del | ExtraPhaseDelayedTriggerExecute$ Run\n"
-     "SVar:Del:Mode$ Phase | Static$ True | Phase$ BeginCombat\nSVar:Run:DB$ UntapAll | ValidCards$ Creature.YouCtrl\n"},
+     "SVar:Del:Mode$ Phase | Static$ True | Phase$ BeginCombat\nSVar:Run:DB$ UntapAll | ValidCards$ "
+     "Creature.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Add Upkeep", "Test Add Condition True", "Test Add Delayed",
-                             "Test Add Static Untap"}) {
+    for (const char *name :
+         {"Test Add Upkeep", "Test Add Condition True", "Test Add Delayed", "Test Add Static Untap"}) {
         for (int copy = 0; copy < 3; ++copy) {
             deck.addCard(name, "main");
         }
@@ -375,6 +383,39 @@ TEST_F(AddPhaseTest, ConditionPlayerTurnGatesOnTheActivePlayer)
     ASSERT_EQ(resolve(players[other], put(players[other], "Test Add Condition True", ZoneNames::STACK), ges),
               Response::RespOk);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 1); // the caster isn't: no-op, like any other failed Condition*
+}
+
+TEST_F(AddPhaseTest, ExtraPhasesProtocolSyncAndFlushOnQueueAndRedirect)
+{
+    startGame();
+    game->setActivePhase(kMain1);
+    game->addExtraPhase(kMain1, kBeginCombat, kEndCombat, kMain2, 2);
+
+    uis[0]->stateEvents.clear();
+    game->sendGameStateToPlayers();
+    ASSERT_FALSE(uis[0]->stateEvents.isEmpty());
+    ASSERT_EQ(uis[0]->stateEvents.last().extra_phases_size(), 2);
+    EXPECT_EQ(uis[0]->stateEvents.last().extra_phases(0), kBeginCombat);
+    EXPECT_EQ(uis[0]->stateEvents.last().extra_phases(1), kBeginCombat);
+
+    uis[0]->stateEvents.clear();
+    game->flushRulesState();
+    ASSERT_FALSE(uis[0]->stateEvents.isEmpty());
+    EXPECT_EQ(uis[0]->stateEvents.last().extra_phases_size(), 2);
+
+    uis[0]->stateEvents.clear();
+    game->setActivePhase(kMain2); // redirects into copy 1; remaining becomes 1
+    EXPECT_EQ(game->getActivePhase(), kBeginCombat);
+    ASSERT_FALSE(uis[0]->stateEvents.isEmpty());
+    ASSERT_EQ(uis[0]->stateEvents.last().extra_phases_size(), 1);
+    EXPECT_EQ(uis[0]->stateEvents.last().extra_phases(0), kBeginCombat);
+
+    uis[0]->stateEvents.clear();
+    game->setActivePhase(kEndCombat);
+    game->setActivePhase(kMain2); // enters copy 2; remaining becomes 0
+    EXPECT_EQ(game->getActivePhase(), kBeginCombat);
+    ASSERT_FALSE(uis[0]->stateEvents.isEmpty());
+    EXPECT_EQ(uis[0]->stateEvents.last().extra_phases_size(), 0);
 }
 
 } // namespace

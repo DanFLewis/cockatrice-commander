@@ -2833,6 +2833,10 @@ void Server_Player::getPlayerProperties(ServerInfo_PlayerProperties &result)
     if (game->getCommanderRules()) {
         result.set_monarch(game->getDesignationHolder(Command_SetDesignation::MONARCH) == playerId);
         result.set_initiative(game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == playerId);
+        result.set_dungeons_completed_count(static_cast<unsigned int>(completedDungeons.size()));
+        for (const QString &name : completedDungeons) {
+            result.add_completed_dungeons(name.toStdString());
+        }
     }
     serverrules::fillPlayState(game, playerId, result);
 }

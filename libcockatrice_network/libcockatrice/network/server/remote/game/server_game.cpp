@@ -321,6 +321,9 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
     for (const PromptOption &o : pending.spec.options) {
         ServerInfo_Prompt::Option *option = out->add_options();
         option->set_label(o.label.toStdString());
+        if (!o.group.isEmpty()) {
+            option->set_group(o.group.toStdString());
+        }
         option->set_player_id(o.playerId);
         if (pending.spec.kind == PromptSpec::Divide || pending.spec.kind == PromptSpec::PickAmounts) {
             option->set_suggested(o.suggested);
@@ -506,6 +509,11 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
     for (auto it = turnsToSkip.constBegin(); it != turnsToSkip.constEnd(); ++it) {
         for (int n = 0; n < it.value(); ++n) {
             event.add_skip_turn_players(it.key());
+        }
+    }
+    for (const ExtraPhaseEntry &entry : extraPhaseQueue) {
+        for (int n = 0; n < entry.remaining; ++n) {
+            event.add_extra_phases(entry.startPhase);
         }
     }
     for (const StackRef &ref : stackOrder) {
@@ -2499,7 +2507,10 @@ void Server_Game::setActivePlayer(int _activePlayer)
     endStepHandled = false;
     offeredPhasesThisTurn = 0;
     stopsNotifiedThisTurn = 0;
-    extraPhaseQueue.clear(); // EXTRA-PHASES: an AddPhase insertion only applies within the turn that queued it
+    if (!extraPhaseQueue.isEmpty()) {
+        extraPhaseQueue.clear(); // EXTRA-PHASES: an AddPhase insertion only applies within the turn that queued it
+        extraPhasesDirty = true;
+    }
     spellsCastThisTurn.clear();
     lastTurnHistory = turnHistory;
     turnHistory = std::make_shared<rules::TurnHistory>();
@@ -2706,6 +2717,9 @@ void Server_Game::setActivePhase(int newPhase)
     Event_SetActivePhase event;
     event.set_phase(activePhase);
     sendGameEventContainer(prepareGameEvent(event, -1));
+    if (extraPhasesDirty) {
+        flushRulesState();
+    }
 
     // A static delayed trigger of the extra phase that just began applies before anything triggers off the step.
     if (const auto onStart = std::exchange(startingExtraPhase, {}); onStart && automateCardEffects && gameStarted) {
@@ -3257,6 +3271,7 @@ int Server_Game::addExtraPhase(int afterPhase,
     entry.remaining = count;
     entry.onStart = std::move(onStart);
     extraPhaseQueue.append(entry);
+    extraPhasesDirty = true;
     return entry.id;
 }
 
@@ -3271,6 +3286,7 @@ bool Server_Game::removeExtraPhase(int id)
             return false;
         }
         extraPhaseQueue.removeAt(i);
+        extraPhasesDirty = true;
         return true;
     }
     return false;
@@ -3307,6 +3323,7 @@ int Server_Game::takeExtraPhaseRedirect(int fromPhase, int intendedPhase)
             entry.capturedResumePhase = intendedPhase;
             --entry.remaining;
             entry.active = true;
+            extraPhasesDirty = true;
             startingExtraPhase = entry.onStart;
             forgetPhasesReached(entry.startPhase, entry.exitPhase);
             return entry.startPhase;
@@ -3315,12 +3332,14 @@ int Server_Game::takeExtraPhaseRedirect(int fromPhase, int intendedPhase)
         if (entry.active && entry.exitPhase == fromPhase && intendedPhase > fromPhase) {
             if (entry.remaining > 0) {
                 --entry.remaining;
+                extraPhasesDirty = true;
                 startingExtraPhase = entry.onStart;
                 forgetPhasesReached(entry.startPhase, entry.exitPhase);
                 return entry.startPhase;
             }
             const int resumePhase = entry.followedByPhase != -1 ? entry.followedByPhase : entry.capturedResumePhase;
             extraPhaseQueue.removeAt(i);
+            extraPhasesDirty = true;
             return resumePhase;
         }
     }
@@ -3409,22 +3428,40 @@ int Server_Game::globalStackIndexOf(int playerId, int cardId) const
 void Server_Game::flushRulesState(GameEventStorage &ges)
 {
     hasLastRemovedStack = false;
-    if (!stackDirty) {
-        return;
+    if (stackDirty) {
+        stackDirty = false;
+        Event_StackChanged event;
+        for (const StackRef &ref : stackOrder) {
+            StackEntry *entry = event.add_stack_order();
+            entry->set_player_id(ref.playerId);
+            entry->set_card_id(ref.cardId);
+        }
+        ges.enqueueGameEvent(event, -1);
     }
-    stackDirty = false;
-    Event_StackChanged event;
-    for (const StackRef &ref : stackOrder) {
-        StackEntry *entry = event.add_stack_order();
-        entry->set_player_id(ref.playerId);
-        entry->set_card_id(ref.cardId);
+    if (extraPhasesDirty) {
+        extraPhasesDirty = false;
+        Event_GameStateChanged stateEvent;
+        stateEvent.set_turn_order_reversed(turnOrderReversed);
+        for (int i = extraTurnQueue.size() - 1; i >= 0; --i) {
+            stateEvent.add_extra_turn_players(extraTurnQueue.at(i));
+        }
+        for (auto it = turnsToSkip.constBegin(); it != turnsToSkip.constEnd(); ++it) {
+            for (int n = 0; n < it.value(); ++n) {
+                stateEvent.add_skip_turn_players(it.key());
+            }
+        }
+        for (const ExtraPhaseEntry &entry : extraPhaseQueue) {
+            for (int n = 0; n < entry.remaining; ++n) {
+                stateEvent.add_extra_phases(entry.startPhase);
+            }
+        }
+        ges.enqueueGameEvent(stateEvent, -1);
     }
-    ges.enqueueGameEvent(event, -1);
 }
 
 void Server_Game::flushRulesState()
 {
-    if (!stackDirty) {
+    if (!stackDirty && !extraPhasesDirty) {
         hasLastRemovedStack = false;
         return;
     }

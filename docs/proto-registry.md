@@ -91,6 +91,8 @@ line there when you reserve one.
 | | 31 | `effect_statics` |
 | | 33 | `extra_turn_players` |
 | | 34 | `skip_turn_players` |
+| | 35 | `extra_phases` |
+| `ServerInfo_PlayerProperties` field | 15, 16 | `dungeons_completed_count`, `completed_dungeons` |
 | `Command_ResolveCard` field | 2 | `face_name` |
 | `Command_FlipCard` field | 5 | `pay_cost` (KW-MORPH) |
 | `ServerInfo_Game` field | 25 | `rules_capabilities` |
