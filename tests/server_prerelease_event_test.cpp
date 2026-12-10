@@ -268,6 +268,28 @@ TEST_F(PrereleaseEventTest, EachTableGetsAMatchGameOnlyItsPlayersMaySitIn)
     EXPECT_EQ(players[1]->standings.last().standings_size(), 5);
 }
 
+TEST_F(PrereleaseEventTest, JoiningAfterTheStartGetsTheCurrentPairingsAndStandings)
+{
+    // Pairings and standings are broadcast only when they change, so a late or reconnecting arrival saw "waiting for
+    // round 1". Joining the lobby now replays the latest of each.
+    const int lobby = fullLobby();
+    ASSERT_EQ(join(*outsider, lobby, true), Response::RespOk);
+    EXPECT_TRUE(outsider->pairings.isEmpty()) << "nothing to replay before round 1";
+    ASSERT_EQ(nextRound(*players[0], lobby), Response::RespOk);
+    ASSERT_EQ(outsider->pairings.size(), 1);
+
+    // Kept with the other handlers, which outlive the room that still lists it as joined.
+    players.push_back(std::make_unique<EventHandler>(&server, &db));
+    EventHandler &late = *players.back();
+    login(late, QStringLiteral("late"));
+    ASSERT_EQ(join(late, lobby, true), Response::RespOk);
+    ASSERT_EQ(late.pairings.size(), 1);
+    EXPECT_EQ(late.pairings.first().round(), 1u);
+    EXPECT_EQ(late.pairings.first().tables_size(), players[1]->pairings.first().tables_size());
+    ASSERT_EQ(late.standings.size(), 1);
+    EXPECT_EQ(late.standings.first().round(), 1u);
+}
+
 TEST_F(PrereleaseEventTest, FivePlayersPlayThreeRoundsWithStubbedResults)
 {
     const int lobby = fullLobby();

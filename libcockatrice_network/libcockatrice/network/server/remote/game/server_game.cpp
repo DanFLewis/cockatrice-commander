@@ -3529,6 +3529,19 @@ void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParti
 
     rc.enqueuePostResponseItem(ServerMessage::GAME_EVENT_CONTAINER, prepareGameEvent(event2, -1));
 
+    // A prerelease event lobby: someone joining or reconnecting after round 1 started gets the current pairings and
+    // standings, which were only broadcast when they changed (webatrice: the lobby showed "waiting for round 1").
+    if (prereleaseEvent) {
+        if (const auto event = room->getPrereleaseEvent(gameId)) {
+            Event_PrereleasePairings pairings;
+            Event_PrereleaseStandings standings;
+            if (event->lastSent(pairings, standings)) {
+                rc.enqueuePostResponseItem(ServerMessage::GAME_EVENT_CONTAINER, prepareGameEvent(pairings, -1));
+                rc.enqueuePostResponseItem(ServerMessage::GAME_EVENT_CONTAINER, prepareGameEvent(standings, -1));
+            }
+        }
+    }
+
     // A newly joined player never saw the "Player X has loaded a deck" messages
     // (they are only broadcast when a deck is selected), so replay a deck-select
     // context for every player that already has a deck loaded. It is delivered
