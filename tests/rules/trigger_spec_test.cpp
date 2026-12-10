@@ -61,7 +61,8 @@ TEST(TriggerSpec, LeavingTheBattlefieldForAnyOrNamedZonesIsSupported)
     // Origin Any with Destination Any, and a zone a leaver cannot be judged against, stay manual.
     EXPECT_FALSE(specOf("Mode$ ChangesZone | Destination$ Any | ValidCard$ Card.Self | Execute$ X").supported());
     EXPECT_FALSE(specOf("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Stack | ValidCard$ Card.Self | "
-                        "Execute$ X").supported());
+                        "Execute$ X")
+                     .supported());
 }
 
 TEST(TriggerSpec, SelfTriggerStillSaysSelfOnly)
@@ -76,9 +77,9 @@ TEST(TriggerSpec, WatcherShapesTheServerCannotJudgeNameTheirReason)
 {
     EXPECT_TRUE(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Green | Execute$ X")
                     .unsupported.isEmpty());
-    EXPECT_EQ(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.nonPurple | Execute$ X")
-                  .unsupported,
-              QStringList{"trigger-valid:Creature.nonPurple"});
+    EXPECT_EQ(
+        specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.nonPurple | Execute$ X").unsupported,
+        QStringList{"trigger-valid:Creature.nonPurple"});
     // ATTACHED-BY-VALID: EnchantedBy is judged now.
     EXPECT_TRUE(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.EnchantedBy | Execute$ X")
                     .unsupported.isEmpty());
@@ -95,7 +96,8 @@ TEST(TriggerSpec, WatcherShapesTheServerCannotJudgeNameTheirReason)
     EXPECT_TRUE(grave.watchesFrom("grave"));
     EXPECT_FALSE(grave.watchesFrom("table"));
     EXPECT_TRUE(grave.noResolvingCheck);
-    EXPECT_TRUE(specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | Execute$ X").watchesFrom("table"));
+    EXPECT_TRUE(
+        specOf("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature | Execute$ X").watchesFrom("table"));
 }
 
 TEST(TriggerSpec, UnknownTypesAreNotAYes)
@@ -184,9 +186,8 @@ TEST(TriggerSpecPhase, WerewolfConditionsAndWatchZones)
 
 TEST(TriggerSpecPhase, PhaseNamesMapToNumbers)
 {
-    const QList<QPair<QString, int>> table = {{"Upkeep", 1},      {"Draw", 2},      {"Main1", 3},
-                                              {"BeginCombat", 4}, {"EndCombat", 8}, {"Main2", 9},
-                                              {"End of Turn", 10}};
+    const QList<QPair<QString, int>> table = {{"Upkeep", 1},    {"Draw", 2},  {"Main1", 3},       {"BeginCombat", 4},
+                                              {"EndCombat", 8}, {"Main2", 9}, {"End of Turn", 10}};
     for (const auto &[name, number] : table) {
         const TriggerSpec s = phaseSpec("Phase$ " + name);
         EXPECT_EQ(s.phase, number) << name.toStdString();
@@ -263,14 +264,17 @@ TEST(TriggerSpecPhase, CheckSupportChecksTheExecuteChain)
 
 TEST(TriggerSpecBlocks, BlockModesParseTheirEventsAndFilters)
 {
-    const TriggerSpec blocked = specOf("Mode$ AttackerBlocked | ValidCard$ Card.Self | ValidBlocker$ Creature | Execute$ X");
+    const TriggerSpec blocked =
+        specOf("Mode$ AttackerBlocked | ValidCard$ Card.Self | ValidBlocker$ Creature | Execute$ X");
     EXPECT_TRUE(blocked.supported());
     EXPECT_EQ(blocked.event, TriggerSpec::Event::AttackerBlocked);
     EXPECT_TRUE(blocked.selfOnly);
-    const TriggerSpec pair = specOf("Mode$ AttackerBlockedByCreature | ValidCard$ Creature | ValidBlocker$ Card.Self | Execute$ X");
+    const TriggerSpec pair =
+        specOf("Mode$ AttackerBlockedByCreature | ValidCard$ Creature | ValidBlocker$ Card.Self | Execute$ X");
     EXPECT_TRUE(pair.supported());
     EXPECT_EQ(pair.event, TriggerSpec::Event::AttackerBlockedByCreature);
-    const TriggerSpec unblocked = specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ X");
+    const TriggerSpec unblocked =
+        specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ X");
     EXPECT_TRUE(unblocked.supported());
     EXPECT_EQ(unblocked.event, TriggerSpec::Event::AttackerUnblocked);
     EXPECT_TRUE(specOf("Mode$ AttackerUnblocked | ValidCard$ Card.Self | ValidDefender$ Player | Execute$ X")
@@ -523,12 +527,14 @@ TEST(TriggerModeTable, UntapsLifeLostSpellCastOrCopyAndZoneChangedParse)
     EXPECT_EQ(multiOrigin.destinationZones, QStringList{"grave"});
     EXPECT_TRUE(multiOrigin.supported());
 
-    const TriggerSpec leaveTable = specOf("Mode$ ChangesZone | Origin$ Battlefield | ValidCard$ Card.Self | Execute$ X");
+    const TriggerSpec leaveTable =
+        specOf("Mode$ ChangesZone | Origin$ Battlefield | ValidCard$ Card.Self | Execute$ X");
     EXPECT_EQ(leaveTable.event, TriggerSpec::Event::Dies);
     EXPECT_TRUE(leaveTable.destinationZones.isEmpty());
     EXPECT_TRUE(leaveTable.supported());
 
-    const TriggerSpec ante = specOf("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Ante | ValidCard$ Card | Execute$ X");
+    const TriggerSpec ante =
+        specOf("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Ante | ValidCard$ Card | Execute$ X");
     EXPECT_FALSE(ante.supported());
     EXPECT_TRUE(ante.unsupported.contains("trigger-zone:Destination.Ante"));
 }
@@ -557,14 +563,14 @@ TEST(TriggerModeTable, DiscardedReadsCardAndPlayerAndKeepsCauseManual)
 
 TEST(TriggerSpecGate, EveryModeReadsTheSharedInterveningIf)
 {
-    for (const QString &line :
-         QStringList{"Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | IsPresent$ Creature.YouCtrl | "
-                     "PresentCompare$ GE2 | Execute$ X",
-                     "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
-                     "IsPresent$ Creature.YouCtrl | Execute$ X",
-                     "Mode$ Drawn | ValidCard$ Card.YouCtrl | IsPresent$ Creature.YouCtrl | Execute$ X",
-                     "Mode$ Attacks | ValidCard$ Card.Self | IsPresent$ Creature.YouCtrl | Execute$ X",
-                     "Mode$ Phase | Phase$ Upkeep | IsPresent$ Creature.YouCtrl | PresentCompare$ GE2 | Execute$ X"}) {
+    for (const QString &line : QStringList{
+             "Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | IsPresent$ Creature.YouCtrl | "
+             "PresentCompare$ GE2 | Execute$ X",
+             "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
+             "IsPresent$ Creature.YouCtrl | Execute$ X",
+             "Mode$ Drawn | ValidCard$ Card.YouCtrl | IsPresent$ Creature.YouCtrl | Execute$ X",
+             "Mode$ Attacks | ValidCard$ Card.Self | IsPresent$ Creature.YouCtrl | Execute$ X",
+             "Mode$ Phase | Phase$ Upkeep | IsPresent$ Creature.YouCtrl | PresentCompare$ GE2 | Execute$ X"}) {
         const TriggerSpec s = specOf(line);
         EXPECT_TRUE(s.supported()) << line.toStdString() << ": " << s.unsupported.join(", ").toStdString();
         EXPECT_TRUE(s.gate.conditional) << line.toStdString();
@@ -576,7 +582,8 @@ TEST(TriggerSpecGate, EveryModeReadsTheSharedInterveningIf)
 
 TEST(TriggerSpecGate, UnsupportedConditionsKeepTheTriggerManualWithAReason)
 {
-    const TriggerSpec zone = specOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | IsPresent$ Creature | PresentZone$ Hand | Execute$ X");
+    const TriggerSpec zone =
+        specOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | IsPresent$ Creature | PresentZone$ Hand | Execute$ X");
     EXPECT_FALSE(zone.supported());
     EXPECT_TRUE(zone.unsupported.contains("trigger-param:Drawn.PresentZone"));
     const TriggerSpec second = specOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | IsPresent3$ Creature | Execute$ X");
