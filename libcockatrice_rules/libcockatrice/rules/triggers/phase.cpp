@@ -47,7 +47,14 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     static const QHash<QString, int> phases = {{"Upkeep", 1},       {"Draw", 2},        {"Main1", 3},
                                                {"BeginCombat", 4},  {"EndCombat", 8},   {"Main2", 9},
                                                {"End of Turn", 10}, {"End Of Turn", 10}};
-    spec.phase = phases.value(trigger.param(QStringLiteral("Phase")).trimmed(), -1);
+    const QString step = trigger.param(QStringLiteral("Phase")).trimmed();
+    // "At the beginning of each of your main phases": both of them.
+    if (step == QLatin1String("Main") || step == QLatin1String("Main1,Main2")) {
+        spec.phase = 3;
+        spec.secondPhase = 9;
+    } else {
+        spec.phase = phases.value(step, -1);
+    }
     if (spec.phase < 0) {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.Phase"));
         ready = false;
@@ -63,8 +70,13 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.player = TriggerSpec::PlayerFilter::Opponent;
     } else if (who == QLatin1String("Player.isMonarch")) {
         spec.player = TriggerSpec::PlayerFilter::Monarch;
+    } else if (who == QLatin1String("Player.EnchantedBy")) {
+        spec.player = TriggerSpec::PlayerFilter::EnchantedPlayer;
+    } else if (who == QLatin1String("Opponent.EnchantedBy")) {
+        spec.player = TriggerSpec::PlayerFilter::EnchantedOpponent;
+    } else if (who == QLatin1String("Player.EnchantedController")) {
+        spec.player = TriggerSpec::PlayerFilter::EnchantedController;
     } else {
-        // Player.EnchantedBy (a Curse's player) is unsupported: the table keeps no record of whom an Aura enchants.
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.ValidPlayer"));
         ready = false;
     }
@@ -106,10 +118,26 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
 /// there is no subject and no ValidCard$ to judge.
 bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    return spec.phase == context.phase &&
-           !(spec.player == TriggerSpec::PlayerFilter::You && !context.controllerIsTurnPlayer) &&
-           !(spec.player == TriggerSpec::PlayerFilter::Opponent && context.controllerIsTurnPlayer) &&
-           !(spec.player == TriggerSpec::PlayerFilter::Monarch && !context.turnPlayerIsMonarch);
+    if (context.phase < 0 || (spec.phase != context.phase && spec.secondPhase != context.phase)) {
+        return false;
+    }
+    switch (spec.player) {
+        case TriggerSpec::PlayerFilter::Any:
+            return true;
+        case TriggerSpec::PlayerFilter::You:
+            return context.controllerIsTurnPlayer;
+        case TriggerSpec::PlayerFilter::Opponent:
+            return !context.controllerIsTurnPlayer;
+        case TriggerSpec::PlayerFilter::Monarch:
+            return context.turnPlayerIsMonarch;
+        case TriggerSpec::PlayerFilter::EnchantedPlayer:
+            return context.turnPlayerIsEnchanted;
+        case TriggerSpec::PlayerFilter::EnchantedOpponent:
+            return context.turnPlayerIsEnchanted && !context.controllerIsTurnPlayer;
+        case TriggerSpec::PlayerFilter::EnchantedController:
+            return context.turnPlayerControlsEnchanted;
+    }
+    return false;
 }
 
 } // namespace
