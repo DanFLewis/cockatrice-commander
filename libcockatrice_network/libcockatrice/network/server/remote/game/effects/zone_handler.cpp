@@ -1019,8 +1019,7 @@ public:
             unsupported.removeAll(QStringLiteral("zone-param:TargetType")); // the support check allows `Spell` only
         }
         if (!unsupported.isEmpty() || (spec.origins.size() != 1 && !stackLink && !graveOrExile) ||
-            !spec.hasDestination ||
-            (stackLink && (spec.gainControl || spec.transformed || spec.imprint))) {
+            !spec.hasDestination || (stackLink && (spec.gainControl || spec.transformed || spec.imprint))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
         }
         const QString origin = graveOrExile ? QString(ZoneNames::GRAVE) : zoneNameFor(spec.origins.first());
@@ -1987,11 +1986,10 @@ private:
             prompt.max = most;
             const QString what = wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted);
             const QString whose = own ? QStringLiteral("your") : QStringLiteral("that player's");
-            const QString where = anyGrave
-                                      ? QStringLiteral("a graveyard")
-                                      : whose + (fromHand       ? QStringLiteral(" hand")
-                                               : graveOrExile ? QStringLiteral(" graveyard or exile")
-                                                              : QStringLiteral(" graveyard"));
+            const QString where = anyGrave ? QStringLiteral("a graveyard")
+                                           : whose + (fromHand       ? QStringLiteral(" hand")
+                                                      : graveOrExile ? QStringLiteral(" graveyard or exile")
+                                                                     : QStringLiteral(" graveyard"));
             prompt.text =
                 destination == QLatin1String(ZoneNames::TABLE)
                     ? QStringLiteral("Choose %1 from %2 to put onto the battlefield").arg(what, where)

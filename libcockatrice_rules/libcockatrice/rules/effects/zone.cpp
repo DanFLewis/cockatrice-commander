@@ -443,10 +443,10 @@ checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChos
 /// remembered is the resolver's to know; a link whose remembering comes from another resolve is refused there.
 QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {
-        "ForgetOtherRemembered", "Origin",      "Destination",      "LibraryPosition",    "Defined",  "Tapped",
-        "Transformed",           "GainControl", "WithCountersType", "WithCountersAmount", "Attacking",
-        "RememberChanged"};
+    static const QSet<QString> allowed = {"ForgetOtherRemembered", "Origin",      "Destination",
+                                          "LibraryPosition",       "Defined",     "Tapped",
+                                          "Transformed",           "GainControl", "WithCountersType",
+                                          "WithCountersAmount",    "Attacking",   "RememberChanged"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("RememberChanged")) &&
         ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
