@@ -114,6 +114,8 @@ struct ReplacementSpec
         ValidSelector selector;   ///< ConditionPresent; UnlessReveal: the hand cards that may be revealed
         ConditionCompare compare; ///< ConditionPresent / ConditionOpponents / ConditionLowestLife
         int payLife = 0;          ///< UnlessPayLife (> 0)
+        QString counterType;      ///< Unconditional: it also enters with `counterCount` counters of this type
+        int counterCount = 0;     ///< 0 when the line puts no counters
     } enterTapped;
 
     /**

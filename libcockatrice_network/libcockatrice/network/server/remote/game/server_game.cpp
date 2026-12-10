@@ -1484,6 +1484,14 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             switch (et.mode) {
                 case rules::ReplacementSpec::EnterTapped::Unconditional:
                     tap = true;
+                    // The counters it enters with (vivid and depletion lands); never added twice.
+                    if (et.counterCount > 0 &&
+                        card->getCounters().value(card->counterIdForType(et.counterType), 0) == 0) {
+                        mutators::setCardCounterByType(
+                            ges, controller->getPlayerId(), table, card, et.counterType,
+                            effectsupport::replacedCounterCount(*library, live, card, controller, et.counterType,
+                                                                et.counterCount, controller));
+                    }
                     break;
                 case rules::ReplacementSpec::EnterTapped::ConditionPresent: {
                     int count = 0;

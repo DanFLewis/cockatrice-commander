@@ -216,6 +216,13 @@ TEST(ReplacementRedirect, OtherLinesHaveNoRedirect)
     EXPECT_FALSE(ReplacementSpec::parse(CardFace(), ScriptAbility()).redirect.present);
 }
 
+TEST(ReplacementUntap, AddSVarIsIgnored)
+{
+    const ReplacementSpec s = parse(face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
+                                         "ValidStepTurnToController$ You | Layer$ CantHappen | AddSVar$ Hint"));
+    EXPECT_EQ(s.kind, ReplacementSpec::UntapPrevention);
+}
+
 TEST(ReplacementRedirect, ExistingFieldsUnchanged)
 {
     const CardFace f = face("Event$ Moved | ValidCard$ Card.Self | Origin$ Battlefield | Destination$ Graveyard | ReplaceWith$ Redir",
@@ -576,4 +583,21 @@ TEST(ReplacementUntapPrevent, ConditionalUntapAndRelationalSourceFilters)
     EXPECT_FALSE(wall.prevention.supported()); // an Effect has no holder to be in combat
     EXPECT_TRUE(parse(face(prevent + "Card.YouDontCtrl,Emblem.YouDontCtrl")).prevention.supported());
     EXPECT_FALSE(parse(face(prevent + "You")).prevention.supported());
+}
+
+TEST(ReplacementEnterTapped, LiteralEntryCounters)
+{
+    const char *line = "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ Redir";
+    CardFace f = face(line, "DB$ Tap | Defined$ Self | ETB$ True | SubAbility$ Put");
+    f.svars.insert("Put", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ CHARGE | CounterNum$ 2");
+    const ReplacementSpec s = parse(f);
+    EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
+    EXPECT_EQ(s.enterTapped.counterType, "CHARGE");
+    EXPECT_EQ(s.enterTapped.counterCount, 2);
+
+    // Stun counters and computed amounts stay manual.
+    f.svars.insert("Put", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ STUN | CounterNum$ 2");
+    expectStillManual(parse(f));
+    f.svars.insert("Put", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ CHARGE | CounterNum$ X");
+    expectStillManual(parse(f));
 }

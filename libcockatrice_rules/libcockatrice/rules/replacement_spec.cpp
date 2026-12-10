@@ -54,9 +54,33 @@ bool parseLiteralCompare(const QString &text, ConditionCompare &out)
     return ok;
 }
 
-/// Self enters-tapped (unconditional, conditional on battlefield/opponents/life, or unless pay life) and self
-/// doesn't-untap. Every key must be understood (or ignored); sub-abilities, reveal costs and other ReplaceWith bodies
-/// stay Unsupported.
+/// `DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ <type> | CounterNum$ <n>`: the counters a permanent that
+/// enters tapped also enters with (vivid and depletion lands). Stun counters stay manual: nothing applies their untap
+/// rule (CR 122.1d), so the untap step would untap the permanent anyway.
+bool parseEntryCounters(const CardFace &face, const QString &svar, ReplacementSpec::EnterTapped &out)
+{
+    const ScriptAbility put = ScriptAbility::parse(face.svars.value(svar.trimmed()));
+    static const QSet<QString> keys = {"Defined", "ETB", "CounterType", "CounterNum"};
+    if (!put.isValid() || put.kind != QLatin1String("DB") || put.api != QLatin1String("PutCounter") ||
+        !onlyKeys(put, keys) || put.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+        put.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed() != QLatin1String("Self")) {
+        return false;
+    }
+    const QString type = put.param(QStringLiteral("CounterType")).trimmed();
+    bool ok = false;
+    const int count = put.param(QStringLiteral("CounterNum"), QStringLiteral("1")).trimmed().toInt(&ok);
+    if (type.isEmpty() || type.startsWith(QLatin1String("EACH")) || type.contains(QLatin1Char(',')) ||
+        type.compare(QLatin1String("STUN"), Qt::CaseInsensitive) == 0 || !ok || count <= 0) {
+        return false;
+    }
+    out.counterType = type;
+    out.counterCount = count;
+    return true;
+}
+
+/// Self enters-tapped (unconditional, with or without literal counters, conditional on battlefield/opponents/life, or
+/// unless pay life) and self doesn't-untap. Every key must be understood (or ignored); other sub-abilities, reveal costs
+/// and other ReplaceWith bodies stay Unsupported.
 ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility &r, ReplacementSpec::EnterTapped &enterTapped)
 {
     if (r.kind != QLatin1String("Event") || r.param(QStringLiteral("ValidCard")).trimmed() != QLatin1String("Card.Self")) {
@@ -89,6 +113,12 @@ ReplacementSpec::Kind classifyApplied(const CardFace &face, const ScriptAbility 
     }
     static const QSet<QString> plainTapKeys = {"Defined", "ETB"};
     if (onlyKeys(tap, plainTapKeys)) {
+        enterTapped.mode = ReplacementSpec::EnterTapped::Unconditional;
+        return ReplacementSpec::SelfEntersTapped;
+    }
+    static const QSet<QString> counterTapKeys = {"Defined", "ETB", "SubAbility"};
+    if (tap.has(QStringLiteral("SubAbility")) && onlyKeys(tap, counterTapKeys) &&
+        parseEntryCounters(face, tap.param(QStringLiteral("SubAbility")), enterTapped)) {
         enterTapped.mode = ReplacementSpec::EnterTapped::Unconditional;
         return ReplacementSpec::SelfEntersTapped;
     }
@@ -682,8 +712,10 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
 /// optionally only while `IsPresent$` (with `PresentCompare$`) holds.
 static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock &out)
 {
+    // `AddSVar$` only feeds Forge's AI.
     static const QSet<QString> keys = {
-        "ValidCard", "ValidStepTurnToController", "Layer", "ActiveZones", "Secondary", "IsPresent", "PresentCompare"};
+        "ValidCard", "ValidStepTurnToController", "Layer", "ActiveZones", "Secondary", "IsPresent", "PresentCompare",
+        "AddSVar"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Untap") || r.has(QStringLiteral("ReplaceWith")) ||
         !onlyKeys(r, keys) || r.param(QStringLiteral("ValidStepTurnToController")).trimmed() != QLatin1String("You") ||
         r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
