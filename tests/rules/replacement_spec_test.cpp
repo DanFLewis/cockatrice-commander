@@ -559,3 +559,22 @@ TEST(ReplacementRedirect, ValidLkiNamesTheDyingCard)
                                exile);
     EXPECT_EQ(parse(both).kind, ReplacementSpec::Unsupported);
 }
+
+TEST(ReplacementUntapPrevent, ConditionalUntapAndRelationalSourceFilters)
+{
+    const QString untap = "Event$ Untap | ValidCard$ Creature.EnchantedBy | ValidStepTurnToController$ You | "
+                          "Layer$ CantHappen | IsPresent$ Reflection.YouCtrl";
+    const ReplacementSpec held = parse(face(untap + " | PresentCompare$ GE2"));
+    EXPECT_EQ(held.kind, ReplacementSpec::UntapPrevention);
+    EXPECT_TRUE(held.untapBlock.hasPresent);
+    EXPECT_EQ(held.untapBlock.presentN, 2);
+    EXPECT_EQ(parse(face(untap + " | PresentCompare$ GEX")).kind, ReplacementSpec::Unsupported);
+
+    const QString prevent = "Event$ DamageDone | Prevent$ True | ValidSource$ ";
+    const ReplacementSpec wall = parse(face(prevent + "Creature.blockedBySource | ValidTarget$ Creature.Self"));
+    EXPECT_EQ(wall.kind, ReplacementSpec::DamagePrevention);
+    EXPECT_TRUE(wall.prevention.blockedByHolder);
+    EXPECT_FALSE(wall.prevention.supported()); // an Effect has no holder to be in combat
+    EXPECT_TRUE(parse(face(prevent + "Card.YouDontCtrl,Emblem.YouDontCtrl")).prevention.supported());
+    EXPECT_FALSE(parse(face(prevent + "You")).prevention.supported());
+}

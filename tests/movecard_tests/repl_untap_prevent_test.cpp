@@ -114,6 +114,11 @@ const char *kScripts[][2] = {
     {"giant", "Name:Test Giant\nManaCost:4 R R\nTypes:Creature Giant\nPT:7/7\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Card.Self | DamageAmount$ LE3\n"},
     {"armor", "Name:Test Armor\nManaCost:1 W\nTypes:Enchantment Aura\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature.EnchantedBy | ValidSource$ Card.ChosenColor\n"},
     {"bind", "Name:Test Bind\nManaCost:1 U\nTypes:Enchantment Aura\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | ValidStepTurnToController$ You | Layer$ CantHappen\n"},
+    {"netwall", "Name:Test Netwall\nManaCost:2\nTypes:Creature Wall\nPT:0/4\nR:Event$ DamageDone | Prevent$ True | ValidSource$ Creature.blockedBySource | ValidTarget$ Creature.Self\n"},
+    {"thorn", "Name:Test Thorn\nManaCost:2\nTypes:Creature Wall\nPT:0/4\nR:Event$ DamageDone | Prevent$ True | ValidSource$ Creature.blockingSource | ValidTarget$ Creature.Self\n"},
+    {"dome", "Name:Test Dome\nManaCost:2\nTypes:Enchantment\nR:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidSource$ Spell | ValidTarget$ You\n"},
+    {"snare", "Name:Test Snare\nManaCost:2\nTypes:Enchantment\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.Bear | ValidStepTurnToController$ You | Layer$ CantHappen | IsPresent$ Ogre.YouCtrl\n"},
+    {"tide", "Name:Test Tide\nManaCost:2\nTypes:Enchantment\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.ChosenType | ValidStepTurnToController$ You | Layer$ CantHappen\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -121,7 +126,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Ogre", "Test Shield", "Test Nomad", "Test Cond",
-                             "Test Sanctuary", "Test Giant", "Test Armor", "Test Bind"}) {
+                             "Test Sanctuary", "Test Giant", "Test Armor", "Test Bind", "Test Netwall", "Test Thorn",
+                             "Test Dome", "Test Snare", "Test Tide"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -258,7 +264,8 @@ protected:
                                 {"Test Duelist", "3/1"}, {"Test Vampire", "2/3"},    {"Test Plague Rat", "2/2"},
                                 {"Test Toxic", "1/1"},  {"Test Star", "*/2"},        {"Test Wall", "0/4"},
                                 {"Test Spider", "1/3"}, {"Test Trampler", "4/4"},    {"Test Assassin", "1/1"},
-                                {"Test Golem", "3/3"}, {"Test Giant", "7/7"}};
+                                {"Test Golem", "3/3"}, {"Test Giant", "7/7"},      {"Test Netwall", "0/4"},
+                                {"Test Thorn", "0/4"}};
                             moved->setPT(pts.value(name));
                             return moved;
                         }
@@ -494,5 +501,75 @@ TEST_F(CombatDamageTest, DamageAmountAndChosenColorFiltersCheckAmountAndHoldersC
     armor->setChosenColor(QStringLiteral("Green"));
     EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], warded, 2, false, nullptr));
     EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, ogre, 0, players[1], warded, 3, false, nullptr));
+}
+TEST_F(CombatDamageTest, ABlockersShieldStopsDamageFromTheCreatureItBlocks)
+{
+    startGame();
+    Server_Card *wall = put(players[1], "Test Netwall");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    attackAndAdvance({bear, ogre});
+    GameEventStorage c;
+    ASSERT_EQ(block(players[1], wall, 0, bear->getId(), c), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], wall, 2, true, nullptr));
+    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, ogre, 0, players[1], wall, 3, false, nullptr));
+}
+
+TEST_F(CombatDamageTest, AnAttackersShieldStopsDamageFromTheCreaturesBlockingIt)
+{
+    startGame();
+    Server_Card *thorn = put(players[0], "Test Thorn");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    Server_Card *idle = put(players[1], "Test Ogre");
+    game->setActivePhase(kDeclareAttackers);
+    GameEventStorage a;
+    ASSERT_EQ(declare(players[0], thorn, 1, a, -1, true), Response::RespOk);
+    ASSERT_EQ(confirm(players[0], a), Response::RespOk);
+    game->setActivePhase(kDeclareBlockers);
+    GameEventStorage c;
+    ASSERT_EQ(block(players[1], blocker, 0, thorn->getId(), c), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, blocker, 1, players[0], thorn, 2, true, nullptr));
+    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, idle, 1, players[0], thorn, 3, false, nullptr));
+}
+
+TEST_F(CombatDamageTest, ASpellSourceFilterCoversOnlyDamageFromTheStack)
+{
+    startGame();
+    put(players[1], "Test Dome");
+    Server_Card *permanent = put(players[0], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Bear", ZoneNames::STACK);
+    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, spell, 0, players[1], nullptr, 2, false, nullptr));
+    EXPECT_FALSE(
+        effectsupport::effectPreventsDamage(game, server.library, permanent, 0, players[1], nullptr, 2, false, nullptr));
+}
+
+TEST_F(CombatDamageTest, AnUntapLineWithIsPresentHoldsOnlyWhileItIsTrue)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    put(players[0], "Test Snare");
+    bear->setTapped(true);
+    game->setActivePlayer(1);
+    EXPECT_FALSE(bear->getDoesntUntap()); // the Snare's controller has no Ogre
+    game->setActivePlayer(0);
+    put(players[0], "Test Ogre");
+    game->setActivePlayer(1);
+    EXPECT_TRUE(bear->getDoesntUntap());
+}
+
+TEST_F(CombatDamageTest, AnUntapLineReadsTheHoldersChosenType)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    Server_Card *tide = put(players[0], "Test Tide");
+    tide->setChosenType(QStringLiteral("Ogre"));
+    bear->setTapped(true);
+    ogre->setTapped(true);
+    game->setActivePlayer(1);
+    EXPECT_TRUE(ogre->getDoesntUntap());
+    EXPECT_FALSE(bear->getDoesntUntap());
 }
 } // namespace

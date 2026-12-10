@@ -524,12 +524,30 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
             }
             // "A red source" (`Card.RedSource`) is a damage source that is red; the selector reads the colour itself.
             static const QRegularExpression colorSource(
-                QStringLiteral("(?<=[.+])(White|Blue|Black|Red|Green)Source(?=\\+|$)"));
+                QStringLiteral("(?<=[.+])(White|Blue|Black|Red|Green|Colorless)Source(?=\\+|$)"));
             alt.replace(colorSource, QStringLiteral("\\1"));
+            // "A spell" as a damage source is a card that is on the stack.
+            if (alt == QLatin1String("Spell")) {
+                alt = QStringLiteral("Card.inZoneStack");
+            } else if (alt.startsWith(QLatin1String("Spell."))) {
+                alt = QStringLiteral("Card.inZoneStack+") + alt.mid(6);
+            }
             kept.append(alt);
         }
         if (!kept.isEmpty()) {
             source = kept.join(QLatin1Char(','));
+        }
+    }
+    // "A creature it's blocking" / "a creature blocking it": the holder's combat relation to the source, read from the
+    // server's combat state. Only a lone alternative carries it, and an Effect has no holder to be in combat.
+    if (!source.contains(QLatin1Char(','))) {
+        const int dot = source.indexOf(QLatin1Char('.'));
+        QStringList props = dot < 0 ? QStringList() : source.mid(dot + 1).split(QLatin1Char('+'));
+        out.blockedByHolder = props.removeAll(QStringLiteral("blockedBySource")) > 0;
+        out.blockingHolder = props.removeAll(QStringLiteral("blockingSource")) > 0;
+        if (out.blockedByHolder || out.blockingHolder) {
+            source = props.isEmpty() ? source.left(dot) : source.left(dot) + QLatin1Char('.') + props.join(QLatin1Char('+'));
+            reasons.append(QStringLiteral("prevent:ValidSource"));
         }
     }
     if (!source.isEmpty()) {
@@ -539,7 +557,11 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
             reasons.append(QStringLiteral("prevent:ValidSource"));
             perm.append(QStringLiteral("prevent:ValidSource"));
         } else if (source.contains(QLatin1String("Self")) || source.contains(QLatin1String("Player")) ||
-                   source.contains(QLatin1String("You"))) {
+                   // `YouCtrl` / `YouDontCtrl` read against an Effect's controller as well as a permanent's.
+                   QString(source)
+                       .remove(QStringLiteral("YouCtrl"))
+                       .remove(QStringLiteral("YouDontCtrl"))
+                       .contains(QLatin1String("You"))) {
             reasons.append(QStringLiteral("prevent:ValidSource"));
             if (source.contains(QLatin1String("Player")) || source.startsWith(QLatin1String("You"))) {
                 perm.append(QStringLiteral("prevent:ValidSource"));
@@ -655,10 +677,12 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
     return false;
 }
 
-/// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent.
+/// `Event$ Untap | ValidCard$ <selector> | ValidStepTurnToController$ You | Layer$ CantHappen` on a permanent, optionally
+/// only while `IsPresent$` (with `PresentCompare$`) holds.
 static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock &out)
 {
-    static const QSet<QString> keys = {"ValidCard", "ValidStepTurnToController", "Layer", "ActiveZones", "Secondary"};
+    static const QSet<QString> keys = {"ValidCard", "ValidStepTurnToController", "Layer",         "ActiveZones",
+                                       "Secondary", "IsPresent",                 "PresentCompare"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Untap") || r.has(QStringLiteral("ReplaceWith")) ||
         !onlyKeys(r, keys) || r.param(QStringLiteral("ValidStepTurnToController")).trimmed() != QLatin1String("You") ||
         r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
@@ -669,10 +693,32 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
         return false;
     }
     const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
-    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) || subject.contains(QLatin1String("Chosen"))) {
+    // `ChosenType` / `ChosenColor` read the choice on the permanent carrying the line; other chosen objects stay manual.
+    const QString unchosen =
+        QString(subject).remove(QStringLiteral("ChosenType")).remove(QStringLiteral("ChosenColor"));
+    if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) || unchosen.contains(QLatin1String("Chosen"))) {
         return false;
     }
     out.validCard = ValidSelector::parse(subject);
+    if (r.has(QStringLiteral("IsPresent"))) {
+        const QString present = r.param(QStringLiteral("IsPresent")).trimmed();
+        out.hasPresent = true;
+        out.present = ValidSelector::parse(present);
+        if (!out.present.isSupported() || present.contains(QLatin1String("Remembered")) ||
+            present.contains(QLatin1String("Chosen"))) {
+            return false;
+        }
+        const QString compare = r.param(QStringLiteral("PresentCompare"), QStringLiteral("GE1")).trimmed();
+        static const QRegularExpression shape(QStringLiteral("^(LE|LT|GE|GT|EQ)(\\d+)$"));
+        const QRegularExpressionMatch m = shape.match(compare);
+        if (!m.hasMatch()) {
+            return false;
+        }
+        out.presentOp = m.captured(1);
+        out.presentN = m.captured(2).toInt();
+    } else if (r.has(QStringLiteral("PresentCompare"))) {
+        return false;
+    }
     return out.validCard.isSupported();
 }
 
