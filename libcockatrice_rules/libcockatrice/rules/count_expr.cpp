@@ -1657,7 +1657,8 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return node;
     }
     // `PlayerCountOpponents$HasPropertyIsCorrupted` (CR: three or more poison counters).
-    static const QRegularExpression corruptedForm{QStringLiteral("^PlayerCount(Players|Opponents)?\\$HasPropertyIsCorrupted$")};
+    static const QRegularExpression corruptedForm{
+        QStringLiteral("^PlayerCount(Players|Opponents)?\\$HasPropertyIsCorrupted$")};
     if (const auto corrupted = corruptedForm.match(head); corrupted.hasMatch()) {
         node->kind = Node::PlayersStatTest;
         node->listName = corrupted.captured(1);
@@ -1668,9 +1669,9 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     // `...$HasPropertyHasCardsInHand_Card_GE4`, `...$HasPropertylifeLTCount$YourLifeTotal`: players whose public number
     // passes a test against an integer, an SVar or an inline count.
-    static const QRegularExpression statTestForm{QStringLiteral(
-        "^PlayerCount(Players|Opponents)?\\$HasProperty(?:HasCardsIn(Hand|Graveyard)_Card_|(life))"
-        "(EQ|NE|GE|GT|LE|LT)(.+)$")};
+    static const QRegularExpression statTestForm{
+        QStringLiteral("^PlayerCount(Players|Opponents)?\\$HasProperty(?:HasCardsIn(Hand|Graveyard)_Card_|(life))"
+                       "(EQ|NE|GE|GT|LE|LT)(.+)$")};
     if (const auto test = statTestForm.match(head); test.hasMatch()) {
         node->kind = Node::PlayersStatTest;
         node->listName = test.captured(1);

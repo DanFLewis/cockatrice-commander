@@ -66,6 +66,6 @@ TEST(TokenAmountCounts, TokenAcceptsTheAmount)
     const auto token = rules::TokenEffect::parse(
         rules::ScriptAbility::parse("DB$ Token | TokenScript$ g_1_1_wurm | TokenAmount$ X"), &svars);
     EXPECT_TRUE(token.unsupported.isEmpty());
-    EXPECT_FALSE(CountExpr::parseAmount("PlayerCountOpponents$HasPropertycontrolsPermanent.IsRemembered", {})
-                     .isSupported());
+    EXPECT_FALSE(
+        CountExpr::parseAmount("PlayerCountOpponents$HasPropertycontrolsPermanent.IsRemembered", {}).isSupported());
 }
