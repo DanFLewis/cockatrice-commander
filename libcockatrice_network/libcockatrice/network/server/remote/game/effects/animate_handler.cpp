@@ -74,6 +74,49 @@ private:
     Server_Card *chooser;
 };
 
+/// `Defined$ Remembered`: the earlier link that remembered the cards may not have moved them yet while the chain is
+/// planned (a search or a return to the battlefield), so which of them are permanents is read as the effect runs. One
+/// that is not on a battlefield then is left alone. The cards are only compared as pointers until found on a table.
+class AnimateRememberedEffect : public PlannedEffect
+{
+public:
+    AnimateRememberedEffect(Server_Game *_game,
+                            QList<Server_Player *> _players,
+                            QList<Server_Card *> _cards,
+                            EndOfTurnBuff _buff,
+                            Server_Card *_chooser)
+        : game(_game), players(std::move(_players)), cards(std::move(_cards)), buff(std::move(_buff)), chooser(_chooser)
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
+    {
+        QList<EndOfTurnBuff> buffs;
+        for (Server_Card *card : cards) {
+            for (Server_Player *p : players) {
+                Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+                if (table && table->getCards().contains(card)) {
+                    EndOfTurnBuff one = buff;
+                    one.targetPlayerId = p->getPlayerId();
+                    one.targetCardId = card->getId();
+                    buffs.append(one);
+                    break;
+                }
+            }
+        }
+        if (!buffs.isEmpty()) {
+            AnimateEffect(game, buffs, chooser).execute(ges, undoSteps);
+        }
+    }
+
+private:
+    Server_Game *game;
+    QList<Server_Player *> players;
+    QList<Server_Card *> cards;
+    EndOfTurnBuff buff;
+    Server_Card *chooser;
+};
+
 constexpr int kMaxAnimated = 200;
 
 class AnimateHandler : public EffectHandler
@@ -129,6 +172,14 @@ public:
             }
             if (chosen.size() > kMaxAnimated) {
                 return QStringLiteral("more than %1 permanents match; animate them by hand").arg(kMaxAnimated);
+            }
+        } else if (spec.defineRemembered) {
+            // Tokens made earlier in this resolve have no card yet, and a remembering from another resolve isn't kept.
+            if (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty()) {
+                return QStringLiteral("the server doesn't know which cards were remembered; animate by hand");
+            }
+            if (ctx.remembered->cards.size() > kMaxAnimated) {
+                return QStringLiteral("more than %1 cards are remembered; animate them by hand").arg(kMaxAnimated);
             }
         } else {
             Server_Card *card = nullptr;
@@ -217,6 +268,11 @@ public:
             buff.setsPT = true;
             buff.setPower = power;
             buff.setToughness = toughness;
+        }
+        if (spec.defineRemembered) {
+            out.effects.append(std::make_shared<AnimateRememberedEffect>(
+                ctx.game, ctx.players, ctx.remembered->cards, buff, spec.chosenType ? ctx.sourcePermanent : nullptr));
+            return {};
         }
         QList<EndOfTurnBuff> buffs;
         for (const auto &entry : chosen) {
