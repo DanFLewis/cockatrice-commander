@@ -384,10 +384,10 @@ TEST(StaticCondition, TypeGrantsAndPtStaticsShareTheGate)
     EXPECT_FALSE(TypeGrant::parse(ScriptAbility::parse(QStringLiteral(
                                       "Mode$ Continuous | AffectedDefined$ Self | CheckSVar$ X | AddType$ Angel")))
                      .supported()); // no SVar to measure
-    const PtStatic pt = PtStatic::parse(
-        ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | "
-                                            "IsPresent$ Creature | PresentPlayer$ Opponent")),
-        {});
+    const PtStatic pt =
+        PtStatic::parse(ScriptAbility::parse(QStringLiteral("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | "
+                                                            "IsPresent$ Creature | PresentPlayer$ Opponent")),
+                        {});
     EXPECT_EQ(pt.kind, PtStatic::Additive);
     EXPECT_EQ(pt.condition.presentPlayer, "Opponent");
 }

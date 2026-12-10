@@ -235,10 +235,10 @@ bool ConditionCompare::test(int left, int right) const
 
 bool StaticCondition::isGateKey(const QString &key)
 {
-    static const QSet<QString> keys = {"Condition",       "CheckSVar",         "SVarCompare",   "CheckSecondSVar",
-                                       "SecondSVarCompare", "IsPresent",       "PresentCompare", "PresentZone",
-                                       "PresentPlayer",   "PresentDefined",    "IsPresent2",    "PresentCompare2",
-                                       "PresentZone2",    "PresentPlayer2"};
+    static const QSet<QString> keys = {"Condition",         "CheckSVar",      "SVarCompare",    "CheckSecondSVar",
+                                       "SecondSVarCompare", "IsPresent",      "PresentCompare", "PresentZone",
+                                       "PresentPlayer",     "PresentDefined", "IsPresent2",     "PresentCompare2",
+                                       "PresentZone2",      "PresentPlayer2"};
     return keys.contains(key);
 }
 
