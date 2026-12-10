@@ -93,15 +93,16 @@ public:
         QList<Server_Card *> cards;
         const QString filter =
             spec.rememberObjects.startsWith(QLatin1String("Targeted.")) ? spec.rememberObjects.mid(9) : QString();
-        if (spec.rememberObjects == QLatin1String("Targeted") || spec.rememberObjects == QLatin1String("ParentTarget") ||
-            !filter.isEmpty()) {
+        if (spec.rememberObjects == QLatin1String("Targeted") ||
+            spec.rememberObjects == QLatin1String("ParentTarget") || !filter.isEmpty()) {
             QList<EffectTarget> named = ctx.targets;
             if (named.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
                 named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
             }
             if (named.isEmpty()) {
                 if (!spec.onlyIfRemembered) {
-                    return QStringLiteral("this delayed trigger needs the target of an earlier link, and there is none; do it by hand");
+                    return QStringLiteral(
+                        "this delayed trigger needs the target of an earlier link, and there is none; do it by hand");
                 }
             }
             for (const EffectTarget &target : named) {
@@ -130,8 +131,9 @@ public:
             }
         } else if (!spec.rememberObjects.isEmpty()) { // Remembered, RememberedLKI
             if (!ctx.remembered || !ctx.remembered->produced) {
-                return QStringLiteral("this delayed trigger uses cards remembered by another effect, which the server doesn't keep; "
-                                      "do it by hand");
+                return QStringLiteral(
+                    "this delayed trigger uses cards remembered by another effect, which the server doesn't keep; "
+                    "do it by hand");
             }
             cards = ctx.remembered->cards;
         }

@@ -3,17 +3,17 @@
  *  @ingroup Tests
  */
 
-#include "game/server_effect_statics.h"
 #include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
-#include "game/server_counter.h"
-#include "game/server_game.h"
-#include "game/server_player.h"
 #include "game/server_combat_restrictions.h"
+#include "game/server_counter.h"
+#include "game/server_effect_statics.h"
+#include "game/server_game.h"
 #include "game/server_keyword_statics.h"
+#include "game/server_player.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -23,10 +23,10 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -267,7 +267,6 @@ protected:
     }
 };
 
-
 int offersOn(Server_Player *player)
 {
     int n = 0;
@@ -286,7 +285,6 @@ Server_Card *firstOffer(Server_Player *player)
     }
     return nullptr;
 }
-
 
 /// Player B (not the active player) gives the active player A the bear in B's graveyard.
 class DelayedTargetedExileChain : public DelayedTargetedExileTest
@@ -345,11 +343,14 @@ TEST_F(DelayedTargetedExileChain, TheActivatedFormIsFullySupported)
         "K:Vigilance\n"
         "K:Haste\n"
         "A:AB$ TargetOnly | Cost$ T | ValidTgts$ Player.Opponent+Active | SubAbility$ DBChangeZone\n"
-        "SVar:DBChangeZone:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | DefinedPlayer$ ParentTarget | ValidTgts$ Creature.nonLegendary+YouOwn | GainControl$ ParentTarget | SubAbility$ DBAnimate\n"
+        "SVar:DBChangeZone:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | DefinedPlayer$ ParentTarget "
+        "| ValidTgts$ Creature.nonLegendary+YouOwn | GainControl$ ParentTarget | SubAbility$ DBAnimate\n"
         "SVar:DBAnimate:DB$ Animate | Keywords$ Haste | Defined$ Targeted | Duration$ Permanent | SubAbility$ DBGoad\n"
         "SVar:DBGoad:DB$ Goad | Defined$ Targeted | SubAbility$ DelTrig\n"
-        "SVar:DelTrig:DB$ DelayedTrigger | RememberObjects$ Targeted.Creature | Mode$ Phase | Phase$ End of Turn | Execute$ TrigExile\n"
-        "SVar:TrigExile:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ DelayTriggerRememberedLKI\n");
+        "SVar:DelTrig:DB$ DelayedTrigger | RememberObjects$ Targeted.Creature | Mode$ Phase | Phase$ End of Turn | "
+        "Execute$ TrigExile\n"
+        "SVar:TrigExile:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ "
+        "DelayTriggerRememberedLKI\n");
     const rules::FaceSupport support = rules::checkSupport(script.faces.first());
     EXPECT_FALSE(support.vetoed);
     ASSERT_FALSE(support.abilities.isEmpty());

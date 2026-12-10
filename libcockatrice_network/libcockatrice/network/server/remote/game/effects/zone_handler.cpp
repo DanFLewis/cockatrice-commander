@@ -1171,8 +1171,8 @@ public:
         if (!ctx.targeted && spec.defined == QLatin1String("Remembered") && origin == QLatin1String(ZoneNames::DECK)) {
             return effecthandlers::planLibraryRemembered(link, spec, ctx, out);
         }
-        const bool rememberedLeaves = !ctx.targeted && spec.defined == QLatin1String("Remembered") &&
-                                      origin == QLatin1String(ZoneNames::TABLE);
+        const bool rememberedLeaves =
+            !ctx.targeted && spec.defined == QLatin1String("Remembered") && origin == QLatin1String(ZoneNames::TABLE);
         if (!rememberedLeaves && !ctx.targeted && spec.defined == QLatin1String("Remembered")) {
             return planRemembered(spec, ctx, origin, destination, libraryX(spec), out);
         }
@@ -2147,8 +2147,7 @@ private:
                                   "resolve it by hand");
         }
         const EffectStatic *delayed = nullptr;
-        if (ctx.spell && ctx.spell->isOfferedTrigger() &&
-            rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
+        if (ctx.spell && ctx.spell->isOfferedTrigger() && rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
             const int id = rules::effectIdOfOffer(ctx.spell->getOfferedTrigger());
             for (const EffectStatic &entry : ctx.game->getEffectStatics()) {
                 if (entry.id == id && entry.delayed) {
