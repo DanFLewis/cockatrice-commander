@@ -1117,14 +1117,14 @@ TEST(TokenEffectParse, EndStepAndRememberedTokens)
     const TokenEffect counted = parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Counter");
     EXPECT_TRUE(counted.rememberTokens);
     EXPECT_TRUE(counted.unsupported.isEmpty());
-    // TOKEN-TAIL: a plain attach of the new token (either direction) is read; a question or a condition is not.
+    // TOKEN-TAIL: a plain attach of the new token (either direction) is read; `Optional$` runs too, a card pick does not.
     const TokenEffect attach = parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Attach");
     EXPECT_TRUE(attach.unsupported.isEmpty());
     EXPECT_TRUE(attach.attachesRemembered);
     EXPECT_TRUE(
         parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ AttachTo").unsupported.isEmpty());
-    EXPECT_EQ(parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ AttachOptional").unsupported,
-              QStringList{"token-param:RememberTokens"});
+    EXPECT_TRUE(
+        parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ AttachOptional").unsupported.isEmpty());
     EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Hand | Cost$ 1").unsupported.isEmpty());
     EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Graveyard,Exile").unsupported.isEmpty());
     EXPECT_EQ(parse("AB$ Token | TokenScript$ a | ActivationZone$ Library").unsupported,
