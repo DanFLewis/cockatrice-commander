@@ -116,6 +116,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_static_remember_combat_test
   effect_static_test
   enchanted_player_spec_test
+  enters_tapped_counters_test
   equip_effect_test
   etb_copy_test
   effect_etb_test
