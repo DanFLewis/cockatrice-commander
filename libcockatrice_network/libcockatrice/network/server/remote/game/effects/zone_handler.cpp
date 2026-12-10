@@ -1429,11 +1429,24 @@ public:
             ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
         static const QMap<QString, QString> none;
+        // `StaticEffectCheckSVar$`: a failed test leaves only the face-down types (if any).
+        bool wanted = !spec.staticEffect.isEmpty();
+        if (wanted && !spec.staticEffectCheck.isEmpty()) {
+            int value = 0;
+            if (!effectsupport::evalAmount(spec.staticEffectCheck, ctx, &value)) {
+                return QStringLiteral("this ChangeZone's StaticEffect$ is applied by hand");
+            }
+            wanted = spec.staticEffectCompare.test(value, spec.staticEffectCompare.value);
+            if (!wanted && spec.faceDownSetType.isEmpty()) {
+                return {};
+            }
+        }
         QStringList reasons;
+        bool creaturesOnly = false;
         const rules::AnimateSpec animate =
-            spec.staticEffect.isEmpty()
-                ? rules::AnimateSpec()
-                : rules::ZoneMoveSpec::animateOfStaticEffect(spec.staticEffect, svars ? *svars : none, reasons);
+            wanted ? rules::ZoneMoveSpec::animateOfStaticEffect(spec.staticEffect, svars ? *svars : none, reasons,
+                                                                &creaturesOnly)
+                   : rules::AnimateSpec();
         if (!reasons.isEmpty() || zoneNameFor(spec.destination) != QLatin1String(ZoneNames::TABLE)) {
             return QStringLiteral("this ChangeZone's StaticEffect$ is applied by hand");
         }
@@ -1459,7 +1472,24 @@ public:
             buff.setPower = animate.power;
             buff.setToughness = animate.toughness;
         }
-        out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, cards, buff));
+        if (!animate.triggers.isEmpty() || !animate.abilities.isEmpty()) {
+            // The granted lines are SVars of the face that moved the card, as for an Animate that grants them.
+            if (!ctx.spell || ctx.spell->getFaceDown() || !ctx.spell->getActiveFace().isEmpty()) {
+                return QStringLiteral("this ChangeZone's StaticEffect$ is applied by hand");
+            }
+            buff.addTriggers = animate.triggers;
+            buff.addAbilities = animate.abilities;
+            buff.grantProviderId = ctx.spell->getProviderId();
+        }
+        QList<Server_Card *> affected;
+        for (Server_Card *card : cards) {
+            const rules::CardFace *face =
+                creaturesOnly && ctx.library ? serverrules::faceOf(*ctx.library, card) : nullptr;
+            if (!creaturesOnly || hasTypeWord(face, QStringLiteral("Creature"))) {
+                affected.append(card);
+            }
+        }
+        out.effects.append(std::make_shared<StaticEffectBuff>(ctx.game, affected, buff));
         return {};
     }
 
