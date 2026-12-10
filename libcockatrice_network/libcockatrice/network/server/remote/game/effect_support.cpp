@@ -392,6 +392,11 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     board.playerCount = static_cast<int>(ctx.players.size());
     board.opponentCount = static_cast<int>(ctx.players.size()) - (ctx.players.contains(ctx.caster) ? 1 : 0);
     if (ctx.targetPlayer) {
+        board.targetPlayerId = ctx.targetPlayer->getPlayerId();
+        if (const Server_Counter *life =
+                ctx.targetPlayer->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+            board.targetPlayerLife = life->getCount();
+        }
         const Server_CardZone *hand = ctx.targetPlayer->getZones().value(ZoneNames::HAND);
         if (hand) {
             board.targetPlayerHand = static_cast<int>(hand->getCards().size());
@@ -401,6 +406,15 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         }
         if (const Server_CardZone *grave = ctx.targetPlayer->getZones().value(ZoneNames::GRAVE)) {
             board.targetPlayerGraveyard = static_cast<int>(grave->getCards().size());
+            QList<rules::CardFacts> cards;
+            for (const Server_Card *card : grave->getCards()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, ctx.targetPlayer == ctx.caster);
+                facts.ownerKnown = true; // a graveyard belongs to its owner
+                facts.youOwn = true;     // read with the targeted player as "you"
+                facts.youControl = true;
+                cards.append(facts);
+            }
+            board.targetPlayerGraveyardCards = cards;
         }
     }
     if (ctx.spell && ctx.spell->isOfferedTrigger()) {
