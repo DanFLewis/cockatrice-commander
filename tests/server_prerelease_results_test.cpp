@@ -22,6 +22,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_match_draw.pb.h>
@@ -81,6 +82,7 @@ public:
     QList<Event_MatchScore> scores;
     QList<Event_DrawOffer> offers;
     QList<Event_PrereleaseStandings> standings;
+    int d20Rolls = 0;
 
 protected:
     void transmitProtocolItem(const ServerMessage &item) override
@@ -97,6 +99,9 @@ protected:
                 }
                 if (event.HasExtension(Event_PrereleaseStandings::ext)) {
                     standings.append(event.GetExtension(Event_PrereleaseStandings::ext));
+                }
+                if (event.HasExtension(Event_RollDie::ext) && event.GetExtension(Event_RollDie::ext).sides() == 20) {
+                    ++d20Rolls;
                 }
             }
         }
@@ -262,6 +267,15 @@ protected:
         return -1;
     }
 };
+
+TEST_F(PrereleaseResultsTest, EachGameStartsWithARollForTheFirstTurn)
+{
+    // webatrice#291: prerelease matches play without commander rules, but still roll a d20 for who goes first.
+    ASSERT_FALSE(matchGame()->getCommanderRules());
+    const int before = host->d20Rolls;
+    startGame();
+    EXPECT_GE(host->d20Rolls - before, 2) << "both players roll at least once";
+}
 
 TEST_F(PrereleaseResultsTest, TwoNilEndsTheMatchClosesTheGameAndScoresTheWinner)
 {
