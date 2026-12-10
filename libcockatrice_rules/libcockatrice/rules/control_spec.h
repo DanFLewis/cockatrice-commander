@@ -79,6 +79,12 @@ struct ControlSpec
     bool sameCardType = false;
     bool differentControllers = false;
 
+    /// GAINCONTROL-DIRECTION: `GainControlVariant | AllValid$ <selector> | ChangeController$
+    /// NextPlayerInChosenDirection`: each player gains control of the matching permanents of the next player in the
+    /// direction an earlier ChooseDirection link picked. Empty for every other line.
+    QString allValid;
+    ValidSelector allSelector;
+
     bool untap = false;         ///< `Untap$ True`: untap the permanent when control changes
     QStringList addKeywords;    ///< `AddKWs$ Haste & Flying`, one entry per keyword
 

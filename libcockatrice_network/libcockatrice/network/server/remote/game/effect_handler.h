@@ -84,6 +84,8 @@ struct RememberedCards
     /// They do not exist while the chain is planned, so only a link that names the group (PutCounter) reads them;
     /// every other `Defined$ Remembered` refuses while any are pending.
     QList<int> pendingTokenGroups;
+    /// CHOOSE-DIRECTION: what a ChooseDirection link of this resolve picked (true: right); empty when none ran.
+    std::optional<bool> chosenRight;
 };
 
 struct EffectPlanContext
@@ -341,7 +343,7 @@ std::shared_ptr<const EffectHandler> makePermanentEntersHandler();
 std::shared_ptr<const EffectHandler> makeChooseHandler();
 /// CHOSEN-STATE: ChooseCard of permanents; its family also undoes the chosen / imprinted cards kept on a permanent.
 std::shared_ptr<const EffectHandler> makeChooseCardHandler();
-/// CHOOSE-DIRECTION: ChooseDirection, keeping or reversing Server_Game's turn order flag.
+/// CHOOSE-DIRECTION: ChooseDirection, picking left or right for a later link of the same resolve.
 std::shared_ptr<const EffectHandler> makeChooseDirectionHandler();
 /// CHOSEN-STATE: adds @p cards to the cards imprinted on @p source when the plan runs (undone by the ChooseCard family).
 std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards);

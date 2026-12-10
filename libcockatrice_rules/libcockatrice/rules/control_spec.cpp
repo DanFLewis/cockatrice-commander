@@ -201,6 +201,22 @@ ControlSpec parseGainControl(const ScriptAbility &line, bool allowX, ControlSpec
     return s;
 }
 
+/// GAINCONTROL-DIRECTION: the mass form. It names no target or Defined$ card and the change is for good, so every
+/// other param keeps the line manual.
+ControlSpec parseGainControlInDirection(const ScriptAbility &line)
+{
+    ControlSpec s;
+    s.api = ControlSpec::Api::GainControlVariant;
+    s.kind = line.kind;
+    flagUnknownParams(line, {QStringLiteral("AllValid"), QStringLiteral("ChangeController")}, s);
+    s.allValid = line.param(QStringLiteral("AllValid")).trimmed();
+    s.allSelector = ValidSelector::parse(s.allValid);
+    for (const QString &u : s.allSelector.unsupported) {
+        addReason(s, QStringLiteral("valid:") + u);
+    }
+    return s;
+}
+
 ControlSpec parseExchangeControl(const ScriptAbility &line)
 {
     ControlSpec s;
@@ -314,6 +330,10 @@ ControlSpec ControlSpec::parse(const ScriptAbility &line, bool allowX)
         return parseGainControl(line, allowX);
     }
     if (line.api == QLatin1String("GainControlVariant")) {
+        if (!line.param(QStringLiteral("AllValid")).trimmed().isEmpty() &&
+            line.param(QStringLiteral("ChangeController")).trimmed() == QLatin1String("NextPlayerInChosenDirection")) {
+            return parseGainControlInDirection(line);
+        }
         return parseGainControl(line, allowX, ControlSpec::Api::GainControlVariant);
     }
     if (line.api == QLatin1String("ExchangeControl")) {
