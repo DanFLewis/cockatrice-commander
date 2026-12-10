@@ -69,6 +69,10 @@ struct TurnHistory
     QHash<int, int> drawn;
     QHash<int, int> landPlays; ///< lands each player has played this turn (PLAY-PERMISSION); advisory, see Server_Game
     QHash<int, int> attackersDeclared; ///< creatures declared as attackers by each player
+    QHash<int, int> discarded;         ///< cards each player discarded this turn
+    /// The previous turn's lifeLost and drawn, carried over when a turn begins.
+    QHash<int, int> lifeLostLastTurn;
+    QHash<int, int> drawnLastTurn;
     QList<TurnMove> moves;
     QList<TurnCast> casts;
     QList<TurnSacrifice> sacrifices;

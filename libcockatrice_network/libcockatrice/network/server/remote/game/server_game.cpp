@@ -1312,6 +1312,25 @@ void Server_Game::noteCardEntered(const QObject *card, const QString &from)
     }
 }
 
+void Server_Game::noteTokenCreated(const Server_Card *card, const QString &zoneName, int playerId)
+{
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    if (!automateCardEffects || !card->getDestroyOnZoneChange() || card->isOfferedTrigger() ||
+        card->isOfferedAbility()) {
+        return;
+    }
+    rules::TurnMove move; // from stays empty: a created token comes from no zone
+    move.to = zoneName;
+    move.controllerId = playerId;
+    move.ownerId = playerId;
+    if (library && !card->getFaceDown()) {
+        move.facts = serverrules::factsOf(*library, card, true);
+    }
+    move.facts.tokenKnown = true;
+    move.facts.isToken = true;
+    editTurnHistory().addMove(move);
+}
+
 void Server_Game::recordTurnHistory(const TriggerEvent &event)
 {
     if (!automateCardEffects) {
@@ -1330,6 +1349,9 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             break;
         case rules::TriggerSpec::Event::Attacks:
             ++editTurnHistory().attackersDeclared[event.controllerId];
+            break;
+        case rules::TriggerSpec::Event::Discarded:
+            ++editTurnHistory().discarded[event.controllerId];
             break;
         case rules::TriggerSpec::Event::SpellCast: {
             if (event.spellTargetEvent) {
@@ -2514,6 +2536,8 @@ void Server_Game::setActivePlayer(int _activePlayer)
     spellsCastThisTurn.clear();
     lastTurnHistory = turnHistory;
     turnHistory = std::make_shared<rules::TurnHistory>();
+    turnHistory->lifeLostLastTurn = lastTurnHistory->lifeLost;
+    turnHistory->drawnLastTurn = lastTurnHistory->drawn;
     historyAtCommandStart = turnHistory;
     ++turnHistoryEpoch;
 

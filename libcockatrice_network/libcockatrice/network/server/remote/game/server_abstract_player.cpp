@@ -1462,6 +1462,7 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     card->setFaceDown(faceDown);
     game->noteCardEntered(card, QString()); // THIS-TURN-ENTERED: a token comes from no zone
     zone->insertCard(card, xCoord, yCoord);
+    game->noteTokenCreated(card, zone->getName(), zone->getPlayer()->getPlayerId());
     sendCreateTokenEvents(zone, card, xCoord, yCoord, ges);
     if (zone->getName() == ZoneNames::TABLE) {
         setCardAttrHelper(ges, zone->getPlayer()->getPlayerId(), zone->getName(), card->getId(), AttrSummoningSick,

@@ -84,6 +84,8 @@ struct CountExpr::Node
         HistoryVoid,      ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
         HistoryLeftGrave, ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
         HistoryLifeLost,  ///< Count$LifeYouLostThisTurn
+        HistoryPlayerSum, ///< PlayerCount*$CardsDiscardedThisTurn / $LifeLostLastTurn, Count$YouDrewLastTurn: the
+                          ///< `statName` tally summed over the `listName` players (PropertyYou, Opponents, Players)
         HistoryNonCombatDamage, ///< Count$NonCombatDamageThisTurn <source> Any
         HistoryMorbid,          ///< Count$Morbid.A.B: a creature died this turn
         HistoryEntered,         ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
@@ -1109,6 +1111,23 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = board.turnHistory->lifeLost.value(board.viewerId, 0);
             }
             break;
+        case Node::HistoryPlayerSum:
+            if (board.turnHistory) {
+                const auto &tally =
+                    node.listProp == QLatin1String("CardsDiscardedThisTurn") ? board.turnHistory->discarded
+                    : node.listProp == QLatin1String("LifeLostLastTurn")     ? board.turnHistory->lifeLostLastTurn
+                                                                             : board.turnHistory->drawnLastTurn;
+                int total = 0;
+                for (auto it = tally.cbegin(); it != tally.cend(); ++it) {
+                    const bool counted =
+                        node.listName == QLatin1String("Players") ||
+                        (node.listName == QLatin1String("PropertyYou") && it.key() == board.viewerId) ||
+                        (node.listName == QLatin1String("Opponents") && board.opponentIds.contains(it.key()));
+                    total += counted ? it.value() : 0;
+                }
+                value = total;
+            }
+            break;
         case Node::HistoryNonCombatDamage:
             if (board.turnHistory) {
                 value = board.turnHistory->countNonCombatDamage(node.selector, board.viewerId);
@@ -1671,6 +1690,14 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::HighestAnyLifeLost;
         return node;
     }
+    static const QRegularExpression tallyForm{
+        QStringLiteral("^PlayerCount(PropertyYou|Opponents|Players)\\$(CardsDiscardedThisTurn|LifeLostLastTurn)$")};
+    if (const auto tally = tallyForm.match(head); tally.hasMatch()) {
+        node->kind = Node::HistoryPlayerSum;
+        node->listName = tally.captured(1);
+        node->listProp = tally.captured(2);
+        return node;
+    }
     static const QRegularExpression lostLifeForm{
         QStringLiteral("^PlayerCount(Players|Opponents|RegisteredOpponents)\\$HasPropertyLostLifeThisTurn$")};
     if (const auto lost = lostLifeForm.match(head); lost.hasMatch()) {
@@ -2067,6 +2094,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->selector = ValidSelector::parse(QStringLiteral("Permanent.nonLand"));
         return node;
     }
+    if (keyword == QLatin1String("YouDrewLastTurn") && arg.isEmpty()) {
+        node->kind = Node::HistoryPlayerSum;
+        node->listName = QStringLiteral("PropertyYou");
+        node->listProp = QStringLiteral("DrewLastTurn");
+        return node;
+    }
     if (keyword == QLatin1String("YouDrewThisTurn") && arg.isEmpty()) {
         node->kind = Node::HistoryDrew;
         return node;
@@ -2133,7 +2166,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
             {"Exile", "rfg"},         {"Stack", "stack"},     {"Command", "command"}};
         const QStringList parts = keyword.mid(16).split(QLatin1Char('_'));
         const bool hasFrom = parts.size() >= 4 && parts[1] == QLatin1String("from");
-        const QString validText = parts.mid(hasFrom ? 3 : 1).join(QLatin1Char('_'));
+        QString validText = parts.mid(hasFrom ? 3 : 1).join(QLatin1Char('_'));
+        if (parts[0] == QLatin1String("Battlefield") && !hasFrom) {
+            // A token reaches the battlefield by being created, so `tokenCreated` is `token` among these entries.
+            static const QRegularExpression created{QStringLiteral("(?<=[.+])tokenCreated\\b")};
+            validText.replace(created, QStringLiteral("token"));
+        }
         if (parts.size() < 2 || !zones.contains(parts[0]) || (hasFrom && !zones.contains(parts[2])) ||
             validText.isEmpty()) {
             reasons.append(QStringLiteral("count:ThisTurnEntered"));
