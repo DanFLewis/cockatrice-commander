@@ -14,10 +14,10 @@
 #include "../server_rules_support.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/event_reverse_turn.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/choose_spec.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -162,41 +162,9 @@ public:
 };
 
 const QString kDirectionFamily = QStringLiteral("ChooseDirection");
-const QString kReversed = QStringLiteral("reversed"); ///< whether this choice toggled the game's direction
 
-/// CHOOSE-DIRECTION: flips Server_Game::turnOrderReversed when the caster picks "reverse". The game holds this as
-/// one flag, so picking "keep" (and, on undo, picking "reverse" again) leaves it alone.
-class ChooseDirectionEffect : public PlannedEffect
-{
-public:
-    ChooseDirectionEffect(Server_Game *_game, int _playerId, bool _reverse)
-        : game(_game), playerId(_playerId), reverse(_reverse)
-    {
-    }
-
-    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
-    {
-        if (reverse) {
-            game->reverseTurnOrder();
-            Event_ReverseTurn event;
-            event.set_reversed(game->isTurnOrderReversed());
-            ges.enqueueGameEvent(event, playerId);
-        }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kDirectionFamily;
-        step.playerId = playerId;
-        step.data.insert(kReversed, reverse);
-        undoSteps.append(step);
-    }
-
-private:
-    Server_Game *game;
-    int playerId;
-    bool reverse;
-};
-
-/// CHOOSE-DIRECTION: offers the caster a two-way pick between keeping the current direction and reversing it.
+/// CHOOSE-DIRECTION: asks the caster for left or right (CR 101.4: turn order starts out going left) and notes it for
+/// the later links of this resolve. Nothing on the board or in the turn order changes, so there is nothing to undo.
 class ChooseDirectionHandler : public EffectHandler
 {
 public:
@@ -212,32 +180,29 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const rules::ChooseDirectionSpec spec = rules::ChooseDirectionSpec::parse(link);
-        if (!spec.reasons.isEmpty()) {
-            return QStringLiteral("ChooseDirection can't be done by the server (%1); choose a direction by hand")
-                .arg(spec.reasons.join(QStringLiteral(", ")));
-        }
-        if (!ctx.caster) {
-            return QStringLiteral("the player who chooses a direction is not known here; choose by hand");
+        const rules::EffectCheck *check = rules::EffectRegistry::instance().find(kDirectionFamily);
+        if (!check || !check->checkWithSvars || !check->checkWithSvars(link, false, ctx.svars).isEmpty() ||
+            !ctx.caster || !ctx.remembered) {
+            return QStringLiteral("choose a direction by hand");
         }
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickMode;
         prompt.min = 1;
         prompt.max = 1;
-        prompt.text = QStringLiteral("Choose a direction for the rest of the game");
-        PromptOption keep;
-        keep.key = QStringLiteral("keep");
-        keep.label = QStringLiteral("Keep the current direction");
-        PromptOption reverse;
-        reverse.key = QStringLiteral("reverse");
-        reverse.label = QStringLiteral("Reverse turn order");
-        prompt.options = {keep, reverse};
+        prompt.text = QStringLiteral("Choose left or right");
+        PromptOption left;
+        left.key = QStringLiteral("left");
+        left.label = QStringLiteral("Left");
+        PromptOption right;
+        right.key = QStringLiteral("right");
+        right.label = QStringLiteral("Right");
+        prompt.options = {left, right};
         QStringList keys;
         if (!ctx.ask(prompt, keys)) {
             return {};
         }
-        const bool reversePicked = keys.value(0) == QLatin1String("reverse");
-        out.effects.append(std::make_shared<ChooseDirectionEffect>(ctx.game, ctx.caster->getPlayerId(), reversePicked));
+        ctx.remembered->chosenRight = keys.value(0) == right.key;
+        out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
 
@@ -246,15 +211,8 @@ public:
         return {};
     }
 
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
     {
-        if (!step.data.value(kReversed).toBool()) {
-            return;
-        }
-        game->reverseTurnOrder();
-        Event_ReverseTurn event;
-        event.set_reversed(game->isTurnOrderReversed());
-        ges.enqueueGameEvent(event, step.playerId);
     }
 };
 

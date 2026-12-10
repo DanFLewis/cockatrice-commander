@@ -65,10 +65,8 @@ struct ChooseCardSpec
 };
 
 /**
- * `ChooseDirection`: the player who controls the source chooses whether turns keep proceeding in the current
- * direction or reverse for the rest of the game (CR 103.4b, the "pass to the left/right" free-for-all rule); the
- * server tracks the game's direction as one flag (Server_Game::isTurnOrderReversed), so the choice is a plain
- * keep-or-reverse pick. `Defined$` naming anyone but `You` (another player choosing) stays manual.
+ * `ChooseDirection`: the player who controls the source chooses left or right. Turn order is not changed; a later
+ * link of the same resolve (`ChangeController$ NextPlayerInChosenDirection`) reads the direction.
  */
 struct ChooseDirectionSpec
 {

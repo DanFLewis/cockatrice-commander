@@ -3,7 +3,7 @@
 // source permanent (ServerInfo_Card.chosen), where statics read it as `ChosenType`. Random choices, secret choices, a
 // choice made by another player and types read from a zone stay manual.
 //
-// ChooseDirection: a different, game-wide pick (keep or reverse turn order); its resolve side is the
+// ChooseDirection: a different pick (left or right, for a later link of the same resolve); its resolve side is the
 // ChooseDirectionHandler in the same network file. A choice made by another player stays manual.
 
 #include "../choose_spec.h"
@@ -265,11 +265,21 @@ ChooseDirectionSpec ChooseDirectionSpec::parse(const ScriptAbility &link)
 namespace
 {
 
-QStringList checkChooseDirection(const ScriptAbility &ability, bool playerChosen)
+QStringList
+checkChooseDirection(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> keys = {"Defined"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
     reasons.append(ChooseDirectionSpec::parse(ability).reasons);
+    // The direction is only kept for the rest of this resolve, so the next link must be one that reads it. A choice
+    // something else reads later (an attack restriction, another resolve) stays manual.
+    const QString sub = ability.param(QStringLiteral("SubAbility")).trimmed();
+    const bool read =
+        !sub.isEmpty() && (!svars || ScriptAbility::parse(svars->value(sub)).param(QStringLiteral("ChangeController")) ==
+                                         QLatin1String("NextPlayerInChosenDirection"));
+    if (!read) {
+        reasons.append(QStringLiteral("choosedirection:unused"));
+    }
     return reasons;
 }
 
@@ -285,7 +295,10 @@ void registerChooseChecks(EffectRegistry &registry)
     registry.add(QStringLiteral("ChooseType"), check);
     registry.add(QStringLiteral("ChooseColor"), check);
     EffectCheck direction;
-    direction.check = checkChooseDirection;
+    direction.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkChooseDirection(ability, playerChosen, nullptr);
+    };
+    direction.checkWithSvars = checkChooseDirection;
     registry.add(QStringLiteral("ChooseDirection"), direction);
 }
 
