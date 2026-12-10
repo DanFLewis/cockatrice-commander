@@ -73,8 +73,8 @@ struct DelayedTriggerSpec
 /// that made the effect) is rewritten to `Self`. Any other static is returned as written.
 ScriptAbility effectStaticLine(const QString &svarValue);
 
-/// What an `Effect` link adds, as far as the server can run it: one static ability and/or triggers, held until end
-/// of turn or (with triggers, `Duration$ Permanent`: an emblem) for the rest of the game.
+/// What an `Effect` link adds, as far as the server can run it: static abilities and/or triggers, held until end of
+/// combat, end of turn or (with triggers, `Duration$ Permanent`: an emblem) for the rest of the game.
 struct EffectStaticSpec
 {
     bool ownedByTarget = false; ///< `EffectOwner$ Targeted`: the targeted player controls the effect
@@ -84,6 +84,8 @@ struct EffectStaticSpec
     QStringList triggers;  ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
     bool permanent = false; ///< `Duration$ Permanent`: lasts for the rest of the game
     bool untilNextTurn = false; ///< `Duration$ UntilYourNextTurn`: lapses when its controller's next turn begins
+    /// `Duration$ UntilEndOfCombat`: lapses as the game leaves the combat phase (never later than the turn's end).
+    bool untilEndOfCombat = false;
     /// IMPULSE: `Duration$ UntilTheEndOfYourNextTurn`, read only for an Effect whose statics are all play permissions:
     /// the permission lapses when its controller's next turn ends.
     bool untilEndOfNextTurn = false;
@@ -116,8 +118,8 @@ struct EffectStaticSpec
     /// keeps the link manual with `replacement:<label>`. `StaticAbilities$` may name several statics when each one
     /// is evaluable; cost-change modes are not (the cost path is not read from effects).
     /// Reads @p link (`DB$ Effect | StaticAbilities$ Name | Triggers$ A,B`) against the face's @p svars. Supported:
-    /// no `Duration$` or an end-of-turn one (`Permanent` too when there are triggers), at most one named static that a
-    /// P/T, keyword or combat-restriction compute can evaluate, triggers whose mode and Execute chain the server
+    /// no `Duration$`, an end-of-turn or end-of-combat one, or `Permanent`; named statics that each have a compute
+    /// that evaluates them, triggers whose mode and Execute chain the server
     /// can run, and no replacements, and remembered cards only as `RememberObjects$` (cards) read by the static. Reasons are stable keys (`param:Effect.X`, `static:...`,
     /// `trigger:...`).
     static EffectStaticSpec parse(const ScriptAbility &link, const QMap<QString, QString> &svars);

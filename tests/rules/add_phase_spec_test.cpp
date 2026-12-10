@@ -97,7 +97,7 @@ TEST(AddPhaseSpecTest, DelayedTriggerThatUsesTheStackStaysManual)
 
 TEST(AddPhaseSpecTest, UnsupportedExecuteChainStaysManual)
 {
-    EXPECT_TRUE(delayedReasons(kStaticLine, "DB$ Effect | StaticAbilities$ Forbid | Duration$ UntilEndOfCombat")
-                    .contains("duration:UntilEndOfCombat"));
+    EXPECT_TRUE(delayedReasons(kStaticLine, "DB$ Effect | StaticAbilities$ Forbid | Duration$ UntilLoseControlOfHost")
+                    .contains("duration:UntilLoseControlOfHost"));
     EXPECT_FALSE(delayedReasons(kStaticLine, "DB$ Draw | NumCards$ 1").isEmpty());
 }

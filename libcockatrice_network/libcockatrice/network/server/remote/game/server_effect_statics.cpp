@@ -2,10 +2,13 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_combat.h"
 #include "server_game.h"
 #include "server_player.h"
+#include "server_response_containers.h"
 #include "server_rules_support.h"
 
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -82,6 +85,36 @@ void markTriggerRemembered(rules::CardFacts &facts,
         }
         return;
     }
+}
+
+void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase)
+{
+    constexpr int beginOfCombat = combat::FIRST_PHASE - 1;
+    const bool inCombat = fromPhase >= beginOfCombat && fromPhase <= combat::LAST_PHASE;
+    const bool leaves = toPhase < beginOfCombat || toPhase > combat::LAST_PHASE;
+    if (!inCombat || !(leaves || (fromPhase == combat::LAST_PHASE && toPhase < fromPhase))) {
+        return;
+    }
+    QList<int> ids;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.untilEndOfCombat) {
+            ids.append(entry.id);
+        }
+    }
+    if (ids.isEmpty()) {
+        return;
+    }
+    for (int id : ids) {
+        game->removeEffectStaticById(id);
+    }
+    GameEventStorage ges;
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::EFFECT_STATICS_ENDED);
+    notice.set_value(ids.size());
+    ges.enqueueGameEvent(notice, -1);
+    game->recomputeStatics(ges);
+    game->applyAdvisorySbas(ges);
+    ges.sendToGame(game);
 }
 
 QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::CardScriptLibrary &library)
