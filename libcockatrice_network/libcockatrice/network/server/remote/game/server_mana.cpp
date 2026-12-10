@@ -838,8 +838,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
         // STORAGE-MANA: X is read from `choice` (ManaAbility::xCounter says how); nothing given asks.
         xHeld = card->getCounters().value(card->counterIdForType(ability.xCounter), 0);
         if (xHeld < 1) {
-            return refused(QStringLiteral("%1 has no %2 counters to remove")
-                               .arg(card->getName(), ability.xCounter.toLower()));
+            return refused(
+                QStringLiteral("%1 has no %2 counters to remove").arg(card->getName(), ability.xCounter.toLower()));
         }
         const QString letters = ability.choose ? options : ability.fixed;
         QStringList picks = choice;
@@ -1242,8 +1242,9 @@ QList<ManaSource> ManaTapper::sources() const
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];
             if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 ||
-                (ability.taps && tapTrigDmg > 0) || ability.hasManaCost || ability.sacrificesSelf || !ability.sacValid.isEmpty() || !ability.taps ||
-                !ability.riderSvar.isEmpty() || ability.exhaust || !ability.xCounter.isEmpty()) {
+                (ability.taps && tapTrigDmg > 0) || ability.hasManaCost || ability.sacrificesSelf ||
+                !ability.sacValid.isEmpty() || !ability.taps || !ability.riderSvar.isEmpty() || ability.exhaust ||
+                !ability.xCounter.isEmpty()) {
                 continue; // life, damage, mana, a sacrifice or a once-only use is never spent by the auto-payer
             }
             if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {

@@ -305,9 +305,10 @@ TEST(StorageManaParseTest, OnlyAmountXFromThePaidXIsRead)
     EXPECT_TRUE(ability.isSupported());
     EXPECT_EQ(ability.xCounter, QStringLiteral("STORAGE"));
     EXPECT_TRUE(rules::manaAbilityReasons(face, 0).isEmpty());
-    const auto other = rules::CardScript::parse("Name:N\nTypes:Land\n"
-                                                "A:AB$ Mana | Cost$ T SubCounter<X/STORAGE> | Produced$ B | Amount$ 2\n")
-                           .faces[0];
+    const auto other =
+        rules::CardScript::parse("Name:N\nTypes:Land\n"
+                                 "A:AB$ Mana | Cost$ T SubCounter<X/STORAGE> | Produced$ B | Amount$ 2\n")
+            .faces[0];
     EXPECT_FALSE(rules::manaAbilityReasons(other, 0).isEmpty());
 }
 

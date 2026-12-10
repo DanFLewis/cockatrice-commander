@@ -85,8 +85,8 @@ struct ManaRecord
     int loyaltyDelta = 0;
     int loyaltyBefore = 0;
     int loyaltyPrevEpoch = -1;
-    /// TapForMana (STORAGE-MANA): the cost removed `xRemoved` counters of type `xCounter` from the permanent, which held
-    /// `xBefore`.
+    /// TapForMana (STORAGE-MANA): the cost removed `xRemoved` counters of type `xCounter` from the permanent, which
+    /// held `xBefore`.
     QString xCounter;
     int xRemoved = 0;
     int xBefore = 0;

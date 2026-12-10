@@ -46,8 +46,8 @@ struct ManaAbility
     ValidSelector sacSelector;
     QString sacDescription; ///< the cost's own words (`another Goblin`), empty when it has none
     bool exhaust = false;           ///< EXHAUST-MANA: `Exhaust$ True`, each object may activate it once
-    /// STORAGE-MANA: `SubCounter<X/TYPE>` in the cost with `Amount$ X` (`SVar:X:Count$xPaid`): the player picks X from 1
-    /// to the TYPE counters on the permanent, removes them and adds X mana. Empty when the cost has none.
+    /// STORAGE-MANA: `SubCounter<X/TYPE>` in the cost with `Amount$ X` (`SVar:X:Count$xPaid`): the player picks X from
+    /// 1 to the TYPE counters on the permanent, removes them and adds X mana. Empty when the cost has none.
     /// Command_TapForMana::choice: one letter takes every counter; X letters (any mix of the options) take X; a leading
     /// number (`2`, or `2` then a letter) names X.
     QString xCounter;

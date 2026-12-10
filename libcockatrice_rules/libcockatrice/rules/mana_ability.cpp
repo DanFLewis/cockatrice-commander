@@ -184,8 +184,8 @@ CostShape costShape(const ScriptAbility &ability)
         if (part.kind == QLatin1String("PayLife") && !part.amountIsX && part.amount >= 1 && part.selector.isEmpty()) {
             shape.life += part.amount;
         } else if (part.kind == QLatin1String("SubCounter") && part.amountIsX && shape.xCounter.isEmpty() &&
-                   !part.selector.isEmpty() && part.selector != QLatin1String("LOYALTY") && part.description.isEmpty() &&
-                   ability.api == QLatin1String("Mana")) {
+                   !part.selector.isEmpty() && part.selector != QLatin1String("LOYALTY") &&
+                   part.description.isEmpty() && ability.api == QLatin1String("Mana")) {
             shape.xCounter = part.selector;
         } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && !part.amountIsX && part.amount == 1 &&
                    part.targetsSelf()) {
