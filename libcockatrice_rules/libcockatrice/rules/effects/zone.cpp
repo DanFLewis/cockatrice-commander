@@ -597,8 +597,7 @@ QStringList checkSelfExile(const ScriptAbility &ability, bool playerChosen)
 QStringList
 checkChangeZoneWithSvars(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    return isSelfExile(ability) ? checkSelfExile(ability, playerChosen)
-                                : checkChangeZone(ability, playerChosen, svars);
+    return isSelfExile(ability) ? checkSelfExile(ability, playerChosen) : checkChangeZone(ability, playerChosen, svars);
 }
 QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {

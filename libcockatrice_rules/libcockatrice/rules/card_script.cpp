@@ -42,8 +42,8 @@ namespace
 void addImplicitSelfZone(ScriptAbility &ability)
 {
     // ZONE-SELF: "return this card to its owner's hand", "put this card onto the battlefield" from the battlefield, a
-    // graveyard or exile. Searches and picks (ChangeType$, Hidden$, chooser/player params) name their cards another way, and
-    // the self exile that is followed by a return of the remembered card keeps its own reading.
+    // graveyard or exile. Searches and picks (ChangeType$, Hidden$, chooser/player params) name their cards another
+    // way, and the self exile that is followed by a return of the remembered card keeps its own reading.
     static const QStringList other = {"ValidTgts", "Defined", "ChangeType", "Hidden",    "Choices",  "DefinedPlayer",
                                       "Chooser",   "Tgt",     "AllDefined", "ChangeNum", "Mandatory"};
     QString origin;
