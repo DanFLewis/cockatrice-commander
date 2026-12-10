@@ -80,6 +80,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_spell_test
   copy_triggeredcards_test
   cost_change_test
+  cost_leave_exile_test
   cost_paid_lki_test
   count_resolved_amount_test
   counter_defined_test

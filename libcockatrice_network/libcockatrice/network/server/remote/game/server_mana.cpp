@@ -1373,6 +1373,11 @@ QString ManaTapper::undo(Server_Game *game, Server_Player *player, const ManaRec
         QMap<QPair<int, int>, int> restoredIds;
         for (auto it = record.altLeft.crbegin(); it != record.altLeft.crend(); ++it) {
             const auto ids = creaturedamage::undoLeaveStep(game, *it, ges);
+            QList<EndOfTurnBuff> pruned = it->addedBuffs;
+            for (EndOfTurnBuff &buff : pruned) {
+                buff.targetCardId = ids.value({buff.targetPlayerId, buff.targetCardId}, buff.targetCardId);
+            }
+            game->addEotBuffs(pruned);
             for (auto idIt = ids.cbegin(); idIt != ids.cend(); ++idIt) {
                 restoredIds.insert(idIt.key(), idIt.value());
             }
@@ -1926,6 +1931,12 @@ QList<Server_Card *> altPickCards(Server_Game *game,
                                                 QStringLiteral("Battlefield"), to)) {
                 continue;
             }
+            // COST-LEAVE-EXILE: only "exile it instead" is applied to a cost; any other outcome stays by hand.
+            const effectsupport::MoveVerdict verdict = effectsupport::moveVerdict(
+                library, players, card, player, owner, QStringLiteral("Battlefield"), to);
+            if (verdict.blocker || (verdict.redirector && verdict.zone != QLatin1String(ZoneNames::EXILE))) {
+                continue;
+            }
         }
         result.append(card);
     }
@@ -2040,9 +2051,17 @@ void applyAltPicks(Server_Game *game,
         if (!card || !effectsupport::findOwner(game, card, player, owner).isEmpty()) {
             continue;
         }
-        const QString destination = sacrifice        ? QString(ZoneNames::GRAVE)
-                                    : exileFromTable ? QString(ZoneNames::EXILE)
-                                                     : QString(ZoneNames::HAND);
+        // COST-LEAVE-EXILE (CR 118.11): a replaced move still pays the cost, so a permanent that is exiled instead of
+        // leaving some other way was still sacrificed or returned.
+        const bool exiledInstead =
+            !exileFromTable &&
+            effectsupport::moveVerdict(library, serverrules::livePlayers(game), card, player, owner,
+                                       QStringLiteral("Battlefield"),
+                                       sacrifice ? QStringLiteral("Graveyard") : QStringLiteral("Hand"))
+                    .zone == QLatin1String(ZoneNames::EXILE);
+        const QString destination = exileFromTable || exiledInstead ? QString(ZoneNames::EXILE)
+                                    : sacrifice                     ? QString(ZoneNames::GRAVE)
+                                                                    : QString(ZoneNames::HAND);
         // KW-NINJUTSU: an attacker returned as a cost leaves combat; remember whom it attacked for the card that replaces it.
         if (!sacrifice && abilityTokenId >= 0 && !record.ninjaRecorded) {
             if (const CombatAttack *attack = game->getCombat().findAttack(player->getPlayerId(), card->getId())) {
@@ -2063,6 +2082,12 @@ void applyAltPicks(Server_Game *game,
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 step.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
                                                  player->getPlayerId(), card->getId()});
+            }
+        }
+        // Leaving drops the permanent's until-end-of-turn effects (the exile replacement among them): undo gives them back.
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.targetPlayerId == player->getPlayerId() && buff.targetCardId == card->getId()) {
+                step.addedBuffs.append(buff);
             }
         }
         rules::CardFacts sacFacts = serverrules::factsOf(library, card, true, false);
@@ -2100,6 +2125,7 @@ void applyAltPicks(Server_Game *game,
         record.altLeft.append(step);
         issues << QStringLiteral("%1 %2").arg(sacrifice        ? QStringLiteral("sacrificed")
                                               : exileFromTable ? QStringLiteral("exiled")
+                                              : exiledInstead  ? QStringLiteral("exiled instead of returning")
                                                                : QStringLiteral("returned to hand"),
                                               name);
     }
