@@ -393,6 +393,19 @@ CardScript CardScript::parse(const QString &text)
             break;
         }
     }
+    // KW-EXPLOIT (CR 702.110): "when this creature enters, you may sacrifice a creature". Exploit$ marks the sacrifice
+    // so the server notes it for Mode$ Exploited triggers.
+    for (CardFace &face : script.faces) {
+        if (!face.keywords.contains(QStringLiteral("Exploit"))) {
+            continue;
+        }
+        face.triggers.append(ScriptAbility::parse(
+            QStringLiteral("Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+                           "Execute$ ExploitSac | TriggerDescription$ Exploit (When this creature enters, you may "
+                           "sacrifice a creature.)")));
+        face.svars.insert(QStringLiteral("ExploitSac"),
+                          QStringLiteral("DB$ Sacrifice | SacValid$ Creature | Optional$ True | Exploit$ True"));
+    }
     // KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put
     // this card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written
     // as the ChangeZone it stands for; the Return cost part is paid with the usual cost pick (and only an unblocked

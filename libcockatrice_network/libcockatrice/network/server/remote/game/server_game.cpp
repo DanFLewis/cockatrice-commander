@@ -1758,6 +1758,7 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             // into a graveyard dies exactly as a hand-made move does; the move hook notes the same event for both.
             event.kind == rules::TriggerSpec::Event::Dies || event.kind == rules::TriggerSpec::Event::Cycled ||
             event.kind == rules::TriggerSpec::Event::Discarded || event.kind == rules::TriggerSpec::Event::Sacrificed ||
+            event.kind == rules::TriggerSpec::Event::Exploited ||
             event.kind == rules::TriggerSpec::Event::TapsForMana || event.kind == rules::TriggerSpec::Event::LifeLost ||
             event.kind == rules::TriggerSpec::Event::Drawn || // a Draw effect's cards
             event.kind == rules::TriggerSpec::Event::Taps || event.kind == rules::TriggerSpec::Event::Untaps ||

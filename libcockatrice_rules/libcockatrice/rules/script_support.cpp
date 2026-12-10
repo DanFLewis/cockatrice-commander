@@ -114,7 +114,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
          {"Mode", "NumCards", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DiscardValid", "RememberDiscarded",
           "RevealNumber"}},
         // RememberSacrificed (LKI-PAID): the sacrificed cards stay remembered for the later links of the resolve.
-        {"Sacrifice", {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed"}},
+        {"Sacrifice", {"SacValid", "Amount", "Defined", "ValidTgts", "TargetMin", "TargetMax", "RememberSacrificed", "Exploit"}},
         // Parameters are judged by TokenEffect::parse; the allowed set here is unused.
         {"Token", {}},
     };
@@ -331,6 +331,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::Dies:
         case TriggerSpec::Event::Sacrificed:
+        case TriggerSpec::Event::Exploited:
         case TriggerSpec::Event::ZoneChanged:
             scope.hasTriggeredCardFacts = true; // a hidden move carries none, and then the amount stays manual
             scope.hasTriggeredCardController = true;
@@ -2016,6 +2017,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
         } else if (entry.family == QLatin1String("Evoke")) {
             // KW-EVOKE: CardScript::parse expands the keyword into an AlternativeCost static and a sacrifice trigger,
             // which the `S:` and `T:` checks judge; a cost the static can't read is reported there.
+            entry.recognised = true;
+        } else if (entry.family == QLatin1String("Exploit")) {
+            // KW-EXPLOIT: CardScript::parse expands the keyword into an enters trigger, judged by the `T:` checks.
             entry.recognised = true;
         } else if (entry.family == QLatin1String("Cumulative upkeep")) {
             // KW-CUMULATIVE-UPKEEP: CardScript::parse expands the keyword into an Upkeep trigger, which the `T:` checks

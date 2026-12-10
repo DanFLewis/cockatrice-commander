@@ -445,7 +445,8 @@ void offerTriggers(Server_Game *game,
             }
             continue;
         }
-        if (!rule || !rule->watchesLeavers || event.faceDown) {
+        // Exploited has no leaver watchers of its own: a sacrificed exploiter watches through its Sacrificed event.
+        if (!rule || !rule->watchesLeavers || event.faceDown || event.kind == rules::TriggerSpec::Event::Exploited) {
             continue;
         }
         if (event.kind == rules::TriggerSpec::Event::ZoneChanged && event.originZone != ZoneNames::TABLE) {
@@ -523,7 +524,8 @@ void offerTriggers(Server_Game *game,
                 }
                 // A sacrificed permanent's own watcher judges the sacrifices only, and its dies triggers stay with its dies event.
                 if ((leaverKind == rules::TriggerSpec::Event::Sacrificed) !=
-                    (event.kind == rules::TriggerSpec::Event::Sacrificed)) {
+                    (event.kind == rules::TriggerSpec::Event::Sacrificed ||
+                     event.kind == rules::TriggerSpec::Event::Exploited)) {
                     continue;
                 }
             }
@@ -674,6 +676,11 @@ void offerTriggers(Server_Game *game,
                     context.blocker.youControl = event.blockerControllerId == watcher.controller->getPlayerId();
                     context.blocker.sourceAttachedTo = attachedToWatcher(event.blockerFacts);
                     context.blocker.isSource = watcher.card && watcher.card.data() == event.blockerCard.data();
+                    if (event.kind == rules::TriggerSpec::Event::Exploited && watcher.leaverEvent >= 0) {
+                        // The exploiter sacrificed itself.
+                        context.blocker.isSource =
+                            events[watcher.leaverEvent].subjectKey == quintptr(event.blockerCard.data());
+                    }
                 }
             }
             for (int i = 0; i < prep.specs.size(); ++i) {

@@ -7,6 +7,7 @@
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_offers.h"
 #include "../../server_response_containers.h"
 #include "../server_mutators.h"
 
@@ -124,6 +125,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                               link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
     const bool rememberSacrificed =
         !discard && link.param(QStringLiteral("RememberSacrificed")).trimmed() == QLatin1String("True");
+    const bool exploit = !discard && link.param(QStringLiteral("Exploit")).trimmed() == QLatin1String("True");
     const bool wholeHand = discard && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand");
     const rules::ValidSelector selector =
         rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
@@ -249,8 +251,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             // Forge: an Optional$ Sacrifice is "up to Amount" (min 0), not a yes/no before an exact pick.
             spec.min = optionalPick ? 0 : amount;
             spec.max = qMin(amount, int(candidates.size()));
-            spec.text = discard ? QStringLiteral("Discard %1 card(s)").arg(amount)
-                                : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
+            spec.text = discard  ? QStringLiteral("Discard %1 card(s)").arg(amount)
+                        : exploit ? QStringLiteral("Exploit: you may sacrifice a creature")
+                                  : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
             for (Server_Card *c : candidates) {
                 PromptOption o;
                 o.key = QStringLiteral("c%1").arg(c->getId());
@@ -318,6 +321,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         } else {
             Step step{Step::LeaveBattlefield, {}, 0};
             step.sacrificed = true;
+            // CR 702.110b: an exploiter that has already left the battlefield exploits nothing.
+            if (exploit && sourcePermanent && sourcePermanent->getZone() &&
+                sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                step.exploiter = sourcePermanent;
+            }
             if (rememberSacrificed) {
                 remembered.produced = true; // even a pick of nothing: Remembered$Amount is then 0
             }
@@ -344,6 +352,31 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     }
     outcome = ArmOutcome::Continue;
     return {};
+}
+
+void noteExploited(Server_Game *game,
+                   const rules::CardScriptLibrary &library,
+                   Server_Card *sacrificed,
+                   int controllerId,
+                   Server_Card *exploiter)
+{
+    if (sacrificed->getFaceDown()) {
+        return; // as for Mode$ Sacrificed: a face-down permanent's sacrifice is not noted
+    }
+    TriggerEvent event;
+    event.kind = rules::TriggerSpec::Event::Exploited;
+    event.subject = sacrificed;
+    event.name = sacrificed->getName();
+    event.activeFace = sacrificed->getActiveFace();
+    event.providerId = sacrificed->getProviderId();
+    event.token = sacrificed->getDestroyOnZoneChange();
+    event.controllerId = controllerId;
+    event.turnPlayerId = game->getActivePlayer();
+    event.facts = factsOf(library, sacrificed, true, false);
+    event.blockerCard = exploiter; // TriggerEventRule::subjectHasBlocker: the second party, judged by ValidSource$
+    event.blockerControllerId = exploiter->getZone()->getPlayer()->getPlayerId();
+    event.blockerFacts = factsOf(library, exploiter, true, false);
+    game->noteTriggerEvent(event);
 }
 
 void executeDiscardStep(Server_Game *game, const Step &step, GameEventStorage &ges, QList<ResolveUndoStep> &recordSteps)

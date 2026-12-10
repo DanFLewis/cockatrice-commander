@@ -144,6 +144,7 @@ void registerCycledTrigger(TriggerModeRegistry &registry);
 void registerAbilityCastTrigger(TriggerModeRegistry &registry);
 void registerBlocksTrigger(TriggerModeRegistry &registry);
 void registerSacrificedTrigger(TriggerModeRegistry &registry);
+void registerExploitedTrigger(TriggerModeRegistry &registry);
 void registerTapsForManaTrigger(TriggerModeRegistry &registry);
 void registerTurnFaceUpTrigger(TriggerModeRegistry &registry);
 void registerUnlockDoorTrigger(TriggerModeRegistry &registry);
