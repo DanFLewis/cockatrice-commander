@@ -84,8 +84,7 @@ TEST(PhaseCheckSVar, TriggeredPlayersSpells)
     board.turnHistory = history;
     EXPECT_EQ(count("Count$ThisTurnCast_Card.ControlledBy TriggeredPlayer", board), 2);
     EXPECT_EQ(count("Count$ThisTurnCast_Creature.ControlledBy TriggeredPlayer", board), 2);
-    EXPECT_TRUE(
-        CountExpr::parse("Count$ThisTurnCast_Card.ControlledBy TriggeredPlayer", {}).usesTriggeredPlayer());
+    EXPECT_TRUE(CountExpr::parse("Count$ThisTurnCast_Card.ControlledBy TriggeredPlayer", {}).usesTriggeredPlayer());
     board.triggeredPlayerId.reset();
     EXPECT_FALSE(count("Count$ThisTurnCast_Card.ControlledBy TriggeredPlayer", board).has_value());
 }
@@ -111,5 +110,4 @@ TEST(PhaseCheckSVar, LandsPlayed)
     history->landPlays[1] = 1;
     board.turnHistory = history;
     EXPECT_EQ(count("PlayerCountPropertyYou$LandsPlayed", board), 1);
-
 }

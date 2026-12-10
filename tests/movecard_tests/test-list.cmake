@@ -182,6 +182,7 @@ set(MOVECARD_STANDARD_TESTS
   peek_reveal_test
   phase_enchanted_trigger_test
   phase_present_gate_test
+  phase_triggered_player_gate_test
   phase_triggers_test
   phasing_test
   play_damage_dig_test

@@ -99,7 +99,7 @@ struct CountExpr::Node
         PlayerStat,       ///< the highest or lowest of one public number (`listProp`) among `listName` players
         Monarch,          ///< Count$Monarch.A.B
         DefenderHand,     ///< TriggeredDefendingPlayer$CardsInHand
-        TriggeredPlayerStat, ///< TriggeredPlayer$CardsInHand / $LifeTotal: the player whose phase began (listProp)
+        TriggeredPlayerStat,   ///< TriggeredPlayer$CardsInHand / $LifeTotal: the player whose phase began (listProp)
         TriggeredPlayerDomain, ///< TriggeredPlayer$DomainPlayer: basic land types among that player's lands
         HighestNonTriggered,   ///< PlayerCountDefinedNonTriggeredPlayer$HighestValid <Valid>: most matching permanents
                                ///< any other player controls
@@ -146,9 +146,9 @@ struct CountExpr::Node
     QString sumProp;
     /// Cards: `$DifferentCardPower`, ...: how many different values of that stat the matching cards have.
     QString distinctProp;
-    QString toZone;          ///< HistoryEntered: zone name entered
-    QString fromZone;        ///< HistoryEntered: zone name left, empty for any
-    SpellFilter spellFilter; ///< HistoryCast
+    QString toZone;                     ///< HistoryEntered: zone name entered
+    QString fromZone;                   ///< HistoryEntered: zone name left, empty for any
+    SpellFilter spellFilter;            ///< HistoryCast
     bool castByTriggeredPlayer = false; ///< HistoryCast: only the triggered player's spells
     /// Cards: `greatestPower` / `greatestCMC_<Type>`: only cards whose `CardPower` / `CardManaCost` is the largest
     /// among the permanents matching `extremePool`.
@@ -2352,9 +2352,10 @@ bool CountExpr::usesTriggeredDefendingPlayer() const
 bool CountExpr::usesTriggeredPlayer() const
 {
     return root && anyNode(*root, [](const Node &node) {
-        return node.kind == Node::TriggeredPlayerStat || node.kind == Node::TriggeredPlayerDomain ||
-               node.kind == Node::HighestNonTriggered || (node.kind == Node::HistoryCast && node.castByTriggeredPlayer);
-    });
+               return node.kind == Node::TriggeredPlayerStat || node.kind == Node::TriggeredPlayerDomain ||
+                      node.kind == Node::HighestNonTriggered ||
+                      (node.kind == Node::HistoryCast && node.castByTriggeredPlayer);
+           });
 }
 
 bool CountExpr::usesTriggeredSpell() const
