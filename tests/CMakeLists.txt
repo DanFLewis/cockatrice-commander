@@ -545,6 +545,18 @@ cockatrice_add_test(
 )
 cockatrice_add_test(
   NAME
+  server_prerelease_pool_test
+  SOURCES
+  server_prerelease_pool_test.cpp
+  LIBS
+  libcockatrice_network_server_remote
+  libcockatrice_rng
+  libcockatrice_server_dev
+  LABELS
+  server
+)
+cockatrice_add_test(
+  NAME
   servatrice_in_memory_database_test
   SOURCES
   servatrice_in_memory_database_test.cpp

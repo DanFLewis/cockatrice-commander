@@ -48,7 +48,9 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/pb/event_room_say.pb.h>
 #include <libcockatrice/protocol/pb/event_server_message.pb.h>
 #include <libcockatrice/protocol/pb/event_user_message.pb.h>
+#include <libcockatrice/protocol/pb/command_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/response_get_games_of_user.pb.h>
 #include <libcockatrice/protocol/pb/response_get_user_info.pb.h>
 #include <libcockatrice/protocol/pb/response_join_room.pb.h>
@@ -252,6 +254,15 @@ Response::ResponseCode Server_ProtocolHandler::processSessionCommandContainer(co
                     break;
                 case SessionCommand::LIST_USERS:
                     resp = cmdListUsers(sc.GetExtension(Command_ListUsers::ext), rc);
+                    break;
+                case SessionCommand::PRERELEASE_POOL_SUBMIT:
+                    resp = cmdPrereleasePoolSubmit(sc.GetExtension(Command_PrereleasePoolSubmit::ext), rc);
+                    break;
+                case SessionCommand::PRERELEASE_POOL_GET:
+                    resp = cmdPrereleasePoolGet(sc.GetExtension(Command_PrereleasePoolGet::ext), rc);
+                    break;
+                case SessionCommand::PRERELEASE_POOL_CLEAR:
+                    resp = cmdPrereleasePoolClear(sc.GetExtension(Command_PrereleasePoolClear::ext), rc);
                     break;
                 default:
                     resp = processExtendedSessionCommand(num, sc, rc);
@@ -1206,3 +1217,89 @@ void Server_ProtocolHandler::resetIdleTimer()
     lastActionMs = clock->elapsedMs();
     idleClientWarningSent = false;
 }
+
+namespace
+{
+/** Fills the pool response's status and message and returns the matching response code. */
+Response::ResponseCode fillPoolStatus(Response_PrereleasePool *re, Server_PrereleasePools::Status status, const QString &why)
+{
+    using S = Server_PrereleasePools::Status;
+    switch (status) {
+        case S::Ok:
+            re->set_status(Response_PrereleasePool::OK);
+            return Response::RespOk;
+        case S::NoSuchEvent:
+            re->set_status(Response_PrereleasePool::NO_SUCH_EVENT);
+            re->set_message("There is no prerelease event with that id.");
+            return Response::RespNameNotFound;
+        case S::AlreadySubmitted:
+            re->set_status(Response_PrereleasePool::ALREADY_SUBMITTED);
+            re->set_message("You already submitted a pool for this event. Ask the host to clear it.");
+            return Response::RespContextError;
+        case S::NoPool:
+            re->set_status(Response_PrereleasePool::NO_POOL);
+            re->set_message("No pool was submitted for this event.");
+            return Response::RespNameNotFound;
+        case S::NotHost:
+            re->set_status(Response_PrereleasePool::NOT_HOST);
+            re->set_message("Only the event host can do that.");
+            return Response::RespFunctionNotAllowed;
+        case S::Invalid:
+            re->set_status(Response_PrereleasePool::INVALID);
+            re->set_message(("The pool was refused: " + why + ".").toStdString());
+            return Response::RespContextError;
+    }
+    return Response::RespInternalError;
+}
+} // namespace
+
+Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolSubmit(const Command_PrereleasePoolSubmit &cmd,
+                                                                       ResponseContainer &rc)
+{
+    const QString me = QString::fromStdString(userInfo->name());
+    const QList<PrereleasePoolCard> cards(cmd.card().begin(), cmd.card().end());
+    QString why;
+    const auto status = server->getPrereleasePools().submit(cmd.event_id(), me, cards, &why);
+    auto *re = new Response_PrereleasePool;
+    re->set_event_id(cmd.event_id());
+    re->set_user_name(me.toStdString());
+    if (status == Server_PrereleasePools::Status::Ok) {
+        re->mutable_card()->CopyFrom(cmd.card());
+    }
+    const Response::ResponseCode code = fillPoolStatus(re, status, why);
+    rc.setResponseExtension(re);
+    return code;
+}
+
+Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolGet(const Command_PrereleasePoolGet &cmd,
+                                                                    ResponseContainer &rc)
+{
+    const QString me = QString::fromStdString(userInfo->name());
+    const QString who = cmd.user_name().empty() ? me : QString::fromStdString(cmd.user_name());
+    QList<PrereleasePoolCard> cards;
+    const auto status = server->getPrereleasePools().fetch(cmd.event_id(), me, who, cards);
+    auto *re = new Response_PrereleasePool;
+    re->set_event_id(cmd.event_id());
+    re->set_user_name(who.toStdString());
+    for (const PrereleasePoolCard &card : cards) {
+        *re->add_card() = card;
+    }
+    const Response::ResponseCode code = fillPoolStatus(re, status, {});
+    rc.setResponseExtension(re);
+    return code;
+}
+
+Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolClear(const Command_PrereleasePoolClear &cmd,
+                                                                      ResponseContainer &rc)
+{
+    const QString me = QString::fromStdString(userInfo->name());
+    const QString who = QString::fromStdString(cmd.user_name());
+    const auto status = server->getPrereleasePools().clear(cmd.event_id(), me, who);
+    auto *re = new Response_PrereleasePool;
+    re->set_event_id(cmd.event_id());
+    re->set_user_name(who.toStdString());
+    const Response::ResponseCode code = fillPoolStatus(re, status, {});
+    rc.setResponseExtension(re);
+    return code;
+}
+
