@@ -60,6 +60,9 @@ struct EffectStatic
     bool armed = true;      ///< false until the end of the turn it was made in (NextTurn$)
     bool fired = false;     ///< its offer was made; it offers nothing more
     const Server_Card *sourceCard = nullptr;
+    /// `UntilHostLeavesPlayOrEOT`: sourceCard's zone-change count when the effect was made (-1: not tied to its host).
+    /// The effect then ends as soon as that object is no longer on a battlefield, and at end of turn anyway.
+    int hostZoneChanges = -1;
     /// CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay`. sourceCard is the host (an object, never dereferenced unless
     /// found on a battlefield), remembered[0] the exiled card. Returned by exilelinks::returnOrphaned once the host has
     /// left every battlefield, and dropped when the exiled card leaves exile by any other means.
@@ -84,6 +87,11 @@ namespace serverrules
 /// leaves begin of combat..end of combat, or goes back from end of combat into another combat. Call before anything
 /// of @p toPhase happens, so an effect made as the next combat begins is kept.
 void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase);
+
+/// The card whose script holds @p entry's lines, or null once the effect has lost it: a delayed trigger follows its
+/// source object anywhere, a host-bound effect only while that object stays on a battlefield (under anyone's control),
+/// and any other effect looks the card up by id.
+Server_Card *effectSourceCard(Server_Game *game, const EffectStatic &entry);
 
 /// An active effect static with its card and script resolved.
 struct EffectStaticSource

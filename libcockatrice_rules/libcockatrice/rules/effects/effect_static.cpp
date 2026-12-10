@@ -455,6 +455,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             true; // IMPULSE: only a play permission can end this late; checked with the statics below
     } else if (duration == QLatin1String("UntilEndOfCombat")) {
         spec.untilEndOfCombat = true; // dropped as the game leaves the combat phase, or at end of turn without one
+    } else if (duration == QLatin1String("UntilHostLeavesPlayOrEOT")) {
+        spec.untilHostLeaves = true; // an end-of-turn effect that also ends with its source: see EffectStatic
     } else if (!endOfTurnDuration(duration)) {
         spec.reasons.append(QStringLiteral("duration:") + duration);
     }
@@ -587,6 +589,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
     if (spec.untilEndOfCombat && !spec.mayPlay.isEmpty()) {
         spec.reasons.append(QStringLiteral("duration:UntilEndOfCombat")); // a stored permission can't end that early
+    }
+    if (spec.untilHostLeaves && !spec.mayPlay.isEmpty()) {
+        spec.reasons.append(QStringLiteral("duration:UntilHostLeavesPlayOrEOT")); // nor can a stored permission here
     }
     spec.reasons.removeDuplicates();
     return spec;
