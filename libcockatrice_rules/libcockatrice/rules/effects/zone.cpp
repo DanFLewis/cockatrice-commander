@@ -161,10 +161,20 @@ QStringList alternativeReasons(const ScriptAbility &ability)
     return {};
 }
 
+/// A pick from a hand or graveyard that lands in a public zone (battlefield or exile): the moved card can still be
+/// found there by a later link, whoever's it is.
+bool publicPick(const ScriptAbility &ability)
+{
+    const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+    const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
+    return (origin == QLatin1String("Hand") || origin == QLatin1String("Graveyard")) &&
+           (destination == QLatin1String("Battlefield") || destination == QLatin1String("Exile"));
+}
+
 /// CHANGEZONE-V5: `DefinedPlayer$` on an untargeted pick or search: each named player picks from their own zone. The
 /// forms are the ones that need no trigger record (W13: also Targeted, TargetedPlayer, ParentTarget) (You, Player,
 /// Opponent, Player.Opponent, Player.Other) and the targeted spell's or permanent's controller; another player's pick
-/// can't be imprinted, and is remembered only for a card put from a hand onto the battlefield. CHANGEZONE-V6 adds the
+/// can't be imprinted, and is remembered only for a publicPick(). CHANGEZONE-V6 adds the
 /// trigger's players (TriggeredPlayer, TriggeredCardController...) and the parent link's target.
 QStringList definedPlayerReasons(const ScriptAbility &ability)
 {
@@ -178,11 +188,9 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
     const bool others = who != QLatin1String("You");
     // CHANGEZONE-V6: a Triggered* form; checkChain keeps them to the chains that have one.
     const bool chained = PlayerSpec::parse(who).usesTriggered();
-    const bool handPut = ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Hand") &&
-                         ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
     if (!(forms.contains(who) || chained) ||
-        (others &&
-         (ability.has(QStringLiteral("Imprint")) || (!handPut && ability.has(QStringLiteral("RememberChanged")))))) {
+        (others && (ability.has(QStringLiteral("Imprint")) ||
+                    (!publicPick(ability) && ability.has(QStringLiteral("RememberChanged")))))) {
         return {QStringLiteral("param:ChangeZone.DefinedPlayer")};
     }
     return {};
@@ -256,7 +264,8 @@ QSet<QString> pickParams(const ScriptAbility &ability, QSet<QString> allowed)
 QStringList playerTargetPickReasons(const ScriptAbility &ability)
 {
     if (targetsPlayersOnly(ability) &&
-        (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("RememberChanged")))) {
+        (ability.has(QStringLiteral("Imprint")) || ability.has(QStringLiteral("ForgetOtherRemembered")) ||
+         (!publicPick(ability) && ability.has(QStringLiteral("RememberChanged"))))) {
         return {QStringLiteral("param:ChangeZone.DefinedPlayer")};
     }
     return {};
