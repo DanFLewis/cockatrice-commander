@@ -103,6 +103,13 @@ void repeatPasses(const rules::ScriptAbility &link,
                   QString *refusal,
                   const std::function<void(const rules::ScriptAbility &pass)> &pass);
 
+/// RepeatEach `StartingWith$` (effects/repeat_expand.cpp): @p each in turn order (seat order, honouring a reversed
+/// turn order), starting with @p caster, or with the player after them when @p afterCaster (`Opponent`).
+QList<Server_Player *> inTurnOrderFrom(const Server_Game *game,
+                                       const QList<Server_Player *> &each,
+                                       const Server_Player *caster,
+                                       bool afterCaster);
+
 /// Finds the owner of @p permanent on @p battlefield and checks that it can go to one of the owner's
 /// zones. Returns the reason it can't, or an empty string.
 QString findOwner(Server_Game *game, const Server_Card *permanent, Server_Player *battlefield, Server_Player *&owner);

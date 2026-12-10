@@ -72,6 +72,9 @@ struct RepeatEachPlan
     Over over = Over::Players;
     QString cardsValid; ///< `RepeatCards$` selector, Over::Cards
     QString zone;       ///< `Zone$` as a server zone name (`table`, `grave`, `hand`), Over::Cards
+    /// `StartingWith$` over players: `You` or `Opponent` (the next opponent) goes first and the others follow in turn
+    /// order. Empty when the script doesn't say.
+    QString startingWith;
     bool chooseOrder = false; ///< `ChooseOrder$ True`: the caster orders the cards before the loop
     /// A link says `DamageSource$ Remembered`: the card the iteration is on deals the damage. The parameter is dropped
     /// from the chain; the server refuses an iteration whose card has a keyword that changes damage.
