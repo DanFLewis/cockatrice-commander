@@ -84,6 +84,10 @@ QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QSt
 /// when the face's X SVar is an amount the server can work out at resolve (effectsupport::evalAmount).
 QStringList checkChangeType(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
+/// The selectors of a library search's `ChangeType$ EACH A & B` ("search for an A card and a B card"). Empty when the
+/// text isn't that shape; a part left blank comes back as an empty string.
+QStringList eachChangeTypes(const QString &changeType);
+
 /// `Reorder$ True` on a pick or search that puts cards on the top or bottom of a library: the chooser orders them.
 /// Empty when the link has no Reorder$ or has that shape.
 QStringList reorderReasons(const ScriptAbility &ability);

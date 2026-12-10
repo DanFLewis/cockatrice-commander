@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -280,25 +281,6 @@ QString planSearchBy(const rules::ScriptAbility &link,
         return QStringLiteral("the library is unavailable");
     }
     const QString valid = spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType;
-    const rules::ValidSelector selector = rules::ValidSelector::parse(valid, true);
-    if (!selector.isSupported()) {
-        return manual;
-    }
-    // cmcLEX style tests read X from the ability's SVar (xPaid, a sacrificed card's value, a land count, ...).
-    std::optional<int> selectorX;
-    if (selector.usesX()) {
-        int xv = 0;
-        if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
-            return manual;
-        }
-        selectorX = xv;
-    }
-    // `X.IsRemembered`: the second half of a split search picks among the cards the first half remembered.
-    const bool fromRemembered = valid.contains(QLatin1String("IsRemembered"));
-    if (fromRemembered && (!ctx.remembered || !ctx.remembered->produced)) {
-        return QStringLiteral("this picks among cards remembered by another effect, which the server doesn't keep; "
-                              "resolve it by hand");
-    }
     // ORIGIN-ALT: the library first, then the other zones the search may take from.
     QList<Server_CardZone *> sources{deck};
     QStringList alsoFrom;
@@ -325,130 +307,158 @@ QString planSearchBy(const rules::ScriptAbility &link,
     for (Server_CardZone *zone : sources) {
         pool.append(zone->getCards());
     }
-    // Nothing names a library card in a message the table sees: a refusal reaches everyone.
-    QList<Server_Card *> candidates;
-    QSet<const Server_Card *> unchecked; // candidates the server couldn't check: offered by hand, marked
-    int considered = 0;
-    for (Server_Card *card : pool) {
-        if (ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
-            continue; // an earlier link of this plan already takes it
-        }
-        if (fromRemembered && !ctx.remembered->cards.contains(card)) {
-            continue;
-        }
-        rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
-        facts.xValue = selectorX;
-        facts.ownerKnown = true; // a library is its owner's
-        facts.youOwn = true;
-        facts.rememberedKnown = ctx.remembered != nullptr;
-        facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
-        const rules::Match m = selector.matches(facts);
-        ++considered;
-        if (m == rules::Match::Unknown) {
-            unchecked.insert(card);
-            candidates.append(card);
-        } else if (m == rules::Match::Yes) {
-            candidates.append(card);
-        }
-    }
-    if (effectsupport::tooManyUnchecked(int(unchecked.size()), considered)) {
-        return QStringLiteral("%1 of %2 cards in the library can't be checked against %3; search by hand")
-            .arg(unchecked.size())
-            .arg(considered)
-            .arg(valid);
-    }
-    if (candidates.size() > kMaxSearchOptions) {
-        return QStringLiteral("more than %1 cards match; search by hand").arg(kMaxSearchOptions);
-    }
-    // Picking among known, remembered cards with `Mandatory$ True`: the player must take as many as the link allows.
-    // Unchecked cards are never taken on the player's behalf.
-    const bool mustTake = fromRemembered && link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
-    const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
+    // SEARCH-EACH: `EACH A & B` asks once per type (failing to find any of them is allowed); a card is taken only once.
+    const QStringList each = rules::eachChangeTypes(valid);
+    const bool fromRemembered = each.isEmpty() && valid.contains(QLatin1String("IsRemembered"));
     QList<Server_Card *> chosenCards;
-    if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
-        chosenCards = candidates; // nothing to choose: they all go
-    } else if (!candidates.isEmpty()) {
-        PromptSpec prompt;
-        prompt.kind = PromptSpec::PickCards;
-        prompt.responderId = searcher->getPlayerId(); // only the searcher sees the library's cards
-        prompt.min = required;                        // failing to find is always allowed, unless the cards are known
-        prompt.max = qMin(wanted, int(candidates.size()));
-        const QString where = mode == SearchMode::Remember ? QStringLiteral("to reveal")
-                              : mode == SearchMode::Position
-                                  ? (spec.libraryPosition == -1 ? QStringLiteral("to put on the bottom of your library")
-                                                                : QStringLiteral("to put on top of your library"))
-                              : destination == QLatin1String(ZoneNames::TABLE)  ? QStringLiteral("to put onto the battlefield")
-                              : destination == QLatin1String(ZoneNames::HAND)   ? QStringLiteral("to put into your hand")
-                              : destination == QLatin1String(ZoneNames::GRAVE)  ? QStringLiteral("to put into your graveyard")
-                                                                                : QStringLiteral("to put into exile");
-        prompt.text =
-            QStringLiteral("Search your %1: choose %2 %3%4")
-                .arg(searched, wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted),
-                     where, required > 0 ? QString() : QStringLiteral(", or none")) +
-            effectsupport::uncheckedNote(int(unchecked.size()));
-        for (const Server_Card *card : candidates) {
-            PromptOption o;
-            o.key = QStringLiteral("c%1").arg(card->getId());
-            o.label = unchecked.contains(card) ? effectsupport::uncheckedLabel(card->getName()) : card->getName();
-            o.playerId = searcher->getPlayerId();
-            Server_CardZone *from = sourceOf(card);
-            o.zoneName = from->getName();
-            o.cardId = from->getType() == ServerInfo_Zone::HiddenZone ? positionOf(from, card->getId()) : card->getId();
-            prompt.options.append(o);
+    for (const QString &want : each.isEmpty() ? QStringList{valid} : each) {
+        const rules::ValidSelector selector = rules::ValidSelector::parse(want, true);
+        if (!selector.isSupported()) {
+            return manual;
         }
-        QStringList keys;
-        if (!ctx.ask(prompt, keys)) {
-            return {}; // the resolver reports the question, or why the stored answer no longer fits
+        // cmcLEX style tests read X from the ability's SVar (xPaid, a sacrificed card's value, a land count, ...).
+        std::optional<int> selectorX;
+        if (selector.usesX()) {
+            int xv = 0;
+            if (!effectsupport::evalAmount(QStringLiteral("X"), ctx, &xv)) {
+                return manual;
+            }
+            selectorX = xv;
         }
-        for (const QString &key : keys) {
-            Server_Card *picked = nullptr;
-            for (Server_CardZone *zone : sources) {
-                if (const int pos = positionOf(zone, key.mid(1).toInt()); pos >= 0) {
-                    picked = zone->getCards().at(pos);
-                    break;
-                }
+        // `X.IsRemembered`: the second half of a split search picks among the cards the first half remembered.
+        if (fromRemembered && (!ctx.remembered || !ctx.remembered->produced)) {
+            return QStringLiteral("this picks among cards remembered by another effect, which the server doesn't keep; "
+                                  "resolve it by hand");
+        }
+        // Nothing names a library card in a message the table sees: a refusal reaches everyone.
+        QList<Server_Card *> candidates;
+        QSet<const Server_Card *> unchecked; // candidates the server couldn't check: offered by hand, marked
+        int considered = 0;
+        for (Server_Card *card : pool) {
+            if (ctx.remembered && ctx.remembered->movedFromLibrary.contains(card)) {
+                continue; // an earlier link of this plan already takes it
             }
-            if (!picked) {
-                return QStringLiteral("the chosen card is no longer where it was");
+            if (chosenCards.contains(card)) {
+                continue; // already taken for an earlier EACH type
             }
-            if (!chosenCards.contains(picked)) {
-                chosenCards.append(picked);
+            if (fromRemembered && !ctx.remembered->cards.contains(card)) {
+                continue;
+            }
+            rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true, false);
+            facts.xValue = selectorX;
+            facts.ownerKnown = true; // a library is its owner's
+            facts.youOwn = true;
+            facts.rememberedKnown = ctx.remembered != nullptr;
+            facts.isRemembered = ctx.remembered && ctx.remembered->cards.contains(card);
+            const rules::Match m = selector.matches(facts);
+            ++considered;
+            if (m == rules::Match::Unknown) {
+                unchecked.insert(card);
+                candidates.append(card);
+            } else if (m == rules::Match::Yes) {
+                candidates.append(card);
             }
         }
-        if (chosenCards.size() > wanted) {
-            return QStringLiteral("more cards were chosen than the search allows");
+        if (effectsupport::tooManyUnchecked(int(unchecked.size()), considered)) {
+            return QStringLiteral("%1 of %2 cards in the library can't be checked against %3; search by hand")
+                .arg(unchecked.size())
+                .arg(considered)
+                .arg(want);
         }
-        // `Reorder$ True`: "shuffle and put those cards on top in any order": the first of the order is the highest.
-        if (spec.reorder && mode == SearchMode::Position && chosenCards.size() > 1) {
-            PromptSpec order;
-            order.kind = PromptSpec::OrderCards;
-            order.responderId = searcher->getPlayerId();
-            order.min = order.max = int(chosenCards.size());
-            order.text =
-                spec.libraryPosition == -1
-                    ? QStringLiteral("Put the cards on the bottom of your library in any order (first is highest)")
-                    : QStringLiteral("Put the cards on top of your library in any order (first is on top)");
-            for (const PromptOption &option : prompt.options) {
-                if (keys.contains(option.key)) {
-                    order.options.append(option);
-                }
+        if (candidates.size() > kMaxSearchOptions) {
+            return QStringLiteral("more than %1 cards match; search by hand").arg(kMaxSearchOptions);
+        }
+        // Picking among known, remembered cards with `Mandatory$ True`: the player must take as many as the link allows.
+        // Unchecked cards are never taken on the player's behalf.
+        const bool mustTake = fromRemembered && link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
+        const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
+        if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
+            chosenCards = candidates; // nothing to choose: they all go
+        } else if (!candidates.isEmpty()) {
+            PromptSpec prompt;
+            prompt.kind = PromptSpec::PickCards;
+            prompt.responderId = searcher->getPlayerId(); // only the searcher sees the library's cards
+            prompt.min = required;                        // failing to find is always allowed, unless the cards are known
+            prompt.max = qMin(wanted, int(candidates.size()));
+            const QString where = mode == SearchMode::Remember ? QStringLiteral("to reveal")
+                                  : mode == SearchMode::Position
+                                      ? (spec.libraryPosition == -1 ? QStringLiteral("to put on the bottom of your library")
+                                                                    : QStringLiteral("to put on top of your library"))
+                                  : destination == QLatin1String(ZoneNames::TABLE)  ? QStringLiteral("to put onto the battlefield")
+                                  : destination == QLatin1String(ZoneNames::HAND)   ? QStringLiteral("to put into your hand")
+                                  : destination == QLatin1String(ZoneNames::GRAVE)  ? QStringLiteral("to put into your graveyard")
+                                                                                    : QStringLiteral("to put into exile");
+            prompt.text =
+                QStringLiteral("Search your %1: choose %2 %3%4")
+                    .arg(searched, wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted),
+                         where, required > 0 ? QString() : QStringLiteral(", or none")) +
+                (each.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(want)) +
+                effectsupport::uncheckedNote(int(unchecked.size()));
+            for (const Server_Card *card : candidates) {
+                PromptOption o;
+                o.key = QStringLiteral("c%1").arg(card->getId());
+                o.label = unchecked.contains(card) ? effectsupport::uncheckedLabel(card->getName()) : card->getName();
+                o.playerId = searcher->getPlayerId();
+                Server_CardZone *from = sourceOf(card);
+                o.zoneName = from->getName();
+                o.cardId = from->getType() == ServerInfo_Zone::HiddenZone ? positionOf(from, card->getId()) : card->getId();
+                prompt.options.append(o);
             }
-            QStringList orderKeys;
-            if (!ctx.ask(order, orderKeys)) {
-                return {};
+            QStringList keys;
+            if (!ctx.ask(prompt, keys)) {
+                return {}; // the resolver reports the question, or why the stored answer no longer fits
             }
-            QList<Server_Card *> ordered;
-            for (const QString &key : orderKeys) {
-                for (Server_Card *card : chosenCards) {
-                    if (card->getId() == key.mid(1).toInt() && !ordered.contains(card)) {
-                        ordered.append(card);
+            const int before = chosenCards.size();
+            for (const QString &key : keys) {
+                Server_Card *picked = nullptr;
+                for (Server_CardZone *zone : sources) {
+                    if (const int pos = positionOf(zone, key.mid(1).toInt()); pos >= 0) {
+                        picked = zone->getCards().at(pos);
+                        break;
                     }
                 }
+                if (!picked) {
+                    return QStringLiteral("the chosen card is no longer where it was");
+                }
+                if (!chosenCards.contains(picked)) {
+                    chosenCards.append(picked);
+                }
             }
-            if (ordered.size() != chosenCards.size()) {
-                return QStringLiteral("the chosen order doesn't list every card");
+            if (chosenCards.size() - before > wanted) {
+                return QStringLiteral("more cards were chosen than the search allows");
             }
-            chosenCards = ordered;
+            // `Reorder$ True`: "shuffle and put those cards on top in any order": the first of the order is the highest.
+            if (spec.reorder && mode == SearchMode::Position && chosenCards.size() > 1) {
+                PromptSpec order;
+                order.kind = PromptSpec::OrderCards;
+                order.responderId = searcher->getPlayerId();
+                order.min = order.max = int(chosenCards.size());
+                order.text =
+                    spec.libraryPosition == -1
+                        ? QStringLiteral("Put the cards on the bottom of your library in any order (first is highest)")
+                        : QStringLiteral("Put the cards on top of your library in any order (first is on top)");
+                for (const PromptOption &option : prompt.options) {
+                    if (keys.contains(option.key)) {
+                        order.options.append(option);
+                    }
+                }
+                QStringList orderKeys;
+                if (!ctx.ask(order, orderKeys)) {
+                    return {};
+                }
+                QList<Server_Card *> ordered;
+                for (const QString &key : orderKeys) {
+                    for (Server_Card *card : chosenCards) {
+                        if (card->getId() == key.mid(1).toInt() && !ordered.contains(card)) {
+                            ordered.append(card);
+                        }
+                    }
+                }
+                if (ordered.size() != chosenCards.size()) {
+                    return QStringLiteral("the chosen order doesn't list every card");
+                }
+                chosenCards = ordered;
+            }
         }
     }
     QList<int> chosenIds;
@@ -476,6 +486,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // ORIGIN-ALT: "reveal it": a restricted search of several zones to the hand names what it took.
     // "Reveal them, then shuffle and put those cards on top": a restricted search that orders its finds names them.
     const bool reveal = paramTrue(link, QStringLiteral("Reveal")) ||
+                        // "reveal those cards": the scripts leave Reveal$ off a restricted EACH search to the hand
+                        (!each.isEmpty() && destination == QLatin1String(ZoneNames::HAND)) ||
                         (spec.reorder && mode == SearchMode::Position && valid != QLatin1String("Card")) ||
                         (!spec.originAlternatives.isEmpty() && destination == QLatin1String(ZoneNames::HAND) &&
                          valid != QLatin1String("Card"));
