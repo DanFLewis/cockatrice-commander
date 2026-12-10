@@ -77,7 +77,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     ability.param(QStringLiteral("DigNum")).trimmed().toInt(&digNumIsInteger);
     const CountExpr digNum = (!digNumIsInteger && svars) ? CountExpr::parseAmount(ability.param(QStringLiteral("DigNum")), *svars) : CountExpr();
     if (digNumIsInteger || !digNum.isSupported() || (digNum.usesTarget() && !targeted) ||
-        digNum.usesTriggerLifeAmount() || digNum.usesTriggerDamageAmount() || digNum.usesTriggerAmount() || digNum.usesTriggeredCard()) {
+        digNum.usesTriggerLifeAmount() || digNum.usesTriggerDamageAmount() || digNum.usesTriggerAmount() ||
+        digNum.usesTriggeredCard()) {
         checkCount(ability, QStringLiteral("DigNum"), reasons);
     }
     // `All` takes every card looked at and `Any` lets the player take any number of them (both bounded by DigNum); a

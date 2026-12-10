@@ -50,8 +50,8 @@ QStringList checkRepeat(const ScriptAbility &ability, bool playerChosen, const Q
     } else if (bool literal = false; max.toInt(&literal) < 0 || !literal) { // parseAmount leaves integers to callers
         const CountExpr count = CountExpr::parseAmount(max, *svars);
         if (!count.isSupported() || count.usesTarget() || count.usesParentTarget() || count.usesTriggeredCard() ||
-            count.usesTriggeredSpell() || count.usesTriggerLifeAmount() || count.usesTriggerDamageAmount() || count.usesTriggerAmount() ||
-            count.usesTriggerRememberedCmc() || count.usesTriggerStormCount()) {
+            count.usesTriggeredSpell() || count.usesTriggerLifeAmount() || count.usesTriggerDamageAmount() ||
+            count.usesTriggerAmount() || count.usesTriggerRememberedCmc() || count.usesTriggerStormCount()) {
             reasons << QStringLiteral("expr:Repeat.MaxRepeat");
         }
     }

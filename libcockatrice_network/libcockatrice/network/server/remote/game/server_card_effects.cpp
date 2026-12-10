@@ -1254,8 +1254,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             // ResolvedLimit$ N: this trigger already resolved N times this turn (offers made together), so it does
-            // nothing; otherwise capture watcher identity by value so this resolution is counted safely after effects run.
-            // Every trigger is counted, for Count$ResolvedThisTurn.
+            // nothing; otherwise capture watcher identity by value so this resolution is counted safely after effects
+            // run. Every trigger is counted, for Count$ResolvedThisTurn.
             if (card->getOfferedTriggerSource()) {
                 Server_Card *watcher = card->getOfferedTriggerSource();
                 Server_CardZone *watcherZone = watcher->getZone();

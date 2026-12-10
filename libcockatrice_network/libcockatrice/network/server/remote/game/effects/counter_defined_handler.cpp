@@ -50,7 +50,8 @@ class CounterDefinedEffect : public PlannedEffect
 {
 public:
     CounterDefinedEffect(QList<Subject> _subjects, QString _type, bool _adapt, bool _monstrosity, int _number)
-        : subjects(std::move(_subjects)), type(std::move(_type)), adapt(_adapt), monstrosity(_monstrosity), number(_number)
+        : subjects(std::move(_subjects)), type(std::move(_type)), adapt(_adapt), monstrosity(_monstrosity),
+          number(_number)
     {
     }
 
