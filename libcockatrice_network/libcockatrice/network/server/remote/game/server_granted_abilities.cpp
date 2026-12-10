@@ -24,6 +24,13 @@ QString grantKey(const ContinuousStatic &line, const QString &svar)
 }
 } // namespace
 
+int grantedActivationKey(const QString &grantorName, const QString &svar)
+{
+    // Above every ability index and every TriggerSpec::activationKey / resolvedKey.
+    constexpr int kBase = 1 << 24;
+    return kBase + static_cast<int>(qHash(grantorName + QChar(0x1f) + svar) % kBase);
+}
+
 QList<rules::ScriptAbility> liveStaticsOf(const Server_Card *source, const rules::CardFace &face)
 {
     QList<rules::ScriptAbility> result = face.statics;

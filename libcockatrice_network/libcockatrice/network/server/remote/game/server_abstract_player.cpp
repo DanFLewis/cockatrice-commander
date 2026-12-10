@@ -21,6 +21,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_game.h"
+#include "server_granted_abilities.h"
 #include "server_move_card_struct.h"
 #include "server_mutators.h"
 #include "server_phasing.h"
@@ -77,6 +78,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/dice_limits.h>
@@ -601,8 +603,11 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         if (card->isActivationCounted() && !card->isResolving() && startzone->getName() == ZoneNames::STACK &&
             targetzone->getName() != ZoneNames::STACK) {
             Server_Card *source = card->getOfferedTriggerSource();
-            const int key = card->isOfferedAbility() ? card->getOfferedAbility()
-                                                     : rules::TriggerSpec::activationKey(card->getOfferedTrigger());
+            const int key =
+                card->isOfferedAbility() ? card->getOfferedAbility()
+                : card->getOfferedTrigger() == rules::kGrantedTriggerOffer
+                    ? grantedActivationKey(card->getName(), card->getOfferedTriggerSvar())
+                    : rules::TriggerSpec::activationKey(card->getOfferedTrigger());
             if (source && source->getActivationCount(key, card->getActivationCountedEpoch()) > 0) {
                 source->addActivation(key, card->getActivationCountedEpoch(), -1);
             }

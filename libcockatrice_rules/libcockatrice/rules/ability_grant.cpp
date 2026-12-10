@@ -7,6 +7,7 @@
 #include "mana_ability.h"
 #include "script_support.h"
 
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -17,8 +18,10 @@ namespace
 
 QStringList namesOf(const ScriptAbility &ability, const QString &key)
 {
+    // Forge writes both `A & B` and `A,B` (the latter for AddSVar$).
+    static const QRegularExpression separator(QStringLiteral("[&,]"));
     QStringList names;
-    for (const QString &raw : ability.param(key).split(QLatin1Char('&'))) {
+    for (const QString &raw : ability.param(key).split(separator)) {
         const QString name = raw.trimmed();
         if (!name.isEmpty()) {
             names.append(name);
