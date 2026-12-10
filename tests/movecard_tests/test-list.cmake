@@ -128,6 +128,7 @@ set(MOVECARD_STANDARD_TESTS
   event_triggers_test
   exhaust_test
   evoke_test
+  overload_test
   exploit_test
   explore_test
   explore_reveal_test

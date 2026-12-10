@@ -244,6 +244,9 @@ struct CardRulesState
     /// Z, R, U as buybackPaid (set by the payment, cleared by its undo); read while the card is on the stack or
     /// battlefield.
     bool evoked = false;
+    /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
+    /// text. Z, R, U as evoked.
+    bool overloaded = false;
     /// COST-PAID-LKI, server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
     /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
     /// did not pay that part. Z: same as xPaid (a new stack entry, or a move to any zone but the stack and the
@@ -700,6 +703,14 @@ public:
     void setEvoked(bool value)
     {
         rules.evoked = value;
+    }
+    bool isOverloaded() const
+    {
+        return rules.overloaded;
+    }
+    void setOverloaded(bool value)
+    {
+        rules.overloaded = value;
     }
     const std::optional<QList<rules::CardFacts>> &getPaidSacrificed() const
     {
