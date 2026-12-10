@@ -2,8 +2,9 @@
 // An untargeted ChangeZone out of the caster's own library. The caster picks up to ChangeNum$ cards (one by default; an
 // integer, or an X / Count$ amount worked out here) among those matching ChangeType$ through a PICK_CARDS prompt that
 // only they receive (everyone else gets the prompt without options), or picks none, since failing to find is always
-// allowed. The cards go to the battlefield, the hand, the graveyard or exile and the library is shuffled. Everyone sees a LIBRARY_SEARCHED notice; it names the card only where the card is public (the
-// battlefield, or a hand card the script reveals).
+// allowed. The cards go to the battlefield, the hand, the graveyard or exile and the library is shuffled. Everyone sees
+// a LIBRARY_SEARCHED notice; it names the card only where the card is public (the battlefield, or a hand card the
+// script reveals).
 //
 // Planning reads the library and changes nothing; the pick is stored as a card id and checked against the library when
 // the resolve is planned again. Undo is refused: the shuffle can't be taken back, and the pre-shuffle order is
@@ -178,7 +179,8 @@ public:
         if (!found) {
             reason = QStringLiteral("%1 searched their library and found nothing").arg(player->getPlayerName());
         } else if (isPublic) {
-            reason = QStringLiteral("%1 searched their library and found %2").arg(player->getPlayerName(), foundNames.join(QStringLiteral(", ")));
+            reason = QStringLiteral("%1 searched their library and found %2")
+                         .arg(player->getPlayerName(), foundNames.join(QStringLiteral(", ")));
         } else {
             reason = QStringLiteral("%1 searched their library and found %2 card(s)")
                          .arg(player->getPlayerName())
@@ -248,8 +250,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
 {
     const QString manual = QStringLiteral("this library search is not resolved by the server yet");
     using Zone = rules::ZoneMoveSpec::Zone;
-    // RAMP-SEARCH: a search may end with the cards left in the library (remembered for the next links: "reveal them, put one
-    // onto the battlefield and the other into your hand") or with the pick put on top or at the bottom after the shuffle.
+    // RAMP-SEARCH: a search may end with the cards left in the library (remembered for the next links: "reveal them,
+    // put one onto the battlefield and the other into your hand") or with the pick put on top or at the bottom after
+    // the shuffle.
     SearchMode mode = SearchMode::Move;
     if (spec.destination == Zone::Library) {
         if (spec.rememberChanged && !spec.hasLibraryPosition && !spec.tapped) {
@@ -368,9 +371,10 @@ QString planSearchBy(const rules::ScriptAbility &link,
         if (candidates.size() > kMaxSearchOptions) {
             return QStringLiteral("more than %1 cards match; search by hand").arg(kMaxSearchOptions);
         }
-        // Picking among known, remembered cards with `Mandatory$ True`: the player must take as many as the link allows.
-        // Unchecked cards are never taken on the player's behalf.
-        const bool mustTake = fromRemembered && link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
+        // Picking among known, remembered cards with `Mandatory$ True`: the player must take as many as the link
+        // allows. Unchecked cards are never taken on the player's behalf.
+        const bool mustTake =
+            fromRemembered && link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
         const int required = mustTake ? qMin(wanted, int(candidates.size() - unchecked.size())) : 0;
         if (!candidates.isEmpty() && unchecked.isEmpty() && required == candidates.size()) {
             chosenCards = candidates; // nothing to choose: they all go
@@ -378,20 +382,22 @@ QString planSearchBy(const rules::ScriptAbility &link,
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
             prompt.responderId = searcher->getPlayerId(); // only the searcher sees the library's cards
-            prompt.min = required;                        // failing to find is always allowed, unless the cards are known
+            prompt.min = required; // failing to find is always allowed, unless the cards are known
             prompt.max = qMin(wanted, int(candidates.size()));
-            const QString where = mode == SearchMode::Remember ? QStringLiteral("to reveal")
-                                  : mode == SearchMode::Position
-                                      ? (spec.libraryPosition == -1 ? QStringLiteral("to put on the bottom of your library")
-                                                                    : QStringLiteral("to put on top of your library"))
-                                  : destination == QLatin1String(ZoneNames::TABLE)  ? QStringLiteral("to put onto the battlefield")
-                                  : destination == QLatin1String(ZoneNames::HAND)   ? QStringLiteral("to put into your hand")
-                                  : destination == QLatin1String(ZoneNames::GRAVE)  ? QStringLiteral("to put into your graveyard")
-                                                                                    : QStringLiteral("to put into exile");
+            const QString where =
+                mode == SearchMode::Remember ? QStringLiteral("to reveal")
+                : mode == SearchMode::Position
+                    ? (spec.libraryPosition == -1 ? QStringLiteral("to put on the bottom of your library")
+                                                  : QStringLiteral("to put on top of your library"))
+                : destination == QLatin1String(ZoneNames::TABLE) ? QStringLiteral("to put onto the battlefield")
+                : destination == QLatin1String(ZoneNames::HAND)  ? QStringLiteral("to put into your hand")
+                : destination == QLatin1String(ZoneNames::GRAVE) ? QStringLiteral("to put into your graveyard")
+                                                                 : QStringLiteral("to put into exile");
             prompt.text =
                 QStringLiteral("Search your %1: choose %2 %3%4")
-                    .arg(searched, wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted),
-                         where, required > 0 ? QString() : QStringLiteral(", or none")) +
+                    .arg(searched,
+                         wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted), where,
+                         required > 0 ? QString() : QStringLiteral(", or none")) +
                 (each.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(want)) +
                 effectsupport::uncheckedNote(int(unchecked.size()));
             for (const Server_Card *card : candidates) {
@@ -401,7 +407,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
                 o.playerId = searcher->getPlayerId();
                 Server_CardZone *from = sourceOf(card);
                 o.zoneName = from->getName();
-                o.cardId = from->getType() == ServerInfo_Zone::HiddenZone ? positionOf(from, card->getId()) : card->getId();
+                o.cardId =
+                    from->getType() == ServerInfo_Zone::HiddenZone ? positionOf(from, card->getId()) : card->getId();
                 prompt.options.append(o);
             }
             QStringList keys;
@@ -427,7 +434,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
             if (chosenCards.size() - before > wanted) {
                 return QStringLiteral("more cards were chosen than the search allows");
             }
-            // `Reorder$ True`: "shuffle and put those cards on top in any order": the first of the order is the highest.
+            // `Reorder$ True`: "shuffle and put those cards on top in any order": the first of the order is the
+            // highest.
             if (spec.reorder && mode == SearchMode::Position && chosenCards.size() > 1) {
                 PromptSpec order;
                 order.kind = PromptSpec::OrderCards;
@@ -479,7 +487,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             if (const QString reason = effecthandlers::entersBattlefieldReason(ctx, chosen); !reason.isEmpty()) {
-                return QStringLiteral("the chosen card can't be put onto the battlefield by the server; search by hand");
+                return QStringLiteral(
+                    "the chosen card can't be put onto the battlefield by the server; search by hand");
             }
         }
     }
@@ -576,14 +585,15 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         if (ctx.remembered->movedFromLibrary.contains(card) || pos < 0 || deck->getCards().at(pos) != card) {
             continue;
         }
-        if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                *ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card, QStringLiteral("Library"),
-                forgeZone(destination))) {
+        if (const Server_Card *replacer =
+                effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card,
+                                                QStringLiteral("Library"), forgeZone(destination))) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             if (const QString reason = effecthandlers::entersBattlefieldReason(ctx, card); !reason.isEmpty()) {
-                return QStringLiteral("the chosen card can't be put onto the battlefield by the server; move it by hand");
+                return QStringLiteral(
+                    "the chosen card can't be put onto the battlefield by the server; move it by hand");
             }
         }
         ids.append(card->getId());
@@ -617,10 +627,9 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
         }
     }
     if (!ids.isEmpty()) {
-        out.effects.append(std::make_shared<LibrarySearchEffect>(ctx.game, searcher, ids, destination, spec.tapped,
-                                                                 ctx.remembered->revealed, nameOf(ctx.spell),
-                                                                 SearchMode::Move, paramTrue(link, QStringLiteral("Shuffle")),
-                                                                 0, false));
+        out.effects.append(std::make_shared<LibrarySearchEffect>(
+            ctx.game, searcher, ids, destination, spec.tapped, ctx.remembered->revealed, nameOf(ctx.spell),
+            SearchMode::Move, paramTrue(link, QStringLiteral("Shuffle")), 0, false));
     }
     return {};
 }
@@ -635,7 +644,8 @@ QString effecthandlers::libraryUndoRefusal(const ResolveUndoStep &step)
 namespace
 {
 
-/// `DB$ Shuffle | Defined$ You`: the caster shuffles. The support side is effects/library_search.cpp in the rules library.
+/// `DB$ Shuffle | Defined$ You`: the caster shuffles. The support side is effects/library_search.cpp in the rules
+/// library.
 class ShuffleHandler : public EffectHandler
 {
 public:
