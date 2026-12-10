@@ -81,9 +81,11 @@ struct ControlSpec
 
     /// GAINCONTROL-DIRECTION: `GainControlVariant | AllValid$ <selector> | ChangeController$
     /// NextPlayerInChosenDirection`: each player gains control of the matching permanents of the next player in the
-    /// direction an earlier ChooseDirection link picked. Empty for every other line.
+    /// direction an earlier ChooseDirection link picked. GAINCONTROL-OWNER: with `ChangeController$ CardOwner` each
+    /// matching permanent goes to its owner instead (`toOwner`). Empty for every other line.
     QString allValid;
     ValidSelector allSelector;
+    bool toOwner = false;
 
     bool untap = false;         ///< `Untap$ True`: untap the permanent when control changes
     QStringList addKeywords;    ///< `AddKWs$ Haste & Flying`, one entry per keyword

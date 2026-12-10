@@ -7,7 +7,7 @@
 // and control statics stay manual. GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the
 // source leaves, changes controller or untaps) and a new controller named by an earlier link (`NewController$
 // ParentTarget`). GAINCONTROL-DIRECTION adds GainControlVariant's `AllValid$ | ChangeController$
-// NextPlayerInChosenDirection`.
+// NextPlayerInChosenDirection` and GAINCONTROL-OWNER its `ChangeController$ CardOwner` form.
 
 #include "../control_spec.h"
 #include "../count_expr.h"
@@ -30,7 +30,7 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     }
     QStringList reasons = spec.reasons;
     if (!spec.allValid.isEmpty()) {
-        return reasons; // GAINCONTROL-DIRECTION: no target, Defined$, new controller or duration to check
+        return reasons; // mass form: no target, Defined$, new controller or duration to check
     }
     if (spec.controllerIsTarget) {
         // PLAYER-TARGET-GAIN: `ValidTgts$ Opponent|Player | Defined$ <card>` hands that card to the targeted player.

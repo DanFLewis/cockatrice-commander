@@ -23,7 +23,9 @@
 // one the script was written with); cards use it for a NewController$ other than You.
 //
 // GAINCONTROL-DIRECTION: `AllValid$ | ChangeController$ NextPlayerInChosenDirection` (after a ChooseDirection link)
-// hands every matching permanent to the previous player in that direction, for good (planInDirection).
+// hands every matching permanent to the previous player in that direction, for good (planAll).
+//
+// GAINCONTROL-OWNER: `AllValid$ | ChangeController$ CardOwner` gives every matching permanent back to its owner.
 //
 // Generic over every card: it reads the script's GainControl link and never a card name. Anything the spec does not
 // model (other player-target shapes, other durations, exchanges, control statics) stays manual.
@@ -40,6 +42,7 @@
 #include "gain_control_duration.h"
 #include "server_response_containers.h"
 
+#include <QSet>
 #include <QVariantList>
 #include <QVariantMap>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -55,6 +58,7 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using effectsupport::findOwner;
 using effectsupport::moveCards;
 
 namespace
@@ -526,28 +530,32 @@ public:
     }
 
     /// GAINCONTROL-DIRECTION: every matching permanent goes to the player whose next player (in the chosen direction)
-    /// controls it. All of them are picked from the board as it is now, so the changes happen as one. Seats go left in
-    /// player id order (the unreversed turn order).
-    QString planInDirection(const rules::ControlSpec &spec, const EffectPlanContext &ctx, EffectPlan &out) const
+    /// controls it. GAINCONTROL-OWNER: it goes to its owner. All of them are picked from the board as it is now, so
+    /// the changes happen as one. Seats go left in player id order (the unreversed turn order).
+    QString planAll(const rules::ControlSpec &spec, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        if (!ctx.remembered || !ctx.remembered->chosenRight || !ctx.library || !ctx.caster) {
+        if (!ctx.library || !ctx.caster) {
+            return QStringLiteral("this change of control is done by hand");
+        }
+        if (!spec.toOwner && (!ctx.remembered || !ctx.remembered->chosenRight)) {
             return QStringLiteral("no direction was chosen here; change control by hand");
         }
         QList<Server_Player *> seats = ctx.players;
         std::sort(seats.begin(), seats.end(),
                   [](const Server_Player *a, const Server_Player *b) { return a->getPlayerId() < b->getPlayerId(); });
-        const int towardTaker = *ctx.remembered->chosenRight ? 1 : int(seats.size()) - 1;
+        const int towardTaker = !spec.toOwner && *ctx.remembered->chosenRight ? 1 : int(seats.size()) - 1;
         const QString sourceName = ctx.spell ? ctx.spell->getName() : QString();
         QList<std::shared_ptr<PlannedEffect>> detach, gain, attach;
+        QSet<const Server_Card *> moving;
+        QList<std::shared_ptr<GainControlEffect>> changes;
+        QList<const Server_Card *> changed;
         for (int i = 0; i < seats.size() && seats.size() > 1; ++i) {
             Server_Player *holder = seats[i];
-            Server_Player *taker = seats[(i + towardTaker) % seats.size()];
             Server_CardZone *table = tableOf(holder);
             for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-                if (card->isOfferedTrigger() || (ctx.isLeaving && ctx.isLeaving(card))) {
+                if (card->isOfferedTrigger() || !serverrules::exists(card) || (ctx.isLeaving && ctx.isLeaving(card))) {
                     continue;
                 }
-                Server_Card *host = card->getParentCard();
                 const Server_Card *source = ctx.sourcePermanent;
                 const bool attachedTo = source && source->getParentCard() == card;
                 const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, holder == ctx.caster,
@@ -560,15 +568,41 @@ public:
                 if (match != rules::Match::Yes) {
                     continue;
                 }
+                Server_Player *taker = seats[(i + towardTaker) % seats.size()];
+                if (spec.toOwner) {
+                    // findOwner also objects to attachments, which are handled below, so only the player is read.
+                    findOwner(ctx.game, card, holder, taker);
+                    if (!taker || taker->getConceded()) {
+                        return QStringLiteral("the owner of %1 is not in the game; change control by hand")
+                            .arg(nameOf(card));
+                    }
+                    if (taker == holder) {
+                        continue;
+                    }
+                }
                 auto effect = std::make_shared<GainControlEffect>(ctx.game, taker, holder, card, false, false,
                                                                   QStringList(), sourceName);
-                if (host) {
-                    effect->setReattached();
+                moving.insert(card);
+                changes.append(effect);
+                changed.append(card);
+            }
+        }
+        // Whatever is attached to or by a moving permanent stays attached (the move itself would unattach it).
+        for (Server_Player *seat : seats) {
+            Server_CardZone *table = tableOf(seat);
+            for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+                Server_Card *host = card->getParentCard();
+                if (host && (moving.contains(card) || moving.contains(host))) {
                     detach.append(std::make_shared<ReattachEffect>(ctx.game, card, host, false));
                     attach.append(std::make_shared<ReattachEffect>(ctx.game, card, host, true));
                 }
-                gain.append(effect);
             }
+        }
+        for (int i = 0; i < changes.size(); ++i) {
+            if (changed[i]->getParentCard()) {
+                changes[i]->setReattached();
+            }
+            gain.append(changes[i]);
         }
         for (const auto &effect : detach + gain + attach) {
             out.effects.append(effect);
@@ -592,7 +626,7 @@ public:
         }
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
         if (!spec.allValid.isEmpty()) {
-            return planInDirection(spec, ctx, out);
+            return planAll(spec, ctx, out);
         }
         QString why;
         // PLAYER-TARGET-GAIN: the targeted player is the new controller; the card is the Defined$ one.

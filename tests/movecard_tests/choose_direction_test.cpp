@@ -1,6 +1,7 @@
 /** @file choose_direction_test.cpp
  *  @brief CHOOSE-DIRECTION and GAINCONTROL-DIRECTION: the support checks, the left/right pick, each player gaining
- *         the next player's matching permanents (attachments stay attached), and undo. Made-up cards.
+ *         the next player's matching permanents (attachments stay attached), and undo. GAINCONTROL-OWNER:
+ *         `ChangeController$ CardOwner` gives them back. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -95,6 +96,8 @@ const char *kScripts[][2] = {
                   "ChangeController$ NextPlayerInChosenDirection\n"},
     {"baredirection", "Name:Test Bare Direction\nManaCost:1 U\nTypes:Sorcery\n"
                       "A:SP$ ChooseDirection\n"},
+    {"homecoming", "Name:Test Homecoming\nManaCost:1 U\nTypes:Sorcery\n"
+                   "A:SP$ GainControlVariant | AllValid$ Creature | ChangeController$ CardOwner\n"},
     {"bear", "Name:Test Bear\nManaCost:1 U\nTypes:Creature Bear\n" "PT:2/2\n"},
     {"blade", "Name:Test Blade\nManaCost:1 U\nTypes:Artifact Equipment\n"},
     {"field", "Name:Test Field\nManaCost:1 U\nTypes:Land\n"},
@@ -104,7 +107,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (int i = 0; i < 8; ++i) {
-        for (const char *name : {"Test Direction", "Test Bare Direction", "Test Bear", "Test Blade", "Test Field"}) {
+        for (const char *name : {"Test Direction", "Test Bare Direction", "Test Homecoming", "Test Bear", "Test Blade", "Test Field"}) {
             deck.addCard(name, "main");
         }
     }
@@ -323,6 +326,41 @@ TEST_F(ChooseDirectionTest, RightGoesTheOtherWayAndAttachmentsStayAttached)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(controls(players[1], bear));
     EXPECT_TRUE(controls(players[1], blade));
+    EXPECT_EQ(blade->getParentCard(), bear);
+}
+
+TEST_F(ChooseDirectionTest, CardOwnerGivesCreaturesBackAndKeepsAttachmentsAndUndoRetakesThem)
+{
+    EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse(
+                  "DB$ GainControlVariant | AllValid$ Creature | ChangeController$ CardOwner")),
+              QStringList{});
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *own = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *blade = put(players[1], "Test Blade", ZoneNames::TABLE);
+    Command_AttachCard attach;
+    attach.set_start_zone(ZoneNames::TABLE);
+    attach.set_card_id(blade->getId());
+    attach.set_target_player_id(players[1]->getPlayerId());
+    attach.set_target_zone(ZoneNames::TABLE);
+    attach.set_target_card_id(bear->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->cmdAttachCard(attach, rc, ges), Response::RespOk);
+    resolveDirection(0);
+    ASSERT_TRUE(controls(players[0], bear));
+    ASSERT_TRUE(controls(players[2], own));
+
+    Server_Card *spell = put(players[0], "Test Homecoming", ZoneNames::STACK);
+    GameEventStorage home;
+    ASSERT_EQ(resolve(players[0], spell, home), Response::RespOk) << refusalOf(home).toStdString();
+    EXPECT_TRUE(controls(players[1], bear));
+    EXPECT_TRUE(controls(players[0], own));
+    EXPECT_TRUE(controls(players[0], blade)); // not a creature: stays where it went
+    EXPECT_EQ(blade->getParentCard(), bear);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(controls(players[0], bear));
+    EXPECT_TRUE(controls(players[2], own));
     EXPECT_EQ(blade->getParentCard(), bear);
 }
 
