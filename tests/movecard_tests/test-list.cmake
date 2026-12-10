@@ -22,6 +22,7 @@ set(MOVECARD_STANDARD_TESTS
   attach_nonspell_test
   attached_by_static_test
   attached_by_trigger_test
+  attached_damage_source_test
   attackers_declared_aura_test
   attacks_triggers_test
   aura_enchant_only_test
