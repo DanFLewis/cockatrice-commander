@@ -23,10 +23,10 @@
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/game_event.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/game_event.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -89,12 +89,14 @@ public:
     }
 };
 const char *kScripts[][2] = {
-    {"coup", "Name:Test Coup\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 2 | TokenScript$ g_1_1_saproling | "
-             "RememberTokens$ True | SubAbility$ D\nSVar:D:DB$ DestroyAll | ValidCards$ Creature.!IsRemembered | "
-             "SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True\n"},
-    {"charm", "Name:Test Charm\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 2 | TokenScript$ g_1_1_saproling | "
-              "RememberTokens$ True | SubAbility$ P\nSVar:P:DB$ PumpAll | ValidCards$ Creature.IsRemembered | "
-              "KW$ First Strike | SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"coup",
+     "Name:Test Coup\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 2 | TokenScript$ g_1_1_saproling | "
+     "RememberTokens$ True | SubAbility$ D\nSVar:D:DB$ DestroyAll | ValidCards$ Creature.!IsRemembered | "
+     "SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"charm",
+     "Name:Test Charm\nManaCost:2 W\nTypes:Sorcery\nA:SP$ Token | TokenAmount$ 2 | TokenScript$ g_1_1_saproling | "
+     "RememberTokens$ True | SubAbility$ P\nSVar:P:DB$ PumpAll | ValidCards$ Creature.IsRemembered | "
+     "KW$ First Strike | SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True\n"},
     {"appeal", "Name:Test Appeal\nManaCost:R R\nTypes:Sorcery\nA:SP$ Token | TokenScript$ g_1_1_saproling | "
                "RememberTokens$ True | SubAbility$ P\nSVar:P:DB$ Pump | Defined$ Remembered | NumAtt$ +7 | "
                "SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True\n"},
@@ -108,17 +110,17 @@ const char *kScripts[][2] = {
     {"ward", "Name:Test Ward\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
-    static ServerInfo_Prompt promptOf(const GameEventStorage &ges)
-    {
-        for (const auto *item : ges.getGameEventList()) {
-            const GameEvent &event = item->getGameEvent();
-            if (event.HasExtension(Event_PromptRequest::ext) &&
-                !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
-                return event.GetExtension(Event_PromptRequest::ext).prompt();
-            }
+static ServerInfo_Prompt promptOf(const GameEventStorage &ges)
+{
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_PromptRequest::ext) &&
+            !item->getRecipients().testFlag(GameEventStorageItem::SendToOthers)) {
+            return event.GetExtension(Event_PromptRequest::ext).prompt();
         }
-        return {};
     }
+    return {};
+}
 
 std::string makeDeck()
 {

@@ -51,9 +51,15 @@ bool pumpsTokens(const ScriptAbility &link)
     if (!pump && !pumpAll) {
         return false;
     }
-    static const QSet<QString> allowed = {"Defined",   "ValidCards",         "NumAtt",
-                                          "NumDef",    "KW",                 "Duration",
-                                          "Condition", "ConditionCheckSVar", "ConditionSVarCompare",
+    static const QSet<QString> allowed = {"Defined",
+                                          "ValidCards",
+                                          "NumAtt",
+                                          "NumDef",
+                                          "KW",
+                                          "Duration",
+                                          "Condition",
+                                          "ConditionCheckSVar",
+                                          "ConditionSVarCompare",
                                           "SubAbility"};
     for (const auto &[key, value] : link.params) {
         if (isIgnoredParam(key)) {
@@ -202,8 +208,8 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                                          link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
                     // TOKEN-TAIL: `DB$ Attach | Defined$ Remembered` (the equipment or Aura goes onto the new token) or
                     // `Object$ Remembered | Defined$ Self` (the new token goes onto this permanent). `Optional$` and a
-                    // condition on another object are the resolver's own; a card pick or a condition on the not-yet-made
-                    // token stays manual.
+                    // condition on another object are the resolver's own; a card pick or a condition on the
+                    // not-yet-made token stays manual.
                     bool attachesToken = false;
                     if (link.api == QLatin1String("Attach") && !link.has(QStringLiteral("ValidTgts")) &&
                         !link.has(QStringLiteral("Choices")) && !link.has(QStringLiteral("Move")) &&
