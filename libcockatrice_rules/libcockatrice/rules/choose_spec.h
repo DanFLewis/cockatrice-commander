@@ -39,6 +39,8 @@ struct ChooseSpec
  * The chosen cards are what later links read as `Defined$ ChosenCard`; they are also kept on the source permanent
  * for later resolves. `RememberChosen$` adds them to the resolve's remembered cards and `ImprintChosen$` imprints
  * them on the source. Hidden zones, random choices, another player choosing and the rest leave @ref reasons filled.
+ * Inside a RepeatEach over players (repeat_each.h) the iteration's player may be the chooser, and the cards may be
+ * limited to that player's battlefield or graveyard, optionally to those with the greatest power or mana value.
  */
 struct ChooseCardSpec
 {
@@ -48,6 +50,11 @@ struct ChooseCardSpec
     bool mandatory = false;
     bool rememberChosen = false;
     bool imprintChosen = false;
+    int chooserId = -1;             ///< the RepeatEach player who chooses; -1 is the caster
+    bool ofRememberedPlayer = false; ///< only the iteration player's cards are candidates
+    int controllerId = -1;          ///< that player; -1 in the support check
+    QString greatest;               ///< `Power` or `CMC`: only the candidates with the most of it
+    bool graveyard = false;         ///< `ChoiceZone$ Graveyard`
     bool exile = false; ///< `ChoiceZone$ Exile`
     bool fromRemembered =
         false;                 ///< an exile choice among the cards this resolve remembered (every alternative says so)
