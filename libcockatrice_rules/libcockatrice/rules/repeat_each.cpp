@@ -137,9 +137,9 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         r << QStringLiteral("api:RepeatEach");
         return plan;
     }
-    static const QSet<QString> allowed = {"RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap",
-                                          "ChangeZoneTable", "Cost", "RepeatCards", "DefinedCards", "Zone", "ChooseOrder",
-                                          "Planeswalker", "Ultimate"};
+    static const QSet<QString> allowed = {
+        "RepeatPlayers", "RepeatSubAbility", "SubAbility", "DamageMap",   "ChangeZoneTable", "Cost",
+        "RepeatCards",   "DefinedCards",     "Zone",       "ChooseOrder", "Planeswalker",    "Ultimate"};
     for (const auto &[key, value] : link.params) {
         if (key.endsWith(QLatin1String("Description")) || key.startsWith(QLatin1String("AI"))) {
             continue;
@@ -275,7 +275,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 }
             } else if (value.contains(QLatin1String("Remembered"))) {
                 r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
-            } else if (svars.contains(value.trimmed()) && svars.value(value.trimmed()).contains(QLatin1String("Remembered"))) {
+            } else if (svars.contains(value.trimmed()) &&
+                       svars.value(value.trimmed()).contains(QLatin1String("Remembered"))) {
                 Amount amount;
                 if (!parseAmount(svars.value(value.trimmed()), amount)) {
                     r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);

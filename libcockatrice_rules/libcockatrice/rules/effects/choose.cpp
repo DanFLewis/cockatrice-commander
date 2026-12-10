@@ -207,7 +207,8 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
         }
     }
     if (link.has(QStringLiteral("ChooseEach"))) {
-        for (const QString &part : link.param(QStringLiteral("ChooseEach")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        for (const QString &part :
+             link.param(QStringLiteral("ChooseEach")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
             spec.each.append(part.trimmed());
             for (const QString &bad : ValidSelector::parse(part.trimmed()).unsupported) {
                 spec.reasons.append(QStringLiteral("valid:") + bad);
@@ -243,21 +244,13 @@ namespace
 
 QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> keys = {"Defined",
-                                       "ChoiceZone",
-                                       "Choices",
-                                       "Amount",
-                                       "MinAmount",
-                                       "Mandatory",
-                                       "ChoiceTitle",
-                                       "ChooseEach",
-                                       "RememberChosen",
-                                       "ImprintChosen",
-                                       "Reveal",            // every zone read here is public
-                                       "ChoiceController",  // written by RepeatEachPlan
-                                       "ChoiceGreatest",    // written by RepeatEachPlan
-                                       "AILogic",
-                                       "ForgetOtherRemembered"};
+    static const QSet<QString> keys = {
+        "Defined",          "ChoiceZone",           "Choices",    "Amount",         "MinAmount",
+        "Mandatory",        "ChoiceTitle",          "ChooseEach", "RememberChosen", "ImprintChosen",
+        "Reveal",           // every zone read here is public
+        "ChoiceController", // written by RepeatEachPlan
+        "ChoiceGreatest",   // written by RepeatEachPlan
+        "AILogic",          "ForgetOtherRemembered"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
     reasons.append(ChooseCardSpec::parse(ability).reasons);
     return reasons;

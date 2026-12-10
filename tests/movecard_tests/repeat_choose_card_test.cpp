@@ -96,14 +96,29 @@ public:
 };
 
 const char *kScripts[][2] = {
-        {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Beast\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:2 R\nTypes:Creature Beast\nPT:3/3\n"},
     {"wall", "Name:Test Wall\nManaCost:4\nTypes:Creature Beast\nPT:0/5\n"},
-    {"might", "Name:Test Might\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBChoose | SubAbility$ DBSac\nSVar:DBChoose:DB$ ChooseCard | Defined$ Player.IsRemembered | Choices$ Creature.greatestPowerControlledByRemembered | Mandatory$ True | Reveal$ True | RememberChosen$ True\nSVar:DBSac:DB$ SacrificeAll | ValidCards$ Card.IsRemembered | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    {"dig", "Name:Test Dig\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChoose | SubAbility$ DBExile\nSVar:DBChoose:DB$ ChooseCard | Defined$ You | Choices$ Creature.RememberedPlayerCtrl | ChoiceZone$ Graveyard | Mandatory$ True | RememberChosen$ True\nSVar:DBExile:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Graveyard | Destination$ Exile\n"},
-    {"odd", "Name:Test Odd\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChoose\nSVar:DBChoose:DB$ ChooseCard | Choices$ Creature.!RememberedPlayerCtrl | Mandatory$ True | RememberChosen$ True\n"},
-    {"hubris", "Name:Test Hubris\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChoose | SubAbility$ DBSac\nSVar:DBChoose:DB$ ChooseCard | Defined$ You | Choices$ Permanent | ChooseEach$ Artifact & Creature | ControlledByPlayer$ Remembered | RememberChosen$ True | Mandatory$ True | Reveal$ True\nSVar:DBSac:DB$ SacrificeAll | ValidCards$ Permanent.nonLand+!IsRemembered | SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"might", "Name:Test Might\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Opponent | "
+              "RepeatSubAbility$ DBChoose | SubAbility$ DBSac\nSVar:DBChoose:DB$ ChooseCard | Defined$ "
+              "Player.IsRemembered | Choices$ Creature.greatestPowerControlledByRemembered | Mandatory$ True | Reveal$ "
+              "True | RememberChosen$ True\nSVar:DBSac:DB$ SacrificeAll | ValidCards$ Card.IsRemembered | SubAbility$ "
+              "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"dig",
+     "Name:Test Dig\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBChoose "
+     "| SubAbility$ DBExile\nSVar:DBChoose:DB$ ChooseCard | Defined$ You | Choices$ Creature.RememberedPlayerCtrl | "
+     "ChoiceZone$ Graveyard | Mandatory$ True | RememberChosen$ True\nSVar:DBExile:DB$ ChangeZoneAll | ChangeType$ "
+     "Card.IsRemembered | Origin$ Graveyard | Destination$ Exile\n"},
+    {"odd", "Name:Test Odd\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
+            "DBChoose\nSVar:DBChoose:DB$ ChooseCard | Choices$ Creature.!RememberedPlayerCtrl | Mandatory$ True | "
+            "RememberChosen$ True\n"},
+    {"hubris",
+     "Name:Test Hubris\nManaCost:B\nTypes:Sorcery\nA:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ "
+     "DBChoose | SubAbility$ DBSac\nSVar:DBChoose:DB$ ChooseCard | Defined$ You | Choices$ Permanent | ChooseEach$ "
+     "Artifact & Creature | ControlledByPlayer$ Remembered | RememberChosen$ True | Mandatory$ True | Reveal$ "
+     "True\nSVar:DBSac:DB$ SacrificeAll | ValidCards$ Permanent.nonLand+!IsRemembered | SubAbility$ "
+     "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
 };
 
 /// The real script of @p file ("r/rakdos_charm.txt"), or an empty string (FORGE_CARDSFOLDER unset).
