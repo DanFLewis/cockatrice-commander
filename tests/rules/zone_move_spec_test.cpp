@@ -158,11 +158,11 @@ TEST(ZoneMoveSpec, FaceDownPowerAndToughnessMustBeGivenTogether)
     EXPECT_TRUE(missingPower.unsupported.contains(QStringLiteral("param:ChangeZone.FaceDownPower")));
 }
 
-TEST(ZoneMoveSpec, FaceDownSetTypeStaysManual)
+TEST(ZoneMoveSpec, FaceDownSetTypeWithoutCreatureStaysManual)
 {
     const auto s = parseLine("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
                              "FaceDown$ True | FaceDownSetType$ Dragon");
-    EXPECT_TRUE(s.unsupported.contains(QStringLiteral("zone-param:FaceDownSetType")));
+    EXPECT_TRUE(s.unsupported.contains(QStringLiteral("param:ChangeZone.FaceDownSetType")));
 }
 
 TEST(ZoneMoveSpec, FaceDownIsNotReadForChangeZoneAll)

@@ -188,6 +188,13 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             } else {
                 refuse(QStringLiteral("expr:ChangeZone.FaceDownToughness"));
             }
+        } else if (key == QLatin1String("FaceDownSetType") && !spec.all) {
+            for (const QString &part : value.split(QLatin1Char('&'))) {
+                spec.faceDownSetType.append(part.trimmed());
+            }
+            if (!spec.faceDownSetType.contains(QStringLiteral("Creature"))) {
+                refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
+            }
         } else if (key == QLatin1String("StaticEffect") && !spec.all) {
             spec.staticEffect = value; // CHANGEZONE-STATIC
         } else if (key == QLatin1String("Imprint") && !spec.all) {
@@ -260,6 +267,9 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     }
     if (spec.hasFaceDownPower != spec.hasFaceDownToughness) { // FACEDOWN: given together or not at all
         refuse(QStringLiteral("param:ChangeZone.FaceDownPower"));
+    }
+    if (!spec.faceDownSetType.isEmpty() && !spec.faceDown) {
+        refuse(QStringLiteral("param:ChangeZone.FaceDownSetType"));
     }
     return spec;
 }

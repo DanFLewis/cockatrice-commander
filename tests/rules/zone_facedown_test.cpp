@@ -61,24 +61,31 @@ TEST(ZoneFaceDown, FaceDownFromBattlefieldStaysManual)
     EXPECT_TRUE(s.abilities[0].reasons.contains(QStringLiteral("param:ChangeZone.FaceDown")));
 }
 
-TEST(ZoneFaceDown, FaceDownSetTypeStaysManual)
+TEST(ZoneFaceDown, SetTypeWithoutCreatureStaysManual)
 {
     const FaceSupport s = supportOf(
         "Name:Test Face Down Set Type\nManaCost:2 R\nTypes:Creature\nPT:3/2\nA:DB$ ChangeZone | Defined$ Self | "
-        "Origin$ Graveyard | Destination$ Battlefield | FaceDown$ True | FaceDownSetType$ Dragon\n");
+        "Origin$ Graveyard | Destination$ Battlefield | FaceDown$ True | FaceDownSetType$ Land & Forest\n");
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_FALSE(s.abilities[0].supported);
     EXPECT_TRUE(s.abilities[0].reasons.contains(QStringLiteral("param:ChangeZone.FaceDownSetType")));
 }
 
-TEST(ZoneFaceDown, TargetedFaceDownStaysManual)
+TEST(ZoneFaceDown, TargetedFaceDownWithSetTypeIsSupported)
 {
-    // The main targeted (`ValidTgts$`) ChangeZone shape does not implement FaceDown; stays manual.
     const FaceSupport s = supportOf(
-        "Name:Test Targeted Face Down\nManaCost:2 R\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Creature | "
-        "Origin$ Graveyard | Destination$ Battlefield | TgtPrompt$ Select target creature card in a graveyard | "
-        "FaceDown$ True\n");
+        "Name:Test Targeted Face Down\nManaCost:2 R\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Instant.YouOwn | "
+        "Origin$ Graveyard | Destination$ Battlefield | TgtPrompt$ Select target instant card | FaceDown$ True | "
+        "FaceDownPower$ 3 | FaceDownToughness$ 3 | FaceDownSetType$ Artifact & Creature\n");
+    ASSERT_EQ(s.abilities.size(), 1);
+    EXPECT_TRUE(s.abilities[0].supported) << s.abilities[0].reasons.join(", ").toStdString();
+}
+
+TEST(ZoneFaceDown, TargetedFaceDownFromExileStaysManual)
+{
+    const FaceSupport s = supportOf(
+        "Name:Test Exile Face Down\nManaCost:2 R\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Creature | "
+        "Origin$ Exile | Destination$ Battlefield | TgtPrompt$ Select target card | FaceDown$ True\n");
     ASSERT_EQ(s.abilities.size(), 1);
     EXPECT_FALSE(s.abilities[0].supported);
-    EXPECT_TRUE(s.abilities[0].reasons.contains(QStringLiteral("param:ChangeZone.FaceDown")));
 }
