@@ -249,6 +249,7 @@ set(MOVECARD_STANDARD_TESTS
   stack_order_test
   staples1_test
   station_test
+  storage_mana_test
   storm_test
   suspend_prereq_test
   suspend_test

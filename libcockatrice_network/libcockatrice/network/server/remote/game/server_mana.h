@@ -85,6 +85,11 @@ struct ManaRecord
     int loyaltyDelta = 0;
     int loyaltyBefore = 0;
     int loyaltyPrevEpoch = -1;
+    /// TapForMana (STORAGE-MANA): the cost removed `xRemoved` counters of type `xCounter` from the permanent, which
+    /// held `xBefore`.
+    QString xCounter;
+    int xRemoved = 0;
+    int xBefore = 0;
     /// TapForMana (MANA-SUB): the SVar of the `SubAbility$` rider the mana ability ran with the mana (empty: none) and
     /// the resolver's record of it, so undoing the mana undoes the rider (life, cards drawn, counters) first.
     QString riderSvar;

@@ -34,7 +34,19 @@ void parseProduced(const ScriptAbility &ability, const QMap<QString, QString> &s
     bool amountOk = true;
     const QString amountText = ability.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
     int amount = amountText.toInt(&amountOk);
-    if (!amountOk) {
+    if (!out.xCounter.isEmpty()) {
+        // STORAGE-MANA: the amount is the X paid, so only `Amount$ X` of one fixed letter or a choice of colours.
+        const bool paidX = amountText == QLatin1String("X") &&
+                           svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$xPaid");
+        const bool oneLetter = tokens.size() == 1 && allSymbols(tokens);
+        const bool combo = tokens.size() > 1 && tokens.first() == QLatin1String("Combo") &&
+                           (allSymbols(tokens.mid(1)) || tokens.mid(1) == QStringList{QStringLiteral("Any")});
+        if (!paidX || (!oneLetter && !combo)) {
+            out.unsupported << QStringLiteral("mana-x:%1 %2").arg(amountText, produced);
+            return;
+        }
+        amount = 1;
+    } else if (!amountOk) {
         const CountExpr expr = CountExpr::parseAmount(amountText, svars);
         if (!expr.isSupported()) {
             out.unsupported << QStringLiteral("amount:%1").arg(amountText);
@@ -146,6 +158,7 @@ struct CostShape
     /// MANA-SAC: `Sac<1/Valid>` of another permanent the player picks (Ashnod's Altar, Phyrexian Tower).
     QString sacValid;
     QString sacDescription;
+    QString xCounter; ///< STORAGE-MANA: `SubCounter<X/TYPE>` from the permanent itself
     bool hasMana = false;
     Cost mana;       ///< the mana part alone
     QString blocker; ///< the first part the mana path does not pay, as the reason names it; empty when runnable
@@ -170,6 +183,10 @@ CostShape costShape(const ScriptAbility &ability)
     for (const CostPart &part : cost.parts) {
         if (part.kind == QLatin1String("PayLife") && !part.amountIsX && part.amount >= 1 && part.selector.isEmpty()) {
             shape.life += part.amount;
+        } else if (part.kind == QLatin1String("SubCounter") && part.amountIsX && shape.xCounter.isEmpty() &&
+                   !part.selector.isEmpty() && part.selector != QLatin1String("LOYALTY") &&
+                   part.description.isEmpty() && ability.api == QLatin1String("Mana")) {
+            shape.xCounter = part.selector;
         } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && !part.amountIsX && part.amount == 1 &&
                    part.targetsSelf()) {
             shape.sacSelf = true;
@@ -195,7 +212,11 @@ CostShape costShape(const ScriptAbility &ability)
         shape.hasMana = true;
         shape.mana = manaOnly;
     }
-    if (!shape.tap && !shape.sacSelf && shape.sacValid.isEmpty() && !shape.hasMana && shape.life == 0) {
+    if (!shape.xCounter.isEmpty() && (shape.sacSelf || !shape.sacValid.isEmpty())) {
+        shape.blocker = QStringLiteral("SubCounter<X/%1>").arg(shape.xCounter);
+    }
+    if (!shape.tap && !shape.sacSelf && shape.sacValid.isEmpty() && !shape.hasMana && shape.life == 0 &&
+        shape.xCounter.isEmpty()) {
         shape.blocker = QStringLiteral("none");
     }
     return shape;
@@ -328,6 +349,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         mana.sacSelector = ValidSelector::parse(shape.sacValid);
         mana.sacDescription = shape.sacDescription;
     }
+    mana.xCounter = shape.xCounter;
     mana.hasManaCost = shape.hasMana;
     mana.manaCost = shape.mana;
     mana.restricted = ability.has(QStringLiteral("RestrictValid"));
