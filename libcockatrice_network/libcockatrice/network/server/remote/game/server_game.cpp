@@ -31,6 +31,7 @@
 #include "game/server_arrowtarget.h"
 #include "game/server_deck_validation_strategy.h"
 #include "game/server_game_lifecycle_strategy.h"
+#include "server_prerelease_event.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
@@ -130,13 +131,16 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       spectatorsCanTalk(config.spectatorsCanTalk), spectatorsSeeEverything(config.spectatorsSeeEverything),
       startingLifeTotal(config.startingLifeTotal), shareDecklistsOnLoad(config.shareDecklistsOnLoad),
       shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
-      automateCardEffects(config.automateCardEffects), inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0),
+      automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent), inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0),
       firstGameStarted(false), turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
       deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
       gameMutex()
 {
     registerTurnHooks();
+    if (prereleaseEvent) {
+        lifecycleStrategy.reset(new Server_PrereleaseLobbyLifecycle);
+    }
     currentReplay = new GameReplay;
     currentReplay->set_replay_id(room->getServer()->getDatabaseInterface()->getNextReplayId());
 
@@ -954,6 +958,11 @@ Response::ResponseCode Server_Game::checkJoin(ServerInfo_User *user,
         if (roleInfo.isSpectator && !spectatorsAllowed) {
             return Response::RespSpectatorsNotAllowed;
         }
+    }
+    // A prerelease match seats only its two paired players; no override.
+    if (!roleInfo.isSpectator && !reservedPlayers.isEmpty() &&
+        !reservedPlayers.contains(QString::fromStdString(user->name()))) {
+        return Response::RespContextError;
     }
     if (!roleInfo.isSpectator && (gameStarted || (getPlayerCount() >= getMaxPlayers()))) {
         return Response::RespGameFull;
@@ -3578,6 +3587,12 @@ void Server_Game::getInfo(ServerInfo_Game &result) const
         result.set_shuffle_players(shufflePlayers);
         result.set_commander_rules(commanderRules);
         result.set_automate_card_effects(automateCardEffects);
+        if (prereleaseEvent) {
+            result.set_prerelease_event(true);
+        }
+        if (prereleaseEventId >= 0) {
+            result.set_prerelease_event_id(prereleaseEventId);
+        }
         result.set_rules_capabilities(
             serverrules::rulesCapabilities(room->getServer()->getCardScriptLibrary(), automateCardEffects));
         result.set_spectators_count(getSpectatorCount());
