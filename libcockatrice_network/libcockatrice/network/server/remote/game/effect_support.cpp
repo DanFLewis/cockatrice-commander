@@ -260,6 +260,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         }
     }
     serverrules::fillPlayerNumbers(board, ctx.players, ctx.caster);
+    if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+    }
     if (source && !source->getFaceDown()) {
         const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
         if (own.powerKnown) {
@@ -1579,6 +1582,7 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     event.kind = rules::TriggerSpec::Event::DamageDone;
     event.eventAmount = amount;
     event.subject = source;
+    event.damageSourceZoneChanges = source->getZoneChanges();
     event.name = source->getName();
     event.activeFace = source->getActiveFace();
     event.providerId = source->getProviderId();
@@ -1590,6 +1594,7 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     event.combatDamage = combat;
     if (victimCard) {
         event.damagedCard = victimCard;
+        event.damagedZoneChanges = victimCard->getZoneChanges();
         event.damagedFacts = serverrules::factsOf(library, victimCard, false);
     } else {
         event.damageToPlayer = true;

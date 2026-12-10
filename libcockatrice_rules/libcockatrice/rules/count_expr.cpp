@@ -87,6 +87,9 @@ struct CountExpr::Node
         HistoryPlayerSum, ///< PlayerCount*$CardsDiscardedThisTurn / $LifeLostLastTurn, Count$YouDrewLastTurn: the
                           ///< `statName` tally summed over the `listName` players (PropertyYou, Opponents, Players)
         HistoryNonCombatDamage, ///< Count$NonCombatDamageThisTurn <source> Any
+        HistoryCounters,        ///< Count$CountersAddedThisTurn <listProp> <listName> <selector>
+        HistoryDamageTaken,     ///< damage to players; `listName` says whose, `listProp` Combat / NonCombat / empty
+        HistorySourceDamage,    ///< Count$TotalDamage{DoneBy,Received}ThisTurn (listProp DoneBy / Received)
         HistoryMorbid,          ///< Count$Morbid.A.B: a creature died this turn
         HistoryEntered,         ///< Count$ThisTurnEntered_<To>[_from_<From>]_<Valid>
         HistoryCast,            ///< Count$ThisTurnCast_<Valid>
@@ -159,6 +162,7 @@ struct CountExpr::Node
     QString fromZone;                   ///< HistoryEntered: zone name left, empty for any
     SpellFilter spellFilter;            ///< HistoryCast
     bool castByTriggeredPlayer = false; ///< HistoryCast: only the triggered player's spells
+    bool needsSource = false;           ///< HistoryCounters: the selector says Self or Other
     /// Cards: `greatestPower` / `greatestCMC_<Type>`: only cards whose `CardPower` / `CardManaCost` is the largest
     /// among the permanents matching `extremePool`.
     QString extremeProp;
@@ -1128,6 +1132,54 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = total;
             }
             break;
+        case Node::HistoryCounters:
+            if (board.turnHistory && (board.sourceKey || !node.needsSource)) {
+                value = board.turnHistory->countCounters(node.listProp, node.listName == QLatin1String("You"),
+                                                         node.selector, board.viewerId, board.sourceKey);
+            }
+            break;
+        case Node::HistoryDamageTaken:
+            if (board.turnHistory) {
+                auto taken = [&](int id) {
+                    const int all = board.turnHistory->damageTaken.value(id, 0);
+                    const int combat = board.turnHistory->combatDamageTaken.value(id, 0);
+                    return node.listProp == QLatin1String("Combat")      ? combat
+                           : node.listProp == QLatin1String("NonCombat") ? all - combat
+                                                                         : all;
+                };
+                if (node.listName == QLatin1String("You")) {
+                    value = taken(board.viewerId);
+                } else if (node.listName == QLatin1String("Target")) {
+                    if (board.targetPlayerId) {
+                        value = taken(*board.targetPlayerId);
+                    }
+                } else if (node.listName == QLatin1String("MaxOpp")) {
+                    int best = 0;
+                    for (int id : board.opponentIds) {
+                        best = qMax(best, taken(id));
+                    }
+                    value = best;
+                } else {
+                    // The number of players dealt damage: opponents, plus you for `Players`.
+                    QList<int> ids = board.opponentIds;
+                    if (node.listName == QLatin1String("Players")) {
+                        ids.append(board.viewerId);
+                    }
+                    int total = 0;
+                    for (int id : ids) {
+                        total += taken(id) > 0 ? 1 : 0;
+                    }
+                    value = total;
+                }
+            }
+            break;
+        case Node::HistorySourceDamage:
+            if (board.turnHistory && board.sourceKey) {
+                const auto &tally = node.listProp == QLatin1String("DoneBy") ? board.turnHistory->damageDoneBy
+                                                                             : board.turnHistory->damageReceived;
+                value = tally.value(*board.sourceKey, 0);
+            }
+            break;
         case Node::HistoryNonCombatDamage:
             if (board.turnHistory) {
                 value = board.turnHistory->countNonCombatDamage(node.selector, board.viewerId);
@@ -1650,6 +1702,20 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::TriggeredPlayerDomain;
         return node;
     }
+    if (head == QLatin1String("PlayerCountPropertyYou$DamageThisTurn") ||
+        head == QLatin1String("TargetedPlayer$DamageThisTurn")) {
+        node->kind = Node::HistoryDamageTaken;
+        node->listName = head.startsWith(QLatin1String("Targeted")) ? QStringLiteral("Target") : QStringLiteral("You");
+        return node;
+    }
+    static const QRegularExpression damagedForm{QStringLiteral(
+        "^PlayerCount(Players|Opponents|RegisteredOpponents)\\$HasPropertywasDealt(Combat|NonCombat)?DamageThisTurn$")};
+    if (const auto damaged = damagedForm.match(head); damaged.hasMatch()) {
+        node->kind = Node::HistoryDamageTaken;
+        node->listName = damaged.captured(1);
+        node->listProp = damaged.captured(2);
+        return node;
+    }
     if (head == QLatin1String("PlayerCountPropertyYou$LandsPlayed")) {
         node->kind = Node::HistoryLandsPlayed;
         return node;
@@ -2044,6 +2110,34 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (!parseCountSelector(parts.at(0), false, *node, reasons)) {
             return nullptr;
         }
+        return node;
+    }
+    if (keyword == QLatin1String("CountersAddedThisTurn")) {
+        // `Count$CountersAddedThisTurn P1P1 You Creature.YouCtrl`: the kind, who put them, on what.
+        const QStringList parts = arg.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() != 3 || (parts.at(1) != QLatin1String("You") && parts.at(1) != QLatin1String("Player"))) {
+            reasons.append(QStringLiteral("count:CountersAddedThisTurn"));
+            return nullptr;
+        }
+        node->kind = Node::HistoryCounters;
+        node->listProp = parts.at(0) == QLatin1String("Any") ? parts.at(0) : parts.at(0).toUpper();
+        node->listName = parts.at(1);
+        node->needsSource = parts.at(2).contains(QLatin1String("Self")) || parts.at(2).contains(QLatin1String("Other"));
+        if (!parseCountSelector(parts.at(2), false, *node, reasons)) {
+            return nullptr;
+        }
+        return node;
+    }
+    if (keyword == QLatin1String("MaxOppDamageThisTurn") && arg.isEmpty()) {
+        node->kind = Node::HistoryDamageTaken;
+        node->listName = QStringLiteral("MaxOpp");
+        return node;
+    }
+    if ((keyword == QLatin1String("TotalDamageDoneByThisTurn") ||
+         keyword == QLatin1String("TotalDamageReceivedThisTurn")) &&
+        arg.isEmpty()) {
+        node->kind = Node::HistorySourceDamage;
+        node->listProp = keyword.contains(QLatin1String("DoneBy")) ? QStringLiteral("DoneBy") : QStringLiteral("Received");
         return node;
     }
     if (keyword == QLatin1String("LeftGraveyardThisTurn") && !arg.isEmpty()) {

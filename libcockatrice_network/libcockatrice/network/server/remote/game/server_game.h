@@ -177,6 +177,7 @@ private:
     std::shared_ptr<const rules::TurnHistory> historyAtCommandStart = turnHistory;
     int turnHistoryEpoch = 0; ///< bumped when a turn begins; a record of an earlier turn can't restore the history
     rules::TurnHistory &editTurnHistory();
+    int counterActor = -1;
     serverrules::PlayPermissionBook playBook; ///< PLAY-PERMISSION: stored grants (statics are derived from the board)
     void recordTurnHistory(const TriggerEvent &event);
     static constexpr int MAX_TURN_CAST_HISTORY = 200;
@@ -505,6 +506,9 @@ public:
         TriggerEvent &noted = pendingTriggerEvents.last();
         noted.subjectKey = quintptr(noted.subject.data());
         noted.damagedBy = turnHistory->damagedBy.value({noted.subjectKey, noted.subjectZoneChanges});
+        if (noted.kind == rules::TriggerSpec::Event::CounterAddedOnce) {
+            noted.counterPutter = counterActor >= 0 ? counterActor : noted.controllerId;
+        }
         recordTurnHistory(event);
     }
     /// What happened this turn (rules/turn_history.h): kept only while card effects are automated, cleared when a turn
@@ -529,6 +533,38 @@ public:
         if (!turnHistory->damagedBy.value(victim).contains(source)) {
             editTurnHistory().damagedBy[victim].append(source);
         }
+    }
+    /// Tallies a DamageDone event for the turn-history damage counts.
+    void noteDamageTally(const TriggerEvent &event)
+    {
+        rules::TurnHistory &history = editTurnHistory();
+        if (const QObject *source = event.subject.data()) {
+            history.damageDoneBy[{quintptr(source), event.damageSourceZoneChanges}] += event.eventAmount;
+        }
+        if (event.damageToPlayer) {
+            notePlayerDamage(event.damagedPlayerId, event.eventAmount, event.combatDamage);
+        } else if (const QObject *victim = event.damagedCard.data()) {
+            history.damageReceived[{quintptr(victim), event.damagedZoneChanges}] += event.eventAmount;
+        }
+    }
+    void notePlayerDamage(int playerId, int amount, bool combat)
+    {
+        rules::TurnHistory &history = editTurnHistory();
+        history.damageTaken[playerId] += amount;
+        if (combat) {
+            history.combatDamageTaken[playerId] += amount;
+        }
+    }
+    void noteCountersAdded(const rules::TurnCounters &counters)
+    {
+        editTurnHistory().addCounters(counters);
+    }
+    /// The player whose spell or ability is resolving puts its counters; -1: the permanent's controller does.
+    int setCounterActor(int playerId)
+    {
+        const int before = counterActor;
+        counterActor = playerId;
+        return before;
     }
     /// Remembers for the rest of the turn the noncombat damage a source dealt (`Count$NonCombatDamageThisTurn`).
     void noteNonCombatDamage(const rules::TurnDamage &damage)

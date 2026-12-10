@@ -693,6 +693,9 @@ rules::Match phaseGateHolds(Server_Game *game,
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
         board.yourLife = life->getCount();
     }
+    if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+    }
     if (source && !source->getFaceDown()) {
         const rules::CardFacts own = factsOf(library, source, true, true);
         if (own.powerKnown) {
