@@ -295,14 +295,18 @@ void offerTriggers(Server_Game *game,
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(buff.targetPlayerId, nullptr));
         Server_CardZone *table = player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
         Server_Card *card = table ? table->getCard(buff.targetCardId) : nullptr;
-        if (!card || card->getFaceDown() || card->isOfferedTrigger()) {
+        if (!card || card->isOfferedTrigger()) {
             continue;
         }
         const Prepared &granter = prepare(buff.sourceName, QString());
         if (!granter.face) {
             continue;
         }
+        // A face-down permanent has what it was granted too; its offer must not say which card it is.
         Watcher watcher{card, -1, card->getName(), card->getProviderId(), card->getActiveFace(), player};
+        if (card->getFaceDown()) {
+            watcher = {card, -1, QStringLiteral("Face-down card"), QString(), QString(), player};
+        }
         watcher.granted = true;
         watcher.grantSvars = buff.addTriggers;
         watcher.grantName = buff.sourceName;
@@ -528,6 +532,11 @@ void offerTriggers(Server_Game *game,
                      event.kind == rules::TriggerSpec::Event::Exploited)) {
                     continue;
                 }
+            }
+            // Damage a face-down permanent deals is seen only by what that permanent was granted.
+            if (event.kind == rules::TriggerSpec::Event::DamageDone && event.faceDown &&
+                !(watcher.granted && watcher.card && watcher.card.data() == event.subject.data())) {
+                continue;
             }
             const Prepared &prep = watcher.effectId >= 0 || watcher.granted ? watcher.effectPrep : prepare(watcher.name, watcher.activeFace);
             if (!prep.face) {

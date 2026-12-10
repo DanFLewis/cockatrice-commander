@@ -93,7 +93,15 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     static const QSet<QString> allowed = {"WithoutManaCost", "Controller", "CopyCard", "Defined",     "Valid",
                                           "ValidZone",       "ValidSA",    "Amount",   "SuspendCast", "ForgetPlayed"};
     // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
+    // NOTED-PLAY: `Defined$ RememberedLKI | CopyCard$ True` copies the cards this chain remembered, or the card noted
+    // on the source permanent, wherever the original is now (so ZoneRegardless$ says nothing more).
+    const bool noted = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("RememberedLKI") &&
+                       ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (noted) {
+        reasons.removeAll(QStringLiteral("param:Play.ZoneRegardless"));
+        reasons.removeAll(QStringLiteral("defined:Play.RememberedLKI"));
+    }
     // Defined$ Remembered is validated below rather than as a player name.
     reasons.removeAll(QStringLiteral("defined:Play.Remembered"));
     // Amount$ All is validated below rather than as an integer.
@@ -135,7 +143,7 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         static const QSet<QString> stored = {"Self", "ChosenCard", "Imprinted", "ExiledWith"};
         if (stored.contains(defined)) {
             reasons.removeAll(QStringLiteral("defined:Play.") + defined);
-        } else if (defined != QLatin1String("Remembered")) {
+        } else if (defined != QLatin1String("Remembered") && !noted) {
             reasons.append(QStringLiteral("defined:Play.") + ability.param(QStringLiteral("Defined")).trimmed());
         }
     } else if (hasValid) {

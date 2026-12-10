@@ -15,6 +15,7 @@
 #include <QPointer>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -93,25 +94,34 @@ public:
     {
     }
 
+    /// NOTED-PLAY: a copy of a noted name; there is no card to look at.
+    PlayCopyEffect(Server_Player *_caster, QString _name, QString _providerId)
+        : caster(_caster), notedName(std::move(_name)), notedProviderId(std::move(_providerId))
+    {
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        if (!caster || !card) {
+        const bool noted = !notedName.isEmpty();
+        if (!caster || (!noted && !card)) {
             return;
         }
-        Server_CardZone *zone = card->getZone();
-        if (!zone || (!allowedZones.isEmpty() && !allowedZones.contains(zone->getName()))) {
-            return;
+        if (!noted) {
+            Server_CardZone *zone = card->getZone();
+            if (!zone || (!allowedZones.isEmpty() && !allowedZones.contains(zone->getName()))) {
+                return;
+            }
         }
         Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
         if (!stack) {
             return;
         }
-        const QString name = card->getName();
+        const QString name = noted ? notedName : card->getName();
         const QString annotation = QStringLiteral("Copy of %1 (cast without paying its mana cost)").arg(name);
-        Server_Card *copy = caster->createTokenCard(stack, {name, card->getProviderId()}, stack->getCards().size(), 0,
-                                                    annotation, true, ges);
+        Server_Card *copy = caster->createTokenCard(stack, {name, noted ? notedProviderId : card->getProviderId()},
+                                                    stack->getCards().size(), 0, annotation, true, ges);
         copy->setCopyOf(name);
-        if (!card->getActiveFace().isEmpty()) {
+        if (!noted && !card->getActiveFace().isEmpty()) {
             copy->setActiveFace(card->getActiveFace());
         }
 
@@ -129,6 +139,8 @@ private:
     Server_Player *caster;
     QPointer<Server_Card> card;
     QStringList allowedZones;
+    QString notedName;
+    QString notedProviderId;
 };
 
 class PlayCardEffect : public PlannedEffect
@@ -223,6 +235,10 @@ public:
         const bool chosenCard = defined == QLatin1String("ChosenCard");
         const bool stored =
             chosenCard || defined == QLatin1String("Imprinted") || defined == QLatin1String("ExiledWith");
+        // NOTED-PLAY: no remembering in this resolve, so `RememberedLKI` is the card noted on the source permanent.
+        if (defined == QLatin1String("RememberedLKI") && (!ctx.remembered || !ctx.remembered->produced)) {
+            return planNoted(link, ctx, out);
+        }
         if (!playSelf && !zonePool && !stored && (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
         }
@@ -462,6 +478,29 @@ public:
                 ctx.remembered->cards.removeAll(cand.card);
             }
         }
+        return {};
+    }
+
+    static QString planNoted(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    {
+        const QStringList noted = ctx.sourcePermanent ? ctx.sourcePermanent->getNotedCards() : QStringList();
+        const QString validSA = link.param(QStringLiteral("ValidSA"), QStringLiteral("Spell")).trimmed();
+        if (noted.size() != 2 || !ctx.caster || !ctx.library ||
+            link.param(QStringLiteral("CopyCard")).trimmed() != QLatin1String("True") ||
+            validSA != QLatin1String("Spell")) {
+            return QStringLiteral("the server doesn't know the one noted card; resolve it by hand");
+        }
+        const auto found = ctx.library->find(noted.first());
+        if (!found || found.script->faces[found.face].types.contains(QStringLiteral("Land"))) {
+            return QStringLiteral("can't tell whether %1 can be cast; resolve it by hand").arg(noted.first());
+        }
+        if (ctx.tokensPlanned) {
+            if (*ctx.tokensPlanned >= effectsupport::MAX_TOKENS_PER_RESOLVE) {
+                return QStringLiteral("this resolve would create too many copies; resolve it by hand");
+            }
+            ++*ctx.tokensPlanned;
+        }
+        out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, noted.first(), noted.last()));
         return {};
     }
 

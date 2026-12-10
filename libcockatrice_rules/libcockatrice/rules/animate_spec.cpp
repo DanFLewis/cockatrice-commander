@@ -68,6 +68,13 @@ bool isCardTypeOrSupertype(const QString &name)
 /// duration. The server offers it like a printed trigger of that permanent, so it must be one it can offer and run
 /// from a battlefield watcher: a supported mode, an Execute chain it can run, nothing targeted (the offer has no
 /// target query), nothing remembered, and not a mode that fires as the permanent leaves.
+bool playsNotedCard(const ScriptAbility &link)
+{
+    return link.api == QLatin1String("Play") &&
+           link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("RememberedLKI") &&
+           link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
+}
+
 void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, QString> &svars)
 {
     const QStringList names = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -122,7 +129,7 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
             if (link.contains(QLatin1String("ValidTgts"))) {
                 refuse(spec, QStringLiteral("grants:Triggers.targeted"));
             }
-            if (link.contains(QLatin1String("Remembered"))) {
+            if (link.contains(QLatin1String("Remembered")) && !playsNotedCard(ScriptAbility::parse(link))) {
                 refuse(spec, QStringLiteral("trigger:remembered"));
             }
             execute = ScriptAbility::parse(link).param(QStringLiteral("SubAbility")).trimmed();
@@ -301,6 +308,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             parseTriggers(spec, value, svars);
         } else if (key == QLatin1String("Abilities")) {
             parseAbilities(spec, value, svars);
+        } else if (key == QLatin1String("RememberObjects") && isAnimate && value == QLatin1String("RememberedLKI")) {
+            spec.noteRemembered = true;
         } else if (grants.contains(key)) {
             // The animation would hand the permanent abilities, triggers or statics; the server has no
             // per-object grants of those yet.
@@ -433,6 +442,10 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             refuse(spec, QStringLiteral("target:unexpected"));
         }
     } else {
+        // The note goes from this chain's remembering onto the permanents of that same remembering.
+        if (spec.noteRemembered && !spec.defineRemembered) {
+            refuse(spec, QStringLiteral("param:RememberObjects"));
+        }
         if (hasValidCards) {
             refuse(spec, QStringLiteral("param:ValidCards"));
         }

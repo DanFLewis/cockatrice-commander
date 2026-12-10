@@ -92,6 +92,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     chosenCards.clear(); // CHOSEN-STATE: a new object as far as the rules are concerned
     charmPicks.clear();  // CHARM-CHOICE-TAIL
     imprintedCards.clear();
+    notedCards.clear(); // NOTED-CARD
     summoningSick = false;
     hasteReported = false;
     doesntUntapOnce = false;

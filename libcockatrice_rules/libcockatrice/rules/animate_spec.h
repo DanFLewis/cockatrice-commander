@@ -41,6 +41,7 @@ struct AnimateSpec
     bool defineSelf = false;
     bool defineTargeted = false; ///< `Defined$ Targeted`: the target chosen earlier in the chain
     bool defineRemembered = false; ///< `Defined$ Remembered`: the cards an earlier link of the chain remembered
+    bool noteRemembered = false;   ///< `RememberObjects$ RememberedLKI`: note those cards on the animated permanents
     TargetSpec targets;          ///< `ValidTgts$`
     bool hasTargets = false;
     ValidSelector validCards; ///< AnimateAll's `ValidCards$`
