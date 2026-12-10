@@ -38,6 +38,13 @@ struct MatchResult
     int firstWins = 0;
     int secondWins = 0;
     int draws = 0;
+    bool agreedDraw = false; ///< the match is a draw whatever the game score (MTR 2.4 intentional/agreed draw)
+
+    /** The same result seen from the other seat. */
+    MatchResult swapped() const
+    {
+        return {second, first, secondWins, firstWins, draws, agreedDraw};
+    }
 };
 
 struct Standing

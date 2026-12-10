@@ -148,6 +148,7 @@ private:
     bool prereleaseEvent;        ///< this game is a prerelease event lobby
     int prereleaseEventId = -1;  ///< for a prerelease match game: its event's lobby game id
     QStringList reservedPlayers; ///< when set, only these users may sit as players
+    int drawOfferedBy = -1;      ///< a prerelease match: the player with a pending draw offer
     QList<ResolveRecord> resolveHistory;
     int resolvesRecorded = 0;
     std::optional<PendingResolve> pendingResolve;
@@ -944,6 +945,20 @@ public:
         prereleaseEventId = eventId;
         reservedPlayers = players;
     }
+
+    /** @brief The match result strategy (non-owning). */
+    Server_MatchResultStrategy *getMatchResultStrategy() const
+    {
+        return matchResultStrategy.data();
+    }
+    /** @brief Replace the match result strategy; takes ownership of @p strategy. */
+    void setMatchResultStrategy(Server_MatchResultStrategy *strategy);
+    /** @brief The prerelease match's draw offer (cockatrice-commander#721). Refused outside a prerelease match. */
+    Response::ResponseCode offerDraw(int playerId, GameEventStorage &ges);
+    /** @brief Accepts the opponent's pending draw offer: the match ends as a draw and the game closes. */
+    Response::ResponseCode acceptDraw(int playerId, GameEventStorage &ges);
+    /** @brief Any other game action withdraws a pending draw offer. */
+    void withdrawDrawOffer(GameEventStorage &ges);
 
     /** @brief Get the current game lifecycle strategy (non-owning). */
     Server_GameLifecycleStrategy *getLifecycleStrategy() const

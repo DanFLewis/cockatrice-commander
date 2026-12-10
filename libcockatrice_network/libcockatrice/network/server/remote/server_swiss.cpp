@@ -176,7 +176,7 @@ bool Event::report(const MatchResult &result)
         }
         MatchResult stored = result;
         if (swapped) {
-            stored = {result.second, result.first, result.secondWins, result.firstWins, result.draws};
+            stored = result.swapped();
         }
         results.append(stored);
         resultRound.append(round);
@@ -200,7 +200,7 @@ bool Event::correct(const MatchResult &result)
         return true;
     }
     if (old.first == result.second && old.second == result.first) {
-        results[index] = {result.second, result.first, result.secondWins, result.firstWins, result.draws};
+        results[index] = result.swapped();
         return true;
     }
     return false;
@@ -216,17 +216,17 @@ QList<Standing> Event::standings() const
         s.dropped = droppedNames.contains(name);
         by.insert(name, s);
     }
-    const auto addSide = [&by](const QString &who, int won, int lost, int drawn) {
+    const auto addSide = [&by](const QString &who, int won, int lost, int drawn, bool agreedDraw) {
         Standing &s = by[who];
         s.matchesPlayed += 1;
-        s.matchPoints += won > lost ? kWinPoints : won == lost ? kDrawPoints : 0;
+        s.matchPoints += agreedDraw ? kDrawPoints : won > lost ? kWinPoints : won == lost ? kDrawPoints : 0;
         s.gamesPlayed += won + lost + drawn;
         s.gamePoints += won * kWinPoints + drawn * kDrawPoints;
     };
     for (const MatchResult &r : results) {
-        addSide(r.first, r.firstWins, r.secondWins, r.draws);
+        addSide(r.first, r.firstWins, r.secondWins, r.draws, r.agreedDraw);
         if (!r.second.isEmpty()) {
-            addSide(r.second, r.secondWins, r.firstWins, r.draws);
+            addSide(r.second, r.secondWins, r.firstWins, r.draws, r.agreedDraw);
             opponents[r.first].append(r.second);
             opponents[r.second].append(r.first);
         }

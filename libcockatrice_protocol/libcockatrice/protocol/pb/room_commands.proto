@@ -7,6 +7,7 @@ message RoomCommand {
         JOIN_GAME = 1003;
         ROOM_CHANNEL_SAY = 1004;
         PRERELEASE_NEXT_ROUND = 1005;
+        PRERELEASE_SET_RESULT = 1006;
     }
     extensions 100 to max;
 }
@@ -100,6 +101,24 @@ message Command_PrereleaseNextRound {
     }
     // the event's lobby game id
     optional sint32 event_id = 1 [default = -1];
+}
+
+// Host only: record or correct a table's result in the current round (or the final round once it is over).
+// Recomputes the standings and sends them to the lobby.
+message Command_PrereleaseSetResult {
+    extend RoomCommand {
+        optional Command_PrereleaseSetResult ext = 1006;
+    }
+    optional sint32 event_id = 1 [default = -1];
+    optional uint32 round = 2;
+    // 1-based table number
+    optional uint32 table = 3;
+    // games won by the table's player_a and player_b, and drawn games
+    optional uint32 wins_a = 4;
+    optional uint32 wins_b = 5;
+    optional uint32 draws = 6;
+    // the match is a draw whatever the game score (an intentional or agreed draw)
+    optional bool agreed_draw = 7;
 }
 
 message Command_JoinGame {

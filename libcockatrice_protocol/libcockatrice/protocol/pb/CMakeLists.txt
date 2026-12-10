@@ -19,6 +19,7 @@ set(PROTO_FILES
     command_deck_history_list.proto
     command_report_issue.proto
     command_submit_priority_deck.proto
+    command_match_draw.proto
     command_prerelease_pool.proto
     command_submit_issue_report.proto
     command_list_submissions.proto

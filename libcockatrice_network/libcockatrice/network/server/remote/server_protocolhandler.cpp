@@ -319,6 +319,9 @@ Response::ResponseCode Server_ProtocolHandler::processRoomCommandContainer(const
             case RoomCommand::PRERELEASE_NEXT_ROUND:
                 resp = cmdPrereleaseNextRound(sc.GetExtension(Command_PrereleaseNextRound::ext), room, rc);
                 break;
+            case RoomCommand::PRERELEASE_SET_RESULT:
+                resp = cmdPrereleaseSetResult(sc.GetExtension(Command_PrereleaseSetResult::ext), room, rc);
+                break;
         }
         if (resp != Response::RespOk) {
             finalResponseCode = resp;
@@ -1226,6 +1229,22 @@ Response::ResponseCode Server_ProtocolHandler::cmdPrereleaseNextRound(const Comm
         return Response::RespNameNotFound;
     }
     return event->startNextRound(QString::fromStdString(userInfo->name()));
+}
+
+Response::ResponseCode Server_ProtocolHandler::cmdPrereleaseSetResult(const Command_PrereleaseSetResult &cmd,
+                                                                      Server_Room *room,
+                                                                      ResponseContainer & /*rc*/)
+{
+    if (authState == NotLoggedIn) {
+        return Response::RespLoginNeeded;
+    }
+    const QSharedPointer<Server_PrereleaseEvent> event = room->getPrereleaseEvent(cmd.event_id());
+    if (!event) {
+        return Response::RespNameNotFound;
+    }
+    return event->setResult(QString::fromStdString(userInfo->name()), static_cast<int>(cmd.round()),
+                            static_cast<int>(cmd.table()), static_cast<int>(cmd.wins_a()),
+                            static_cast<int>(cmd.wins_b()), static_cast<int>(cmd.draws()), cmd.agreed_draw());
 }
 
 Response::ResponseCode
