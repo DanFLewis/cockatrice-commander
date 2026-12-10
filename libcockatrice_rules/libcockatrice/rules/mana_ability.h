@@ -98,7 +98,8 @@ QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraT
 QStringList manaAbilityReasons(const CardFace &face, int abilityIndex);
 
 /// A plain `S:Mode$ Continuous | AddType$ ...` line (MANA-S7), for the types it gives the cards it affects. The
-/// grant is plain when it only adds types (no Remove/Set, no condition): `unsupported` lists why it is not.
+/// grant is plain when it only adds types (no Remove): `unsupported` lists why it is not. A grant may be gated
+/// (`condition`); the caller evaluates it.
 struct TypeGrant
 {
     bool present = false; ///< a Continuous static with AddType$
@@ -112,7 +113,8 @@ struct TypeGrant
     {
         return present && unsupported.isEmpty() && (!types.isEmpty() || chosenType);
     }
-    static TypeGrant parse(const ScriptAbility &ability);
+    StaticCondition condition; ///< the shared gate (Condition$, IsPresent$, CheckSVar$); not conditional when none
+    static TypeGrant parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
 /// A `T:Mode$ TapsForMana` trigger whose effect adds fixed mana (MANA-S7), e.g. "whenever you tap a Swamp for mana,

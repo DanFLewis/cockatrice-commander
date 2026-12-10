@@ -133,7 +133,7 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
                 bool changes = s.api == QLatin1String("ManaConvert");
                 // MANA-S7: a plain AddType$ is read (grantedTypesOf), so it no longer vetoes.
                 const bool plainGrant = s.api == QLatin1String("Continuous") && s.has(QStringLiteral("AddType")) &&
-                                        rules::TypeGrant::parse(s).supported() && !s.has(QStringLiteral("AddAbility")) &&
+                                        rules::TypeGrant::parse(s, face->svars).supported() && !s.has(QStringLiteral("AddAbility")) &&
                                         !s.has(QStringLiteral("RemoveAllAbilities"));
                 if (!plainGrant && s.api == QLatin1String("Continuous") &&
                     s.param(QStringLiteral("Affected")).contains(QLatin1String("Land"))) {

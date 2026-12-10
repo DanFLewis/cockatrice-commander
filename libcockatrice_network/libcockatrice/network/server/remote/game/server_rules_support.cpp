@@ -151,7 +151,7 @@ QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server
                 if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("AddType"))) {
                     continue;
                 }
-                const rules::TypeGrant grant = rules::TypeGrant::parse(ability);
+                const rules::TypeGrant grant = rules::TypeGrant::parse(ability, face->svars);
                 if (!grant.supported()) {
                     continue;
                 }
@@ -164,6 +164,16 @@ QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server
                                                        source->getParentCard() == card, source);
                 if (grant.affected.matches(facts) != rules::Match::Yes) {
                     continue;
+                }
+                // Read on every call, after the selector so only affected cards pay for a board. A gate that fails or
+                // can't be decided grants nothing. It sees printed types only (grantingTypes is set).
+                if (grant.condition.conditional) {
+                    const QList<Server_Player *> players = livePlayers(zone->getPlayer()->getGame());
+                    const rules::BoardView board =
+                        buildBoard(players, library, player, source, anyTypeChangingStatic(players, library));
+                    if (grant.condition.evaluate(grant.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                        continue;
+                    }
                 }
                 QStringList types = grant.types;
                 // CHOSEN-TYPE: only a subtype is added; a chosen card type would change what the card-type tests see.
@@ -728,7 +738,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 // A plain AddType$ of subtypes only (a land type, Angel) is read by grantedTypesOf, which feeds factsOf,
                 // so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else, does not.
                 if (rules::changesTypes(ability)) {
-                    const rules::TypeGrant grant = rules::TypeGrant::parse(ability);
+                    const rules::TypeGrant grant = rules::TypeGrant::parse(ability, face->svars);
                     static const QStringList cardTypes = {"Artifact", "Battle", "Creature", "Enchantment", "Instant",
                                                           "Kindred",  "Land",   "Planeswalker", "Sorcery", "Tribal"};
                     bool subtypesOnly = grant.supported();
