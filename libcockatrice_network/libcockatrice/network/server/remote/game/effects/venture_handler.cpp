@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -46,6 +47,7 @@ struct DungeonSpec
     bool restricted = false;
     QStringList rooms;
     QMap<QString, QString> roomNames;
+    QMap<QString, QString> roomDescriptions;
     QMap<QString, QStringList> nextRooms;
 };
 
@@ -94,6 +96,7 @@ bool parseDungeon(const rules::CardScriptLibrary &library,
         spec.rooms.append(room);
         const QString roomName = ability.param(QStringLiteral("RoomName")).trimmed();
         spec.roomNames.insert(room, roomName.isEmpty() ? room : roomName);
+        spec.roomDescriptions.insert(room, ability.param(QStringLiteral("SpellDescription")).trimmed());
         QStringList next;
         for (const QString &n : ability.param(QStringLiteral("NextRoom")).split(',', Qt::SkipEmptyParts)) {
             next.append(n.trimmed());
@@ -130,6 +133,21 @@ Server_Card *findCard(Server_CardZone *zone, int id)
         }
     }
     return nullptr;
+}
+
+void emitCompletedDungeons(Server_Player *player, GameEventStorage &ges)
+{
+    if (!player) {
+        return;
+    }
+    Event_PlayerPropertiesChanged event;
+    auto *properties = event.mutable_player_properties();
+    const QStringList &done = player->getCompletedDungeons();
+    properties->set_dungeons_completed_count(static_cast<unsigned int>(done.size()));
+    for (const QString &name : done) {
+        properties->add_completed_dungeons(name.toStdString());
+    }
+    ges.enqueueGameEvent(event, player->getPlayerId());
 }
 
 void sendAnnotation(GameEventStorage &ges, int playerId, Server_CardZone *zone, Server_Card *card, const QString &text)
@@ -175,6 +193,7 @@ public:
             step.leftBattlefield.append(effectsupport::snapshotCard(done, playerId, playerId));
             effectsupport::moveCards(ges, caster, command, {done}, grave, 0);
             caster->addCompletedDungeon(done->getName());
+            emitCompletedDungeons(caster, ges);
         }
 
         const int roomIndex = int(spec.rooms.indexOf(room)) + 1;
@@ -306,7 +325,10 @@ QString planVentureFor(Server_Player *venturer, const EffectPlanContext &ctx, bo
             for (const QString &room : next) {
                 PromptOption o;
                 o.key = room;
-                o.label = spec.roomNames.value(room);
+                const QString name = spec.roomNames.value(room);
+                const QString desc = spec.roomDescriptions.value(room);
+                o.label = desc.isEmpty() ? name : QStringLiteral("%1 \u2014 %2").arg(name, desc);
+                o.group = QStringLiteral("dungeon:%1").arg(spec.key);
                 prompt.options.append(o);
             }
             QStringList keys;
@@ -474,6 +496,7 @@ public:
         }
         if (step.data.contains(QStringLiteral("completedDungeon"))) {
             p->popCompletedDungeon(step.data.value(QStringLiteral("completedDungeon")).toString());
+            emitCompletedDungeons(p, ges);
         }
         Server_CardZone *command = p->getZones().value(ZoneNames::COMMAND);
         Server_CardZone *grave = p->getZones().value(ZoneNames::GRAVE);
@@ -656,6 +679,7 @@ void completeDungeonIfDone(Server_Game *game,
     step.leftBattlefield.append(effectsupport::snapshotCard(dungeon, playerId, playerId));
     effectsupport::moveCards(ges, caster, command, {dungeon}, grave, 0);
     caster->addCompletedDungeon(spec.name);
+    emitCompletedDungeons(caster, ges);
     undoSteps.append(step);
 }
 

@@ -35,9 +35,11 @@
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_player.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -549,6 +551,13 @@ TEST_F(InitiativeUndercityTest, FullUndercityPathForgeArenaCatacombsThroneAndCom
     // 2. Taking initiative again while holding it advances Undercity -> choose Forge (0) vs Lost Well (1)
     GameEventStorage g2;
     ASSERT_EQ(resolve(a, put(a, "Test Initiative", ZoneNames::STACK), g2), Response::RespOk);
+    const Event_PromptRequest roomAsk = requestOf(g2);
+    ASSERT_TRUE(roomAsk.has_prompt());
+    ASSERT_EQ(roomAsk.prompt().options_size(), 2);
+    EXPECT_EQ(QString::fromStdString(roomAsk.prompt().options(0).group()), QStringLiteral("dungeon:undercity"));
+    EXPECT_EQ(QString::fromStdString(roomAsk.prompt().options(0).label()),
+              QStringLiteral("Forge \u2014 Put two +1/+1 counters on target creature."));
+    EXPECT_EQ(QString::fromStdString(roomAsk.prompt().options(1).label()), QStringLiteral("Lost Well \u2014 Scry 2."));
     GameEventStorage forgeEntered;
     pick(a, g2, 0, forgeEntered); // Forge (room 2)
     Server_Card *dungeon = dungeonOf(a);
@@ -916,6 +925,25 @@ TEST_F(InitiativeUndercityTest, Cr704_5t_CompletionSbaAndDungeonsCompletedCondit
     EXPECT_EQ(dungeonOf(a), nullptr);
     EXPECT_EQ(a->getCompletedDungeons(), (QStringList{QStringLiteral("Test Crypt")}));
     EXPECT_EQ(bear->getPT(), QStringLiteral("3/3"));
+    bool sawDoneProp = false;
+    for (const auto *item : vaultRes.getGameEventList()) {
+        if (item->getGameEvent().HasExtension(Event_PlayerPropertiesChanged::ext)) {
+            const auto &props =
+                item->getGameEvent().GetExtension(Event_PlayerPropertiesChanged::ext).player_properties();
+            if (props.has_dungeons_completed_count()) {
+                EXPECT_EQ(props.dungeons_completed_count(), 1u);
+                ASSERT_EQ(props.completed_dungeons_size(), 1);
+                EXPECT_EQ(props.completed_dungeons(0), "Test Crypt");
+                sawDoneProp = true;
+            }
+        }
+    }
+    EXPECT_TRUE(sawDoneProp);
+    ServerInfo_Player infoSnap;
+    a->getInfo(&infoSnap, a, true, false);
+    EXPECT_EQ(infoSnap.properties().dungeons_completed_count(), 1u);
+    ASSERT_EQ(infoSnap.properties().completed_dungeons_size(), 1);
+    EXPECT_EQ(infoSnap.properties().completed_dungeons(0), "Test Crypt");
 
     const int lifeMid = lifeOf(a);
     GameEventStorage branchTrue;

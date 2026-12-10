@@ -257,6 +257,7 @@ private:
     };
     QList<ExtraPhaseEntry> extraPhaseQueue;
     int nextExtraPhaseId = 1;
+    bool extraPhasesDirty = false;
     /// Lets the steps @p firstPhase..@p lastPhase offer their triggers and stops again (an extra phase began).
     void forgetPhasesReached(int firstPhase, int lastPhase);
     /// Redirects @p intendedPhase to a queued AddPhase entry's start (or its resume target, once every copy has run)
