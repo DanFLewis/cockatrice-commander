@@ -88,6 +88,7 @@ struct CountExpr::Node
                                 ///< controls
         HighestOppLifeLost,     ///< PlayerCount*Opponents$HighestLifeLostThisTurn
         HighestAnyLifeLost,     ///< PlayerCountDefinedRegistered$HighestLifeLostThisTurn (any player, incl. eliminated)
+        PlayersLostLife,        ///< PlayerCount*$HasPropertyLostLifeThisTurn: `listName` players who lost life
         Devotion,               ///< Count$Devotion.<Color>, Count$DevotionDual.<Color>.<Color>: coloured symbols in the
                                 ///< mana costs of permanents you control
         HandCards,              ///< Count$ValidHand <sel>: the cards of your hand matching the selector
@@ -795,6 +796,20 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                 value = best;
             }
             break;
+        case Node::PlayersLostLife:
+            if (board.turnHistory) {
+                // Only players still in the game: opponentIds, plus you for `Players`.
+                QList<int> ids = board.opponentIds;
+                if (node.listName == QLatin1String("Players")) {
+                    ids.append(board.viewerId);
+                }
+                int total = 0;
+                for (int id : ids) {
+                    total += board.turnHistory->lifeLost.value(id, 0) > 0 ? 1 : 0;
+                }
+                value = total;
+            }
+            break;
         case Node::HighestDiscarded:
             value = board.highestDiscarded;
             break;
@@ -1378,6 +1393,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         head == QLatin1String("PlayerCountPlayers$HighestLifeLostThisTurn") ||
         head == QLatin1String("PlayerCountRegisteredPlayers$HighestLifeLostThisTurn")) {
         node->kind = Node::HighestAnyLifeLost;
+        return node;
+    }
+    static const QRegularExpression lostLifeForm{
+        QStringLiteral("^PlayerCount(Players|Opponents|RegisteredOpponents)\\$HasPropertyLostLifeThisTurn$")};
+    if (const auto lost = lostLifeForm.match(head); lost.hasMatch()) {
+        node->kind = Node::PlayersLostLife;
+        node->listName = lost.captured(1);
         return node;
     }
     static const QRegularExpression playerStatForm{QStringLiteral(

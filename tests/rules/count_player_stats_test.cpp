@@ -4,7 +4,9 @@
  */
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/script_support.h>
 
 namespace
 {
@@ -95,4 +97,17 @@ TEST(CountPlayerStats, HighestAnyLifeLost)
     // An eliminated player still recorded in turnHistory (not in opponentIds) also counts.
     history->lifeLost.insert(99, 5);
     EXPECT_EQ(eval("PlayerCountDefinedRegistered$HighestLifeLostThisTurn", view), 5);
+}
+
+TEST(CountPlayerStats, TokenForEachPlayerWhoLostLifeIsSupported)
+{
+    const rules::CardScript script = rules::CardScript::parse(
+        "Name:Test Collector\nTypes:Creature\nPT:1/1\n"
+        "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigToken\n"
+        "SVar:TrigToken:DB$ Token | TokenAmount$ X | TokenScript$ c_a_blood_draw\n"
+        "SVar:X:PlayerCountPlayers$HasPropertyLostLifeThisTurn\n");
+    ASSERT_FALSE(script.faces.isEmpty());
+    const rules::FaceSupport support = rules::checkSupport(script.faces.first());
+    ASSERT_EQ(support.abilities.size(), 1);
+    EXPECT_TRUE(support.abilities.first().supported) << support.abilities.first().reasons.join(',').toStdString();
 }
