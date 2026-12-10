@@ -139,6 +139,16 @@ struct EndOfTurnBuff
     bool permanent = false;
     /// DURATIONS: an Animate with `Duration$ UntilYourNextTurn`: lapses when this player's next turn begins (-1: never).
     int untilControllerId = -1;
+    /// PUMP-DURATIONS: `Duration$ UntilEndOfCombat`: also ends with the combat phase (expireEndOfCombatEffects).
+    bool untilEndOfCombat = false;
+    /// PUMP-DURATIONS: `UntilUntaps`, `AsLongAsControl`, `AsLongAsInPlay`: the source permanent's address (0: not tied to
+    /// one; never dereferenced, only compared with the live battlefields) and zone-change count. The buff ends in
+    /// Server_Game::recomputeStatics once the source leaves, changes hands (`whileSourceController` >= 0) or untaps
+    /// (`whileSourceTapped`). `permanent` is set too, so the turn's end keeps it.
+    quintptr whileSource = 0;
+    int whileSourceZoneChanges = 0;
+    int whileSourceController = -1;
+    bool whileSourceTapped = false;
     /// ANIM-TRIG: an Animate with `Triggers$`: the SVars of the trigger lines (held by the face named `sourceName`, the
     /// card that granted them) the permanent has until the buff ends. Offered like its printed triggers.
     QStringList addTriggers;
@@ -161,7 +171,9 @@ struct EndOfTurnBuff
                removeCardTypes == o.removeCardTypes && removeSubTypes == o.removeSubTypes &&
                removeCreatureTypes == o.removeCreatureTypes && removeLandTypes == o.removeLandTypes &&
                allCreatureTypes == o.allCreatureTypes && changesColors == o.changesColors &&
-               overwriteColors == o.overwriteColors && colors == o.colors;
+               overwriteColors == o.overwriteColors && colors == o.colors && untilEndOfCombat == o.untilEndOfCombat &&
+               whileSource == o.whileSource && whileSourceZoneChanges == o.whileSourceZoneChanges &&
+               whileSourceController == o.whileSourceController && whileSourceTapped == o.whileSourceTapped;
     }
 };
 

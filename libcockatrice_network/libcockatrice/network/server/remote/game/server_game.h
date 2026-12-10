@@ -735,6 +735,8 @@ public:
     /// Removes one buff per entry of @p buffs (the exact ones, as an undo needs).
     void removeEotBuffs(const QList<EndOfTurnBuff> &buffs);
     void pruneEotBuffsOf(int playerId, int cardId);
+    /// PUMP-DURATIONS: whether the source of a `whileSource` buff still meets its condition.
+    bool buffSourceHolds(const EndOfTurnBuff &buff) const;
     /// FX-S1: the statics of resolved Effects that last until end of turn (ids only; see EffectStatic). Read by the
     /// P/T, keyword and combat-restriction computes, dropped when the turn ends and when their source or
     /// controller leaves.

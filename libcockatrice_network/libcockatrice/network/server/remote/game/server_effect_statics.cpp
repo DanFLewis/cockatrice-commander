@@ -101,16 +101,23 @@ void expireEndOfCombatEffects(Server_Game *game, int fromPhase, int toPhase)
             ids.append(entry.id);
         }
     }
-    if (ids.isEmpty()) {
+    QList<EndOfTurnBuff> buffs; // PUMP-DURATIONS
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.untilEndOfCombat) {
+            buffs.append(buff);
+        }
+    }
+    if (ids.isEmpty() && buffs.isEmpty()) {
         return;
     }
     for (int id : ids) {
         game->removeEffectStaticById(id);
     }
+    game->removeEotBuffs(buffs);
     GameEventStorage ges;
     Event_GameLogNotice notice;
     notice.set_notice_type(Event_GameLogNotice::EFFECT_STATICS_ENDED);
-    notice.set_value(ids.size());
+    notice.set_value(ids.size() + buffs.size());
     ges.enqueueGameEvent(notice, -1);
     game->recomputeStatics(ges);
     game->applyAdvisorySbas(ges);

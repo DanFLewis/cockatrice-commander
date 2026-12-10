@@ -370,9 +370,6 @@ TEST_F(PumpParamsTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PumpAll | ValidCards$ Creature | KWChoice$ Flying,Haste"),
                                   false, nullptr)
                      .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | Duration$ UntilEndOfCombat"),
-                                  false, nullptr)
-                     .isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | Duration$ Perpetual"), false, nullptr)
             .isEmpty());

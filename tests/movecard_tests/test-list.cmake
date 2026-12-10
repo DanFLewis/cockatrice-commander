@@ -197,6 +197,7 @@ set(MOVECARD_STANDARD_TESTS
   prowess_test
   pump_count_terms_test
   pump_defined_test
+  pump_durations_test
   pump_params_test
   pump_tail_test
   reconnect_test

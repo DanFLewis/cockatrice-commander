@@ -119,6 +119,7 @@ QString planPumpArm(PlanArmContext &arm,
     const bool noUntap = proto.addKeywords.removeAll(QString::fromLatin1(rules::kPumpNoUntap)) > 0;
     bool hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty();
     proto.sourceName = nameOf(card);
+    bool durationOver = false; // PUMP-DURATIONS: a "for as long as" condition already false: nothing is given
     {
         // DURATIONS-PUMP: `Duration$ Permanent` is never undone; `UntilYourNextTurn` lapses when the
         // controller's next turn begins (Server_Game::clearUntilNextTurnAtTurnStart).
@@ -130,6 +131,28 @@ QString planPumpArm(PlanArmContext &arm,
                 return QStringLiteral("nobody controls this pump; apply it by hand");
             }
             proto.untilControllerId = caster->getPlayerId();
+        } else if (duration == QLatin1String("UntilEndOfCombat")) {
+            proto.untilEndOfCombat = true;
+        } else if (duration == QLatin1String("UntilUntaps") || duration == QLatin1String("AsLongAsControl") ||
+                   duration == QLatin1String("AsLongAsInPlay")) {
+            // PUMP-DURATIONS: tied to the source permanent. CR 611.2b: if the condition is already false as the
+            // ability resolves, the effect does nothing.
+            if (!sourcePermanent || !caster || !handlerContext.game) {
+                return QStringLiteral("this pump lasts only while its source does; apply it by hand");
+            }
+            proto.permanent = true;
+            proto.whileSource = reinterpret_cast<quintptr>(sourcePermanent);
+            proto.whileSourceZoneChanges = sourcePermanent->getZoneChanges();
+            proto.whileSourceTapped = duration == QLatin1String("UntilUntaps");
+            if (duration == QLatin1String("AsLongAsControl")) {
+                proto.whileSourceController = caster->getPlayerId();
+            }
+            durationOver = !handlerContext.game->buffSourceHolds(proto);
+            if (durationOver) {
+                // Said out loud: a tap cost paid late by hand would otherwise look like a lost pump.
+                arm.skippedWarnings.append(
+                    QStringLiteral("Pump: %1 no longer meets the duration, so nothing is given").arg(proto.sourceName));
+            }
         }
     }
     // PUMP-TAIL: `AtEOT$` exiles, sacrifices or destroys the pumped permanents at the beginning of the next end step.
@@ -174,7 +197,7 @@ QString planPumpArm(PlanArmContext &arm,
             }
             hasBuff = proto.addPower != 0 || proto.addToughness != 0 || !proto.addKeywords.isEmpty();
         }
-        if (hasBuff) {
+        if (hasBuff && !durationOver) {
             step.buffs.append(proto);
         }
         if (noUntap) {
