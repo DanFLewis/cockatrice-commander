@@ -747,9 +747,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
         manaPlan = rules::planPayment(ability.manaCost, CostPayer::poolOf(player), 0);
         switch (manaPlan.status) {
             case rules::PaymentPlan::Forced:
+            case rules::PaymentPlan::NeedsChoice: // settled below, once the mana it adds is known
                 break;
-            case rules::PaymentPlan::NeedsChoice:
-                return refused(QStringLiteral("more than one way to pay its mana cost; pay it by hand"), true);
             case rules::PaymentPlan::Insufficient:
                 return refused(QStringLiteral("your pool is %1 mana short of its cost").arg(manaPlan.shortfall));
             case rules::PaymentPlan::Unsupported:
@@ -868,6 +867,19 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
             }
         }
         produced = picks.join(QString());
+    }
+    if (manaPlan.status == rules::PaymentPlan::NeedsChoice) {
+        // FILTER-MANA: the pool can pay more than one way (both halves of a hybrid cost are floating). Spend only mana
+        // the ability gives straight back, so no type the player had goes down; if that is still not one way, they pay.
+        const rules::ManaPool pool = CostPayer::poolOf(player);
+        rules::ManaPool replaced;
+        for (int i = 0; i < rules::ManaPool::TypeCount; ++i) {
+            replaced.at(i) = qBound(0, pool.at(i), static_cast<int>(produced.count(rules::ManaPool::letter(i))));
+        }
+        manaPlan = rules::planPayment(ability.manaCost, replaced, 0);
+        if (manaPlan.status != rules::PaymentPlan::Forced) {
+            return refused(QStringLiteral("more than one way to pay its mana cost; pay it by hand"), true);
+        }
     }
     // MANA-QW: each "one mana of any type that permanent produced" bonus. With one kind produced there is nothing to
     // choose; with two or more the player picks, so the tap is left to them.
@@ -1057,6 +1069,8 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
         return check(card, 0, choice, keyAt(0));
     }
 
+    // FILTER-MANA: a `{U/B}, {T}` ability is offered beside the free one whenever the pool can pay it (check() refuses it
+    // otherwise): a client that only asks for "any" ability has no other way to reach it.
     auto collect = [&](bool plainTapOnly) {
         QList<ManaTapResult> runnable;
         QList<int> runnableIdx;
@@ -1065,7 +1079,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &a = abilities[i];
             // MANA-SAC: a `Sac<1/Valid>` ability stays in: it sacrifices nothing until the player picks what.
-            if (plainTapOnly && (!a.taps || a.hasManaCost || a.sacrificesSelf || a.exhaust)) {
+            if (plainTapOnly && (!a.taps || a.sacrificesSelf || a.exhaust)) {
                 continue;
             }
             const ManaTapResult r = check(card, i, choice, keyAt(i));
