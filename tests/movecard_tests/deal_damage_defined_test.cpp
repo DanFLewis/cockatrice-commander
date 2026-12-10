@@ -11,6 +11,7 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -96,13 +97,18 @@ const char *kScripts[][2] = {
                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
                 "TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                 "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredCard | NumDmg$ 1\n"},
-    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"visedmg", "Name:Test Damage Vise\nManaCost:1\nTypes:Artifact\n"
+                "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
+                "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredPlayer | NumDmg$ X\n"
+                "SVar:X:TriggeredPlayer$CardsInHand\n"},
+    {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/3\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Self Shock", "Test Damage Aura", "Test Damage Equipment", "Test Damage Watcher"}) {
+    for (const char *name :
+         {"Test Self Shock", "Test Damage Aura", "Test Damage Equipment", "Test Damage Watcher", "Test Damage Vise"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -361,6 +367,27 @@ TEST_F(DealDamageDefinedTest, TriggeredCardDamagesTheCardThatEnteredAndUndoRemov
     EXPECT_EQ(bear->getDamage(), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(bear->getDamage(), 0);
+}
+
+TEST_F(DealDamageDefinedTest, TriggeredPlayerTakesDamageEqualToTheirOwnHand)
+{
+    startGame();
+    put(players[1], "Test Damage Vise", ZoneNames::TABLE);
+    for (int i = 0; i < 2; ++i) {
+        move(players[0], put(players[0], "Test Bear", ZoneNames::TABLE), ZoneNames::HAND);
+    }
+    const int hand = int(zone(players[0], ZoneNames::HAND)->getCards().size());
+    ASSERT_GT(hand, 0);
+    // The caster's hand differs, so reading the wrong player's hand would show.
+    ASSERT_NE(int(zone(players[1], ZoneNames::HAND)->getCards().size()), hand);
+    const auto life = [this] { return players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(); };
+    const int before = life();
+    game->setActivePhase(1);
+    const QList<Server_Card *> stack = zone(players[1], ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[1], stack.first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(), before - hand);
 }
 
 } // namespace
