@@ -258,6 +258,11 @@ void Server_PrereleaseEvent::sendPairings() const
         table->set_player_b(tables.at(i).second.toStdString());
         table->set_game_id(roundGameIds.at(round - 1).value(i, -1));
     }
+    {
+        QMutexLocker sentLocker(&sentMutex);
+        sentPairings = pairingsEvent;
+        hasSent = true;
+    }
     sendToLobby(pairingsEvent);
 }
 
@@ -279,7 +284,22 @@ void Server_PrereleaseEvent::sendStandings() const
         line->set_opponent_game_win_percent(s.opponentGameWinPercent);
         line->set_dropped(s.dropped);
     }
+    {
+        QMutexLocker sentLocker(&sentMutex);
+        sentStandings = standingsEvent;
+    }
     sendToLobby(standingsEvent);
+}
+
+bool Server_PrereleaseEvent::lastSent(Event_PrereleasePairings &pairings, Event_PrereleaseStandings &standings) const
+{
+    QMutexLocker sentLocker(&sentMutex);
+    if (!hasSent) {
+        return false;
+    }
+    pairings = sentPairings;
+    standings = sentStandings;
+    return true;
 }
 
 Server_PrereleaseMatchResult::Server_PrereleaseMatchResult(QWeakPointer<Server_PrereleaseEvent> _event,

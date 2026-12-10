@@ -14,6 +14,7 @@
 #include <QMutex>
 #include <QSharedPointer>
 #include <QString>
+#include <libcockatrice/protocol/pb/event_prerelease.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 
 class Server_Room;
@@ -74,6 +75,9 @@ public:
     /** The match game of @p table (1-based) in @p round, or -1. */
     int matchGameId(int round, int table) const;
     int roundNumber() const;
+    /** The pairings and standings last sent to the lobby, for a player who joins or reconnects after the event
+     *  started; false before round 1. Takes only a leaf lock, so it's safe under the lobby's game mutex. */
+    bool lastSent(Event_PrereleasePairings &pairings, Event_PrereleaseStandings &standings) const;
     bool finished() const;
     QList<swiss::Standing> standings() const;
     /** Test hook: a deterministic shuffle. */
@@ -92,6 +96,10 @@ private:
     swiss::RandBelow randBelow;
     QList<QList<int>> roundGameIds; ///< per round, the match game id of each table (-1 for a bye)
     mutable QMutex mutex;
+    mutable QMutex sentMutex; ///< guards the three below only; never held while taking another lock
+    mutable Event_PrereleasePairings sentPairings;
+    mutable Event_PrereleaseStandings sentStandings;
+    mutable bool hasSent = false;
 
     /** The lobby's seated players and its config template; false when the lobby is gone. */
     bool readLobby(QStringList &players, GameConfig &matchConfig) const;
