@@ -68,6 +68,9 @@ struct CountExpr::Node
                           ///< Discard
         OpponentCount,
         TargetHand,
+        TargetHistory, ///< TargetedPlayer$LifeLostThisTurn / $CardsDrawn (listProp)
+        TargetView,    ///< TargetedPlayer$Valid...: `ref` counted with the targeted player as "you" (listName)
+        YouActive,     ///< PlayerCountPropertyYou$HasPropertyActive: 1 on your turn, else 0
         YourHand,
         HistoryLifeGained,   ///< Count$LifeYouGainedThisTurn
         HistoryOppLifeLost,  ///< Count$LifeOppsLostThisTurn
@@ -883,9 +886,45 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             value = board.opponentCount;
             break;
         case Node::TargetHand:
-            value = node.listProp == QLatin1String("Library")     ? board.targetPlayerLibrary
+            value = node.listProp == QLatin1String("Life")        ? board.targetPlayerLife
+                    : node.listProp == QLatin1String("Library")   ? board.targetPlayerLibrary
                     : node.listProp == QLatin1String("Graveyard") ? board.targetPlayerGraveyard
                                                                   : board.targetPlayerHand;
+            break;
+        case Node::TargetHistory:
+            if (board.turnHistory && board.targetPlayerId) {
+                const auto &seen = node.listProp == QLatin1String("CardsDrawn") ? board.turnHistory->drawn
+                                                                                : board.turnHistory->lifeLost;
+                value = seen.value(*board.targetPlayerId, 0);
+            }
+            break;
+        case Node::TargetView: {
+            if (!board.targetPlayerId) {
+                break;
+            }
+            BoardView theirs = board;
+            if (node.listName == QLatin1String("Graveyard")) {
+                if (!board.targetPlayerGraveyardCards) {
+                    break;
+                }
+                theirs.yourGraveyard = *board.targetPlayerGraveyardCards;
+                theirs.oppGraveyards.clear();
+            } else {
+                if (board.battlefieldControllers.size() != board.battlefield.size()) {
+                    break;
+                }
+                for (qsizetype i = 0; i < theirs.battlefield.size(); ++i) {
+                    theirs.battlefield[i].youControl = board.battlefieldControllers[i] == *board.targetPlayerId;
+                    theirs.battlefield[i].ownerKnown = false; // ownership is only known relative to the caster
+                }
+            }
+            value = evaluateNode(*node.ref, theirs);
+            break;
+        }
+        case Node::YouActive:
+            if (board.yourTurn) {
+                value = *board.yourTurn ? 1 : 0;
+            }
             break;
         case Node::DefenderHand:
             value = board.defendingPlayerHand;
@@ -1491,6 +1530,27 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::HistoryLifeLost; // the same read as Count$LifeYouLostThisTurn
         return node;
     }
+    if (head == QLatin1String("PlayerCountPropertyYou$HasPropertyActive")) {
+        node->kind = Node::YouActive;
+        return node;
+    }
+    {
+        // Other `PlayerCountPropertyYou$` forms are a `Count$` the server already reads.
+        const QString mine = QStringLiteral("PlayerCountPropertyYou$");
+        const QString prop = head.startsWith(mine) ? head.mid(mine.size()) : QString();
+        const QString count = prop == QLatin1String("CardsInLibrary")    ? QStringLiteral("ValidLibrary Card.YouOwn")
+                              : prop == QLatin1String("DomainPlayer")    ? QStringLiteral("Domain")
+                              : prop.startsWith(QLatin1String("Valid ")) ? prop
+                                                                         : QString();
+        if (!count.isEmpty()) {
+            node->ref = parseNode(QStringLiteral("Count$") + count, svars, depth + 1, reasons);
+            if (!node->ref) {
+                return nullptr;
+            }
+            node->kind = Node::Ref;
+            return node;
+        }
+    }
     if (head == QLatin1String("PlayerCountOpponents$HighestLifeLostThisTurn") ||
         head == QLatin1String("PlayerCountRegisteredOpponents$HighestLifeLostThisTurn")) {
         node->kind = Node::HighestOppLifeLost;
@@ -1594,6 +1654,40 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::TargetHand;
         node->listProp = head.mid(head.indexOf(QLatin1String("CardsIn")) + 7);
         return node;
+    }
+    if (head == QLatin1String("TargetedPlayer$LifeTotal")) {
+        node->kind = Node::TargetHand;
+        node->listProp = QStringLiteral("Life");
+        return node;
+    }
+    if (head == QLatin1String("TargetedPlayer$LifeLostThisTurn") ||
+        head == QLatin1String("TargetedPlayer$CardsDrawn")) {
+        node->kind = Node::TargetHistory;
+        node->listProp = head.section(QLatin1Char('$'), 1);
+        return node;
+    }
+    {
+        const QString theirs = QStringLiteral("TargetedPlayer$");
+        const QString prop = head.startsWith(theirs) ? head.mid(theirs.size()) : QString();
+        const bool grave = prop.startsWith(QLatin1String("ValidGraveyard "));
+        // Only the targeted player's graveyard is listed, so every alternative has to be limited to it.
+        bool ownedOnly = grave;
+        for (const QString &alternative : prop.split(QLatin1Char(','))) {
+            ownedOnly = ownedOnly && alternative.contains(QLatin1String("YouOwn"));
+        }
+        const QString count = prop == QLatin1String("CreaturesInPlay") ? QStringLiteral("Valid Creature.YouCtrl")
+                              : prop == QLatin1String("DomainPlayer")  ? QStringLiteral("Domain")
+                              : prop.startsWith(QLatin1String("Valid ")) || ownedOnly ? prop
+                                                                                      : QString();
+        if (!count.isEmpty()) {
+            node->ref = parseNode(QStringLiteral("Count$") + count, svars, depth + 1, reasons);
+            if (!node->ref) {
+                return nullptr;
+            }
+            node->kind = Node::TargetView;
+            node->listName = grave ? QStringLiteral("Graveyard") : QStringLiteral("Battlefield");
+            return node;
+        }
     }
     if (head == QLatin1String("TriggeredDefendingPlayer$CardsInHand")) {
         node->kind = Node::DefenderHand;
@@ -2238,7 +2332,7 @@ bool nodeUsesTarget(const Node &root)
         return node.kind == Node::TargetPower || node.kind == Node::ParentTargetPower ||
                (node.kind == Node::ListProp &&
                 (node.listName == QLatin1String("Targeted") || node.listName == QLatin1String("ParentTargeted"))) ||
-               node.kind == Node::TargetHand;
+               node.kind == Node::TargetHand || node.kind == Node::TargetHistory || node.kind == Node::TargetView;
     });
 }
 bool nodeUsesParentTarget(const Node &root)

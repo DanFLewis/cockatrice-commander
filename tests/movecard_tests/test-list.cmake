@@ -243,6 +243,7 @@ set(MOVECARD_STANDARD_TESTS
   target_keywords_test
   target_only_test
   target_unique_test
+  targeted_player_count_test
   targets_many_test
   tgtzone_stack_test
   this_turn_entered_test

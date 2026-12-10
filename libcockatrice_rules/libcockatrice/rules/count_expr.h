@@ -137,6 +137,11 @@ struct BoardView
     /// `TargetedPlayer$CardsInGraveyard`); unset without a player target.
     std::optional<int> targetPlayerLibrary;
     std::optional<int> targetPlayerGraveyard;
+    /// The targeted player's life total (`TargetedPlayer$LifeTotal`), id (`TargetedPlayer$LifeLostThisTurn`,
+    /// `$Valid <selector>`) and graveyard cards (`$ValidGraveyard`); unset without a player target.
+    std::optional<int> targetPlayerLife;
+    std::optional<int> targetPlayerId;
+    std::optional<QList<CardFacts>> targetPlayerGraveyardCards;
     /// The hand size of the player the trigger's attacker was attacking (`TriggeredDefendingPlayer$CardsInHand`);
     /// unset outside an attack trigger.
     std::optional<int> defendingPlayerHand;
@@ -174,7 +179,9 @@ struct BoardView
  * and `SVar$Name`, `Count$YourCounters<Kind>`, `Count$Monarch.A.B`, `Count$ValidLibrary Card.YouOwn`,
  * `PlayerCount{Players,Opponents}${Highest,Lowest}{LifeTotal,CardsInHand,CardsInGraveyard,CardsInLibrary,Counters.<Kind>}`,
  * `PlayerCount{Players,Opponents,RegisteredOpponents}$HasPropertyLostLifeThisTurn`,
- * each followed by any of the suffixes `/Plus.N`, `/Minus.N`, `/Times.N`, `/NMinus.N`, `/LimitMax.N`,
+ * `TargetedPlayer${LifeTotal,LifeLostThisTurn,CardsDrawn,CreaturesInPlay,DomainPlayer,Valid <sel>,ValidGraveyard
+ * <sel>}`, `PlayerCountPropertyYou${Valid <sel>,CardsInLibrary,DomainPlayer,HasPropertyActive}`, each followed by any
+ * of the suffixes `/Plus.N`, `/Minus.N`, `/Times.N`, `/NMinus.N`, `/LimitMax.N`,
  * `/LimitMin.N`, `/Twice`,
  * `/Thrice`, `/HalfUp`, `/HalfDown` (N an integer or the name of another SVar).
  *

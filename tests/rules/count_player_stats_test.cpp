@@ -111,3 +111,49 @@ TEST(CountPlayerStats, TokenForEachPlayerWhoLostLifeIsSupported)
     ASSERT_EQ(support.abilities.size(), 1);
     EXPECT_TRUE(support.abilities.first().supported) << support.abilities.first().reasons.join(',').toStdString();
 }
+
+TEST(CountPlayerStats, TargetedPlayerValuesStayUnknownUntilFilled)
+{
+    const rules::BoardView empty;
+    for (const char *text : {"TargetedPlayer$LifeTotal", "TargetedPlayer$LifeLostThisTurn", "TargetedPlayer$CardsDrawn",
+                             "TargetedPlayer$Valid Creature.YouCtrl", "TargetedPlayer$ValidGraveyard Creature.YouOwn",
+                             "PlayerCountPropertyYou$HasPropertyActive", "PlayerCountPropertyYou$CardsInLibrary"}) {
+        EXPECT_EQ(eval(text, empty), std::nullopt) << text;
+    }
+}
+
+TEST(CountPlayerStats, TargetedPlayerValues)
+{
+    rules::BoardView view = board();
+    view.viewerId = 1;
+    view.targetPlayerId = 2;
+    view.targetPlayerLife = 25;
+    auto history = std::make_shared<rules::TurnHistory>();
+    history->lifeLost.insert(2, 3);
+    view.turnHistory = history;
+    rules::CardFacts creature;
+    creature.typesKnown = true;
+    creature.types = {"Creature"};
+    creature.youControl = true;
+    view.battlefield = {creature, creature, creature};
+    view.battlefieldControllers = {1, 2, 2};
+    creature.ownerKnown = true;
+    creature.youOwn = true;
+    view.targetPlayerGraveyardCards = QList<rules::CardFacts>{creature};
+    view.yourTurn = true;
+
+    EXPECT_EQ(eval("TargetedPlayer$LifeTotal/HalfUp", view), 13);
+    EXPECT_EQ(eval("TargetedPlayer$LifeTotal/Twice", view), 50);
+    EXPECT_EQ(eval("TargetedPlayer$LifeLostThisTurn", view), 3);
+    EXPECT_EQ(eval("TargetedPlayer$Valid Creature.YouCtrl", view), 2);
+    EXPECT_EQ(eval("TargetedPlayer$CreaturesInPlay/Times.2", view), 4);
+    EXPECT_EQ(eval("TargetedPlayer$ValidGraveyard Creature.YouOwn", view), 1);
+    EXPECT_EQ(eval("PlayerCountPropertyYou$Valid Creature.YouCtrl", view), 3);
+    EXPECT_EQ(eval("PlayerCountPropertyYou$CardsInLibrary", view), 30);
+    EXPECT_EQ(eval("PlayerCountPropertyYou$HasPropertyActive", view), 1);
+
+    EXPECT_TRUE(rules::CountExpr::parse("TargetedPlayer$Valid Creature.YouCtrl", {}).usesTarget());
+    // Other graveyards are not listed, and the discard count has no tracker.
+    EXPECT_FALSE(rules::CountExpr::parse("TargetedPlayer$ValidGraveyard Creature", {}).isSupported());
+    EXPECT_FALSE(rules::CountExpr::parse("PlayerCountPropertyYou$CardsDiscardedThisTurn", {}).isSupported());
+}
