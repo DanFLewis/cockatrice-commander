@@ -32,6 +32,7 @@ set(MOVECARD_STANDARD_TESTS
   cant_target_test
   card_effects_test
   card_eot_buffs_test
+  card_trigger_amount_test
   cascade_test
   cast_modes_test
   cast_restrict_test
