@@ -206,6 +206,18 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
             spec.reasons.append(QStringLiteral("choosecard:zone.Exile"));
         }
     }
+    if (link.has(QStringLiteral("ChooseEach"))) {
+        for (const QString &part : link.param(QStringLiteral("ChooseEach")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+            spec.each.append(part.trimmed());
+            for (const QString &bad : ValidSelector::parse(part.trimmed()).unsupported) {
+                spec.reasons.append(QStringLiteral("valid:") + bad);
+            }
+        }
+        if (spec.each.isEmpty() || link.has(QStringLiteral("Amount")) || link.has(QStringLiteral("MinAmount")) ||
+            !spec.greatest.isEmpty()) {
+            spec.reasons.append(QStringLiteral("choosecard:each"));
+        }
+    }
     spec.forgetOthers = link.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True");
     bool ok = true;
     if (link.has(QStringLiteral("Amount"))) {
@@ -238,6 +250,7 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
                                        "MinAmount",
                                        "Mandatory",
                                        "ChoiceTitle",
+                                       "ChooseEach",
                                        "RememberChosen",
                                        "ImprintChosen",
                                        "Reveal",            // every zone read here is public

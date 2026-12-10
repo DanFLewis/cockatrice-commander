@@ -44,6 +44,8 @@ struct ChooseSpec
  */
 struct ChooseCardSpec
 {
+    /// `ChooseEach$ A & B & C`: one card for each entry, among the `Choices$` cards that also match it.
+    QStringList each;
     QString choices;    ///< the `Choices$` selector
     int amount = 1;     ///< most cards chosen
     int minAmount = -1; ///< fewest cards chosen; -1 when the script doesn't say (then `Mandatory$` decides)

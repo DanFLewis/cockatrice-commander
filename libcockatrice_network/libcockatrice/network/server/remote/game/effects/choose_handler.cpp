@@ -323,6 +323,11 @@ public:
             return QStringLiteral("the permanent to imprint on is not on the battlefield; choose by hand");
         }
         QList<Server_Card *> candidates;
+        QList<rules::ValidSelector> categories; // `ChooseEach$`
+        for (const QString &category : spec.each) {
+            categories.append(rules::ValidSelector::parse(category));
+        }
+        QList<QList<Server_Card *>> byCategory(categories.size());
         // PLAY-EXILE: `ChoiceZone$ Exile` reads face-up exiled cards, or the cards this resolve remembered. Those may
         // still be where an earlier link is about to exile them from, since nothing has moved while the plan is made.
         QList<Server_Card *> pool;
@@ -377,6 +382,16 @@ public:
             }
             if (m == rules::Match::Yes) {
                 candidates.append(card);
+                for (int i = 0; i < categories.size(); ++i) {
+                    const rules::Match in = categories.at(i).matches(facts);
+                    if (in == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether %1 is %2; choose by hand")
+                            .arg(nameOf(card), spec.each.at(i));
+                    }
+                    if (in == rules::Match::Yes) {
+                        byCategory[i].append(card);
+                    }
+                }
             }
         }
         if (!spec.greatest.isEmpty()) {
@@ -402,27 +417,18 @@ public:
             }
             candidates = best;
         }
-        const int most = qMin(spec.amount, int(candidates.size()));
-        const int least = qMin(spec.minAmount >= 0 ? spec.minAmount : (spec.mandatory ? spec.amount : 0), most);
-        QList<Server_Card *> chosen;
-        if (least == most) {
-            chosen = candidates.mid(0, most); // forced: every candidate, or none
-            if (most > 0 && most < int(candidates.size())) {
-                chosen.clear(); // a real choice: ask below
-            }
-        }
-        if (chosen.isEmpty() && most > 0) {
+        // Asks for @p least to @p most of @p from into @p picks. False while the answer is still awaited.
+        QString failure;
+        const auto choose = [&](const QList<Server_Card *> &from, int least, int most, const QString &fallback,
+                                QList<Server_Card *> &picks) {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
             prompt.responderId = spec.chooserId;
             prompt.min = least;
             prompt.max = most;
             const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
-            prompt.text = !title.isEmpty() ? title
-                          : spec.exile     ? QStringLiteral("Choose from exile (%1)").arg(spec.choices)
-                          : most == 1      ? QStringLiteral("Choose a permanent (%1)").arg(spec.choices)
-                                      : QStringLiteral("Choose up to %1 permanents (%2)").arg(most).arg(spec.choices);
-            for (const Server_Card *card : candidates) {
+            prompt.text = !title.isEmpty() ? title : fallback;
+            for (const Server_Card *card : from) {
                 auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
                 PromptOption o;
                 o.key = QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(card->getId());
@@ -434,25 +440,73 @@ public:
             }
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
-                return {};
+                return false;
             }
+            QList<Server_Card *> answered;
             for (const QString &key : keys) {
                 Server_Card *picked = nullptr;
-                for (Server_Card *card : candidates) {
+                for (Server_Card *card : from) {
                     auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
                     if (key == QStringLiteral("%1:%2").arg(holder->getPlayerId()).arg(card->getId())) {
                         picked = card;
                     }
                 }
                 if (!picked) {
-                    return QStringLiteral("the chosen permanent is no longer there");
+                    failure = QStringLiteral("the chosen permanent is no longer there");
+                    return true;
                 }
-                if (!chosen.contains(picked)) {
-                    chosen.append(picked);
+                if (!answered.contains(picked)) {
+                    answered.append(picked);
                 }
             }
-            if (chosen.size() < least || chosen.size() > most) {
-                return QStringLiteral("the wrong number of permanents was chosen");
+            if (answered.size() < least || answered.size() > most) {
+                failure = QStringLiteral("the wrong number of permanents was chosen");
+                return true;
+            }
+            for (Server_Card *card : answered) {
+                if (!picks.contains(card)) { // an artifact creature may be the choice for both
+                    picks.append(card);
+                }
+            }
+            return true;
+        };
+        QList<Server_Card *> chosen;
+        if (!spec.each.isEmpty()) {
+            for (int i = 0; i < spec.each.size(); ++i) {
+                const QList<Server_Card *> &from = byCategory.at(i);
+                if (from.isEmpty()) {
+                    continue;
+                }
+                if (spec.mandatory && from.size() == 1) {
+                    if (!chosen.contains(from.first())) {
+                        chosen.append(from.first());
+                    }
+                    continue;
+                }
+                const QString fallback = QStringLiteral("Choose one (%1)").arg(spec.each.at(i));
+                if (!choose(from, spec.mandatory ? 1 : 0, 1, fallback, chosen)) {
+                    return {};
+                }
+                if (!failure.isEmpty()) {
+                    return failure;
+                }
+            }
+        } else {
+            const int most = qMin(spec.amount, int(candidates.size()));
+            const int least = qMin(spec.minAmount >= 0 ? spec.minAmount : (spec.mandatory ? spec.amount : 0), most);
+            if (least == most && most == int(candidates.size())) {
+                chosen = candidates; // forced: every candidate, or none
+            } else if (most > 0) {
+                const QString fallback =
+                    spec.exile  ? QStringLiteral("Choose from exile (%1)").arg(spec.choices)
+                    : most == 1 ? QStringLiteral("Choose a permanent (%1)").arg(spec.choices)
+                                : QStringLiteral("Choose up to %1 permanents (%2)").arg(most).arg(spec.choices);
+                if (!choose(candidates, least, most, fallback, chosen)) {
+                    return {};
+                }
+                if (!failure.isEmpty()) {
+                    return failure;
+                }
             }
         }
         ctx.remembered->chosen = chosen;

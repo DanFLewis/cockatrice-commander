@@ -33,7 +33,9 @@ int rememberedPlayerId(const QString &defined);
  * effect planner reads it through its player lookup. `PlayerCountRemembered$LifeTotal | CardsInHand |
  * CardsInLibrary | CardsInGraveyard` (optionally `/HalfUp` or `/HalfDown`) amounts become literals read when the
  * iteration is planned, and only in the first link of the chain (the planner reads every player's state before
- * anything runs, so a later link would see stale numbers). Everything else stays unsupported with a reason.
+ * anything runs, so a later link would see stale numbers). A `ChooseCard` link may restrict its candidates to the
+ * iteration player's cards through `Choices$` or `ControlledByPlayer$ Remembered`. Everything else stays unsupported
+ * with a reason.
  *
  * REPEAT-CARDS: `RepeatCards$ <valid>` (with `Zone$ Battlefield | Graveyard | Hand`, default Battlefield) and
  * `DefinedCards$ Self` run the chain once for each card, in the listed order or, with `ChooseOrder$ True`, in the order
