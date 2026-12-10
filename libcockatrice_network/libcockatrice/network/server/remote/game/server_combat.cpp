@@ -27,6 +27,7 @@
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_combat.pb.h>
@@ -1808,6 +1809,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     };
     QList<creaturedamage::Damaged> damaged;
     QMap<QPair<int, int>, QString> damagedNames;
+    QSet<int> hitInitiativeHolder;
     int preventedTotal = 0;
     // PREVENT-TOKEN: tokens owed for prevented damage, per (player, script); made once all the damage is dealt.
     QMap<QPair<int, QString>, int> tokensOwed;
@@ -1925,6 +1927,11 @@ QString CombatResolver::deal(Server_Player *dealer,
             }
             record.steps.append(undoStep);
             noteDamage(source, controller, victim, nullptr, dealtAmount);
+            if (game->getCommanderRules() &&
+                game->getDesignationHolder(Command_SetDesignation::INITIATIVE) == victim->getPlayerId() &&
+                controller->getPlayerId() != victim->getPlayerId()) {
+                hitInitiativeHolder.insert(controller->getPlayerId());
+            }
         }
         if (a.lifelink()) {
             ResolveUndoStep gain;
@@ -1941,6 +1948,15 @@ QString CombatResolver::deal(Server_Player *dealer,
     }
     // DamageDone offers come before the deaths: every source is still on its battlefield for the watchers.
     record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
+    QList<int> stealers = hitInitiativeHolder.values();
+    std::sort(stealers.begin(), stealers.end());
+    for (int attackerId : stealers) {
+        if (Server_Player *attacker = findLivePlayer(game, attackerId)) {
+            if (Server_Card *offer = effecthandlers::offerInitiativeCombatSteal(game, attacker, ges)) {
+                record.offeredTokens.append({attackerId, offer->getId()});
+            }
+        }
+    }
     // Creatures with lethal damage die inside this unit; leaving the battlefield takes them out of the combat.
     const QList<QPair<int, int>> died =
         creaturedamage::applyLethal(game, library, damaged, record, ges, game->getActivePlayer());
