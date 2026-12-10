@@ -32,6 +32,7 @@
 #include "game/server_deck_validation_strategy.h"
 #include "game/server_game_lifecycle_strategy.h"
 #include "server_prerelease_event.h"
+#include <libcockatrice/protocol/pb/event_prerelease.pb.h>
 #include "game/server_keyword_statics.h"
 #include "game/server_match_result_strategy.h"
 #include "game/server_pt_statics.h"
@@ -875,6 +876,8 @@ void Server_Game::stopGameIfFinished()
         return;
     }
 
+    const bool wasStarted = gameStarted;
+    drawOfferedBy = -1;
     flushGaps(QStringLiteral("ended"));
     gameStarted = false;
     monarchId = -1;
@@ -890,7 +893,8 @@ void Server_Game::stopGameIfFinished()
 
     sendGameStateToPlayers();
 
-    bool matchDecided = matchResultStrategy->onGameFinished(this, playing, lastPlayer);
+    // Only a game that was played counts toward a match (a player leaving between games doesn't).
+    bool matchDecided = wasStarted && matchResultStrategy->onGameFinished(this, playing, lastPlayer);
     if (matchDecided) {
         locker.unlock();
 
@@ -3647,4 +3651,59 @@ void Server_Game::returnCardsFromPlayer(GameEventStorage &ges, Server_AbstractPl
 void Server_Game::setDeckValidationStrategy(Server_DeckValidationStrategy *strategy)
 {
     deckValidationStrategy.reset(strategy);
+}
+
+void Server_Game::setMatchResultStrategy(Server_MatchResultStrategy *strategy)
+{
+    matchResultStrategy.reset(strategy);
+}
+
+Response::ResponseCode Server_Game::offerDraw(int playerId, GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    auto *match = dynamic_cast<Server_PrereleaseMatchResult *>(matchResultStrategy.data());
+    if (!match || match->isDecided()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (drawOfferedBy == playerId) {
+        return Response::RespOk;
+    }
+    drawOfferedBy = playerId;
+    Event_DrawOffer offer;
+    offer.set_player_id(playerId);
+    ges.enqueueGameEvent(offer, playerId);
+    return Response::RespOk;
+}
+
+Response::ResponseCode Server_Game::acceptDraw(int playerId, GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    auto *match = dynamic_cast<Server_PrereleaseMatchResult *>(matchResultStrategy.data());
+    if (!match || match->isDecided()) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (drawOfferedBy < 0 || drawOfferedBy == playerId) {
+        return Response::RespContextError; // nothing to accept, or your own offer
+    }
+    drawOfferedBy = -1;
+    Event_DrawOffer cleared;
+    ges.enqueueGameEvent(cleared, playerId);
+    match->agreeDraw(this);
+    // The match is over: close it like a decided match (stopGameIfFinished).
+    sendGameEventContainer(prepareGameEvent(Event_GameClosed(), -1));
+    gameClosed = true;
+    deleteLater();
+    return Response::RespOk;
+}
+
+void Server_Game::withdrawDrawOffer(GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    if (drawOfferedBy < 0) {
+        return;
+    }
+    const int offeredBy = drawOfferedBy;
+    drawOfferedBy = -1;
+    Event_DrawOffer cleared;
+    ges.enqueueGameEvent(cleared, offeredBy);
 }

@@ -7,10 +7,12 @@
 
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_match_game_factory.h"
+#include "game/server_match_result_strategy.h"
 #include "server_swiss.h"
 
 #include <QList>
 #include <QMutex>
+#include <QSharedPointer>
 #include <QString>
 #include <libcockatrice/protocol/pb/response.pb.h>
 
@@ -36,7 +38,7 @@ public:
  * Every non-bye table becomes a 2-player match game (20 life, no commander rules, card automation when the server has
  * card scripts) that only the two paired players may sit in. Pairings and standings go to the lobby as game events.
  */
-class Server_PrereleaseEvent : public Server_MatchGameFactory
+class Server_PrereleaseEvent : public Server_MatchGameFactory, public QEnableSharedFromThis<Server_PrereleaseEvent>
 {
 public:
     /// A lobby holds at most this many players.
@@ -52,6 +54,10 @@ public:
     {
         return hostName;
     }
+    Server_Room *getRoom() const
+    {
+        return room;
+    }
 
     /** Pairs the next round for @p requester (must be the host) and creates its match games. Takes no lock the
      *  caller may hold except Server::roomsLock (read). */
@@ -61,6 +67,9 @@ public:
     bool reportResult(const swiss::MatchResult &result);
     /** Replaces a recorded result of the current round and sends the standings again. */
     bool correctResult(const swiss::MatchResult &result);
+    /** Host command: records or corrects @p table (1-based) of the current @p round and sends the standings. */
+    Response::ResponseCode
+    setResult(const QString &requester, int round, int table, int winsA, int winsB, int draws, bool agreedDraw);
 
     /** The match game of @p table (1-based) in @p round, or -1. */
     int matchGameId(int round, int table) const;
@@ -89,6 +98,47 @@ private:
     void sendToLobby(const ::google::protobuf::Message &gameEvent) const;
     void sendPairings() const;
     void sendStandings() const;
+};
+
+/**
+ * The result keeper of one prerelease match game (cockatrice-commander#721): counts game wins, and the match is over
+ * at 2 wins, after 3 games (the leader wins, level is a draw), or on an agreed draw. The result goes to the event
+ * through a queued call on the room, since a game ends inside a game command with the room's game locks held.
+ */
+class Server_PrereleaseMatchResult : public Server_MatchResultStrategy
+{
+public:
+    static constexpr int kWinsNeeded = 2;
+    static constexpr int kMaxGames = 3;
+
+    Server_PrereleaseMatchResult(QWeakPointer<Server_PrereleaseEvent> event,
+                                 const QString &playerA,
+                                 const QString &playerB);
+
+    bool onGameFinished(Server_Game *game, int playing, Server_AbstractPlayer *lastPlayer) override;
+    /** Ends the match as an agreed draw (game mutex held). */
+    void agreeDraw(Server_Game *game);
+    bool isDecided() const
+    {
+        return decided;
+    }
+    swiss::MatchResult result() const
+    {
+        return {playerA, playerB, winsA, winsB, draws, agreed};
+    }
+
+private:
+    QWeakPointer<Server_PrereleaseEvent> event;
+    const QString playerA;
+    const QString playerB;
+    int winsA = 0;
+    int winsB = 0;
+    int draws = 0;
+    bool decided = false;
+    bool agreed = false;
+
+    void sendScore(Server_Game *game) const;
+    void deliver() const;
 };
 
 #endif
