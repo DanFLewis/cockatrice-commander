@@ -1113,17 +1113,16 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             break;
         case Node::HistoryPlayerSum:
             if (board.turnHistory) {
-                const auto &tally = node.listProp == QLatin1String("CardsDiscardedThisTurn")
-                                        ? board.turnHistory->discarded
-                                    : node.listProp == QLatin1String("LifeLostLastTurn")
-                                        ? board.turnHistory->lifeLostLastTurn
-                                        : board.turnHistory->drawnLastTurn;
+                const auto &tally =
+                    node.listProp == QLatin1String("CardsDiscardedThisTurn") ? board.turnHistory->discarded
+                    : node.listProp == QLatin1String("LifeLostLastTurn")     ? board.turnHistory->lifeLostLastTurn
+                                                                             : board.turnHistory->drawnLastTurn;
                 int total = 0;
                 for (auto it = tally.cbegin(); it != tally.cend(); ++it) {
-                    const bool counted = node.listName == QLatin1String("Players") ||
-                                         (node.listName == QLatin1String("PropertyYou") && it.key() == board.viewerId) ||
-                                         (node.listName == QLatin1String("Opponents") &&
-                                          board.opponentIds.contains(it.key()));
+                    const bool counted =
+                        node.listName == QLatin1String("Players") ||
+                        (node.listName == QLatin1String("PropertyYou") && it.key() == board.viewerId) ||
+                        (node.listName == QLatin1String("Opponents") && board.opponentIds.contains(it.key()));
                     total += counted ? it.value() : 0;
                 }
                 value = total;
