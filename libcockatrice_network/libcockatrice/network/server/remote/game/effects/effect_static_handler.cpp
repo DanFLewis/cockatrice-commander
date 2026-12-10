@@ -114,7 +114,7 @@ public:
             if (!zone || (!watchedZone.isEmpty() && zone->getName() != watchedZone)) {
                 continue;
             }
-            entry.remembered.append({card, card->getId(), zone->getName()});
+            entry.remembered.append({card, card->getId(), zone->getName(), card->getZoneChanges()});
         }
         QStringList grantKeys;
         QStringList castIds;
@@ -352,9 +352,11 @@ public:
             cards = ctx.remembered->cards;
         }
         entry.remembers = true;
-        entry.exileOnMoved = !spec.exileOnMoved.isEmpty();
-        entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty();
-        const QString moved = entry.exileOnMoved ? spec.exileOnMoved : spec.forgetOnMoved;
+        // EFFECT-REMEMBERED: a "when it leaves" trigger must still see the card after it moved, so the set is not
+        // pruned; the zone-change count keeps a card that came back from counting.
+        entry.exileOnMoved = !spec.exileOnMoved.isEmpty() && !spec.watchesLeaving;
+        entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty() && !spec.watchesLeaving;
+        const QString moved = !spec.exileOnMoved.isEmpty() ? spec.exileOnMoved : spec.forgetOnMoved;
         QString zone;
         if (moved == QLatin1String("Battlefield")) {
             zone = ZoneNames::TABLE;
