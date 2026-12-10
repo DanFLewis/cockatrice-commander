@@ -48,29 +48,33 @@ TEST(PhaseGateMeasure, TriggeredPlayerCountsParseAndReadTheBoard)
 
 TEST(PhaseGateMeasure, PhaseGateOnTheTurnPlayersHandIsAutomated)
 {
-    const QStringList reasons = reasonsFor(phaseCard(
-        QStringLiteral("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ Go | "
-                       "CheckSVar$ X | SVarCompare$ GE1"),
-        QStringLiteral("TriggeredPlayer$CardsInHand")));
+    const QStringList reasons = reasonsFor(
+        phaseCard(QStringLiteral(
+                      "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | TriggerZones$ Battlefield | Execute$ Go | "
+                      "CheckSVar$ X | SVarCompare$ GE1"),
+                  QStringLiteral("TriggeredPlayer$CardsInHand")));
     EXPECT_FALSE(reasons.contains(QStringLiteral("trigger-param:Phase.CheckSVar"))) << reasons.join(",").toStdString();
 }
 
 TEST(PhaseGateMeasure, OtherEventsKeepTheTriggeredPlayerGateManual)
 {
-    const QStringList reasons = reasonsFor(phaseCard(
-        QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
-                       "TriggerZones$ Battlefield | Execute$ Go | CheckSVar$ X | SVarCompare$ GE1"),
-        QStringLiteral("TriggeredPlayer$CardsInHand")));
-    EXPECT_TRUE(reasons.contains(QStringLiteral("trigger-param:ChangesZone.CheckSVar"))) << reasons.join(",").toStdString();
+    const QStringList reasons = reasonsFor(
+        phaseCard(QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+                                 "TriggerZones$ Battlefield | Execute$ Go | CheckSVar$ X | SVarCompare$ GE1"),
+                  QStringLiteral("TriggeredPlayer$CardsInHand")));
+    EXPECT_TRUE(reasons.contains(QStringLiteral("trigger-param:ChangesZone.CheckSVar")))
+        << reasons.join(",").toStdString();
 }
 
 TEST(PhaseGateMeasure, TriggeredPlayerInSecondSVarOrOperandFollowsTheEvent)
 {
-    const QString phase = QStringLiteral("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | TriggerZones$ Battlefield | "
-                                         "Execute$ Go | CheckSVar$ Z | SVarCompare$ GE1 | CheckSecondSVar$ X | SecondSVarCompare$ LE3");
-    const QString zone = QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
-                                        "TriggerZones$ Battlefield | Execute$ Go | CheckSVar$ Z | SVarCompare$ GE1 | "
-                                        "CheckSecondSVar$ X | SecondSVarCompare$ LE3");
+    const QString phase =
+        QStringLiteral("T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | TriggerZones$ Battlefield | "
+                       "Execute$ Go | CheckSVar$ Z | SVarCompare$ GE1 | CheckSecondSVar$ X | SecondSVarCompare$ LE3");
+    const QString zone =
+        QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature | "
+                       "TriggerZones$ Battlefield | Execute$ Go | CheckSVar$ Z | SVarCompare$ GE1 | "
+                       "CheckSecondSVar$ X | SecondSVarCompare$ LE3");
     const QString extra = QStringLiteral("\nSVar:Z:Count$Valid Creature.YouCtrl");
     EXPECT_FALSE(reasonsFor(phaseCard(phase, QStringLiteral("TriggeredPlayer$LifeTotal")) + extra)
                      .contains(QStringLiteral("trigger-param:Phase.CheckSVar")));
