@@ -4773,12 +4773,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         dropNotice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         dropNotice.set_card_name(nameOf(card).toStdString());
         dropNotice.set_value(droppedTargets.size());
-        dropNotice.set_reason(QStringLiteral("%1: %2")
-                                  .arg(conditionLapsed ? QStringLiteral("condition no longer true")
-                                       : fizzled       ? QStringLiteral("fizzled, every target is illegal")
-                                                       : QStringLiteral("some targets are illegal and were dropped"),
-                                       droppedTargets.join(QStringLiteral("; ")))
-                                  .toStdString());
+        dropNotice.set_reason(
+            QStringLiteral("%1: %2")
+                .arg(conditionLapsed ? QStringLiteral("condition no longer true")
+                             : fizzled ? QStringLiteral("fizzled, every target is illegal")
+                             : QStringLiteral("some targets are illegal and were dropped"),
+                     droppedTargets.join(QStringLiteral("; ")))
+                .toStdString());
         notices.append(dropNotice);
     }
     for (const Event_GameLogNotice &notice : notices) {
