@@ -22,6 +22,7 @@ cockatrice_add_test(NAME ability_grant_test SOURCES ability_grant_test.cpp LIBS 
 cockatrice_add_test(NAME effect_zone_grant_test SOURCES effect_zone_grant_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME station_addstatic_test SOURCES station_addstatic_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME station_static_test SOURCES station_static_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME phase_checksvar_test SOURCES phase_checksvar_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_move_spec_test SOURCES zone_move_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_all_remember_test SOURCES zone_all_remember_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_attacking_test SOURCES zone_attacking_test.cpp LIBS libcockatrice_rules)

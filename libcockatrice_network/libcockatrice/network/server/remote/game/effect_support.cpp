@@ -228,6 +228,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
                 facts.controlledByTarget = ctx.targetPlayer == player;
                 applyTriggeredTargetFacts(facts, ctx.spell, player->getPlayerId());
                 board.battlefield.append(facts);
+                board.battlefieldControllers.append(player->getPlayerId());
             }
         }
         if (const Server_CardZone *grave = player->getZones().value(ZoneNames::GRAVE)) {
@@ -374,6 +375,7 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             if (p->getPlayerId() != triggered) {
                 continue;
             }
+            board.triggeredPlayerId = triggered;
             if (const Server_CardZone *hand = p->getZones().value(ZoneNames::HAND)) {
                 board.triggeredPlayerHand = static_cast<int>(hand->getCards().size());
             }
