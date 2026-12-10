@@ -2,6 +2,7 @@
 #define SERVER_H
 
 #include "server_player_reference.h"
+#include "server_prerelease_pools.h"
 
 #include <QByteArray>
 #include <QList>
@@ -81,6 +82,12 @@ public:
     const QMap<int, Server_Room *> &getRooms()
     {
         return rooms;
+    }
+
+    /** Prerelease event pools (webatrice#262), one per (event, player). */
+    Server_PrereleasePools &getPrereleasePools()
+    {
+        return prereleasePools;
     }
 
     Server_AbstractUserInterface *findUser(const QString &userName) const;
@@ -300,6 +307,7 @@ public:
     }
 
 private:
+    Server_PrereleasePools prereleasePools;
     QMultiMap<QString, PlayerReference> persistentPlayers;
     mutable QReadWriteLock persistentPlayersLock;
     int nextLocalGameId, tcpUserCount, webSocketUserCount;
