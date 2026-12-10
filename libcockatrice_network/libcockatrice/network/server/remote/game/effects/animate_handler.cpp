@@ -84,14 +84,23 @@ public:
                             QList<Server_Player *> _players,
                             QList<Server_Card *> _cards,
                             EndOfTurnBuff _buff,
-                            Server_Card *_chooser)
-        : game(_game), players(std::move(_players)), cards(std::move(_cards)), buff(std::move(_buff)), chooser(_chooser)
+                            Server_Card *_chooser,
+                            bool _note = false)
+        : game(_game), players(std::move(_players)), cards(std::move(_cards)), buff(std::move(_buff)), chooser(_chooser),
+          note(_note)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         QList<EndOfTurnBuff> buffs;
+        QStringList noted; // NOTED-CARD: {name, providerId, ...}
+        for (Server_Card *card : cards) {
+            if (note && card && !noted.contains(card->getName())) {
+                noted << card->getName() << card->getProviderId();
+            }
+        }
+        QVariantList undoNotes;
         for (Server_Card *card : cards) {
             for (Server_Player *p : players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
@@ -100,12 +109,23 @@ public:
                     one.targetPlayerId = p->getPlayerId();
                     one.targetCardId = card->getId();
                     buffs.append(one);
+                    if (note) {
+                        undoNotes.append(
+                            QVariantMap{{QStringLiteral("player"), p->getPlayerId()},
+                                        {QStringLiteral("card"), card->getId()},
+                                        {QStringLiteral("before"), card->getNotedCards()}});
+                        card->setNotedCards(noted);
+                    }
                     break;
                 }
             }
         }
         if (!buffs.isEmpty()) {
+            const qsizetype before = undoSteps.size();
             AnimateEffect(game, buffs, chooser).execute(ges, undoSteps);
+            if (!undoNotes.isEmpty() && undoSteps.size() > before) {
+                undoSteps.last().data.insert(QStringLiteral("notes"), undoNotes);
+            }
         }
     }
 
@@ -115,6 +135,7 @@ private:
     QList<Server_Card *> cards;
     EndOfTurnBuff buff;
     Server_Card *chooser;
+    bool note;
 };
 
 constexpr int kMaxAnimated = 200;
@@ -281,7 +302,7 @@ public:
         if (spec.defineRemembered || !arriving.isEmpty()) {
             out.effects.append(std::make_shared<AnimateRememberedEffect>(
                 ctx.game, ctx.players, spec.defineRemembered ? ctx.remembered->cards : arriving, buff,
-                spec.chosenType ? ctx.sourcePermanent : nullptr));
+                spec.chosenType ? ctx.sourcePermanent : nullptr, spec.noteRemembered));
             return {};
         }
         QList<EndOfTurnBuff> buffs;
@@ -304,6 +325,14 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->removeEotBuffs(step.addedBuffs);
+        for (const QVariant &entry : step.data.value(QStringLiteral("notes")).toList()) {
+            const QVariantMap note = entry.toMap();
+            Server_Player *p = effecthandlers::findLivePlayer(game, note.value(QStringLiteral("player")).toInt());
+            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (Server_Card *card = table ? table->getCard(note.value(QStringLiteral("card")).toInt()) : nullptr) {
+                card->setNotedCards(note.value(QStringLiteral("before")).toStringList());
+            }
+        }
     }
 };
 

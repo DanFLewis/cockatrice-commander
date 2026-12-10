@@ -187,6 +187,10 @@ struct CardRulesState
     /// Z: any reset; R: no; U: yes.
     QList<QPointer<Server_ArrowTarget>> chosenCards;
     QList<QPointer<Server_ArrowTarget>> imprintedCards;
+    /// NOTED-CARD: the names (and printings) an Animate's RememberObjects$ noted on this permanent, flattened
+    /// {name, providerId, ...}. Names, not objects: the noted card is the name, wherever the card went.
+    /// Z: any reset; R: no; U: yes.
+    QStringList notedCards;
     /// Automated payment, server-only: the zone a card was put on a stack from and the commander tax it owed then.
     /// Z: on any move to a zone other than the stack; R: no; U: yes.
     QString castFromZone;
@@ -928,6 +932,15 @@ public:
     QList<Server_Card *> getImprintedCards() const;
     void setChosenCards(const QList<Server_Card *> &cards);
     void setImprintedCards(const QList<Server_Card *> &cards);
+    /// NOTED-CARD: {name, providerId, ...}.
+    QStringList getNotedCards() const
+    {
+        return rules.notedCards;
+    }
+    void setNotedCards(const QStringList &noted)
+    {
+        rules.notedCards = noted;
+    }
     /// "Elf, Red": what ServerInfo_Card.chosen and the annotation's "Chosen:" line say; empty when nothing is chosen.
     QString chosenSummary() const
     {

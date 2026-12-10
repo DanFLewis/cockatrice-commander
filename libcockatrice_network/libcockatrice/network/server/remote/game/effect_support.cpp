@@ -1597,9 +1597,17 @@ QList<QPair<int, int>> offerDamage(Server_Game *game, QList<TriggerEvent> events
     if (events.isEmpty() || !game->getAutomateCardEffects()) {
         return created;
     }
-    // A face-down source is not a card the watchers can name.
-    events.erase(std::remove_if(events.begin(), events.end(), [](const TriggerEvent &e) { return e.faceDown; }),
-                 events.end());
+    // A face-down source is not a card the watchers can name. One that was granted triggers still has its own.
+    const auto unnamed = [game](const TriggerEvent &e) {
+        const auto *source = qobject_cast<const Server_Card *>(e.subject.data());
+        return e.faceDown && !(source && std::any_of(game->getEotBuffs().cbegin(), game->getEotBuffs().cend(),
+                                                     [&e, source](const EndOfTurnBuff &buff) {
+                                                         return !buff.addTriggers.isEmpty() &&
+                                                                buff.targetPlayerId == e.controllerId &&
+                                                                buff.targetCardId == source->getId();
+                                                     }));
+    };
+    events.erase(std::remove_if(events.begin(), events.end(), unnamed), events.end());
     for (TriggerEvent &event : events) {
         event.damageBatch = 1; // one simultaneous deal
     }
