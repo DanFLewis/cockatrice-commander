@@ -248,9 +248,9 @@ protected:
         CardToMove cardToMove;
         cardToMove.set_card_id(card->getId());
         GameEventStorage ges;
-        ASSERT_EQ(from->moveCard(ges, from->getZones().value(fromZone), {&cardToMove}, to->getZones().value(toZone),
-                                 0, 0),
-                  Response::RespOk);
+        ASSERT_EQ(
+            from->moveCard(ges, from->getZones().value(fromZone), {&cardToMove}, to->getZones().value(toZone), 0, 0),
+            Response::RespOk);
         game->recomputeStatics(ges);
     }
 
