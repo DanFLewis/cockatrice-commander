@@ -47,6 +47,7 @@ set(HEADERS
     server_response_containers.h
     server_room.h
     server_prerelease_pools.h
+    server_swiss.h
     serverinfo_user_container.h
 )
 
@@ -168,6 +169,7 @@ add_library(
   server_response_containers.cpp
   server_room.cpp
   server_prerelease_pools.cpp
+  server_swiss.cpp
   serverinfo_user_container.cpp
 )
 
