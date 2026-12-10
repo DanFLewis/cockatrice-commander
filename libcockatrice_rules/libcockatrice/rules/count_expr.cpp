@@ -100,6 +100,9 @@ struct CountExpr::Node
         PlayersMoreLands, ///< PlayerCountPropertywithAtLeastNMoreLandsThanYou$Amount: players with N+ more lands than
                           ///< you
         PlayerStat,       ///< the highest or lowest of one public number (`listProp`) among `listName` players
+        PlayersStatTest,  ///< PlayerCount*$HasProperty<stat><op><n>: `listName` players whose `listProp` passes `cmpOp`
+        PlayersControl,   ///< PlayerCountOpponents$HasPropertycontrols<sel>: opponents controlling a match
+        OppPoison,        ///< Count$TotalOppPoisonCounters
         Monarch,          ///< Count$Monarch.A.B
         DefenderHand,     ///< TriggeredDefendingPlayer$CardsInHand
         TriggeredPlayerStat,   ///< TriggeredPlayer$CardsInHand / $LifeTotal: the player whose phase began (listProp)
@@ -655,6 +658,85 @@ std::optional<int> playersWithMoreLands(const Node &node, const BoardView &board
     return players;
 }
 
+bool passes(const QString &op, int v, int n)
+{
+    return op == QLatin1String("EQ")   ? v == n
+           : op == QLatin1String("NE") ? v != n
+           : op == QLatin1String("GE") ? v >= n
+           : op == QLatin1String("GT") ? v > n
+           : op == QLatin1String("LE") ? v <= n
+                                       : v < n;
+}
+
+/// How many of the `listName` players have a public number (`listProp`) that passes the node's test against @p n.
+std::optional<int> playersPassing(const Node &node, const BoardView &board, int n)
+{
+    if (board.playerStats.isEmpty()) {
+        return std::nullopt;
+    }
+    int players = 0;
+    for (const PlayerStats &player : board.playerStats) {
+        if (node.listName == QLatin1String("Opponents") && player.you) {
+            continue;
+        }
+        std::optional<int> value;
+        if (node.listProp == QLatin1String("life")) {
+            value = player.life;
+        } else if (node.listProp == QLatin1String("Hand")) {
+            value = player.hand;
+        } else if (node.listProp == QLatin1String("Graveyard")) {
+            value = player.graveyard;
+        } else {
+            value = player.counters.value(node.listProp, 0);
+        }
+        if (!value) {
+            return std::nullopt;
+        }
+        players += passes(node.cmpOp, *value, n) ? 1 : 0;
+    }
+    return players;
+}
+
+/// How many opponents control at least one permanent matching the selector, "you" being that opponent.
+std::optional<int> opponentsControlling(const Node &node, const BoardView &board)
+{
+    if (board.allOpponentIds.isEmpty() || board.battlefieldControllers.size() != board.battlefield.size()) {
+        return std::nullopt;
+    }
+    int players = 0;
+    for (int opp : board.allOpponentIds) {
+        bool found = false;
+        bool unknown = false;
+        for (int i = 0; i < board.battlefield.size() && !found; ++i) {
+            if (board.battlefieldControllers[i] != opp) {
+                continue;
+            }
+            CardFacts card = board.battlefield[i];
+            card.youControl = true;
+            const Match m = node.selector.matches(card);
+            found = m == Match::Yes;
+            unknown = unknown || m == Match::Unknown;
+        }
+        if (!found && unknown) {
+            return std::nullopt;
+        }
+        players += found ? 1 : 0;
+    }
+    return players;
+}
+
+std::optional<int> opponentPoison(const BoardView &board)
+{
+    if (board.playerStats.isEmpty()) {
+        return std::nullopt;
+    }
+    int total = 0;
+    for (const PlayerStats &player : board.playerStats) {
+        total += player.you ? 0 : player.counters.value(QStringLiteral("poison"), 0);
+    }
+    return total;
+}
+
 std::optional<int> countDomain(const BoardView &board)
 {
     static const QStringList basicTypes = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
@@ -1144,17 +1226,22 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             if (!tested) {
                 break;
             }
-            const int v = *tested;
-            const QString &op = node.cmpOp;
-            const bool yes = op == QLatin1String("EQ")   ? v == node.cmpN
-                             : op == QLatin1String("NE") ? v != node.cmpN
-                             : op == QLatin1String("GE") ? v >= node.cmpN
-                             : op == QLatin1String("GT") ? v > node.cmpN
-                             : op == QLatin1String("LE") ? v <= node.cmpN
-                                                         : v < node.cmpN;
-            value = branch(node, yes, board);
+            value = branch(node, passes(node.cmpOp, *tested, node.cmpN), board);
             break;
         }
+        case Node::PlayersStatTest: {
+            const std::optional<int> against = node.ref ? evaluateNode(*node.ref, board) : node.cmpN;
+            if (against) {
+                value = playersPassing(node, board, *against);
+            }
+            break;
+        }
+        case Node::PlayersControl:
+            value = opponentsControlling(node, board);
+            break;
+        case Node::OppPoison:
+            value = opponentPoison(board);
+            break;
     }
     for (const Node::Op &op : node.ops) {
         if (!value) {
@@ -1567,6 +1654,57 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     if (const auto lost = lostLifeForm.match(head); lost.hasMatch()) {
         node->kind = Node::PlayersLostLife;
         node->listName = lost.captured(1);
+        return node;
+    }
+    // `PlayerCountOpponents$HasPropertyIsCorrupted` (CR: three or more poison counters).
+    static const QRegularExpression corruptedForm{QStringLiteral("^PlayerCount(Players|Opponents)?\\$HasPropertyIsCorrupted$")};
+    if (const auto corrupted = corruptedForm.match(head); corrupted.hasMatch()) {
+        node->kind = Node::PlayersStatTest;
+        node->listName = corrupted.captured(1);
+        node->listProp = QStringLiteral("poison");
+        node->cmpOp = QStringLiteral("GE");
+        node->cmpN = 3;
+        return node;
+    }
+    // `...$HasPropertyHasCardsInHand_Card_GE4`, `...$HasPropertylifeLTCount$YourLifeTotal`: players whose public number
+    // passes a test against an integer, an SVar or an inline count.
+    static const QRegularExpression statTestForm{QStringLiteral(
+        "^PlayerCount(Players|Opponents)?\\$HasProperty(?:HasCardsIn(Hand|Graveyard)_Card_|(life))"
+        "(EQ|NE|GE|GT|LE|LT)(.+)$")};
+    if (const auto test = statTestForm.match(head); test.hasMatch()) {
+        node->kind = Node::PlayersStatTest;
+        node->listName = test.captured(1);
+        node->listProp = test.captured(2) + test.captured(3);
+        node->cmpOp = test.captured(4);
+        const QString against = test.captured(5).trimmed();
+        bool isNumber = false;
+        node->cmpN = against.toInt(&isNumber);
+        if (!isNumber) {
+            const bool isInline = against.startsWith(QLatin1String("Count$"));
+            if (!isInline && !svars.contains(against)) {
+                reasons.append(QStringLiteral("svar-missing:") + against);
+                return nullptr;
+            }
+            node->ref = parseNode(isInline ? against : svars.value(against), svars, depth + 1, reasons);
+            if (!node->ref) {
+                return nullptr;
+            }
+        }
+        return node;
+    }
+    // `PlayerCountOpponents$HasPropertycontrolsArtifact`: how many opponents control a matching permanent.
+    static const QString controlsHead = QStringLiteral("PlayerCountOpponents$HasPropertycontrols");
+    if (head.startsWith(controlsHead)) {
+        const QString selector = head.mid(controlsHead.size()).trimmed();
+        // an effect's remembered objects are not part of this count's facts
+        if (selector.isEmpty() || selector.contains(QLatin1String("Remembered")) ||
+            !parseCountSelector(selector, false, *node, reasons)) {
+            if (reasons.isEmpty()) {
+                reasons.append(QStringLiteral("count:HasPropertycontrols"));
+            }
+            return nullptr;
+        }
+        node->kind = Node::PlayersControl;
         return node;
     }
     static const QRegularExpression playerStatForm{QStringLiteral(
@@ -2017,6 +2155,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         if (!parseResults({m.captured(4), m.captured(5)}, "Compare", svars, depth, reasons, *node)) {
             return nullptr;
         }
+        return node;
+    }
+    if (keyword == QLatin1String("TotalOppPoisonCounters") && arg.isEmpty()) {
+        node->kind = Node::OppPoison;
         return node;
     }
     if (keyword == QLatin1String("NumInAllHands")) {
