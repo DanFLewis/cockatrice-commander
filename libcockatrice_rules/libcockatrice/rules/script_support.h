@@ -87,6 +87,7 @@ struct TriggerScope
     bool hasTriggeredCardFacts = false;      ///< TriggeredCard$CardPower and kin: the event card's last-known facts (kept after it leaves)
     bool hasLifeAmount = false;              ///< TriggerCount$LifeAmount
     bool hasDamageAmount = false;            ///< TriggerCount$DamageAmount
+    bool hasTriggerAmount = false;           ///< TriggerCount$Amount
     bool hasStormCount = false;              ///< TriggerCount$CurrentStormCount: the trigger is a SpellCast
     bool hasAttackerCount = false; ///< TriggerObjectsAttackers$Amount: the trigger is an AttackersDeclared one
     bool hasGift = false;                    ///< the face has `K:Gift`: `Promised`, Count$PromisedGift and the gift gate are readable

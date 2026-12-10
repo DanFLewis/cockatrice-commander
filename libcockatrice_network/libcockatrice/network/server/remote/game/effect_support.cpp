@@ -15,6 +15,8 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
+#include <libcockatrice/rules/ability_grant.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -298,8 +300,24 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
     if (ctx.spell && ctx.spell->getOfferedEventAmount() >= 0) {
         board.triggerLifeAmount = ctx.spell->getOfferedEventAmount();
         board.triggerDamageAmount = ctx.spell->getOfferedEventAmount();  // gated by the trigger's TriggerScope
+        board.triggerAmount = ctx.spell->getOfferedEventAmount();
         board.triggerStormCount = ctx.spell->getOfferedEventAmount();    // SpellCast: spells cast before it (KW-STORM)
         board.triggerAttackerCount = ctx.spell->getOfferedEventAmount(); // AttackersDeclared: matched attackers
+    }
+    // Count$ResolvedThisTurn: the resolutions already counted on the source (resolveSpell), plus this one.
+    if (ctx.spell && ctx.game && ctx.spell->getOfferedTriggerSource()) {
+        const int ability = ctx.spell->getOfferedAbility();
+        const int trigger = ctx.spell->getOfferedTrigger();
+        int key = -1;
+        if (ability >= 0 && ability != rules::kGrantedAbilityOffer) {
+            key = rules::TriggerSpec::resolvedAbilityKey(ability);
+        } else if (trigger >= 0 && trigger != rules::kGrantedTriggerOffer) {
+            key = rules::TriggerSpec::resolvedKey(trigger);
+        }
+        if (key >= 0) {
+            board.resolvedThisTurn =
+                ctx.spell->getOfferedTriggerSource()->getActivationCount(key, ctx.game->getTurnEpoch()) + 1;
+        }
     }
     // TRIG-CTX-b: the permanent that set an Entered trigger off, read live while it is still face-up on a battlefield.
     if (ctx.spell) {

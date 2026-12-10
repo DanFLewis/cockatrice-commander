@@ -110,6 +110,11 @@ struct TriggerSpec
     /// declined offer is not one) on the watcher under resolvedKey, which is disjoint from activationKey.
     int resolvedLimit = 0;
     static constexpr int kResolvedKeyBase = 200000;
+    /// Count$ResolvedThisTurn: the same count for the source's @p abilityIndex-th activated ability.
+    static int resolvedAbilityKey(int abilityIndex)
+    {
+        return 300000 + abilityIndex;
+    }
     static int resolvedKey(int triggerIndex)
     {
         return kResolvedKeyBase + triggerIndex;

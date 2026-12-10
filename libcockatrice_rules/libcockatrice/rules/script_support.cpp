@@ -223,6 +223,7 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
     return (!expr.usesTriggerLifeAmount() || scope.hasLifeAmount) &&
            (!expr.usesTriggerDamageAmount() || scope.hasDamageAmount) &&
            (!expr.usesTriggerStormCount() || scope.hasStormCount) &&
+           (!expr.usesTriggerAmount() || scope.hasTriggerAmount) &&
            (!expr.usesTriggerAttackerCount() || scope.hasAttackerCount) &&
            (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
            (!expr.usesTriggeredAttacker() || scope.hasTriggeredAttacker) &&
@@ -339,6 +340,8 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         default:
             break;
     }
+    scope.hasTriggerAmount = event == TriggerSpec::Event::CounterAddedOnce ||
+                             event == TriggerSpec::Event::BecomeMonstrous || event == TriggerSpec::Event::ChangesZoneAll;
     // LKI-TRIGGERED: the card in its new zone. For an entering permanent that is the permanent itself; for a card
     // leaving the battlefield (or another zone) it is the object it became where it went, one zone change later.
     scope.hasTriggeredNewCard =

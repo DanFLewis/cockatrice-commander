@@ -22,7 +22,7 @@ bool amountIsKnown(const QString &value, const QMap<QString, QString> *svars)
     }
     const CountExpr expr = CountExpr::parseAmount(value, *svars);
     return expr.isSupported() && !expr.usesTarget() && !expr.usesTriggerRememberedCmc() &&
-           !expr.usesTriggerLifeAmount() && !expr.usesTriggerDamageAmount() && !expr.usesTriggerStormCount() &&
+           !expr.usesTriggerLifeAmount() && !expr.usesTriggerDamageAmount() && !expr.usesTriggerAmount() && !expr.usesTriggerStormCount() &&
            !expr.usesTriggerAttackerCount() && !expr.usesTriggeredCard() && !expr.usesTriggeredSpell();
 }
 

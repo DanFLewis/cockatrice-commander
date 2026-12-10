@@ -1090,6 +1090,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         firstLink = offered;
         sourcePermanent = card->getOfferedTriggerSource();
+        // Count$ResolvedThisTurn: count this activated ability's resolution on its source, as for triggers.
+        if (sourcePermanent && sourcePermanent->getZone() && sourcePermanent->getZone()->getPlayer()) {
+            resolvedLimitPlayerId = sourcePermanent->getZone()->getPlayer()->getPlayerId();
+            resolvedLimitZone = sourcePermanent->getZone()->getName();
+            resolvedLimitCardId = sourcePermanent->getId();
+            resolvedLimitKey = rules::TriggerSpec::resolvedAbilityKey(index);
+        }
     } else if (card->isOfferedTrigger() && rules::isWardOffer(card->getOfferedTrigger())) {
         // A Ward trigger (TARGET-KW): the permanent's keyword, not a line of its face. The spell that targeted it is
         // countered unless its controller pays.
@@ -1248,12 +1255,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             // ResolvedLimit$ N: this trigger already resolved N times this turn (offers made together), so it does
             // nothing; otherwise capture watcher identity by value so this resolution is counted safely after effects run.
-            if (offeredSpec.resolvedLimit > 0 && card->getOfferedTriggerSource()) {
+            // Every trigger is counted, for Count$ResolvedThisTurn.
+            if (card->getOfferedTriggerSource()) {
                 Server_Card *watcher = card->getOfferedTriggerSource();
                 Server_CardZone *watcherZone = watcher->getZone();
                 Server_AbstractPlayer *watcherOwner = watcherZone ? watcherZone->getPlayer() : nullptr;
                 const int key = rules::TriggerSpec::resolvedKey(index);
-                if (watcher->getActivationCount(key, game->getTurnEpoch()) >= offeredSpec.resolvedLimit) {
+                if (offeredSpec.resolvedLimit > 0 &&
+                    watcher->getActivationCount(key, game->getTurnEpoch()) >= offeredSpec.resolvedLimit) {
                     conditionLapsed = true;
                 } else if (watcherZone && watcherOwner) {
                     resolvedLimitPlayerId = watcherOwner->getPlayerId();
