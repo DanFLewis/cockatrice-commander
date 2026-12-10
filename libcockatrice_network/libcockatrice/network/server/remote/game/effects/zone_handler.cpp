@@ -23,6 +23,7 @@
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
+#include "../server_effect_statics.h"
 #include "../server_exile_links.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -43,6 +44,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -1169,7 +1171,9 @@ public:
         if (!ctx.targeted && spec.defined == QLatin1String("Remembered") && origin == QLatin1String(ZoneNames::DECK)) {
             return effecthandlers::planLibraryRemembered(link, spec, ctx, out);
         }
-        if (!ctx.targeted && spec.defined == QLatin1String("Remembered")) {
+        const bool rememberedLeaves = !ctx.targeted && spec.defined == QLatin1String("Remembered") &&
+                                      origin == QLatin1String(ZoneNames::TABLE);
+        if (!rememberedLeaves && !ctx.targeted && spec.defined == QLatin1String("Remembered")) {
             return planRemembered(spec, ctx, origin, destination, libraryX(spec), out);
         }
         if (anyOrigin) {
@@ -1219,6 +1223,13 @@ public:
                     return {};
                 }
                 named.append({nullptr, card, holder});
+            } else if (rememberedLeaves) {
+                if (const QString reason = rememberedOnBattlefield(ctx, named); !reason.isEmpty()) {
+                    return reason;
+                }
+                if (named.isEmpty()) {
+                    return {}; // none of them is still there: nothing happens (CR 603.7c)
+                }
             } else if (const QString reason = definedresolver::resolveCards(defined, ctx, origin, named);
                        !reason.isEmpty()) {
                 return reason;
@@ -2122,6 +2133,46 @@ private:
                 !reason.isEmpty()) {
                 return reason;
             }
+        }
+        return {};
+    }
+
+    /// The remembered permanents a `Origin$ Battlefield` link moves. In a delayed trigger's offer a card that has left
+    /// the battlefield since it was remembered is skipped, even if it came back: that is a new object (CR 400.7).
+    /// Elsewhere every remembered card has to be on the battlefield already.
+    static QString rememberedOnBattlefield(const EffectPlanContext &ctx, QList<EffectTarget> &named)
+    {
+        if (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty()) {
+            return QStringLiteral("this moves cards remembered by another effect, which the server doesn't keep; "
+                                  "resolve it by hand");
+        }
+        const EffectStatic *delayed = nullptr;
+        if (ctx.spell && ctx.spell->isOfferedTrigger() &&
+            rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
+            const int id = rules::effectIdOfOffer(ctx.spell->getOfferedTrigger());
+            for (const EffectStatic &entry : ctx.game->getEffectStatics()) {
+                if (entry.id == id && entry.delayed) {
+                    delayed = &entry;
+                }
+            }
+        }
+        for (Server_Card *card : ctx.remembered->cards) {
+            Server_CardZone *zone = card->getZone();
+            auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            const bool onTable = holder && zone->getName() == QLatin1String(ZoneNames::TABLE);
+            if (delayed) {
+                const bool same = std::any_of(
+                    delayed->remembered.begin(), delayed->remembered.end(), [&](const RememberedObject &object) {
+                        return object.card == card && object.zone == QLatin1String(ZoneNames::TABLE) &&
+                               object.zoneChanges == card->getZoneChanges();
+                    });
+                if (!onTable || !same) {
+                    continue;
+                }
+            } else if (!onTable) {
+                return QStringLiteral("a remembered card is not on the battlefield; resolve it by hand");
+            }
+            named.append({nullptr, card, holder});
         }
         return {};
     }

@@ -227,7 +227,12 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QM
     }
     spec.rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
     static const QSet<QString> forms = {"Targeted", "ParentTarget", "Remembered", "RememberedLKI", "Self"};
-    if (link.has(QStringLiteral("RememberObjects")) && !forms.contains(spec.rememberObjects)) {
+    // `Targeted.<filter>`: only the targets that match the type or controller filter are carried.
+    static const QSet<QString> filtered = {"Targeted.Artifact",    "Targeted.Creature",     "Targeted.Enchantment",
+                                           "Targeted.Land",        "Targeted.Permanent",    "Targeted.Planeswalker",
+                                           "Targeted.YouCtrl",     "Targeted.YouDontCtrl"};
+    if (link.has(QStringLiteral("RememberObjects")) && !forms.contains(spec.rememberObjects) &&
+        !filtered.contains(spec.rememberObjects)) {
         r << QStringLiteral("delayed:RememberObjects.") + spec.rememberObjects;
     }
     if (link.has(QStringLiteral("ConditionDefined")) || link.has(QStringLiteral("ConditionPresent"))) {

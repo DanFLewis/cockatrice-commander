@@ -18,6 +18,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -90,7 +91,10 @@ public:
         }
 
         QList<Server_Card *> cards;
-        if (spec.rememberObjects == QLatin1String("Targeted") || spec.rememberObjects == QLatin1String("ParentTarget")) {
+        const QString filter =
+            spec.rememberObjects.startsWith(QLatin1String("Targeted.")) ? spec.rememberObjects.mid(9) : QString();
+        if (spec.rememberObjects == QLatin1String("Targeted") || spec.rememberObjects == QLatin1String("ParentTarget") ||
+            !filter.isEmpty()) {
             QList<EffectTarget> named = ctx.targets;
             if (named.isEmpty() && (ctx.targetCard || ctx.targetPlayer)) {
                 named.append({ctx.targetPlayer, ctx.targetCard, ctx.targetController});
@@ -103,6 +107,19 @@ public:
             for (const EffectTarget &target : named) {
                 if (!target.card) {
                     return QStringLiteral("this delayed trigger remembers a player; do it by hand");
+                }
+                if (!filter.isEmpty()) {
+                    const QString selector =
+                        filter.startsWith(QLatin1String("You")) ? QStringLiteral("Card.") + filter : filter;
+                    const rules::Match match = rules::ValidSelector::parse(selector).matches(
+                        serverrules::factsOf(*ctx.library, target.card, target.controller == ctx.caster));
+                    if (match == rules::Match::Unknown) {
+                        return QStringLiteral("can't tell whether this delayed trigger remembers its target; "
+                                              "do it by hand");
+                    }
+                    if (match != rules::Match::Yes) {
+                        continue;
+                    }
                 }
                 cards.append(target.card);
             }
