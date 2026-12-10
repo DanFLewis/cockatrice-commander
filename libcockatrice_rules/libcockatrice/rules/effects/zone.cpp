@@ -187,6 +187,29 @@ QStringList definedPlayerReasons(const ScriptAbility &ability)
     return {};
 }
 
+/// `ForgetOtherRemembered$ True`: only the cards this link moves stay remembered. Read with `RememberChanged$ True`,
+/// or on a `Defined$ Remembered` move (which then remembers nothing). Several players' picks stay manual, as do
+/// `Defined$ Imprinted` / `ChosenCard` moves out of a graveyard or exile, which don't remember what they move.
+QStringList forgetOtherReasons(const ScriptAbility &ability)
+{
+    if (!ability.has(QStringLiteral("ForgetOtherRemembered"))) {
+        return {};
+    }
+    const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
+    const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
+    const bool movesRemembered = defined == QLatin1String("Remembered") && !ability.has(QStringLiteral("ValidTgts"));
+    const bool forgetful = (defined == QLatin1String("Imprinted") || defined == QLatin1String("ChosenCard")) &&
+                           (origin == QLatin1String("Exile") || origin == QLatin1String("Graveyard"));
+    const bool ownHand = defined == QLatin1String("Self") && origin == QLatin1String("Hand"); // nor does this one
+    if (ability.param(QStringLiteral("ForgetOtherRemembered")).trimmed() != QLatin1String("True") || forgetful || ownHand ||
+        (!movesRemembered && ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) ||
+        (ability.has(QStringLiteral("DefinedPlayer")) &&
+         ability.param(QStringLiteral("DefinedPlayer")).trimmed() != QLatin1String("You"))) {
+        return {QStringLiteral("param:ChangeZone.ForgetOtherRemembered")};
+    }
+    return {};
+}
+
 /// W13-CHOOSER: the link's `ValidTgts$` names players only ("target player ... from their hand"), so the cards are
 /// picked, not targeted.
 bool targetsPlayersOnly(const ScriptAbility &ability)
@@ -258,7 +281,7 @@ QStringList targetsControllerReasons(const ScriptAbility &ability)
 QStringList
 checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Origin",     "Destination",     "LibraryPosition", "ChangeNum",
+    static const QSet<QString> allowed = {"ForgetOtherRemembered", "Origin",     "Destination",     "LibraryPosition", "ChangeNum",
                                           "ChangeType", "Mandatory",       "Tapped",          "Attacking",
                                           "Hidden",     "RememberChanged", "SelectPrompt",    "ChangeTypeDesc",
                                           "Imprint",    "DefinedPlayer",   "Reorder"};
@@ -288,6 +311,7 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
         reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
     }
     reasons.append(attackingReasons(ability)); // param:ChangeZone.Attacking (non-KW-NINJUTSU)
+    reasons.append(forgetOtherReasons(ability));
     return reasons;
 }
 
@@ -300,7 +324,7 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
 QStringList
 checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Origin",     "Destination",     "LibraryPosition", "ChangeNum",
+    static const QSet<QString> allowed = {"ForgetOtherRemembered", "Origin",     "Destination",     "LibraryPosition", "ChangeNum",
                                           "ChangeType", "Mandatory",       "Tapped",          "Attacking",
                                           "Hidden",     "RememberChanged", "SelectPrompt",    "ChangeTypeDesc",
                                           "Imprint",    "DefinedPlayer",   "Reorder",         "GainControl"};
@@ -335,6 +359,7 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
         reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
     }
     reasons.append(attackingReasons(ability)); // param:ChangeZone.Attacking (non-KW-NINJUTSU)
+    reasons.append(forgetOtherReasons(ability));
     return reasons;
 }
 
@@ -370,7 +395,7 @@ checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChos
 /// remembered is the resolver's to know; a link whose remembering comes from another resolve is refused there.
 QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {
+    static const QSet<QString> allowed = {"ForgetOtherRemembered", 
         "Origin",      "Destination",      "LibraryPosition",    "Defined",  "Tapped", "Transformed",
         "GainControl", "WithCountersType", "WithCountersAmount", "Attacking"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
@@ -421,6 +446,7 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerC
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
     reasons.append(attackingReasons(ability)); // param:ChangeZone.Attacking (non-KW-NINJUTSU)
+    reasons.append(forgetOtherReasons(ability));
     return reasons;
 }
 
@@ -536,7 +562,8 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     if (ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith")) {
         return checkChangeZoneExiledWith(ability, playerChosen);
     }
-    static const QSet<QString> allowed = {"Origin",
+    static const QSet<QString> allowed = {"ForgetOtherRemembered",
+                                          "Origin",
                                           "Destination",
                                           "LibraryPosition",
                                           "Defined",
@@ -625,6 +652,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         (tapped == QLatin1String("True") && destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
     }
+    reasons.append(forgetOtherReasons(ability));
     reasons.append(faceDownReasons(ability, origin, destination)); // FACEDOWN
     // "Return it under your control": only from a graveyard onto the battlefield, as for a targeted move.
     if (ability.has(QStringLiteral("GainControl")) &&
@@ -652,12 +680,13 @@ checkChangeZone(const ScriptAbility &ability, bool playerChosen, const QMap<QStr
 /// The server exiles the source and remembers it; whatever the later links do with it is checked link by link.
 QStringList checkSelfExile(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"Origin", "Destination", "RememberChanged"};
+    static const QSet<QString> allowed = {"ForgetOtherRemembered", "Origin", "Destination", "RememberChanged"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.removeAll(QStringLiteral("defined:ChangeZone.Self"));
     if (ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
     }
+    reasons.append(forgetOtherReasons(ability));
     return reasons;
 }
 
@@ -714,7 +743,8 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         reasons.append(definedPlayerReasons(ability)); // CHANGEZONE-V5
         return reasons;
     }
-    static const QSet<QString> allowed = {"ValidTgts",
+    static const QSet<QString> allowed = {"ForgetOtherRemembered",
+                                          "ValidTgts",
                                           "Origin",
                                           "Destination",
                                           "LibraryPosition",
@@ -757,6 +787,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(targetsControllerReasons(ability));   // CHANGEZONE-V6
     reasons.append(graveyardCounterReasons(ability));    // CHANGEZONE-V2
+    reasons.append(forgetOtherReasons(ability));
     reasons.append(shuffleReasons(ability));             // CHANGEZONE-V4
     reasons.append(tappedReasons(ability));
     reasons.append(alternativeReasons(ability));

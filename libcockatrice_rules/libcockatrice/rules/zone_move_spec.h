@@ -60,6 +60,9 @@ struct ZoneMoveSpec
     /// `Creature` (a non-creature face-down permanent is not represented).
     QStringList faceDownSetType;
     bool rememberChanged = false; ///< `RememberChanged$ True`: later links of the resolve read the moved cards.
+    /// `ForgetOtherRemembered$ True` (ChangeZone only): earlier remembered cards are dropped before the moved ones are
+    /// remembered.
+    bool forgetOtherRemembered = false;
     bool rememberTargets =
         false; ///< `RememberTargets$ True` (ChangeZone only): the targeted cards are remembered, as `RememberChanged$`.
     bool imprint =

@@ -1220,6 +1220,7 @@ public:
                 Server_CardZone *zone = card ? card->getZone() : nullptr;
                 auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
                 if (!holder || zone->getName() != QLatin1String(ZoneNames::GRAVE)) {
+                    forgetOthers(spec, ctx);
                     return {};
                 }
                 named.append({nullptr, card, holder});
@@ -1228,6 +1229,7 @@ public:
                     return reason;
                 }
                 if (named.isEmpty()) {
+                    forgetOthers(spec, ctx);
                     return {}; // none of them is still there: nothing happens (CR 603.7c)
                 }
             } else if (const QString reason = definedresolver::resolveCards(defined, ctx, origin, named);
@@ -1237,6 +1239,7 @@ public:
             // ZONE-SELF: the source card returns from exile like a remembered one.
             if (exileSelf) {
                 Server_Card *card = named.first().card;
+                forgetOthers(spec, ctx);
                 if (spec.rememberChanged && ctx.remembered) {
                     ctx.remembered->cards.append(card);
                     ctx.remembered->produced = true;
@@ -1324,6 +1327,7 @@ public:
                 }
             }
         }
+        forgetOthers(spec, ctx);
         for (const EffectTarget &each : targets) {
             if (!each.card) {
                 return QStringLiteral("this spell targets a card, not a player");
@@ -1664,6 +1668,19 @@ private:
         return {};
     }
 
+    /// `ForgetOtherRemembered$`: called once the cards are picked (the pick may read the old ones) and before the moved
+    /// ones are remembered; also when nothing moves.
+    static void forgetOthers(const rules::ZoneMoveSpec &spec, const EffectPlanContext &ctx)
+    {
+        if (!spec.forgetOtherRemembered || !ctx.remembered) {
+            return;
+        }
+        ctx.remembered->cards.clear();
+        ctx.remembered->amount.reset();
+        ctx.remembered->pendingTokenGroups.clear();
+        ctx.remembered->produced = true;
+    }
+
     static QString planSelfExile(const rules::ZoneMoveSpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
     {
         Server_Card *card = ctx.sourcePermanent;
@@ -1677,6 +1694,7 @@ private:
         if (card->getDestroyOnZoneChange() || card->getFaceDown()) {
             return QStringLiteral("%1 is a copy or face-down card; resolve it by hand").arg(nameOf(card));
         }
+        forgetOthers(spec, ctx);
         ctx.remembered->cards.append(card);
         ctx.remembered->produced = true;
         return planFromBattlefield(ctx, card, controller, QString(ZoneNames::EXILE), 0, out);
@@ -1871,6 +1889,7 @@ private:
             ctx.remembered->produced = true;
         }
         if (candidates.isEmpty() || wanted == 0) {
+            forgetOthers(spec, ctx);
             return {}; // nothing to put
         }
         const bool mustChoose = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
@@ -2016,6 +2035,7 @@ private:
         if (spec.reorder && x == 0) {
             std::reverse(chosen.begin(), chosen.end());
         }
+        forgetOthers(spec, ctx);
         int depth = int(chosen.size());
         for (Server_Card *card : chosen) {
             --depth;
@@ -2230,7 +2250,9 @@ private:
             return QStringLiteral("this moves cards remembered by another effect, which the server doesn't keep; "
                                   "resolve it by hand");
         }
-        return planCards(spec, ctx, ctx.remembered->cards, origin, destination, x, out);
+        const QList<Server_Card *> cards = ctx.remembered->cards;
+        forgetOthers(spec, ctx);
+        return planCards(spec, ctx, cards, origin, destination, x, out);
     }
 
     /// Moves @p cards (remembered, or named by Defined$ Imprinted / ChosenCard) out of the graveyard or exile.

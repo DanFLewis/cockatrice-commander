@@ -501,6 +501,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
                         (!spec.originAlternatives.isEmpty() && destination == QLatin1String(ZoneNames::HAND) &&
                          valid != QLatin1String("Card"));
     if (ctx.remembered) {
+        if (spec.forgetOtherRemembered) { // after the pick, which may read the old ones
+            ctx.remembered->cards.clear();
+            ctx.remembered->amount.reset();
+            ctx.remembered->pendingTokenGroups.clear();
+        }
         if (spec.rememberChanged) {
             for (Server_Card *chosen : chosenCards) {
                 if (!ctx.remembered->cards.contains(chosen)) {

@@ -130,7 +130,8 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     static const QSet<QString> base = {
         "Origin",        "Destination",         "ChangeType",      "ChangeNum", "Tapped",       "Reveal",
         "Shuffle",       "ShuffleNonMandatory", "Hidden",          "Mandatory", "SelectPrompt", "ChangeTypeDesc",
-        "DefinedPlayer", "RememberChanged",     "LibraryPosition", "NoLooking", "Reorder"};
+        "DefinedPlayer", "RememberChanged",     "LibraryPosition", "NoLooking", "Reorder",
+        "ForgetOtherRemembered"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
@@ -161,6 +162,12 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     const bool remember = ability.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
     if (ability.has(QStringLiteral("RememberChanged")) && !remember) {
         reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
+    }
+    if (ability.has(QStringLiteral("ForgetOtherRemembered")) &&
+        (ability.param(QStringLiteral("ForgetOtherRemembered")).trimmed() != QLatin1String("True") || !remember ||
+         (ability.has(QStringLiteral("DefinedPlayer")) &&
+          ability.param(QStringLiteral("DefinedPlayer")).trimmed() != QLatin1String("You")))) {
+        reasons.append(QStringLiteral("param:ChangeZone.ForgetOtherRemembered"));
     }
     if (ability.has(QStringLiteral("NoLooking")) &&
         ability.param(QStringLiteral("NoLooking")).trimmed() != QLatin1String("True")) {
