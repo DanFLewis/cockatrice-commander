@@ -444,9 +444,9 @@ QStringList staticEffectReasons(const ScriptAbility &ability, const QMap<QString
         reasons.append(QStringLiteral("param:ChangeZone.StaticEffectCheckSVar"));
     }
     ConditionCompare compare;
-    if (compared && (!checked ||
-                     !ConditionCompare::parse(ability.param(QStringLiteral("StaticEffectSVarCompare")), compare) ||
-                     !compare.operandSVar.isEmpty())) {
+    if (compared &&
+        (!checked || !ConditionCompare::parse(ability.param(QStringLiteral("StaticEffectSVarCompare")), compare) ||
+         !compare.operandSVar.isEmpty())) {
         reasons.append(QStringLiteral("param:ChangeZone.StaticEffectSVarCompare"));
     }
     // The server applies it only to a card moved from the battlefield or a graveyard (zone_handler.cpp), without
@@ -536,12 +536,26 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     if (ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith")) {
         return checkChangeZoneExiledWith(ability, playerChosen);
     }
-    static const QSet<QString> allowed = {"Origin",           "Destination",        "LibraryPosition",   "Defined",
-                                          "Tapped",           "RememberChanged",    "Imprint",           "Attacking",
-                                          "WithCountersType", "WithCountersAmount", "Shuffle",           "StaticEffect",
-                                          "FaceDown",         "FaceDownPower",      "FaceDownToughness", "GainControl",
-                                          "Transformed",      "FaceDownSetType",
-                                          "StaticEffectCheckSVar", "StaticEffectSVarCompare"};
+    static const QSet<QString> allowed = {"Origin",
+                                          "Destination",
+                                          "LibraryPosition",
+                                          "Defined",
+                                          "Tapped",
+                                          "RememberChanged",
+                                          "Imprint",
+                                          "Attacking",
+                                          "WithCountersType",
+                                          "WithCountersAmount",
+                                          "Shuffle",
+                                          "StaticEffect",
+                                          "FaceDown",
+                                          "FaceDownPower",
+                                          "FaceDownToughness",
+                                          "GainControl",
+                                          "Transformed",
+                                          "FaceDownSetType",
+                                          "StaticEffectCheckSVar",
+                                          "StaticEffectSVarCompare"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(imprintReasons(ability));

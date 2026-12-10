@@ -98,11 +98,10 @@ struct ZoneMoveSpec
     /// AddType$ ... | RemoveCardTypes$ True | SetPower$ ... | AddKeyword$ ... | AddAbility$ ... | AddTrigger$ ...`) as
     /// the permanent Animate it stands for. `Affected$ Creature.IsRemembered` sets @p creaturesOnly.
     /// Anything the animation has no field for is added to @p reasons (`param:ChangeZone.StaticEffect`).
-    static AnimateSpec
-    animateOfStaticEffect(const QString &svarName,
-                          const QMap<QString, QString> &svars,
-                          QStringList &reasons,
-                          bool *creaturesOnly = nullptr);
+    static AnimateSpec animateOfStaticEffect(const QString &svarName,
+                                             const QMap<QString, QString> &svars,
+                                             QStringList &reasons,
+                                             bool *creaturesOnly = nullptr);
 
     /// Parses a `ChangeZone` or `ChangeZoneAll` link. Other APIs yield `unsupported = {"api:<x>"}`.
     static ZoneMoveSpec parse(const ScriptAbility &ability);
