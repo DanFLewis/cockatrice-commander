@@ -537,9 +537,8 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     bool amountOk = false;
     const int amount = ability.param(QStringLiteral("WithCountersAmount")).trimmed().toInt(&amountOk);
     if (hasType != ability.has(QStringLiteral("WithCountersAmount")) || (hasType && (!amountOk || amount < 1)) ||
-        (hasType &&
-         ((origin != QLatin1String("Hand") && !transformed) ||
-          ability.param(QStringLiteral("WithCountersType")).trimmed().isEmpty()))) {
+        (hasType && ((origin != QLatin1String("Hand") && !transformed) ||
+                     ability.param(QStringLiteral("WithCountersType")).trimmed().isEmpty()))) {
         reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
     }
     const QString attacking = ability.param(QStringLiteral("Attacking"), QStringLiteral("False")).trimmed();

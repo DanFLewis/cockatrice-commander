@@ -1043,11 +1043,11 @@ public:
             ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) && destination == QLatin1String(ZoneNames::TABLE);
         // "When this dies, return it": Defined$ names the card that set the trigger off, in a graveyard.
         const rules::DefinedSpec::Kind definedKind = rules::DefinedSpec::parse(spec.defined).kind;
-        const bool triggeredGrave = !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
-                                    (definedKind == rules::DefinedSpec::Triggered ||
-                                     definedKind == rules::DefinedSpec::TriggeredNew);
-        const bool transformedGrave = triggeredGrave && spec.transformed &&
-                                      destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown;
+        const bool triggeredGrave =
+            !ctx.targeted && origin == QLatin1String(ZoneNames::GRAVE) &&
+            (definedKind == rules::DefinedSpec::Triggered || definedKind == rules::DefinedSpec::TriggeredNew);
+        const bool transformedGrave =
+            triggeredGrave && spec.transformed && destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown;
         // W13-COUNTERS: or for a remembered / exiled-with card returned from a graveyard or exile to the battlefield
         // (Defined$ Remembered or ExiledWith; Origin$ All is excluded, the per-card origin isn't known until execute).
         const bool definedCounters =
@@ -2243,10 +2243,9 @@ private:
             return QStringLiteral("%1 can't take control of %2; resolve it by hand")
                 .arg(taker->getPlayerName(), nameOf(card));
         }
-        out.effects.append(std::make_shared<LeaveGraveyardEffect>(ctx.game, card, owner, destination, x, taker,
-                                                                  counterType, counterAmount, tapped, faceDown,
-                                                                  hasFaceDownPT, faceDownPower, faceDownToughness,
-                                                                  enterFace));
+        out.effects.append(std::make_shared<LeaveGraveyardEffect>(
+            ctx.game, card, owner, destination, x, taker, counterType, counterAmount, tapped, faceDown, hasFaceDownPT,
+            faceDownPower, faceDownToughness, enterFace));
         return {};
     }
 };
