@@ -688,7 +688,8 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     extraTurnQueue.clear();
     turnsToSkip.clear();
     lastRegularTurnPlayer = -1;
-    if (commanderRules && players.size() > 1) {
+    // Commander games and prerelease matches roll a d20 for the first turn (webatrice#291).
+    if ((commanderRules || prereleaseEventId >= 0) && players.size() > 1) {
         QList<int> seated;
         for (int id : seatOrder) {
             if (players.contains(id)) {
