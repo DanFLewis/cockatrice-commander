@@ -141,7 +141,7 @@ TEST(TriggerSpecPhase, UnsupportedShapesKeepAReason)
         {"Phase$ Upkeep | IsPresent$ Creature | PresentZone$ Hand", "trigger-param:Phase.PresentZone"},
         {"Phase$ Upkeep | IsPresent$ Creature | PresentCompare$ XX1", "trigger-param:Phase.PresentCompare"},
         {"Phase$ Upkeep | OptionalDecider$ Opponent", "trigger-param:Phase.OptionalDecider"},
-        {"Phase$ Upkeep | ValidPlayer$ Player.EnchantedBy", "trigger-param:Phase.ValidPlayer"},
+        {"Phase$ Upkeep | ValidPlayer$ You.descended", "trigger-param:Phase.ValidPlayer"},
         {"Phase$ Upkeep | TriggerZones$ Hand", "trigger-param:Phase.TriggerZones"},
     };
     for (const auto &[p, reason] : cases) {
@@ -217,7 +217,7 @@ TEST(TriggerSpecPhase, OtherParametersAreNotReady)
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | TriggerZones$ Hand").phaseReady);
     EXPECT_TRUE(phaseSpec("Phase$ Upkeep | TriggerZones$ Graveyard").phaseReady);
     EXPECT_FALSE(phaseSpec("Phase$ Upkeep | Bogus$ 1").phaseReady);
-    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | ValidPlayer$ Player.EnchantedBy").phaseReady);
+    EXPECT_FALSE(phaseSpec("Phase$ Upkeep | ValidPlayer$ You.descended").phaseReady);
 }
 
 TEST(TriggerSpecPhase, ChangesZoneAndOtherModesUnchanged)
@@ -475,8 +475,8 @@ TEST(TriggerModeTable, PhaseValidPlayerQualifiers)
     EXPECT_TRUE(monarch.phaseReady);
     EXPECT_EQ(monarch.player, TriggerSpec::PlayerFilter::Monarch);
     const TriggerSpec enchanted = specOf("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player.EnchantedBy | Execute$ X");
-    EXPECT_FALSE(enchanted.phaseReady);
-    EXPECT_TRUE(enchanted.unsupported.contains("trigger-param:Phase.ValidPlayer"));
+    EXPECT_TRUE(enchanted.phaseReady);
+    EXPECT_EQ(enchanted.player, TriggerSpec::PlayerFilter::EnchantedPlayer);
 
     const auto *rule = TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Phase);
     ASSERT_NE(rule, nullptr);

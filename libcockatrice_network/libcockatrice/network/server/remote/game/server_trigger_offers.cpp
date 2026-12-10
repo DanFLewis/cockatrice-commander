@@ -591,6 +591,13 @@ void offerTriggers(Server_Game *game,
                 context.controllerIsTurnPlayer = watcher.controller->getPlayerId() == event.turnPlayerId;
                 context.turnPlayerIsMonarch = event.turnPlayerId >= 0 &&
                                               game->getDesignationHolder(Command_SetDesignation::MONARCH) == event.turnPlayerId;
+                const Server_Card *source = watcher.card.data();
+                const Server_Card *host = source ? source->getParentCard() : nullptr;
+                context.turnPlayerIsEnchanted =
+                    source && event.turnPlayerId >= 0 && source->getEnchantedPlayerId() == event.turnPlayerId;
+                context.turnPlayerControlsEnchanted =
+                    host && host->getZone() && host->getZone()->getPlayer() &&
+                    host->getZone()->getPlayer()->getPlayerId() == event.turnPlayerId;
             } else {
                 const bool isSource = watcher.effectId >= 0
                                           ? false // an effect is not a permanent: nothing is its "Self"

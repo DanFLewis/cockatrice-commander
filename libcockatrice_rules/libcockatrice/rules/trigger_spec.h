@@ -73,12 +73,16 @@ struct TriggerSpec
         Any,
         You,
         Opponent,
-        Monarch ///< Phase triggers: `Player.isMonarch`, the player whose phase it is holds the monarch designation
+        Monarch, ///< Phase triggers: `Player.isMonarch`, the player whose phase it is holds the monarch designation
+        EnchantedPlayer,    ///< Phase triggers: `Player.EnchantedBy`, the player the source enchants
+        EnchantedOpponent,  ///< Phase triggers: `Opponent.EnchantedBy`, that player when an opponent of the controller
+        EnchantedController ///< Phase triggers: `Player.EnchantedController`, who controls the enchanted permanent
     };
 
     Event event = Event::None;
     int phase = -1; ///< Phase triggers: Cockatrice phase number (Upkeep 1, Draw 2, Main1 3, BeginCombat 4, EndCombat 8,
                     ///< Main2 9, End 10)
+    int secondPhase = -1; ///< Phase triggers: Main2 when `Phase$ Main` names both main phases (`phase` is Main1)
     PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
     /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
