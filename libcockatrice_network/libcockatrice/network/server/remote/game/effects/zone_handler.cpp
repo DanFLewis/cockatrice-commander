@@ -1455,6 +1455,7 @@ public:
         buff.addKeywords = animate.keywords;
         buff.addTypes = animate.types + animate.subTypes + spec.faceDownSetType;
         buff.permanent = true;
+        buff.exileIfLeaves = animate.exileIfLeaves;
         buff.removeCardTypes = animate.removeCardTypes;
         buff.removeSubTypes = animate.removeSubTypes;
         buff.removeCreatureTypes = animate.removeCreatureTypes;
@@ -1737,7 +1738,7 @@ private:
     static QString planFromBattlefield(const EffectPlanContext &ctx,
                                        Server_Card *card,
                                        Server_Player *controller,
-                                       const QString &destination,
+                                       QString destination,
                                        int x,
                                        EffectPlan &out)
     {
@@ -1755,6 +1756,10 @@ private:
                 effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::MoveEvent, card,
                                                 QStringLiteral("Battlefield"), forgeZone(destination))) {
             return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
+        }
+        if (effectsupport::exiledIfLeaves(card, controller)) {
+            destination = QString(ZoneNames::EXILE);
+            x = 0;
         }
         Server_Player *owner = nullptr;
         if (const QString reason = findOwner(ctx.game, card, controller, owner); !reason.isEmpty()) {

@@ -78,6 +78,9 @@ struct AnimateSpec
     /// CONT-GRANTS-5, `Abilities$`: the SVars of the activated `AB$` lines the permanent gets for the duration (the
     /// server derives them like a static's AddAbility$: each must be one the activate path pays and runs).
     QStringList abilities;
+    /// A StaticEffect$'s `AddReplacementEffect$`: if the permanent would leave the battlefield, it is exiled instead.
+    /// Set by ZoneMoveSpec::animateOfStaticEffect only; an Animate's own `Replacements$` stays unsupported.
+    bool exileIfLeaves = false;
 
     /// Stable reasons: `param:<key>`, `grants:<key>`, `defined:<value>`, `duration:<value>`,
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,

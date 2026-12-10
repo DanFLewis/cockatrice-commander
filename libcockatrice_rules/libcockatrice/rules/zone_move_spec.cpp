@@ -36,6 +36,36 @@ bool ZoneMoveSpec::zoneFromName(const QString &name, Zone &out)
     return false;
 }
 
+/// True when the SVar @p name is exactly "if this would leave the battlefield, exile it instead".
+static bool isExileInsteadOfLeaving(const QString &name, const QMap<QString, QString> &svars)
+{
+    // The line's params without its description; empty when the line is not of the wanted kind and api.
+    auto paramsOf = [&](const QString &svar, const char *kind, const char *api) {
+        const ScriptAbility line = ScriptAbility::parse(svars.value(svar));
+        QMap<QString, QString> params;
+        if (line.isValid() && line.kind == QLatin1String(kind) && line.api == QLatin1String(api)) {
+            for (const auto &[key, value] : line.params) {
+                if (key != QLatin1String(kind) && key != QLatin1String("Description")) {
+                    params.insert(key, value.trimmed());
+                }
+            }
+        }
+        return params;
+    };
+    QMap<QString, QString> replacement = paramsOf(name, "Event", "Moved");
+    const QString body = replacement.take(QStringLiteral("ReplaceWith"));
+    if (replacement.value(QStringLiteral("ActiveZones")) == QLatin1String("Battlefield")) {
+        replacement.remove(QStringLiteral("ActiveZones"));
+    }
+    const QMap<QString, QString> wantedReplacement = {{QStringLiteral("Origin"), QStringLiteral("Battlefield")},
+                                                      {QStringLiteral("ExcludeDestination"), QStringLiteral("Exile")},
+                                                      {QStringLiteral("ValidCard"), QStringLiteral("Card.Self")}};
+    const QMap<QString, QString> wantedBody = {{QStringLiteral("Origin"), QStringLiteral("Battlefield")},
+                                               {QStringLiteral("Destination"), QStringLiteral("Exile")},
+                                               {QStringLiteral("Defined"), QStringLiteral("ReplacedCard")}};
+    return replacement == wantedReplacement && paramsOf(body, "DB", "ChangeZone") == wantedBody;
+}
+
 AnimateSpec ZoneMoveSpec::animateOfStaticEffect(const QString &svarName,
                                                 const QMap<QString, QString> &svars,
                                                 QStringList &reasons,
@@ -58,6 +88,7 @@ AnimateSpec ZoneMoveSpec::animateOfStaticEffect(const QString &svarName,
     animate.api = QStringLiteral("Animate");
     animate.params.append({QStringLiteral("Defined"), QStringLiteral("Self")});
     animate.params.append({QStringLiteral("Duration"), QStringLiteral("Permanent")});
+    bool exileIfLeaves = false;
     auto list = [](QString v) { return v.replace(QLatin1String(" & "), QLatin1String(",")); };
     for (const auto &[key, rawValue] : line.params) {
         const QString value = rawValue.trimmed();
@@ -81,15 +112,18 @@ AnimateSpec ZoneMoveSpec::animateOfStaticEffect(const QString &svarName,
             animate.params.append({QStringLiteral("Abilities"), list(value)});
         } else if (key == QLatin1String("AddTrigger")) {
             animate.params.append({QStringLiteral("Triggers"), list(value)});
+        } else if (key == QLatin1String("AddReplacementEffect") && isExileInsteadOfLeaving(value, svars)) {
+            exileIfLeaves = true;
         } else if (key == QLatin1String("RemoveCardTypes") || key == QLatin1String("RemoveSubTypes") ||
                    key == QLatin1String("RemoveCreatureTypes")) {
             animate.params.append({key, value});
         } else {
-            reasons.append(bad); // static abilities, replacements, RemoveAllAbilities, names...: stay manual
+            reasons.append(bad); // static abilities, other replacements, RemoveAllAbilities, names...: stay manual
             return {};
         }
     }
-    const AnimateSpec spec = AnimateSpec::parse(animate, svars);
+    AnimateSpec spec = AnimateSpec::parse(animate, svars);
+    spec.exileIfLeaves = exileIfLeaves;
     if (!spec.isSupported() || spec.chosenType || spec.powerIsExpr || spec.toughnessIsExpr ||
         spec.hasPower != spec.hasToughness) {
         reasons.append(bad);
