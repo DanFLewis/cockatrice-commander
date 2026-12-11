@@ -13,6 +13,7 @@
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/zone_move_spec.h>
 
+class Event_GameLogNotice;
 class GameEventStorage;
 class Server_AbstractPlayer;
 class Server_Card;
@@ -289,6 +290,10 @@ DamageTokenPrevention effectTokenPrevention(Server_Game *game,
                                             const Server_Player *victim,
                                             const Server_Card *victimCard,
                                             int amount);
+
+/// Lists @p ids (cards still in @p library, top first) as the DIG_UNTIL notice's revealed_cards: id, name and printing,
+/// so clients can show what a reveal-until effect turned up (cockatrice-commander#636). Ids not in @p library are skipped.
+void addRevealedCards(Event_GameLogNotice &notice, Server_CardZone *library, const QList<int> &ids);
 
 /// The DAMAGE_PREVENTED notice for damage an effect stopped (effectPreventsDamage), sent to @p noticePlayerId's view.
 void noticeEffectPrevented(GameEventStorage &ges, int noticePlayerId, const Server_Card *victimCard, int amount, const QString &effectName);

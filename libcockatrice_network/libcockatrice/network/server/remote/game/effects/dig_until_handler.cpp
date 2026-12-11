@@ -161,6 +161,7 @@ public:
             ges.enqueueGameEvent(notice, caster->getPlayerId());
             return;
         }
+        effectsupport::addRevealedCards(notice, deck, result.revealed); // before anything moves
         QList<int> rest = result.revealed;
         bool found = false;
         if (result.foundId >= 0) {

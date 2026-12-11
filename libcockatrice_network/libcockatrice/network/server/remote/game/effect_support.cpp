@@ -1203,6 +1203,23 @@ int usePreventShields(Server_Game *game,
     return prevented;
 }
 
+void addRevealedCards(Event_GameLogNotice &notice, Server_CardZone *library, const QList<int> &ids)
+{
+    for (int id : ids) {
+        const Server_Card *card = library ? library->getCard(id) : nullptr;
+        if (!card) {
+            continue;
+        }
+        ServerInfo_Card *info = notice.add_revealed_cards();
+        info->set_id(id);
+        info->set_name(card->getName().toStdString());
+        const QString providerId = card->getProviderId();
+        if (!providerId.isEmpty()) {
+            info->set_provider_id(providerId.toStdString());
+        }
+    }
+}
+
 void noticeEffectPrevented(GameEventStorage &ges,
                            int noticePlayerId,
                            const Server_Card *victimCard,
