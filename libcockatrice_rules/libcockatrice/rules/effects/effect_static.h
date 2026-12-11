@@ -59,8 +59,9 @@ struct DelayedTriggerSpec
     QString rememberObjects; ///< `RememberObjects$` (Targeted, ParentTarget, Remembered, RememberedLKI, Self), or empty
     bool thisTurn = false;   ///< `ThisTurn$ True`: lapses at the end of this turn if it has not fired
     bool nextTurn = false;   ///< `NextTurn$ True`: does not fire before the next turn
-    bool onlyIfRemembered = false; ///< `ConditionPresent$ Card` on the remembered cards: nothing is registered without them
-    QStringList reasons;     ///< why the link can't be run; empty when it can
+    bool onlyIfRemembered =
+        false;           ///< `ConditionPresent$ Card` on the remembered cards: nothing is registered without them
+    QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const
     {
@@ -89,11 +90,12 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue);
 struct EffectStaticSpec
 {
     bool ownedByTarget = false; ///< `EffectOwner$ Targeted`: the targeted player controls the effect
-    QStringList statics;   ///< the SVars `StaticAbilities$` names (one or several), empty for an effect with only triggers
+    QStringList
+        statics; ///< the SVars `StaticAbilities$` names (one or several), empty for an effect with only triggers
     QList<ScriptAbility> abilities; ///< those SVars' static lines, parsed, in the same order
-    QStringList replacements; ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
-    QStringList triggers;  ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
-    bool permanent = false; ///< `Duration$ Permanent`: lasts for the rest of the game
+    QStringList replacements;   ///< the SVars `ReplacementEffects$` names, each a replacement line the server applies
+    QStringList triggers;       ///< the SVars `Triggers$` names, each a `Mode$` trigger line the server can offer
+    bool permanent = false;     ///< `Duration$ Permanent`: lasts for the rest of the game
     bool untilNextTurn = false; ///< `Duration$ UntilYourNextTurn`: lapses when its controller's next turn begins
     /// `Duration$ UntilEndOfCombat`: lapses as the game leaves the combat phase (never later than the turn's end).
     bool untilEndOfCombat = false;
@@ -115,11 +117,14 @@ struct EffectStaticSpec
     QString rememberObjects;
     /// True when @ref rememberObjects is `TriggeredPlayer`: the link remembers a player, not a card.
     bool remembersPlayer = false;
+    /// EFFECT-REMEMBERED: a trigger fires as a remembered card leaves the battlefield, so the set is not pruned by
+    /// moves.
+    bool watchesLeaving = false;
     /// `ExileOnMoved$ Zone`: the effect ends when a remembered card leaves that zone. `ForgetOnMoved$ Zone`: that card
     /// is dropped from the remembered set instead. Zone is Battlefield, Exile or Graveyard; empty when absent.
     QString exileOnMoved;
     QString forgetOnMoved;
-    QStringList reasons;   ///< why the link can't be run; empty when it can
+    QStringList reasons; ///< why the link can't be run; empty when it can
 
     [[nodiscard]] bool supported() const
     {

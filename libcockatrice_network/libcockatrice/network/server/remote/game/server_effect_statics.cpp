@@ -72,15 +72,19 @@ void markTriggerRemembered(rules::CardFacts &facts,
                            const QString &originZone)
 {
     for (const EffectStatic &entry : game->getEffectStatics()) {
-        if (entry.id != effectId || !entry.delayed || !entry.remembers) {
+        if (entry.id != effectId || !entry.remembers) {
             continue;
         }
         facts.rememberedKnown = true;
         facts.isRemembered = false;
         for (const RememberedObject &object : entry.remembered) {
             // One zone change since it was remembered: this move (a token is destroyed before its count moves on).
+            // An event that moves nothing (an attack, a block) names no origin: the card is where it is now.
+            const QString zone = !originZone.isEmpty()           ? originZone
+                                 : subject && subject->getZone() ? subject->getZone()->getName()
+                                                                 : QString();
             facts.isRemembered =
-                facts.isRemembered || (subject && object.card == subject && object.zone == originZone &&
+                facts.isRemembered || (subject && object.card == subject && object.zone == zone &&
                                        (object.zoneChanges < 0 || subject->getZoneChanges() - object.zoneChanges <= 1));
         }
         return;
@@ -146,8 +150,15 @@ QList<EffectStaticSource> effectStaticSources(Server_Game *game, const rules::Ca
             if (what.isEmpty()) {
                 what = ability.api;
             }
-            EffectStaticSource source{controller, card, face, ability, QStringLiteral("%1: %2").arg(card->getName(), what),
-                                      entry.remembers, {}, entry.remembersPlayer, {}};
+            EffectStaticSource source{controller,
+                                      card,
+                                      face,
+                                      ability,
+                                      QStringLiteral("%1: %2").arg(card->getName(), what),
+                                      entry.remembers,
+                                      {},
+                                      entry.remembersPlayer,
+                                      {}};
             for (const RememberedObject &object : entry.remembered) {
                 if (rememberedObjectPresent(game, object)) {
                     source.remembered.append(object.card);
@@ -273,7 +284,8 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
         for (const rules::ScriptAbility &line : source.lines) {
             QString what = line.param(QStringLiteral("Description")).trimmed();
             what.replace(QLatin1String("CARDNAME"), source.card->getName());
-            lines.append(QStringLiteral("%1: %2").arg(source.card->getName(), what.isEmpty() ? QStringLiteral("replacement effect") : what));
+            lines.append(QStringLiteral("%1: %2").arg(source.card->getName(),
+                                                      what.isEmpty() ? QStringLiteral("replacement effect") : what));
         }
     }
     for (const EffectTriggerSource &source : effectTriggerSources(game, library)) {
@@ -282,8 +294,9 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
                            .trimmed();
         what.replace(QLatin1String("CARDNAME"), source.card->getName());
         if (what.isEmpty()) {
-            what = source.delayed ? QStringLiteral("delayed trigger")
-                   : source.permanent ? QStringLiteral("emblem") : QStringLiteral("trigger until end of turn");
+            what = source.delayed     ? QStringLiteral("delayed trigger")
+                   : source.permanent ? QStringLiteral("emblem")
+                                      : QStringLiteral("trigger until end of turn");
         }
         lines.append(QStringLiteral("%1: %2").arg(source.card->getName(), what));
     }

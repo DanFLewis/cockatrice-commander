@@ -113,6 +113,45 @@ bool stripRemembered(QString &value)
     return true;
 }
 
+/// EFFECT-REMEMBERED: whether @p value reads the remembered set only as the `IsRemembered` card property.
+bool onlyIsRemembered(const QString &value)
+{
+    return value.contains(QLatin1String("IsRemembered")) &&
+           !QString(value).remove(QStringLiteral("IsRemembered")).contains(QLatin1String("Remembered"));
+}
+
+/// Whether anything the `Execute$` chain of @p trigger names mentions the remembered set.
+bool chainMentionsRemembered(const ScriptAbility &trigger, const QMap<QString, QString> &svars)
+{
+    QStringList pending{trigger.param(QStringLiteral("Execute")).trimmed()};
+    QSet<QString> seen;
+    while (!pending.isEmpty()) {
+        const QString name = pending.takeLast();
+        if (seen.contains(name) || !svars.contains(name)) {
+            continue;
+        }
+        seen.insert(name);
+        const QString value = svars.value(name);
+        if (value.contains(QLatin1String("Remembered"))) {
+            return true;
+        }
+        for (const auto &pair : ScriptAbility::parse(value).params) {
+            for (const QString &next : pair.second.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                pending.append(next.trimmed()); // SubAbility$, Choices$ and amount SVars alike
+            }
+        }
+    }
+    return false;
+}
+
+/// EFFECT-REMEMBERED: the modes whose `ValidCard$` is judged against the event's card, so the server can mark it as
+/// remembered. Spell, land and damage events judge other facts and stay manual.
+bool marksRememberedSubject(const QString &mode)
+{
+    static const QSet<QString> modes = {"Attacks", "AttackerBlocked", "AttackerUnblocked", "Blocks", "ChangesZone"};
+    return modes.contains(mode);
+}
+
 } // namespace
 
 EffectReplacementLine effectReplacementLine(const QString &svarValue)
@@ -142,7 +181,10 @@ bool isDelayedTriggerLine(const QString &svarValue)
 bool effectTriggerRemembers(const QString &svarValue)
 {
     const ScriptAbility line = ScriptAbility::parse(svarValue);
-    return isDelayedLine(line) && line.has(QStringLiteral("RememberObjects"));
+    if (isDelayedLine(line)) {
+        return line.has(QStringLiteral("RememberObjects"));
+    }
+    return marksRememberedSubject(line.api) && onlyIsRemembered(line.param(QStringLiteral("ValidCard")));
 }
 
 ScriptAbility effectTriggerLine(const QString &svarValue)
@@ -370,10 +412,38 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     continue;
                 }
                 const ScriptAbility trigger = effectTriggerLine(svars.value(triggerName));
-                if (link.has(QStringLiteral("RememberObjects")) ||
-                    svars.value(triggerName).contains(QLatin1String("Remembered"))) {
-                    spec.reasons.append(
-                        QStringLiteral("trigger:remembered")); // triggers don't read the remembered set yet
+                // EFFECT-REMEMBERED: a trigger may read the set as `ValidCard$ ...IsRemembered`; its chain may not, as
+                // the offer doesn't carry the cards.
+                const bool linkRemembers = link.has(QStringLiteral("RememberObjects"));
+                const bool mentions = std::any_of(trigger.params.cbegin(), trigger.params.cend(), [](const auto &pair) {
+                    return pair.first != QLatin1String("TriggerDescription") &&
+                           pair.second.contains(QLatin1String("Remembered"));
+                });
+                bool refused = linkRemembers && chainMentionsRemembered(trigger, svars);
+                if (mentions) {
+                    refused = refused || !linkRemembers || spec.remembersPlayer ||
+                              !marksRememberedSubject(trigger.api) ||
+                              !onlyIsRemembered(trigger.param(QStringLiteral("ValidCard"))) ||
+                              std::any_of(trigger.params.cbegin(), trigger.params.cend(), [](const auto &pair) {
+                                  return pair.first != QLatin1String("ValidCard") &&
+                                         pair.first != QLatin1String("TriggerDescription") &&
+                                         pair.second.contains(QLatin1String("Remembered"));
+                              });
+                    if (trigger.api == QLatin1String("ChangesZone")) {
+                        // Only leaving the battlefield. A remembered source would take the effect with it, and a
+                        // static or replacement would need the set pruned as the card leaves.
+                        refused =
+                            refused ||
+                            trigger.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield") ||
+                            spec.rememberObjects == QLatin1String("Self") ||
+                            ((link.has(QStringLiteral("ExileOnMoved")) || link.has(QStringLiteral("ForgetOnMoved"))) &&
+                             (link.has(QStringLiteral("StaticAbilities")) ||
+                              link.has(QStringLiteral("ReplacementEffects"))));
+                        spec.watchesLeaving = true;
+                    }
+                }
+                if (refused) {
+                    spec.reasons.append(QStringLiteral("trigger:remembered"));
                 }
                 if (!trigger.isValid() || trigger.kind != QLatin1String("Mode")) {
                     spec.reasons.append(QStringLiteral("trigger:unparsed"));
@@ -388,7 +458,8 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         spec.reasons.append(QStringLiteral("trigger-zone:TriggerZones.") + zone.trimmed());
                     }
                 }
-                spec.reasons.append(checkTriggerLine(scratch, trigger));
+                spec.reasons.append(
+                    checkTriggerLine(scratch, trigger, effectTriggerRemembers(svars.value(triggerName))));
                 spec.triggers.append(triggerName);
             }
             --depth;
