@@ -3,8 +3,9 @@
 //
 // RemoveCounter takes the family over for `CounterType$ Any` and for `CounterNum$ All` or `Any` (a fixed kind with an
 // amount stays with the built-in table, see EffectCheck::applies). `All` takes every counter of the kind (kind `All`:
-// every counter); `Any` lets the player say how many. MoveCounter is new: a fixed kind or Any, a fixed or computed amount, from the effect's own
-// permanent onto a target permanent, or from a target permanent onto it. Anything else says why it stays manual.
+// every counter); `Any` lets the player say how many. MoveCounter is new: a fixed kind or Any, a fixed or computed
+// amount, from the effect's own permanent onto a target permanent, or from a target permanent onto it. Anything else
+// says why it stays manual.
 
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -27,12 +28,13 @@ bool isWordNum(const ScriptAbility &ability)
     return num == QLatin1String("All") || num == QLatin1String("Any");
 }
 
-QStringList checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
+QStringList
+checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
     const bool move = ability.api == QLatin1String("MoveCounter");
-    static const QSet<QString> removeAllowed = {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin",
-                                                "TargetMax"};
-    static const QSet<QString> moveAllowed = {"CounterType", "CounterNum", "Defined", "Source",   "ValidTgts",
+    static const QSet<QString> removeAllowed = {"CounterType", "CounterNum", "Defined",
+                                                "ValidTgts",   "TargetMin",  "TargetMax"};
+    static const QSet<QString> moveAllowed = {"CounterType", "CounterNum", "Defined", "Source",     "ValidTgts",
                                               "TargetMin",   "TargetMax",  "NonZero", "RememberPut"};
     QStringList reasons = checkLinkParams(ability, move ? moveAllowed : removeAllowed, playerChosen, svars);
     const QString counterType = ability.param(QStringLiteral("CounterType")).trimmed();
@@ -74,7 +76,8 @@ QStringList checkCounterPick(const ScriptAbility &ability, bool playerChosen, co
     // Move: one end is the effect's own permanent (Source$ Self or Defined$ Self), the other the one target.
     const bool sourceSelf = ability.param(QStringLiteral("Source")).trimmed() == QLatin1String("Self");
     if (ability.has(QStringLiteral("Source")) && !sourceSelf) {
-        reasons.append(QStringLiteral("defined:MoveCounter.Source.%1").arg(ability.param(QStringLiteral("Source")).trimmed()));
+        reasons.append(
+            QStringLiteral("defined:MoveCounter.Source.%1").arg(ability.param(QStringLiteral("Source")).trimmed()));
     }
     if (!targeted || sourceSelf == ability.has(QStringLiteral("Defined"))) {
         // Needs a target plus exactly one of Source$ Self (target gets) and Defined$ Self (target gives).

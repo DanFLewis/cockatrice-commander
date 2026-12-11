@@ -11,7 +11,6 @@
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_player.h"
-
 #include "server_response_containers.h"
 
 #include <QMap>
@@ -168,7 +167,8 @@ public:
         if (move) {
             const bool sourceSelf = link.param(QStringLiteral("Source")).trimmed() == QLatin1String("Self");
             if (!target.card || !self.card) {
-                return QStringLiteral("this move needs its own permanent on the battlefield and one target; do it by hand");
+                return QStringLiteral(
+                    "this move needs its own permanent on the battlefield and one target; do it by hand");
             }
             from = sourceSelf ? self : target;
             to = sourceSelf ? target : self;
@@ -304,11 +304,11 @@ public:
                     spec.kind = PromptSpec::PickMode;
                     spec.min = 1;
                     spec.max = 1;
-                    spec.text = QStringLiteral("Choose a kind of counter to %1 %2 (%3 of %4)")
-                                    .arg(move ? QStringLiteral("move from") : QStringLiteral("remove from"),
-                                         nameOf(from.card))
-                                    .arg(taken + 1)
-                                    .arg(count);
+                    spec.text =
+                        QStringLiteral("Choose a kind of counter to %1 %2 (%3 of %4)")
+                            .arg(move ? QStringLiteral("move from") : QStringLiteral("remove from"), nameOf(from.card))
+                            .arg(taken + 1)
+                            .arg(count);
                     for (auto it = available.cbegin(); it != available.cend(); ++it) {
                         PromptOption option;
                         option.key = it.key();
