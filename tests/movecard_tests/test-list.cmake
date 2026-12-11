@@ -87,6 +87,7 @@ set(MOVECARD_STANDARD_TESTS
   count_resolved_amount_test
   counter_defined_test
   counter_pick_test
+  counter_remove_all_test
   crew_test
   cumulative_upkeep_test
   cycling_test

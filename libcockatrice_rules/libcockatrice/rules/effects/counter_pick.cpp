@@ -1,8 +1,9 @@
 // RemoveCounter and MoveCounter where the player picks the kind of counter (CNT-S5): the support side. The resolve
 // side is game/effects/counter_pick_handler.cpp in the network library.
 //
-// RemoveCounter takes the family over only for `CounterType$ Any` (a fixed kind stays with the built-in table, see
-// EffectCheck::applies). MoveCounter is new: a fixed kind or Any, a fixed or computed amount, from the effect's own
+// RemoveCounter takes the family over for `CounterType$ Any` and for `CounterNum$ All` or `Any` (a fixed kind with an
+// amount stays with the built-in table, see EffectCheck::applies). `All` takes every counter of the kind (kind `All`:
+// every counter); `Any` lets the player say how many. MoveCounter is new: a fixed kind or Any, a fixed or computed amount, from the effect's own
 // permanent onto a target permanent, or from a target permanent onto it. Anything else says why it stays manual.
 
 #include "../effect_registry.h"
@@ -19,6 +20,13 @@ bool isAnyKind(const ScriptAbility &ability)
     return ability.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any");
 }
 
+/// RemoveCounter whose CounterNum$ is a word (`All`, `Any`) and not an amount.
+bool isWordNum(const ScriptAbility &ability)
+{
+    const QString num = ability.param(QStringLiteral("CounterNum")).trimmed();
+    return num == QLatin1String("All") || num == QLatin1String("Any");
+}
+
 QStringList checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
     const bool move = ability.api == QLatin1String("MoveCounter");
@@ -28,12 +36,18 @@ QStringList checkCounterPick(const ScriptAbility &ability, bool playerChosen, co
                                               "TargetMin",   "TargetMax",  "NonZero", "RememberPut"};
     QStringList reasons = checkLinkParams(ability, move ? moveAllowed : removeAllowed, playerChosen, svars);
     const QString counterType = ability.param(QStringLiteral("CounterType")).trimmed();
-    const bool anyNum = move && ability.param(QStringLiteral("CounterNum")).trimmed() == QLatin1String("Any");
-    if (anyNum) {
-        reasons.removeAll(QStringLiteral("expr:MoveCounter.CounterNum"));
+    const QString num = ability.param(QStringLiteral("CounterNum")).trimmed();
+    const bool anyNum = num == QLatin1String("Any");
+    const bool allNum = !move && num == QLatin1String("All");
+    if (anyNum || allNum) {
+        reasons.removeAll(QStringLiteral("expr:%1.CounterNum").arg(ability.api));
+        // One permanent at a time.
+        if (!move && ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() != QLatin1String("1")) {
+            reasons.append(QStringLiteral("param:RemoveCounter.TargetMax"));
+        }
     }
     if (!ability.has(QStringLiteral("CounterType")) || counterType.isEmpty() ||
-        counterType == QLatin1String("All") ||
+        (counterType == QLatin1String("All") && !allNum) ||
         (counterType == QLatin1String("EachNotOn") && (!move || anyNum))) {
         reasons.append(QStringLiteral("counter:%1.type").arg(ability.api));
     }
@@ -54,10 +68,7 @@ QStringList checkCounterPick(const ScriptAbility &ability, bool playerChosen, co
         reasons.append(QStringLiteral("valid:Player"));
     }
     if (!move) {
-        // Remove from the one targeted permanent, or from the effect's own permanent.
-        if (!targeted && !ability.has(QStringLiteral("Defined"))) {
-            reasons.append(QStringLiteral("targets:none"));
-        }
+        // Remove from the one targeted permanent, else from the effect's own permanent (Defined$ Self, the default).
         return reasons;
     }
     // Move: one end is the effect's own permanent (Source$ Self or Defined$ Self), the other the one target.
@@ -82,7 +93,7 @@ void registerCounterPickChecks(EffectRegistry &registry)
     };
     check.checkWithSvars = checkCounterPick;
     check.applies = [](const ScriptAbility &ability) {
-        return ability.api == QLatin1String("MoveCounter") || isAnyKind(ability);
+        return ability.api == QLatin1String("MoveCounter") || isAnyKind(ability) || isWordNum(ability);
     };
     registry.add(QStringLiteral("RemoveCounter"), check);
     registry.add(QStringLiteral("MoveCounter"), check);
