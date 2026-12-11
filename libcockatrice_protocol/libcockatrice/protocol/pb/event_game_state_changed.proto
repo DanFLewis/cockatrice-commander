@@ -63,4 +63,7 @@ message Event_GameStateChanged {
     repeated sint32 skip_turn_players = 34;
     // EXTRA-PHASES: additional phases queued for the current turn (one startPhase per remaining copy); empty when none.
     repeated sint32 extra_phases = 35;
+
+    // TURN-NUMBER: how many turns the game has had, counting the current one (1 on the first turn); 0 before it.
+    optional uint32 turn_number = 36;
 }

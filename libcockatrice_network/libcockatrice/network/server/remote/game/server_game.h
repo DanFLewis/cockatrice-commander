@@ -133,6 +133,7 @@ private:
     int maxPlayers;
     QList<int> gameTypes;
     int activePlayer, activePhase;
+    int turnNumber = 0; ///< turns the current game has had, the current one included (0 before the first)
     /// Winner of the start-of-game d20 roll-off; the first nextTurn() starts with them, then it is cleared.
     int rolledFirstPlayer = -1;
     bool onlyBuddies, onlyRegistered;
@@ -860,6 +861,10 @@ public:
     int getActivePlayer() const
     {
         return activePlayer;
+    }
+    int getTurnNumber() const
+    {
+        return turnNumber;
     }
     /// Bumped when each turn begins (PW-LOYALTY reads it for "once per turn").
     int getTurnEpoch() const
