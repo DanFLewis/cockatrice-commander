@@ -104,6 +104,23 @@ TEST(PrereleaseDeckCheck, AnOffSetBasicIsRefused)
     EXPECT_TRUE(found.contains("Basic land Swamp (no set) isn't from this event's set."));
 }
 
+TEST(PrereleaseDeckCheck, ADeckAsAPoolMergesPrintingsAndPassesItself)
+{
+    DeckList deck = legalDeck();
+    deck.addCards("Lightning Strike", 1, DECK_ZONE_SIDE, -1, {"FRA"});
+    const QList<PrereleasePoolCard> pool = Server_PrereleaseDeckValidation::poolFromDeck(deck);
+    int strikes = 0, entries = 0;
+    for (const PrereleasePoolCard &card : pool) {
+        if (card.name() == "Lightning Strike") {
+            strikes += static_cast<int>(card.count());
+            ++entries;
+        }
+    }
+    EXPECT_EQ(strikes, 3);
+    EXPECT_EQ(entries, 1);
+    EXPECT_TRUE(Server_PrereleaseDeckValidation::problems(deck, pool).isEmpty());
+}
+
 TEST(PrereleaseDeckCheck, UnderFortyIsRefused)
 {
     DeckList deck;
@@ -219,15 +236,53 @@ protected:
     }
 };
 
-TEST_F(PrereleaseDeckSelectTest, NoPoolNoDeck)
+TEST_F(PrereleaseDeckSelectTest, ADeckBuiltOutsideTheEventBecomesThePoolAndIsLocked)
 {
     ResponseContainer rc(1);
-    EXPECT_EQ(selectDeck(legalDeck(), rc), Response::RespContextError);
-    ASSERT_NE(rc.getResponseExtension(), nullptr);
+    EXPECT_EQ(selectDeck(legalDeck(), rc), Response::RespOk);
+    QList<PrereleasePoolCard> pool;
+    ASSERT_EQ(server.getPrereleasePools().fetch(lobby, "host", "host", pool), Server_PrereleasePools::Status::Ok);
+    int copies = 0;
+    for (const PrereleasePoolCard &card : pool) {
+        copies += static_cast<int>(card.count());
+    }
+    EXPECT_EQ(copies, 70); // main deck and sideboard
+
+    // Locked: a later pick must come from that pool, and the pool can't be submitted again.
+    DeckList cheat = legalDeck();
+    cheat.addCard("Sol Ring", DECK_ZONE_MAIN);
+    ResponseContainer refused(2);
+    EXPECT_EQ(selectDeck(cheat, refused), Response::RespContextError);
+    const auto *why = dynamic_cast<Response_DeckValidation *>(refused.getResponseExtension());
+    ASSERT_NE(why, nullptr);
+    EXPECT_EQ(why->problems(0), "Sol Ring isn't in your pool.");
+    EXPECT_EQ(server.getPrereleasePools().submit(lobby, "host", samplePool()),
+              Server_PrereleasePools::Status::AlreadySubmitted);
+}
+
+TEST_F(PrereleaseDeckSelectTest, AnOutsideDeckUnderFortyIsRefusedAndSubmitsNothing)
+{
+    DeckList small;
+    small.addCards("Common 1", 30, DECK_ZONE_MAIN, -1, {"FRA"});
+    ResponseContainer rc(1);
+    EXPECT_EQ(selectDeck(small, rc), Response::RespContextError);
     const auto *why = dynamic_cast<Response_DeckValidation *>(rc.getResponseExtension());
     ASSERT_NE(why, nullptr);
     ASSERT_EQ(why->problems_size(), 1);
-    EXPECT_NE(why->problems(0).find("Submit your opened pool"), std::string::npos);
+    EXPECT_NE(why->problems(0).find("at least 40"), std::string::npos);
+    QList<PrereleasePoolCard> pool;
+    EXPECT_EQ(server.getPrereleasePools().fetch(lobby, "host", "host", pool), Server_PrereleasePools::Status::NoPool);
+}
+
+TEST_F(PrereleaseDeckSelectTest, AnAdoptedDecksSetLessBasicsStayLegal)
+{
+    DeckList deck;
+    deck.addCards("Common 1", 20, DECK_ZONE_MAIN, -1, {"FRA"});
+    deck.addCards("Plains", 20, DECK_ZONE_MAIN); // no printing, as decks built elsewhere often have
+    ResponseContainer first(1);
+    ASSERT_EQ(selectDeck(deck, first), Response::RespOk);
+    ResponseContainer again(2);
+    EXPECT_EQ(selectDeck(deck, again), Response::RespOk);
 }
 
 TEST_F(PrereleaseDeckSelectTest, ThePoolDecidesAndTheReasonsComeBack)

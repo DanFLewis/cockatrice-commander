@@ -29,6 +29,39 @@ bool Server_PrereleaseDeckValidation::isBasicLand(const QString &name)
     return basics.contains(cardKey(name));
 }
 
+QList<PrereleasePoolCard> Server_PrereleaseDeckValidation::poolFromDeck(const DeckList &deck)
+{
+    QList<PrereleasePoolCard> pool;
+    QHash<QString, int> index; // printing -> its entry in pool
+    for (const DecklistCardNode *node : deck.getCardNodes({DECK_ZONE_MAIN, DECK_ZONE_SIDE})) {
+        if (node->getNumber() < 1) {
+            continue;
+        }
+        const QString name = node->getName();
+        const QString set = node->getCardSetShortName().trimmed();
+        const QString number = node->getCardCollectorNumber().trimmed();
+        const QString providerId = node->getCardProviderId().trimmed();
+        const QString printing = cardKey(name) + QLatin1Char('|') + set.toLower() + QLatin1Char('|') + number;
+        const auto it = index.constFind(printing);
+        if (it != index.constEnd()) {
+            PrereleasePoolCard &card = pool[it.value()];
+            card.set_count(card.count() + static_cast<quint32>(node->getNumber()));
+            continue;
+        }
+        PrereleasePoolCard card;
+        card.set_name(name.toStdString());
+        card.set_set(set.toStdString());
+        card.set_collector_number(number.toStdString());
+        if (!providerId.isEmpty()) {
+            card.set_provider_id(providerId.toStdString());
+        }
+        card.set_count(static_cast<quint32>(node->getNumber()));
+        index.insert(printing, pool.size());
+        pool << card;
+    }
+    return pool;
+}
+
 QStringList Server_PrereleaseDeckValidation::problems(const DeckList &deck, const QList<PrereleasePoolCard> &pool)
 {
     QStringList out;
@@ -36,6 +69,7 @@ QStringList Server_PrereleaseDeckValidation::problems(const DeckList &deck, cons
     QHash<QString, int> opened;      // card key -> copies in the pool
     QHash<QString, QString> display; // card key -> the pool's spelling
     QSet<QString> eventSets;         // lower-cased set codes the pool was opened from
+    QSet<QString> pooledBasics;      // "name|set" of each basic the pool holds, set lower-cased, maybe empty
     for (const PrereleasePoolCard &card : pool) {
         const QString name = QString::fromStdString(card.name());
         const QString key = cardKey(name);
@@ -44,6 +78,9 @@ QStringList Server_PrereleaseDeckValidation::problems(const DeckList &deck, cons
         const QString set = QString::fromStdString(card.set()).trimmed().toLower();
         if (!set.isEmpty()) {
             eventSets.insert(set);
+        }
+        if (isBasicLand(name)) {
+            pooledBasics.insert(key + QLatin1Char('|') + set);
         }
     }
 
@@ -64,7 +101,7 @@ QStringList Server_PrereleaseDeckValidation::problems(const DeckList &deck, cons
         const QString name = node->getName();
         if (isBasicLand(name)) {
             const QString set = node->getCardSetShortName().trimmed().toLower();
-            if (!eventSets.contains(set)) {
+            if (!eventSets.contains(set) && !pooledBasics.contains(cardKey(name) + QLatin1Char('|') + set)) {
                 offSetBasics.insert(set.isEmpty() ? QStringLiteral("%1 (no set)").arg(name)
                                                   : QStringLiteral("%1 (%2)").arg(name, set.toUpper()));
             }
@@ -99,10 +136,29 @@ Response::ResponseCode Server_PrereleaseDeckValidation::validate(Server_Game *ga
                                                                  ResponseContainer &rc)
 {
     const QString userName = QString::fromStdString(player->getUserInfo()->name());
+    Server_PrereleasePools &pools = game->getRoom()->getServer()->getPrereleasePools();
     QList<PrereleasePoolCard> pool;
-    const auto status = game->getRoom()->getServer()->getPrereleasePools().fetch(eventId, userName, userName, pool);
+    auto status = pools.fetch(eventId, userName, userName, pool);
     QStringList found;
-    if (status != Server_PrereleasePools::Status::Ok) {
+    if (status == Server_PrereleasePools::Status::NoPool) {
+        // A deck built outside the event becomes the pool (webatrice#290), once it is a legal deck for itself.
+        const QList<PrereleasePoolCard> adopted = poolFromDeck(*deck);
+        found = problems(*deck, adopted);
+        if (found.isEmpty()) {
+            QString why;
+            status = pools.submit(eventId, userName, adopted, &why);
+            if (status == Server_PrereleasePools::Status::AlreadySubmitted) {
+                // Another command submitted a pool first: that one decides.
+                status = pools.fetch(eventId, userName, userName, pool);
+                found = status == Server_PrereleasePools::Status::Ok
+                            ? problems(*deck, pool)
+                            : QStringList{QStringLiteral("Submit your opened pool for this event before choosing a deck.")};
+            } else if (status != Server_PrereleasePools::Status::Ok) {
+                found << QStringLiteral("This deck can't be your event pool: %1.")
+                             .arg(why.isEmpty() ? QStringLiteral("the event has ended") : why);
+            }
+        }
+    } else if (status != Server_PrereleasePools::Status::Ok) {
         found << QStringLiteral("Submit your opened pool for this event before choosing a deck.");
     } else {
         found = problems(*deck, pool);
