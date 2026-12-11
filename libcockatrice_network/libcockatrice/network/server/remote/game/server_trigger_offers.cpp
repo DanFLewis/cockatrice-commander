@@ -778,11 +778,10 @@ void offerTriggers(Server_Game *game,
                          !game->aPlayerCastTwoSpellsLastTurn())) {
                         continue; // a werewolf transforms only on its own condition
                     }
-                    const rules::Match gate =
-                        spec.gate.conditional
-                            ? serverrules::phaseGateHolds(game, *library, spec, *prep.face, watcher.controller,
-                                                          watcher.card.data())
-                            : rules::Match::Yes;
+                    const rules::Match gate = spec.gate.conditional
+                                                  ? serverrules::phaseGateHolds(game, *library, spec, *prep.face,
+                                                                                watcher.controller, watcher.card.data())
+                                                  : rules::Match::Yes;
                     if (event.kind == rules::TriggerSpec::Event::State ? !stateTriggers(w, i, gate)
                                                                        : gate == rules::Match::No) {
                         continue;
