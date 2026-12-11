@@ -391,6 +391,10 @@ TEST_F(DigUntilTest, FoundCardToHandAndTheRestOrderedOnTheBottom)
     EXPECT_EQ(notices[0].value(), 4);
     EXPECT_EQ(notices[0].card_id(), before[3]);
     EXPECT_NE(notices[0].reason().find("Test Forest"), std::string::npos); // the reveal is public
+    ASSERT_EQ(notices[0].revealed_cards_size(), 4); // cockatrice-commander#636
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(notices[0].revealed_cards(i).id(), before[i]);
+    }
     // One undo unit puts everything back where it was.
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(library(players[0]), before);
