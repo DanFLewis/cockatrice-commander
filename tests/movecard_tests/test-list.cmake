@@ -248,6 +248,7 @@ set(MOVECARD_STANDARD_TESTS
   spellcast_origins_test
   stack_order_test
   staples1_test
+  state_trigger_test
   station_test
   storage_mana_test
   storm_test

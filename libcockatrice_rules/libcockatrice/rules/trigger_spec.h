@@ -68,6 +68,7 @@ struct TriggerSpec
         ExhaustActivated, ///< a player activated an exhaust ability (Mode$ AbilityCast; triggers/ability_cast.cpp)
         Clashed,          ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
         Exploited,        ///< a creature was sacrificed to an exploit ability (CR 702.110; triggers/exploited.cpp)
+        State,            ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
     };
     enum class PlayerFilter
     {

@@ -149,6 +149,7 @@ void registerTapsForManaTrigger(TriggerModeRegistry &registry);
 void registerTurnFaceUpTrigger(TriggerModeRegistry &registry);
 void registerUnlockDoorTrigger(TriggerModeRegistry &registry);
 void registerBecomeMonstrousTrigger(TriggerModeRegistry &registry);
+void registerAlwaysTrigger(TriggerModeRegistry &registry);
 void registerLibraryLookTriggers(TriggerModeRegistry &registry);
 void registerLandPlayedTrigger(TriggerModeRegistry &registry);
 void registerCounterAddedOnceTrigger(TriggerModeRegistry &registry);
