@@ -47,6 +47,7 @@ message SessionCommand {
         PRERELEASE_POOL_SUBMIT = 1042;
         PRERELEASE_POOL_GET = 1043;
         PRERELEASE_POOL_CLEAR = 1044;
+        QUERY_CARD_SUPPORT_BATCH = 1045; // Command_QueryCardSupportBatch
         FETCH_EXTERNAL_DECK = 1050;
         REPLAY_LIST = 1100;
         REPLAY_DOWNLOAD = 1101;
