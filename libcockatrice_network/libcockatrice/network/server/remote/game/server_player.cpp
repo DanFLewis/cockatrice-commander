@@ -171,7 +171,9 @@ void Server_Player::setupZones()
     auto insertCardsIntoZone = [this](auto cards, auto *zone) {
         for (auto card : cards) {
             for (int k = 0; k < card->getNumber(); ++k) {
-                zone->insertCard(new Server_Card(card->toCardRef(), nextCardId++, 0, 0, zone), -1, 0);
+                auto *gameCard = new Server_Card(card->toCardRef(), nextCardId++, 0, 0, zone);
+                gameCard->setFoil(card->getFoil());
+                zone->insertCard(gameCard, -1, 0);
             }
         }
     };

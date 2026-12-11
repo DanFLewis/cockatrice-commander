@@ -151,6 +151,7 @@ set(MOVECARD_STANDARD_TESTS
   foretell_test
   forget_played_test
   freeform_position_test
+  deck_foil_test
   gain_control_test
   gap_guard_test
   gap_log_test

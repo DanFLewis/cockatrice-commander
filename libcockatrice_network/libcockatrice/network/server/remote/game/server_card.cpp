@@ -603,6 +603,9 @@ void Server_Card::getInfo(ServerInfo_Card *info)
     info->set_id(id);
     info->set_provider_id(cardRef.providerId.toStdString());
     info->set_name(displayedName.toStdString());
+    if (!facedown && !foil.isEmpty()) {
+        info->set_foil(foil.toStdString());
+    }
     info->set_x(coord_x);
     info->set_y(coord_y);
     if (hasFreePosition()) {
