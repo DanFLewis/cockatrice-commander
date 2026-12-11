@@ -480,7 +480,7 @@ TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QSt
     // All but Station: other readers (KeywordGrant, PtStatic).
     static const QSet<QString> allowed = {
         "Affected",     "AffectedDefined", "AddType",      "AffectedZone", "EffectZone", "AddKeyword", "AddPower",
-        "AddToughness", "SetPower",        "SetToughness", "Station",      "AddAbility", "AddTrigger"};
+        "AddToughness", "SetPower",        "SetToughness", "Station",      "AddAbility", "AddTrigger", "AddSVar"};
     for (const auto &param : ability.params) {
         // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =
