@@ -8,6 +8,7 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include "game/game_config.h"
 #include "game/server_abstract_participant.h"
 #include "game/server_game.h"
+#include "game/server_rules_capabilities.h"
 #include "libcockatrice/protocol/pb/admin_commands.pb.h"
 #include "libcockatrice/protocol/pb/developer_commands.pb.h"
 #include "libcockatrice/protocol/pb/game_commands.pb.h"
@@ -43,7 +44,10 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/debug_pb_message.h>
 #include <libcockatrice/protocol/featureset.h>
 #include <libcockatrice/protocol/get_pb_extension.h>
+#include <QSet>
+#include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/protocol/pb/command_prerelease_pool.pb.h>
+#include <libcockatrice/protocol/pb/command_query_card_support_batch.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/event_list_rooms.pb.h>
 #include <libcockatrice/protocol/pb/event_notify_user.pb.h>
@@ -57,6 +61,8 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include <libcockatrice/protocol/pb/response_join_room.pb.h>
 #include <libcockatrice/protocol/pb/response_list_users.pb.h>
 #include <libcockatrice/protocol/pb/response_login.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support_batch.pb.h>
 #include <libcockatrice/protocol/pb/response_prerelease_pool.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/utility/string_limits.h>
@@ -265,6 +271,9 @@ Response::ResponseCode Server_ProtocolHandler::processSessionCommandContainer(co
                     break;
                 case SessionCommand::PRERELEASE_POOL_CLEAR:
                     resp = cmdPrereleasePoolClear(sc.GetExtension(Command_PrereleasePoolClear::ext), rc);
+                    break;
+                case SessionCommand::QUERY_CARD_SUPPORT_BATCH:
+                    resp = cmdQueryCardSupportBatch(sc.GetExtension(Command_QueryCardSupportBatch::ext), rc);
                     break;
                 default:
                     resp = processExtendedSessionCommand(num, sc, rc);
@@ -1333,6 +1342,36 @@ Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolGet(const Comman
     const Response::ResponseCode code = fillPoolStatus(re, status, {});
     rc.setResponseExtension(re);
     return code;
+}
+
+Response::ResponseCode Server_ProtocolHandler::cmdQueryCardSupportBatch(const Command_QueryCardSupportBatch &cmd,
+                                                                        ResponseContainer &rc)
+{
+    constexpr int kMaxNames = 400;
+    if (cmd.card_names_size() > kMaxNames) {
+        return Response::RespInvalidData;
+    }
+    const rules::CardScriptLibrary *library = server->getCardScriptLibrary();
+    auto *re = new Response_CardSupportBatch;
+    QSet<QString> seen;
+    for (const std::string &raw : cmd.card_names()) {
+        const QString name = QString::fromStdString(raw).trimmed();
+        if (name.isEmpty() || raw.size() > size_t(MAX_TEXT_LENGTH) || seen.contains(name)) {
+            continue;
+        }
+        seen.insert(name);
+        Response_CardSupport verdict;
+        serverrules::describeCardSupport(library, name, QString(), verdict);
+        auto *entry = re->add_entries();
+        entry->set_card_name(name.toStdString());
+        entry->set_status(verdict.status());
+        entry->set_summary(verdict.summary());
+        for (const std::string &reason : verdict.reasons()) {
+            entry->add_reasons(reason);
+        }
+    }
+    rc.setResponseExtension(re);
+    return Response::RespOk;
 }
 
 Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolClear(const Command_PrereleasePoolClear &cmd,

@@ -87,6 +87,7 @@ set(PROTO_FILES
     command_set_phase_stops.proto
     command_pay_cost.proto
     command_query_card_support.proto
+    command_query_card_support_batch.proto
     command_undo_resolve.proto
     command_declare_attacker.proto
     command_declare_blocker.proto
@@ -201,6 +202,7 @@ set(PROTO_FILES
     response_tap_for_mana.proto
     response_pay_cost.proto
     response_card_support.proto
+    response_card_support_batch.proto
     response_combat_damage_plan.proto
     response_forgotpasswordrequest.proto
     response_get_admin_notes.proto

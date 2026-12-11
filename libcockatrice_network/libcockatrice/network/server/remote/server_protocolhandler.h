@@ -30,6 +30,7 @@ class Command_Message;
 class Command_ListUsers;
 class Command_PrereleasePoolSubmit;
 class Command_PrereleasePoolGet;
+class Command_QueryCardSupportBatch;
 class Command_PrereleasePoolClear;
 class Command_GetGamesOfUser;
 class Command_GetUserInfo;
@@ -100,6 +101,7 @@ private:
     Response::ResponseCode cmdPrereleasePoolSubmit(const Command_PrereleasePoolSubmit &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdPrereleasePoolGet(const Command_PrereleasePoolGet &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdPrereleasePoolClear(const Command_PrereleasePoolClear &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdQueryCardSupportBatch(const Command_QueryCardSupportBatch &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdLeaveRoom(const Command_LeaveRoom &cmd, Server_Room *room, ResponseContainer &rc);
     Response::ResponseCode cmdRoomSay(const Command_RoomSay &cmd, Server_Room *room, ResponseContainer &rc);
     Response::ResponseCode
