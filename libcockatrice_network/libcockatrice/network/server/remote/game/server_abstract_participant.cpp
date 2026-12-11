@@ -751,7 +751,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
                                     g->getActivePhase() == drawPhase;
         if (handDraw || combatConfirmed || type == GameCommand::DEAL_COMBAT_DAMAGE ||
             type == GameCommand::RESOLVE_CARD || type == GameCommand::PROMPT_RESPONSE ||
-            (drawHopPending && type == GameCommand::MOVE_CARD)) {
+            (drawHopPending && type == GameCommand::MOVE_CARD) || g->heldHopReady()) {
             g->autoPassSteps(ges, handDraw || drawHopPending, combatConfirmed);
         }
         if (active && (handDraw || drawHopPending || active->pendingDrawHopEpoch >= 0)) {

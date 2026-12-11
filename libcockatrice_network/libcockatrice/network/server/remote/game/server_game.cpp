@@ -2856,6 +2856,13 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
         ges.flushToGame(this);
         setActivePhase(phase);
     };
+    // Remembers the step a hop waits in, so clearing what waits by any command (moving a trigger off the stack
+    // included) finishes the hop later.
+    const auto hold = [this]() {
+        heldHopPhase = activePhase;
+        heldHopEpoch = turnHistoryEpoch;
+    };
+    heldHopPhase = -1;
     constexpr int drawPhase = 2;
     constexpr int main1Phase = 3;
     constexpr int combatDamagePhase = combat::DECLARE_BLOCKERS_PHASE + 1;
@@ -2877,6 +2884,7 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
     }
 
     if (stepsWaitOnPlayer()) {
+        hold();
         return;
     }
     // Each hop is re-checked after the phase hooks ran: a phase trigger offered by the step just entered holds the
@@ -2904,8 +2912,12 @@ void Server_Game::autoPassSteps(GameEventStorage &ges, bool handDraw, bool comba
     }
     // End of combat passes to the second main phase once it offered nothing, unless someone stops there.
     if (activePhase == endOfCombatPhase && state.isActive() && state.getDamageStep() >= 2 &&
-        !hasStop(endOfCombatPhase) && !stepsWaitOnPlayer()) {
-        advance(main2Phase);
+        !hasStop(endOfCombatPhase)) {
+        if (stepsWaitOnPlayer()) {
+            hold(); // an end-of-combat trigger holds the hop to main 2
+        } else {
+            advance(main2Phase);
+        }
     }
 }
 
