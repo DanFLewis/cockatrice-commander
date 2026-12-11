@@ -69,3 +69,31 @@ TEST(TokenAmountCounts, TokenAcceptsTheAmount)
     EXPECT_FALSE(
         CountExpr::parseAmount("PlayerCountOpponents$HasPropertycontrolsPermanent.IsRemembered", {}).isSupported());
 }
+
+TEST(TokenAmountCounts, CommanderCastsFromTheCommandZone)
+{
+    BoardView board;
+    EXPECT_EQ(eval("Count$TotalCommanderCastFromCommandZone", board), std::nullopt);
+    board.commanderCasts = 3;
+    EXPECT_EQ(eval("Count$TotalCommanderCastFromCommandZone", board), 3);
+    EXPECT_EQ(eval("Count$TotalCommanderCastFromCommandZone/Twice", board), 6);
+}
+
+TEST(TokenAmountCounts, CastFromGraveyard)
+{
+    BoardView board;
+    EXPECT_EQ(eval("Count$wasCastFromGraveyard.10.5", board), std::nullopt);
+    board.castFromGraveyard = true;
+    EXPECT_EQ(eval("Count$wasCastFromGraveyard.10.5", board), 10);
+    board.castFromGraveyard = false;
+    EXPECT_EQ(eval("Count$wasCastFromGraveyard.10.5", board), 5);
+}
+
+TEST(TokenAmountCounts, CastFromGraveyardResultMayBeAnSVar)
+{
+    const auto expr = CountExpr::parseAmount("Y", {{"Y", "Count$wasCastFromGraveyard.X.2"}, {"X", "Number$7"}});
+    ASSERT_TRUE(expr.isSupported());
+    BoardView board;
+    board.castFromGraveyard = true;
+    EXPECT_EQ(expr.evaluate(board), 7);
+}

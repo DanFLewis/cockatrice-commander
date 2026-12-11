@@ -62,6 +62,11 @@ struct BoardView
     /// (`Count$wasCastFromYourHandByYou.A.B`: A if so, else B); unset when the server doesn't know (a stack object it
     /// has no cast record for).
     std::optional<bool> castFromHand;
+    /// Whether it was cast from a graveyard (`Count$wasCastFromGraveyard.A.B`); unset like castFromHand.
+    std::optional<bool> castFromGraveyard;
+    /// How often the controller has cast their commanders from the command zone this game
+    /// (`Count$TotalCommanderCastFromCommandZone`), read from the commander tax counters; unset when one is missing.
+    std::optional<int> commanderCasts;
     /// Whether the gift was promised for the spell being resolved (`Count$PromisedGift.A.B`: A if promised, else B).
     std::optional<bool> giftPromised;
     /// Mana value of the triggering spell/card carried by an ImmediateTrigger (`TriggerRemembered$CardManaCost`).

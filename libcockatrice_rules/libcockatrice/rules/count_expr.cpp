@@ -79,13 +79,15 @@ struct CountExpr::Node
         HistoryAttackers,    ///< Count$AttackersDeclared
         HistoryAttackersAll, ///< PlayerCountPlayers$AttackersDeclared: creatures declared as attackers by every player
         Party, ///< Count$Party: how many of Cleric, Rogue, Warrior, Wizard your creatures can fill, one creature each
-        CastFromHand,     ///< Count$wasCastFromYourHandByYou.A.B
-        HistoryRevolt,    ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
-        HistoryVoid,      ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
-        HistoryLeftGrave, ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
-        HistoryLifeLost,  ///< Count$LifeYouLostThisTurn
-        HistoryPlayerSum, ///< PlayerCount*$CardsDiscardedThisTurn / $LifeLostLastTurn, Count$YouDrewLastTurn: the
-                          ///< `statName` tally summed over the `listName` players (PropertyYou, Opponents, Players)
+        CastFromHand,      ///< Count$wasCastFromYourHandByYou.A.B
+        CastFromGraveyard, ///< Count$wasCastFromGraveyard.A.B
+        CommanderCasts,    ///< Count$TotalCommanderCastFromCommandZone
+        HistoryRevolt,     ///< Count$Revolt.A.B: a permanent you controlled left the battlefield this turn
+        HistoryVoid,       ///< Count$Void.A.B: a nonland permanent left the battlefield or a spell was warped this turn
+        HistoryLeftGrave,  ///< Count$LeftGraveyardThisTurn <valid>: cards that left a graveyard this turn
+        HistoryLifeLost,   ///< Count$LifeYouLostThisTurn
+        HistoryPlayerSum,  ///< PlayerCount*$CardsDiscardedThisTurn / $LifeLostLastTurn, Count$YouDrewLastTurn: the
+                           ///< `statName` tally summed over the `listName` players (PropertyYou, Opponents, Players)
         HistoryNonCombatDamage, ///< Count$NonCombatDamageThisTurn <source> Any
         HistoryCounters,        ///< Count$CountersAddedThisTurn <listProp> <listName> <selector>
         HistoryDamageTaken,     ///< damage to players; `listName` says whose, `listProp` Combat / NonCombat / empty
@@ -1100,6 +1102,14 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             if (board.castFromHand) {
                 value = *board.castFromHand ? node.number : node.number2;
             }
+            break;
+        case Node::CastFromGraveyard:
+            if (board.castFromGraveyard) {
+                value = branch(node, *board.castFromGraveyard, board);
+            }
+            break;
+        case Node::CommanderCasts:
+            value = board.commanderCasts;
             break;
         case Node::HistoryRevolt:
             if (board.turnHistory) {
@@ -2209,6 +2219,19 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("Party") && arg.isEmpty()) {
         node->kind = Node::Party;
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("wasCastFromGraveyard.")) && arg.isEmpty()) {
+        // Count$wasCastFromGraveyard.<if so>.<if not>; either result may name an SVar.
+        const QStringList amounts = keyword.section(QLatin1Char('.'), 1).split(QLatin1Char('.'));
+        if (!parseResults(amounts, "wasCastFromGraveyard", svars, depth, reasons, *node)) {
+            return nullptr;
+        }
+        node->kind = Node::CastFromGraveyard;
+        return node;
+    }
+    if (keyword == QLatin1String("TotalCommanderCastFromCommandZone") && arg.isEmpty()) {
+        node->kind = Node::CommanderCasts;
         return node;
     }
     for (const char *name : {"wasCastFromYourHandByYou.", "Revolt."}) {
