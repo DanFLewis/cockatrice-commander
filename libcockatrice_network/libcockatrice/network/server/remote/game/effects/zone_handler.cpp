@@ -244,7 +244,9 @@ bool readsExiledWith(const rules::CardFace *face)
         return false;
     }
     const auto reads = [](const rules::ScriptAbility &line) {
-        return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith");
+        return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
+               (line.api == QLatin1String("ChangeZoneAll") &&
+                line.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
     };
     return std::any_of(face->abilities.cbegin(), face->abilities.cend(), reads) ||
            std::any_of(face->svars.cbegin(), face->svars.cend(),
