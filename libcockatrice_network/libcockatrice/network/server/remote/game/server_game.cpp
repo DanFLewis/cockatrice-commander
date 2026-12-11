@@ -30,6 +30,7 @@
 #include "game/server_abstract_participant.h"
 #include "game/server_arrowtarget.h"
 #include "game/server_deck_validation_strategy.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game_lifecycle_strategy.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_match_result_strategy.h"
@@ -2219,6 +2220,53 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
         runAdvisorySbas(this, *library, ges, afterUndo);
     }
+    if (afterUndo) {
+        stateTriggerResolvesSeen = resolvesRecorded; // an undo never offers
+    } else {
+        offerStateTriggers(ges);
+    }
+}
+
+void Server_Game::offerStateTriggers(GameEventStorage &ges)
+{
+    const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary();
+    if (!library || pendingResolve) {
+        return; // no priority while a resolve waits for an answer
+    }
+    // Building the watcher list is not free: only do it when something on a battlefield, or an effect or a buff,
+    // could carry a Mode$ Always line.
+    bool possible = !serverrules::effectTriggerSources(this, *library).isEmpty();
+    for (const EndOfTurnBuff &buff : eotBuffs) {
+        possible = possible || !buff.addTriggers.isEmpty();
+    }
+    for (Server_AbstractPlayer *player : getPlayers()) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        for (int c = 0; table && !possible && c < table->getCards().size(); ++c) {
+            const auto lookup = library->find(table->getCards()[c]->getName());
+            for (int f = 0; lookup && !possible && f < lookup.script->faces.size(); ++f) {
+                const rules::CardFace &face = lookup.script->faces[f];
+                for (const rules::ScriptAbility &trigger : face.triggers) {
+                    possible = possible || trigger.api == QLatin1String("Always");
+                }
+                for (const QString &svar : face.svars) {
+                    possible = possible || svar.startsWith(QLatin1String("Mode$ Always "));
+                }
+            }
+        }
+    }
+    QList<QPair<int, int>> created;
+    if (possible) {
+        TriggerEvent event;
+        event.kind = rules::TriggerSpec::Event::State;
+        event.turnPlayerId = activePlayer;
+        event.controllerId = activePlayer;
+        ::offerTriggers(this, {event}, ges, &created);
+    }
+    // Offers the last resolve brought about are withdrawn with it if it is undone.
+    if (!created.isEmpty() && resolvesRecorded > stateTriggerResolvesSeen) {
+        addOffersToLastResolve(created);
+    }
+    stateTriggerResolvesSeen = resolvesRecorded;
 }
 
 void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Event_Leave::LeaveReason reason)

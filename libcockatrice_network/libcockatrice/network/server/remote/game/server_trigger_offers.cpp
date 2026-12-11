@@ -193,6 +193,8 @@ void offerTriggers(Server_Game *game,
     }
 
     gaplog::GapScope gapScope(game, QString(), QStringLiteral("trigger-offers")); // GAP-LOG
+    // The state check runs after every command, so it records no gaps of its own.
+    const bool stateCheck = events.first().kind == rules::TriggerSpec::Event::State;
     // DAMAGED-BY: damage to a permanent is remembered before state-based actions see it die.
     for (const TriggerEvent &event : events) {
         if (event.kind == rules::TriggerSpec::Event::DamageDone && !event.combatDamage && event.eventAmount > 0) {
@@ -251,7 +253,7 @@ void offerTriggers(Server_Game *game,
         if (lookup && lookup.face >= 0) {
             const rules::CardFace &face = lookup.script->faces[lookup.face];
             const rules::FaceSupport support = rules::checkSupport(face);
-            if (support.vetoed) {
+            if (support.vetoed && !stateCheck) {
                 gaplog::recordGaps(game, support.vetoReasons, name, QStringLiteral("veto"), {}, QStringLiteral("trigger"));
             }
             if (!support.abilitiesVetoed) {
@@ -268,7 +270,7 @@ void offerTriggers(Server_Game *game,
                     }
                     rules::TriggerSpec spec = rules::cachedTriggerSpec(face, face.triggers[i]);
                     // GAP-LOG: a trigger the server offers only as a manual reminder, or not at all.
-                    if (!supported || !spec.unsupported.isEmpty()) {
+                    if (!stateCheck && (!supported || !spec.unsupported.isEmpty())) {
                         reasons += spec.unsupported;
                         if (reasons.isEmpty()) {
                             reasons << QStringLiteral("trigger:unsupported");
@@ -476,6 +478,58 @@ void offerTriggers(Server_Game *game,
             watchers.append({nullptr, e, event.name, event.providerId, event.activeFace, player});
         }
     }
+
+    // State triggers (CR 603.8): one latch per watcher object and trigger line.
+    auto stateKey = [&](int w, int i) {
+        const Watcher &watcher = watchers[w];
+        const Server_Card *card = watcher.card.data();
+        return QStringLiteral("%1/%2/%3/%4/%5")
+            .arg(quintptr(card))
+            .arg(card ? card->getZoneChanges() : 0)
+            .arg(watcher.effectId)
+            .arg(i)
+            .arg(watcher.granted ? watcher.grantName + QLatin1Char('/') + watcher.grantSvars.value(i) : QString());
+    };
+    auto statePending = [&](const Watcher &watcher, int i) {
+        const int index = watcher.effectId >= 0 ? rules::effectTriggerOfferIndex(watcher.effectId, i)
+                          : watcher.granted     ? rules::kGrantedTriggerOffer
+                                                : i;
+        const Server_Card *source = watcher.effectId >= 0 ? nullptr : watcher.card.data();
+        for (Server_AbstractPlayer *player : game->getPlayers()) {
+            const Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
+            for (int c = 0; stack && c < stack->getCards().size(); ++c) {
+                const Server_Card *card = stack->getCards()[c];
+                if (card->getOfferedTrigger() == index && card->getOfferedTriggerSource() == source &&
+                    (!watcher.granted || card->getOfferedTriggerSvar() == watcher.grantSvars.value(i))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    // True when the state trigger should be offered now.
+    auto stateTriggers = [&](int w, int i, rules::Match gate) {
+        QHash<QString, int> &latches = game->getStateTriggerLatches();
+        const QString key = stateKey(w, i);
+        if (gate != rules::Match::Yes) {
+            latches.remove(key); // an unknown state is not offered: it would be asked again after every command
+            return false;
+        }
+        if (statePending(watchers[w], i)) {
+            latches.insert(key, game->getResolvesRecorded());
+            return false;
+        }
+        const auto latch = latches.find(key);
+        if (latch == latches.end()) {
+            return true;
+        }
+        // Gone from the stack: after a resolve it triggers again; moved away by hand, it was declined.
+        if (latch.value() >= 0 && game->getResolvesRecorded() > latch.value()) {
+            return true;
+        }
+        latch.value() = -1;
+        return false;
+    };
 
     QList<Candidate> candidates;
     QHash<QString, int> dealtOnceCandidate; // DamageDealtOnce: the candidate of a watcher, trigger, batch and source
@@ -724,9 +778,12 @@ void offerTriggers(Server_Game *game,
                          !game->aPlayerCastTwoSpellsLastTurn())) {
                         continue; // a werewolf transforms only on its own condition
                     }
-                    if (spec.gate.conditional &&
-                        serverrules::phaseGateHolds(game, *library, spec, *prep.face, watcher.controller,
-                                                    watcher.card.data()) == rules::Match::No) {
+                    const rules::Match gate = spec.gate.conditional
+                                                  ? serverrules::phaseGateHolds(game, *library, spec, *prep.face,
+                                                                                watcher.controller, watcher.card.data())
+                                                  : rules::Match::Yes;
+                    if (event.kind == rules::TriggerSpec::Event::State ? !stateTriggers(w, i, gate)
+                                                                       : gate == rules::Match::No) {
                         continue;
                     }
                     int dealtAmount = -1; // the offer's own event amount, when it is not the event's
@@ -1030,6 +1087,9 @@ void offerTriggers(Server_Game *game,
             }
         }
         ++created;
+        if (event.kind == rules::TriggerSpec::Event::State) {
+            game->getStateTriggerLatches().insert(stateKey(c.watcher, c.trigger), game->getResolvesRecorded());
+        }
         if (fromEffect) {
             game->markEffectStaticFired(watcher.effectId); // a delayed trigger fires once (an ordinary effect trigger ignores this)
         }

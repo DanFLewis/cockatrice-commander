@@ -209,6 +209,11 @@ private:
     /// Bit n set once phase n's triggers were offered this turn, so going back to a phase doesn't offer it again.
     /// Reset in setActivePlayer, like endStepHandled. Which permanents trigger is read from the board each time.
     int offeredPhasesThisTurn = 0;
+    /// State triggers (CR 603.8) already offered and whose condition has held since: the resolve count when the offer
+    /// was last seen pending, or -1 once it was moved away unresolved (declined), which holds it back until the
+    /// condition has been false. Server-only; entries are keyed by the source's zone-change count.
+    QHash<QString, int> stateTriggerLatches;
+    int stateTriggerResolvesSeen = 0;
     /// Offers the Phase triggers of every phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not offered
     /// yet this turn; going backward only reaches @p toPhase itself. Sends its own events, like the end-step hooks.
     void offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerId);
@@ -438,6 +443,12 @@ public:
         return combatState;
     }
     /// How many resolve records were ever pushed; a command that grew it made the last record.
+    QHash<QString, int> &getStateTriggerLatches()
+    {
+        return stateTriggerLatches;
+    }
+    /// Offers every state trigger whose condition holds and that has no instance pending.
+    void offerStateTriggers(GameEventStorage &ges);
     int getResolvesRecorded() const
     {
         return resolvesRecorded;
