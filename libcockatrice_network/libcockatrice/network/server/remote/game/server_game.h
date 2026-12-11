@@ -221,6 +221,10 @@ private:
     QHash<int, quint32> phaseStops;
     /// Bit n set once phase n's stop notices went out this turn. Reset in setActivePlayer.
     int stopsNotifiedThisTurn = 0;
+    /// Step auto-advance held back by something waiting (cockatrice-commander#640): the step it was held in and the turn
+    /// (history epoch). Once nothing waits, any later command in that step of that turn finishes the hop.
+    int heldHopPhase = -1;
+    int heldHopEpoch = -1;
     /// Sends a PHASE_STOP notice for every stopped phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not
     /// sent yet this turn (backward reaches only @p toPhase), to each stopper and the active player. Nothing waits.
     void notifyPhaseStops(int fromPhase, int toPhase);
@@ -895,6 +899,13 @@ public:
     /// A player's stop on the draw step or end of combat keeps the game there. Before the first step change the
     /// command's events queued in @p ges are sent, so clients see them before the new step.
     void autoPassSteps(GameEventStorage &ges, bool handDraw, bool combatConfirmed = false);
+    /// Whether a step auto-advance was held back in the current step of this turn by a trigger, stack item or prompt
+    /// that no longer waits, so the hop should be finished now (cockatrice-commander#640).
+    bool heldHopReady() const
+    {
+        return heldHopPhase >= 0 && heldHopPhase == activePhase && heldHopEpoch == turnHistoryEpoch &&
+               !stepsWaitOnPlayer();
+    }
     /// Whether a prompt, a stack item or an un-offered trigger event is waiting on a player.
     bool stepsWaitOnPlayer() const
     {
