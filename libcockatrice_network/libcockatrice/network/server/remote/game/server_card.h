@@ -345,6 +345,7 @@ private:
     int coord_x, coord_y;
     int freeX = -1, freeY = -1;
     CardRef cardRef;
+    QString foil; ///< DECK-FOIL: see getFoil()
     QMap<int, int> counters;
     QMap<int, QString> counterTypes; ///< names of the counters set by name, by id (unnamed ones are absent)
     void nameCanonicalCounter(int id);
@@ -415,6 +416,15 @@ public:
     QString getProviderId() const
     {
         return cardRef.providerId;
+    }
+    /// DECK-FOIL: the foil finish from the card's deck entry; empty for non-foil (tokens never are).
+    QString getFoil() const
+    {
+        return foil;
+    }
+    void setFoil(const QString &_foil)
+    {
+        foil = _foil;
     }
     int getX() const
     {

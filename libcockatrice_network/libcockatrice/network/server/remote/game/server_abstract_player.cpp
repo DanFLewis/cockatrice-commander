@@ -759,6 +759,9 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             QString privateCardName = card->getName();
             eventPrivate.set_card_name(privateCardName.toStdString());
             eventPrivate.set_new_card_provider_id(card->getProviderId().toStdString());
+            if (!card->getFoil().isEmpty()) {
+                eventPrivate.set_new_card_foil(card->getFoil().toStdString());
+            }
         }
         if (startzone->getType() == ServerInfo_Zone::HiddenZone) {
             eventPrivate.set_position(position);
@@ -789,6 +792,9 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                 QString publicCardName = card->getName();
                 eventOthers.set_card_name(publicCardName.toStdString());
                 eventOthers.set_new_card_provider_id(card->getProviderId().toStdString());
+                if (!card->getFoil().isEmpty()) {
+                    eventOthers.set_new_card_foil(card->getFoil().toStdString());
+                }
             }
             eventOthers.set_new_card_id(card->getId());
         }
@@ -1279,6 +1285,9 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     if (!faceDown) {
         event.set_card_name(card->getName().toStdString());
         event.set_card_provider_id(card->getProviderId().toStdString());
+        if (!card->getFoil().isEmpty()) {
+            event.set_card_foil(card->getFoil().toStdString());
+        }
     }
     event.set_face_down(faceDown);
     ges.enqueueGameEvent(event, playerId);
@@ -2084,6 +2093,9 @@ Server_AbstractPlayer::cmdDumpZone(const Command_DumpZone &cmd, ResponseContaine
         ServerInfo_Card *cardInfo = zoneInfo->add_card_list();
         cardInfo->set_provider_id(card->getProviderId().toStdString());
         cardInfo->set_name(displayedName.toStdString());
+        if (!card->getFaceDown() && !card->getFoil().isEmpty()) {
+            cardInfo->set_foil(card->getFoil().toStdString());
+        }
         if (zone->getType() == ServerInfo_Zone::HiddenZone) {
             cardInfo->set_id(static_cast<int>(findId));
         } else {
@@ -2265,6 +2277,9 @@ Response::ResponseCode Server_AbstractPlayer::revealCards(Server_CardZone *zone,
         cardInfo->set_id(card->getId());
         cardInfo->set_provider_id(card->getProviderId().toStdString());
         cardInfo->set_name(card->getName().toStdString());
+        if (!card->getFoil().isEmpty()) {
+            cardInfo->set_foil(card->getFoil().toStdString());
+        }
         cardInfo->set_x(card->getX());
         cardInfo->set_y(card->getY());
         cardInfo->set_face_down(card->getFaceDown());
