@@ -61,8 +61,8 @@
 #include <QMetaObject>
 #include <QMetaType>
 #include <QMutexLocker>
-#include <QPointer>
 #include <QNetworkRequest>
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QReadLocker>
 #include <QReadWriteLock>
@@ -76,6 +76,8 @@
 #include <QtGlobal>
 #include <algorithm>
 #include <exception>
+#include <game/server_abstract_participant.h>
+#include <game/server_game.h>
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/repeated_ptr_field.h>
 #include <google/protobuf/stubs/common.h>
@@ -84,23 +86,12 @@
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/get_pb_extension.h>
+#include <libcockatrice/protocol/pb/command_ack_submissions.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_del.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_del_dir.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_download.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_download_public.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_history_list.pb.h>
-#include <libcockatrice/protocol/pb/command_fetch_external_deck.pb.h>
-#include <libcockatrice/protocol/pb/command_report_issue.pb.h>
-#include <libcockatrice/protocol/pb/response_fetch_external_deck.pb.h>
-#include <libcockatrice/protocol/pb/response_report_issue.pb.h>
-#include <libcockatrice/protocol/pb/command_submit_priority_deck.pb.h>
-#include <libcockatrice/protocol/pb/response_submit_priority_deck.pb.h>
-#include <libcockatrice/protocol/pb/command_submit_issue_report.pb.h>
-#include <libcockatrice/protocol/pb/response_submit_issue_report.pb.h>
-#include <libcockatrice/protocol/pb/command_list_submissions.pb.h>
-#include <libcockatrice/protocol/pb/response_list_submissions.pb.h>
-#include <libcockatrice/protocol/pb/command_ack_submissions.pb.h>
-#include <libcockatrice/protocol/pb/response_ack_submissions.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_list.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_list_other_user.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_new_dir.pb.h>
@@ -112,8 +103,10 @@
 #include <libcockatrice/protocol/pb/command_deck_share_remove.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_sync_check.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_upload.pb.h>
+#include <libcockatrice/protocol/pb/command_fetch_external_deck.pb.h>
 #include <libcockatrice/protocol/pb/command_get_private_chat_history.pb.h>
 #include <libcockatrice/protocol/pb/command_get_server_stats.pb.h>
+#include <libcockatrice/protocol/pb/command_list_submissions.pb.h>
 #include <libcockatrice/protocol/pb/command_replay_delete_match.pb.h>
 #include <libcockatrice/protocol/pb/command_replay_download.pb.h>
 #include <libcockatrice/protocol/pb/command_replay_download_by_game_id.pb.h>
@@ -125,12 +118,15 @@
 #include <libcockatrice/protocol/pb/command_report_add_comment.pb.h>
 #include <libcockatrice/protocol/pb/command_report_assign.pb.h>
 #include <libcockatrice/protocol/pb/command_report_details.pb.h>
+#include <libcockatrice/protocol/pb/command_report_issue.pb.h>
 #include <libcockatrice/protocol/pb/command_report_list.pb.h>
 #include <libcockatrice/protocol/pb/command_report_my_list.pb.h>
 #include <libcockatrice/protocol/pb/command_report_reopen.pb.h>
 #include <libcockatrice/protocol/pb/command_report_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_report_stats.pb.h>
 #include <libcockatrice/protocol/pb/command_report_user_info.pb.h>
+#include <libcockatrice/protocol/pb/command_submit_issue_report.pb.h>
+#include <libcockatrice/protocol/pb/command_submit_priority_deck.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/event_add_to_list.pb.h>
 #include <libcockatrice/protocol/pb/event_connection_closed.pb.h>
@@ -139,6 +135,7 @@
 #include <libcockatrice/protocol/pb/event_replay_added.pb.h>
 #include <libcockatrice/protocol/pb/event_server_identification.pb.h>
 #include <libcockatrice/protocol/pb/event_user_message.pb.h>
+#include <libcockatrice/protocol/pb/response_ack_submissions.pb.h>
 #include <libcockatrice/protocol/pb/response_ban_history.pb.h>
 #include <libcockatrice/protocol/pb/response_card_art_rule_entry.pb.h>
 #include <libcockatrice/protocol/pb/response_clear_blacklisted_banners.pb.h>
@@ -151,9 +148,12 @@
 #include <libcockatrice/protocol/pb/response_deck_share_list_mine.pb.h>
 #include <libcockatrice/protocol/pb/response_deck_sync_status.pb.h>
 #include <libcockatrice/protocol/pb/response_deck_upload.pb.h>
+#include <libcockatrice/protocol/pb/response_fetch_external_deck.pb.h>
 #include <libcockatrice/protocol/pb/response_forgotpasswordrequest.pb.h>
 #include <libcockatrice/protocol/pb/response_get_admin_notes.pb.h>
 #include <libcockatrice/protocol/pb/response_get_server_stats.pb.h>
+#include <libcockatrice/protocol/pb/response_list_accounts.pb.h>
+#include <libcockatrice/protocol/pb/response_list_submissions.pb.h>
 #include <libcockatrice/protocol/pb/response_moderator_last_logins.pb.h>
 #include <libcockatrice/protocol/pb/response_password_salt.pb.h>
 #include <libcockatrice/protocol/pb/response_private_chat_history.pb.h>
@@ -165,11 +165,14 @@
 #include <libcockatrice/protocol/pb/response_replay_get_code.pb.h>
 #include <libcockatrice/protocol/pb/response_replay_list.pb.h>
 #include <libcockatrice/protocol/pb/response_report_details.pb.h>
+#include <libcockatrice/protocol/pb/response_report_issue.pb.h>
 #include <libcockatrice/protocol/pb/response_report_list.pb.h>
 #include <libcockatrice/protocol/pb/response_report_my_list.pb.h>
 #include <libcockatrice/protocol/pb/response_report_stats.pb.h>
 #include <libcockatrice/protocol/pb/response_report_user_info.pb.h>
 #include <libcockatrice/protocol/pb/response_reset_user_password.pb.h>
+#include <libcockatrice/protocol/pb/response_submit_issue_report.pb.h>
+#include <libcockatrice/protocol/pb/response_submit_priority_deck.pb.h>
 #include <libcockatrice/protocol/pb/response_user_alts.pb.h>
 #include <libcockatrice/protocol/pb/response_user_sessions.pb.h>
 #include <libcockatrice/protocol/pb/response_viewlog_history.pb.h>
@@ -192,8 +195,6 @@
 #include <qlogging.h>
 #include <qnamespace.h>
 #include <server_response_containers.h>
-#include <game/server_abstract_participant.h>
-#include <game/server_game.h>
 #include <server_room.h>
 #include <stddef.h>
 #include <string>
@@ -548,6 +549,8 @@ AbstractServerSocketInterface::processExtendedAdminCommand(int cmdType, const Ad
             return cmdAdjustMod(cmd.GetExtension(Command_AdjustMod::ext), rc);
         case AdminCommand::RESET_USER_PASSWORD:
             return cmdResetUserPassword(cmd.GetExtension(Command_ResetUserPassword::ext), rc);
+        case AdminCommand::LIST_ACCOUNTS:
+            return cmdListAccounts(cmd.GetExtension(Command_ListAccounts::ext), rc);
         default:
             return Response::RespFunctionNotAllowed;
     }
@@ -2745,6 +2748,25 @@ Response::ResponseCode AbstractServerSocketInterface::cmdGetModeratorLastLogins(
     for (const ServerInfo_ModeratorLogin &login : logins) {
         re->add_logins()->CopyFrom(login);
     }
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+// Admin only: processAdminCommandContainer checks the level before dispatching here.
+Response::ResponseCode AbstractServerSocketInterface::cmdListAccounts(const Command_ListAccounts &cmd,
+                                                                      ResponseContainer &rc)
+{
+    QList<ServerInfo_Account> accounts;
+    quint32 total = 0;
+    if (!databaseInterface->listAccounts(cmd, accounts, total)) {
+        return Response::RespInternalError;
+    }
+
+    auto *re = new Response_ListAccounts;
+    for (const ServerInfo_Account &account : accounts) {
+        re->add_accounts()->CopyFrom(account);
+    }
+    re->set_total(total);
     rc.setResponseExtension(re);
     return Response::RespOk;
 }

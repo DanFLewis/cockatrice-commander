@@ -1,0 +1,123 @@
+#include "account_listing.h"
+
+#include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+
+namespace accountlisting
+{
+namespace
+{
+// The account's latest name ban is permanent or has not run out yet: the same
+// rule checkUserIsNameBanned applies at login.
+const QString kBanned =
+    QStringLiteral("EXISTS(SELECT 1 FROM {prefix}_bans b WHERE b.user_name = u.name"
+                   " AND b.time_from = (SELECT MAX(c.time_from) FROM {prefix}_bans c WHERE c.user_name = u.name)"
+                   " AND (b.minutes = 0 OR DATE_ADD(b.time_from, INTERVAL b.minutes MINUTE) > NOW()))");
+
+QString whereClause(const Command_ListAccounts &cmd, QList<QPair<QString, QVariant>> &bindings)
+{
+    QStringList conditions;
+    const QString search = QString::fromStdString(cmd.search()).trimmed();
+    if (!search.isEmpty()) {
+        // Two placeholders: Qt's MySQL driver binds positionally, so one name can't be reused.
+        conditions << QStringLiteral("(u.name LIKE :search1 OR u.email LIKE :search2)");
+        bindings << qMakePair(QStringLiteral(":search1"), QVariant(likePattern(search)))
+                 << qMakePair(QStringLiteral(":search2"), QVariant(likePattern(search)));
+    }
+    if (cmd.has_status()) {
+        switch (cmd.status()) {
+            case ServerInfo_Account::BANNED:
+                conditions << kBanned;
+                break;
+            case ServerInfo_Account::PENDING_ACTIVATION:
+                conditions << QStringLiteral("u.active = 0 AND NOT ") + kBanned;
+                break;
+            case ServerInfo_Account::NO_EMAIL:
+                conditions << QStringLiteral("u.active = 1 AND u.email = '' AND NOT ") + kBanned;
+                break;
+            case ServerInfo_Account::ACTIVE:
+                conditions << QStringLiteral("u.active = 1 AND u.email <> '' AND NOT ") + kBanned;
+                break;
+        }
+    }
+    return conditions.isEmpty() ? QString() : QStringLiteral(" WHERE ") + conditions.join(QStringLiteral(" AND "));
+}
+
+QString orderClause(const Command_ListAccounts &cmd)
+{
+    const QString direction = cmd.descending() ? QStringLiteral("DESC") : QStringLiteral("ASC");
+    switch (cmd.sort()) {
+        case Command_ListAccounts::LAST_LOGIN:
+            // Never-logged-in accounts last either way, then by name for a stable order.
+            return QStringLiteral(" ORDER BY a.last_login IS NULL, a.last_login %1, u.name ASC").arg(direction);
+        case Command_ListAccounts::NAME:
+            return QStringLiteral(" ORDER BY u.name %1").arg(direction);
+        case Command_ListAccounts::REGISTRATION_DATE:
+        default:
+            return QStringLiteral(" ORDER BY u.registrationDate %1, u.id %1").arg(direction);
+    }
+}
+} // namespace
+
+int clampedLimit(const Command_ListAccounts &cmd)
+{
+    const int limit = cmd.has_limit() ? static_cast<int>(qMin<quint32>(cmd.limit(), kMaxLimit)) : kDefaultLimit;
+    return qMax(1, limit);
+}
+
+QString likePattern(const QString &search)
+{
+    QString escaped = search;
+    escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    escaped.replace(QLatin1Char('%'), QStringLiteral("\\%"));
+    escaped.replace(QLatin1Char('_'), QStringLiteral("\\_"));
+    return QLatin1Char('%') + escaped + QLatin1Char('%');
+}
+
+Query pageQuery(const Command_ListAccounts &cmd)
+{
+    Query q;
+    q.sql = QStringLiteral("SELECT u.name, u.email, u.active, UNIX_TIMESTAMP(u.registrationDate),"
+                           " UNIX_TIMESTAMP(a.last_login), u.admin,"
+                           " (SELECT COUNT(*) FROM {prefix}_decklist_files d WHERE d.id_user = u.id), ") +
+            kBanned + QStringLiteral(" FROM {prefix}_users u LEFT JOIN {prefix}_user_analytics a ON a.id = u.id") +
+            whereClause(cmd, q.bindings) + orderClause(cmd) + QStringLiteral(" LIMIT :limit OFFSET :offset");
+    q.bindings << qMakePair(QStringLiteral(":limit"), QVariant(clampedLimit(cmd)))
+               << qMakePair(QStringLiteral(":offset"), QVariant(static_cast<qulonglong>(cmd.offset())));
+    return q;
+}
+
+Query countQuery(const Command_ListAccounts &cmd)
+{
+    Query q;
+    q.sql = QStringLiteral("SELECT COUNT(*) FROM {prefix}_users u") + whereClause(cmd, q.bindings);
+    return q;
+}
+
+ServerInfo_Account::Status statusOf(bool active, const QString &email, bool banned)
+{
+    if (banned) {
+        return ServerInfo_Account::BANNED;
+    }
+    if (!active) {
+        return ServerInfo_Account::PENDING_ACTIVATION;
+    }
+    return email.trimmed().isEmpty() ? ServerInfo_Account::NO_EMAIL : ServerInfo_Account::ACTIVE;
+}
+
+quint32 userLevelOf(int adminFlags)
+{
+    quint32 level = ServerInfo_User::IsUser | ServerInfo_User::IsRegistered;
+    if (adminFlags & 1) {
+        level |= ServerInfo_User::IsAdmin | ServerInfo_User::IsModerator;
+    } else if (adminFlags & 2) {
+        level |= ServerInfo_User::IsModerator;
+    }
+    if (adminFlags & 4) {
+        level |= ServerInfo_User::IsJudge;
+    }
+    if (adminFlags & 8) {
+        level |= ServerInfo_User::IsDeveloper;
+    }
+    return level;
+}
+} // namespace accountlisting
