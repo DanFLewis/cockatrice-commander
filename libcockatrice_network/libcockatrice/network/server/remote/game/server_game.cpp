@@ -502,6 +502,7 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
                                      bool omniscient) const
 {
     event.set_turn_order_reversed(turnOrderReversed);
+    event.set_turn_number(turnNumber);
     // The extra turns still to come, next first, and one entry per turn a player will skip.
     for (int i = extraTurnQueue.size() - 1; i >= 0; --i) {
         event.add_extra_turn_players(extraTurnQueue.at(i));
@@ -684,6 +685,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     sendGameStateToPlayers();
 
     activePlayer = -1;
+    turnNumber = 0;
     rolledFirstPlayer = -1;
     extraTurnQueue.clear();
     turnsToSkip.clear();
@@ -2534,6 +2536,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
 
     releaseUntapHolds();
     activePlayer = _activePlayer;
+    ++turnNumber;
     if (!startingExtraTurn) {
         lastRegularTurnPlayer = _activePlayer;
     }
@@ -2583,6 +2586,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
 
     Event_SetActivePlayer event;
     event.set_active_player_id(activePlayer);
+    event.set_turn_number(turnNumber);
     sendGameEventContainer(prepareGameEvent(event, -1));
 
     if (!pendingDesignations.isEmpty()) {
