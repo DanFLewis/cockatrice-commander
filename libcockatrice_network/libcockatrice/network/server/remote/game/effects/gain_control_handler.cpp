@@ -710,13 +710,13 @@ public:
             }
             subjects.append({nullptr, ctx.targetCard, ctx.targetController});
         }
-        QList<std::shared_ptr<PlannedEffect>> planned;
+        QList<std::shared_ptr<PlannedEffect>> planned, detach, reattach;
         for (const EffectTarget &subject : subjects) {
             Server_Card *card = subject.card;
             if (!ctx.caster || (ctx.isLeaving && ctx.isLeaving(card))) {
                 return QStringLiteral("%1 is leaving the battlefield; take it by hand").arg(nameOf(card));
             }
-            if (card->getParentCard() || card->isOfferedTrigger()) {
+            if (card->isOfferedTrigger()) {
                 return QStringLiteral("%1 is attached to another permanent; take it by hand").arg(nameOf(card));
             }
             // Until-source effects layer (CR 613.7, the newest live one decides); mixing one with a timed effect on the
@@ -753,9 +753,22 @@ public:
                 duration.endOnUntap = spec.untapCondition;
                 effect->setWhileSource(duration);
             }
+            if (subject.controller != taker) {
+                // An attached Aura/Equipment being taken, or whatever is attached to the taken permanent, stays
+                // attached across the move (CR 303.4, 301.5): detach first, attach again afterwards.
+                if (Server_Card *host = card->getParentCard()) {
+                    detach.append(std::make_shared<ReattachEffect>(ctx.game, card, host, false));
+                    reattach.append(std::make_shared<ReattachEffect>(ctx.game, card, host, true));
+                    effect->setReattached();
+                }
+                for (Server_Card *child : card->getAttachedCards()) {
+                    detach.append(std::make_shared<ReattachEffect>(ctx.game, child, card, false));
+                    reattach.append(std::make_shared<ReattachEffect>(ctx.game, child, card, true));
+                }
+            }
             planned.append(effect);
         }
-        for (const auto &effect : planned) {
+        for (const auto &effect : detach + planned + reattach) {
             out.effects.append(effect);
         }
         return {};
