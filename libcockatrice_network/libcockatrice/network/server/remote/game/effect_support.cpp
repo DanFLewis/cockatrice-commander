@@ -1069,6 +1069,15 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                 return false;
             }
         } else {
+            if (spec.redirect.excludeHolder) {
+                if (fromEffect) {
+                    verdict.blocker = holder; // "another" has no holder to be other than: by hand
+                    return true;
+                }
+                if (holder == affected) {
+                    return false; // "another creature": never the line's own permanent
+                }
+            }
             // A global line: the card is judged as the line's controller sees it.
             rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false);
             facts.ownerKnown = affectedOwner != nullptr;

@@ -42,7 +42,7 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
 }
 
 /// ChangeZoneAll from the battlefield, one graveyard or exile to the battlefield, a graveyard, exile, hand or
-/// library, chosen by ChangeType$ at resolve. A library is entered shuffled (Shuffle$ True) or, from exile only, on
+/// library, chosen by ChangeType$ at resolve. A library is entered shuffled (Shuffle$ True) or on
 /// the bottom in a random order (LibraryPosition$ -1 with RandomOrder$ True). A hand origin is the same, and
 /// `Origin$ Hand,Graveyard | UseAllOriginZones$ True` shuffles both into the library. Library origins, ordered
 /// library destinations, Defined$ and ChangeNum$ keep the link manual.
@@ -123,7 +123,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     } else if (spec.hasDestination) {
         const ZoneMoveSpec::Zone to = spec.destination;
         const bool toBattlefield = to == ZoneMoveSpec::Zone::Battlefield;
-        const bool bottomRandom = spec.origins.first() == ZoneMoveSpec::Zone::Exile &&
+        const bool bottomRandom = !ability.has(QStringLiteral("Shuffle")) &&
                                   ability.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") &&
                                   ability.param(QStringLiteral("RandomOrder")).trimmed() == QLatin1String("True");
         const bool ok = to == ZoneMoveSpec::Zone::Graveyard || to == ZoneMoveSpec::Zone::Exile ||
@@ -136,8 +136,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         }
     }
     if (ability.has(QStringLiteral("LibraryPosition")) || ability.has(QStringLiteral("RandomOrder"))) {
-        const bool fromExile = spec.origins.size() == 1 && spec.origins.first() == ZoneMoveSpec::Zone::Exile;
-        if (!fromExile || !spec.hasDestination || spec.destination != ZoneMoveSpec::Zone::Library ||
+        const bool oneOrigin = spec.origins.size() == 1;
+        if (!oneOrigin || !spec.hasDestination || spec.destination != ZoneMoveSpec::Zone::Library ||
             ability.has(QStringLiteral("Shuffle")) ||
             ability.param(QStringLiteral("LibraryPosition")).trimmed() != QLatin1String("-1") ||
             ability.param(QStringLiteral("RandomOrder")).trimmed() != QLatin1String("True")) {
