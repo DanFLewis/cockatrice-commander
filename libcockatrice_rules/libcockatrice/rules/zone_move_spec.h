@@ -82,6 +82,8 @@ struct ZoneMoveSpec
     QString alternativeDecider;
     bool hasAlternative = false; ///< `DestinationAlternative$` read (only `Library` is accepted).
     int libraryPositionAlternative = 0;
+    /// `AtRandom$ True` (ChangeZone only): the cards are picked at random from the origin zone instead of by a player.
+    bool atRandom = false;
     bool hidden = false;     ///< `Hidden$ True`: moved without targeting, chosen by a player.
     int libraryPosition = 0; ///< `LibraryPosition$`: 0 top, -1 bottom, n from the top.
     bool hasLibraryPosition = false;

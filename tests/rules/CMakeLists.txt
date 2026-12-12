@@ -30,6 +30,7 @@ cockatrice_add_test(NAME zone_move_spec_test SOURCES zone_move_spec_test.cpp LIB
 cockatrice_add_test(NAME zone_all_remember_test SOURCES zone_all_remember_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_all_targeted_battlefield_test SOURCES zone_all_targeted_battlefield_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_attacking_test SOURCES zone_attacking_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME zone_at_random_test SOURCES zone_at_random_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_stack_origin_test SOURCES zone_stack_origin_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_facedown_test SOURCES zone_facedown_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME move_counter_targets_test SOURCES move_counter_targets_test.cpp LIBS libcockatrice_rules)
@@ -85,6 +86,7 @@ cockatrice_add_test(NAME trigger_resolved_limit_test SOURCES trigger_resolved_li
 cockatrice_add_test(NAME add_phase_spec_test SOURCES add_phase_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME effect_prevent_remember_test SOURCES effect_prevent_remember_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME effect_static_multi_test SOURCES effect_static_multi_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME effect_stackable_rules_test SOURCES effect_stackable_rules_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME effect_remembered_moved_test SOURCES effect_remembered_moved_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME effect_triggered_card_remember_test SOURCES effect_triggered_card_remember_test.cpp
                     LIBS libcockatrice_rules)

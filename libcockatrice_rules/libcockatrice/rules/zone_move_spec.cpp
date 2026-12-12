@@ -278,6 +278,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             if (!ok || spec.libraryPositionAlternative < -1) {
                 refuse(QStringLiteral("expr:ChangeZone.LibraryPositionAlternative"));
             }
+        } else if (key == QLatin1String("AtRandom") && !spec.all) {
+            isTrue(key, value, spec.atRandom);
         } else if (key == QLatin1String("Hidden")) {
             isTrue(key, value, spec.hidden);
         } else if (key == QLatin1String("ChangeType")) {
