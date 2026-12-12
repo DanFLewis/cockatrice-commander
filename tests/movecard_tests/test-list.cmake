@@ -37,6 +37,7 @@ set(MOVECARD_STANDARD_TESTS
   card_trigger_amount_test
   cascade_test
   cast_modes_test
+  cast_phase_restrict_test
   cast_restrict_test
   cda_condition_test
   change_targets_test
@@ -81,6 +82,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_controller_test
   copy_lki_test
   copy_permanent_test
+  copy_setcolor_test
   copy_spell_controller_test
   copy_spell_test
   copy_triggeredcards_test
@@ -182,6 +184,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_effect_test
   mana_qw_test
   mana_sub_test
+  mana_subcounter_test
   mana_test
   manifest_test
   manual_token_trigger_test

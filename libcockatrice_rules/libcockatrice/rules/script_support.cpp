@@ -1680,7 +1680,7 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
     }
     if (unless.present && unless.payer == UnlessSpec::Payer::Targeted && !withUnless.has(QStringLiteral("ValidTgts"))) {
         // COUNTER-UNLESS: the payer is read from this link's own target; an earlier link's target is not.
-        reasons.append(QStringLiteral("unless:payer:TargetedController"));
+        reasons.append(QStringLiteral("unless:payer:") + unless.payerText);
         return reasons;
     }
     // ALT-S3: `Condition$ Kicked` is a gate the server reads from the spell, not a parameter of the effect.

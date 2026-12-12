@@ -328,7 +328,7 @@ TEST(CastRestrictParser, ReadsTheThreeModesAndKeepsUnreadableLinesManual)
     EXPECT_TRUE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You").isEmpty());
     // Unreadable parameters stay manual with a specific reason.
     EXPECT_FALSE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Activated | Caster$ You").isEmpty());
-    EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ True | Caster$ Opponent").isEmpty());
+    EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | OnlySorcerySpeed$ False | Caster$ Opponent").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card.nonCreature | Caster$ You | NumLimitEachTurn$ 1").isEmpty());
 }
 

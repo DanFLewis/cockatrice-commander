@@ -48,6 +48,8 @@ const QString kBeforeAddKeywords = QStringLiteral("beforeAddKeywords");
 const QString kBeforePower = QStringLiteral("beforePower");
 const QString kBeforeToughness = QStringLiteral("beforeToughness");
 const QString kBeforeNonLegendary = QStringLiteral("beforeNonLegendary");
+const QString kBeforeSetsColor = QStringLiteral("beforeSetsColor");
+const QString kBeforeColors = QStringLiteral("beforeColors");
 
 /// "Name (also Artifact; has Haste; 7/7)": what the copy exceptions say, for the note clients see.
 QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
@@ -61,6 +63,9 @@ QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
     }
     if (!mods.addKeywords.isEmpty()) {
         extras.append(QStringLiteral("has ") + mods.addKeywords.join(QStringLiteral(", ")));
+    }
+    if (mods.setsColor) {
+        extras.append(mods.colors.isEmpty() ? QStringLiteral("colorless") : mods.colors.join(QStringLiteral(" and ")));
     }
     if (mods.setsPower || mods.setsToughness) {
         extras.append((mods.setsPower ? QString::number(mods.power) : QStringLiteral("*")) + QLatin1Char('/') +
@@ -77,6 +82,8 @@ void saveMods(ResolveUndoStep &step, const CardRulesState::CopyMods &mods)
     step.data.insert(kBeforePower, mods.setsPower ? QVariant(mods.power) : QVariant());
     step.data.insert(kBeforeToughness, mods.setsToughness ? QVariant(mods.toughness) : QVariant());
     step.data.insert(kBeforeNonLegendary, mods.nonLegendary);
+    step.data.insert(kBeforeSetsColor, mods.setsColor);
+    step.data.insert(kBeforeColors, mods.colors);
 }
 
 CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
@@ -85,6 +92,8 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
     mods.addTypes = step.data.value(kBeforeAddTypes).toStringList();
     mods.addKeywords = step.data.value(kBeforeAddKeywords).toStringList();
     mods.nonLegendary = step.data.value(kBeforeNonLegendary).toBool();
+    mods.setsColor = step.data.value(kBeforeSetsColor).toBool();
+    mods.colors = step.data.value(kBeforeColors).toStringList();
     const QVariant power = step.data.value(kBeforePower);
     const QVariant toughness = step.data.value(kBeforeToughness);
     mods.setsPower = power.isValid() && !power.isNull();
@@ -101,6 +110,8 @@ CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
     mods.addTypes = spec.addTypes;
     mods.addKeywords = spec.addKeywords;
     mods.nonLegendary = spec.nonLegendary;
+    mods.setsColor = spec.setsColor;
+    mods.colors = spec.setColors;
     mods.setsPower = spec.setsPower;
     mods.setsToughness = spec.setsToughness;
     mods.power = spec.setPower;
@@ -125,6 +136,10 @@ void applyMods(rules::CardFacts &facts, const CardRulesState::CopyMods &mods)
         if (!facts.keywords.contains(keyword)) {
             facts.keywords.append(keyword);
         }
+    }
+    if (mods.setsColor) {
+        facts.colorsKnown = true;
+        facts.colors = mods.colors;
     }
     if (mods.setsPower && mods.setsToughness) {
         facts.powerKnown = true;
