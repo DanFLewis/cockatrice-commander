@@ -128,6 +128,7 @@ set(MOVECARD_STANDARD_TESTS
   dig_until_test
   discard_any_number_test
   discard_defined_targeted_test
+  discard_all_trigger_test
   discard_trigger_test
   discard_unless_type_test
   discover_computed_test

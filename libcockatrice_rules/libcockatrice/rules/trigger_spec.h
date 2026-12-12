@@ -48,6 +48,7 @@ struct TriggerSpec
                           ///< triggers/final_chapter.cpp)
         ChapterTriggered, ///< a Saga's final chapter was offered (Mode$ AbilityTriggered; triggers/final_chapter.cpp)
         Discarded,        ///< a card was discarded from a hand by an effect or cycling (triggers/discarded.cpp)
+        DiscardedAll,     ///< one or more cards discarded together by one player (triggers/discarded.cpp)
         ChangesZoneAll,   ///< one or more cards moved together between zones (triggers/changes_zone_all.cpp)
         Cycled,           ///< a card was cycled: discarded from a hand for its Cycling cost (triggers/cycled.cpp)
         Blocks,      ///< a creature was declared as a blocker, once per (blocker, attacker) pair (triggers/blocks.cpp)
