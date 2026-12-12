@@ -28,6 +28,7 @@ cockatrice_add_test(NAME zone_move_spec_test SOURCES zone_move_spec_test.cpp LIB
 cockatrice_add_test(NAME zone_all_remember_test SOURCES zone_all_remember_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_attacking_test SOURCES zone_attacking_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_facedown_test SOURCES zone_facedown_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME move_counter_targets_test SOURCES move_counter_targets_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME valid_selector_test SOURCES valid_selector_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME valid_selector_player_props_test SOURCES valid_selector_player_props_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME life_static_test SOURCES life_static_test.cpp LIBS libcockatrice_rules)

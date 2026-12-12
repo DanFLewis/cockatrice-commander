@@ -126,6 +126,11 @@ public:
         return {QStringLiteral("RemoveCounter"), QStringLiteral("MoveCounter")};
     }
 
+    bool multipleTargets() const override
+    {
+        return true;
+    }
+
     bool handles(const rules::ScriptAbility &link) const override
     {
         const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
@@ -156,7 +161,21 @@ public:
             self.controller = ctx.sourcePermanent->getZone()->getPlayer();
         }
         Permanent target;
-        if (ctx.targeted) {
+        Permanent secondTarget;
+        if (ctx.targeted && ctx.targets.size() > 1) {
+            // Two targets (TargetMin$ 2): the first permanent gives, the second gets.
+            if (!move || ctx.targets.size() != 2 || link.has(QStringLiteral("Source")) ||
+                link.has(QStringLiteral("Defined")) || ctx.targetZone != ZoneNames::TABLE) {
+                return QStringLiteral("this effect has more targets than the server can use; do it by hand");
+            }
+            for (const EffectTarget &t : ctx.targets) {
+                if (!t.card || !t.controller) {
+                    return QStringLiteral("this move needs two permanents on the battlefield as its targets");
+                }
+            }
+            target = {ctx.targets[0].card, ctx.targets[0].controller};
+            secondTarget = {ctx.targets[1].card, ctx.targets[1].controller};
+        } else if (ctx.targeted) {
             if (!ctx.targetCard || !ctx.targetController || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
@@ -166,12 +185,17 @@ public:
         Permanent to;
         if (move) {
             const bool sourceSelf = link.param(QStringLiteral("Source")).trimmed() == QLatin1String("Self");
-            if (!target.card || !self.card) {
+            if (secondTarget.card) {
+                from = target;
+                to = secondTarget;
+            } else if (!target.card || !self.card) {
                 return QStringLiteral(
                     "this move needs its own permanent on the battlefield and one target; do it by hand");
             }
-            from = sourceSelf ? self : target;
-            to = sourceSelf ? target : self;
+            if (!secondTarget.card) {
+                from = sourceSelf ? self : target;
+                to = sourceSelf ? target : self;
+            }
             if (from.card == to.card) {
                 return QStringLiteral("%1 can't move counters onto itself").arg(nameOf(from.card));
             }

@@ -4,7 +4,8 @@
 // RemoveCounter takes the family over for `CounterType$ Any` and for `CounterNum$ All` or `Any` (a fixed kind with an
 // amount stays with the built-in table, see EffectCheck::applies). `All` takes every counter of the kind (kind `All`:
 // every counter); `Any` lets the player say how many. MoveCounter is new: a fixed kind or Any, a fixed or computed
-// amount, from the effect's own permanent onto a target permanent, or from a target permanent onto it. Anything else
+// amount, from the effect's own permanent onto a target permanent, from a target permanent onto it, or between two
+// targets (`TargetMin$ 2 | TargetMax$ 2`, the first gives and the second gets). Anything else
 // says why it stays manual.
 
 #include "../effect_registry.h"
@@ -75,6 +76,14 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     }
     // Move: one end is the effect's own permanent (Source$ Self or Defined$ Self), the other the one target.
     const bool sourceSelf = ability.param(QStringLiteral("Source")).trimmed() == QLatin1String("Self");
+    // Two targets and no Source$/Defined$: the first target gives, the second gets.
+    const bool twoTargets = targeted && !ability.has(QStringLiteral("Source")) &&
+                            !ability.has(QStringLiteral("Defined")) &&
+                            ability.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("2") &&
+                            ability.param(QStringLiteral("TargetMax")).trimmed() == QLatin1String("2");
+    if (twoTargets) {
+        return reasons;
+    }
     if (ability.has(QStringLiteral("Source")) && !sourceSelf) {
         reasons.append(
             QStringLiteral("defined:MoveCounter.Source.%1").arg(ability.param(QStringLiteral("Source")).trimmed()));
