@@ -423,7 +423,7 @@ public:
         // WithMayLook$: the owner already sees their own face-down exile; another player's would need a permission.
         if (isDig && link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True")) {
             for (Server_Player *p : lookers) {
-                if (ctx.targeted || p != ctx.caster || !exileFaceDown || pickedZone != QLatin1String(ZoneNames::EXILE)) {
+                if (ctx.targeted || !p || !exileFaceDown || pickedZone != QLatin1String(ZoneNames::EXILE)) {
                     return QStringLiteral("Dig may-look at another player's exiled cards is not supported; resolve it "
                                           "by hand");
                 }

@@ -116,6 +116,8 @@ const char *kScripts[][2] = {
               "ExileFaceDown$ True | NoReveal$ True | RestRandomOrder$ True\n"},
     {"maylook", "Name:Test Dig May Look\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 2 | ChangeNum$ All | "
                 "DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ True\n"},
+    {"maylookopp", "Name:Test Dig May Look Opp\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | Defined$ Opponent | DigNum$ 2 | "
+                   "ChangeNum$ All | DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ True\n"},
     {"digtapped", "Name:Test Dig Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | "
                   "DestinationZone$ Battlefield | "
                   "Tapped$ True | DestinationZone2$ Graveyard\n"},
@@ -126,7 +128,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight",
-                             "Test Dig Exile", "Test Dig Imprint", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped", "Test Dig May Look"}) {
+                             "Test Dig Exile", "Test Dig Imprint", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped", "Test Dig May Look", "Test Dig May Look Opp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -343,10 +345,17 @@ TEST_F(LibraryLookTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | "
                                                     "ExileFaceDown$ True | WithMayLook$ True")),
               QStringList{});
+    // Each Defined player digs into their own library and exile, so another player may do it too.
+    for (const char *who : {"Opponent", "Player"}) {
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                      QStringLiteral("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | Defined$ %1 | "
+                                     "WithMayLook$ True")
+                          .arg(QLatin1String(who)))),
+                  QStringList{})
+            << who;
+    }
     for (const char *bad : {"SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | WithMayLook$ True",
                             "SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ False",
-                            "SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | Defined$ Opponent | "
-                            "WithMayLook$ True",
                             "SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ValidTgts$ Opponent | DestinationZone$ Exile | "
                             "ExileFaceDown$ True | WithMayLook$ True",
                             "SP$ Dig | DigNum$ 3 | DestinationZone$ Hand | ExileFaceDown$ True | WithMayLook$ True"}) {
@@ -650,6 +659,24 @@ TEST_F(LibraryLookTest, DigWithMayLookExilesFaceDownIntoTheOwnersExileAndUndoes)
     EXPECT_EQ(library(players[0]), before.mid(2));
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(library(players[0]), before);
+}
+
+TEST_F(LibraryLookTest, DigWithMayLookByTheOpponentExilesTheirOwnCardsFaceDownAndUndoes)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig May Look Opp");
+    const QList<int> before = library(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    Server_CardZone *exile = players[1]->getZones().value(ZoneNames::EXILE);
+    ASSERT_EQ(exile->getCards().size(), 2);
+    for (const Server_Card *card : exile->getCards()) {
+        EXPECT_TRUE(card->getFaceDown());
+    }
+    EXPECT_EQ(library(players[1]), before.mid(2));
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[1]), before);
+    EXPECT_TRUE(exile->getCards().isEmpty());
 }
 
 TEST_F(LibraryLookTest, DigTappedPutsThePickOntoTheBattlefieldTappedAndUndoes)

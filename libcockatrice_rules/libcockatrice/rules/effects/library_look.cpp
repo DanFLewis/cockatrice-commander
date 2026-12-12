@@ -155,12 +155,12 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
-    // WithMayLook$ True lets the digger look at the face-down cards they exiled. The owner of an exile zone already sees
-    // their own face-down cards, so it is supported only for a non-targeted Dig by You into exile face down; looking at
-    // another player's exiled cards would need a per-card permission the server lacks.
+    // WithMayLook$ True lets the digger look at the face-down cards they exiled. In a non-targeted Dig each Defined
+    // player digs into their own library and exile, and the owner of an exile zone already sees their own face-down
+    // cards, so it is supported for any such Dig into exile face down; a targeted Dig has the caster looking at another
+    // player's exiled cards, which would need a per-card permission the server lacks.
     if (ability.has(QStringLiteral("WithMayLook"))) {
-        const bool own = !targeted && ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() ==
-                                          QLatin1String("You");
+        const bool own = !targeted;
         flag(QStringLiteral("WithMayLook"), own && destination == QLatin1String("Exile") &&
                                                 ability.param(QStringLiteral("ExileFaceDown")).trimmed() ==
                                                     QLatin1String("True"));
