@@ -1496,10 +1496,11 @@ void checkChain(const CardFace &face,
             flow.remembers = true;
         }
     }
-    if (ability.api == QLatin1String("ChangeZone") &&
+    if ((ability.api == QLatin1String("ChangeZone") || ability.api == QLatin1String("Manifest") ||
+         ability.api == QLatin1String("ManifestDread")) &&
         ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") &&
         targeted == 0) {
-        reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
+        reasons.append(QStringLiteral("param:%1.DefinedPlayer").arg(ability.api));
     }
     if (ability.api == QLatin1String("ChangeZone")) {
         // CHANGEZONE-V6: the players a move names by trigger record or by the parent link's target must exist in the
