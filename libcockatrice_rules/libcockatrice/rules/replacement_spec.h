@@ -139,6 +139,7 @@ struct ReplacementSpec
         int libraryPosition = 0;         ///< for Library: 0 top, -1 bottom (Forge `LibraryPosition$`)
         ValidSelector validCard;         ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
+        bool excludeHolder = false;      ///< `Other` property: every match except the permanent holding the line
         QStringList reasons;             ///< why the server could not apply it; empty when supported
         [[nodiscard]] bool supported() const
         {
