@@ -104,7 +104,12 @@ const char *kScripts[][2] = {
                 "Zone$ Graveyard\n"},
     {"mkfield", "Name:Test Make Field\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Cheap | "
                 "Zone$ Battlefield | Amount$ 2\n"},
-    {"mkmissing", "Name:Test Make Missing\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ No Such "
+    {"mkart", "Name:Test Make Artifact\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Trinket | "
+              "Zone$ Battlefield\n"},
+    {"mkland", "Name:Test Make Land\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ Test Forest | "
+               "Zone$ Battlefield\n"},
+    {"trinket", "Name:Test Trinket\nManaCost:1\nTypes:Artifact\n"},
+    {"mkmissing","Name:Test Make Missing\nManaCost:G\nTypes:Sorcery\nA:SP$ MakeCard | Conjure$ True | Name$ No Such "
                   "Card | Zone$ Hand\n"},
     // The link of Preponderant Pearl's conjure trigger, as written in its script, run as a spell.
     {"mkponder",
@@ -132,7 +137,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Seek Land", "Test Seek Bears", "Test Seek None", "Test Make Hand", "Test Make Grave", "Test Make Field",
-                             "Test Make Missing", "Test Make Ponder"}) {
+                             "Test Make Artifact", "Test Make Land", "Test Make Missing", "Test Make Ponder"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -470,9 +475,35 @@ TEST_F(SeekMakeCardTest, MakeCardOntoTheBattlefieldAndUndoDeletesThem)
     for (int i = before; i < before + 2; ++i) {
         EXPECT_EQ(table->getCards().at(i)->getName(), QString("Test Cheap"));
         EXPECT_FALSE(table->getCards().at(i)->getDestroyOnZoneChange());
+        EXPECT_EQ(table->getCards().at(i)->getY(), 0); // creature row
+        EXPECT_EQ(table->getCards().at(i)->getX(), i - before);
     }
     EXPECT_EQ(undoResolve(p), Response::RespOk);
     EXPECT_EQ(int(table->getCards().size()), before);
+}
+
+TEST_F(SeekMakeCardTest, MakeCardOntoTheBattlefieldUsesTheRowOfItsTypes)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
+    const struct
+    {
+        const char *spell;
+        const char *made;
+        int row;
+    } cases[] = {{"Test Make Artifact", "Test Trinket", 1}, {"Test Make Land", "Test Forest", 2}};
+    for (const auto &c : cases) {
+        Server_Card *spell = cast(p, c.spell);
+        const int before = int(table->getCards().size());
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
+        ASSERT_EQ(int(table->getCards().size()), before + 1) << c.spell;
+        const Server_Card *card = table->getCards().last();
+        EXPECT_EQ(card->getName(), QString(c.made));
+        EXPECT_EQ(card->getY(), c.row) << c.spell;
+        EXPECT_EQ(card->getX(), 0) << c.spell;
+    }
 }
 
 TEST_F(SeekMakeCardTest, MakeCardOfAnUnknownNameIsRefused)
