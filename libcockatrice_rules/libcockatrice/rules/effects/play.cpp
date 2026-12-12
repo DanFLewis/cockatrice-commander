@@ -169,10 +169,15 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
             // stay manual (hidden order).
             const QStringList zones = ability.param(QStringLiteral("ValidZone")).split(QLatin1Char(','));
             static const QSet<QString> poolZones = {"Hand", "Graveyard", "Exile"};
+            // PLAY-EXILED-WITH: `ExiledWithSource` names the cards this source's exiled-with records hold, so only
+            // exile can be searched; the caster need not own them.
+            const bool exiledWith = valid.contains(QLatin1String("ExiledWithSource")) &&
+                                    ability.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String("Exile");
             const bool zonesOk = std::all_of(zones.begin(), zones.end(),
                                              [](const QString &z) { return poolZones.contains(z.trimmed()); });
             const QString sa = ability.param(QStringLiteral("ValidSA"));
-            bool own = valid.contains(QLatin1String("YouOwn")) || valid.contains(QLatin1String("YouCtrl"));
+            bool own =
+                exiledWith || valid.contains(QLatin1String("YouOwn")) || valid.contains(QLatin1String("YouCtrl"));
             if (!own && !sa.isEmpty()) {
                 own = true;
                 for (const QString &part : sa.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
