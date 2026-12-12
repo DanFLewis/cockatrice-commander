@@ -465,12 +465,12 @@ public:
             }
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
-            game->applyEnterReplacements(ges); // enters tapped, as a card put onto the battlefield by hand does
             if (tapped && !card->getTapped()) {
                 // CHANGEZONE-V4 `Tapped$ True`. State of this battlefield visit: undo moves the card back, which clears
                 // it.
                 mutators::setCardTapped(enterer, ges, card->getId(), true, false);
             }
+            game->applyEnterReplacements(ges); // enters tapped, as a card put onto the battlefield by hand does
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -577,10 +577,10 @@ public:
             }
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
-            game->applyEnterReplacements(ges);
             if (tapped && !card->getTapped()) {
                 mutators::setCardTapped(owner, ges, card->getId(), true, false);
             }
+            game->applyEnterReplacements(ges);
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -766,10 +766,10 @@ public:
             }
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
-            game->applyEnterReplacements(ges);
             if (tapped && !card->getTapped()) {
                 mutators::setCardTapped(enterer, ges, card->getId(), true, false);
             }
+            game->applyEnterReplacements(ges);
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;

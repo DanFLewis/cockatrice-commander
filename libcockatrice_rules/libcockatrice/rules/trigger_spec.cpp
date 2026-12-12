@@ -149,6 +149,13 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
         copy.params.append({QStringLiteral("Condition"), QStringLiteral("Delirium")});
         present.append(QStringLiteral("Delirium"));
     }
+    // `Blessing$ True` on any trigger mode is the City's Blessing condition; combining with Condition$ or Delirium$
+    // stays manual (the gate holds one condition).
+    if (trigger.param(QStringLiteral("Blessing")).trimmed() == QLatin1String("True") &&
+        !trigger.has(QStringLiteral("Condition")) && !present.contains(QStringLiteral("Delirium"))) {
+        copy.params.append({QStringLiteral("Condition"), QStringLiteral("Blessing")});
+        present.append(QStringLiteral("Blessing"));
+    }
     if (present.isEmpty()) {
         return;
     }

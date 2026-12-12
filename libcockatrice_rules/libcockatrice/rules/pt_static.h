@@ -73,6 +73,32 @@ struct PtStatic
     static PtStatic parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 };
 
+/**
+ * SET-COLOR-STATIC: the layer 5 half of a Continuous line, `SetColor$ Blue & Red | Colorless | All | ChosenColor`
+ * (the affected cards become exactly those colours). A line with `CharacteristicDefining$ True` defines its own card.
+ * Other keys on the line (P/T, keywords, types) belong to their own readers; this one only judges the colour and the
+ * set of affected cards, and the gate (`Condition$`, `IsPresent$`, ...), which it must be able to measure.
+ */
+struct ColorStatic
+{
+    bool present = false;            ///< `SetColor$` on a Continuous line
+    bool defining = false;           ///< `CharacteristicDefining$ True` (applies in all zones unless EffectZone$ Battlefield)
+    bool cdaBattlefieldOnly = false; ///< defining static restricted to `EffectZone$ Battlefield`
+    bool all = false;                ///< `All`: every colour
+    bool chosen = false;             ///< `ChosenColor`: the colour the source chose
+    QStringList colors;   ///< `White`, `Blue`, ... ; empty (and no all / chosen) means colourless
+    ValidSelector affected;
+    StaticCondition condition;
+    QStringList unsupported; ///< why the server can't apply it (`color:Foo`, `selector:...`, `param:Condition`)
+
+    [[nodiscard]] bool supported() const
+    {
+        return present && unsupported.isEmpty();
+    }
+
+    static ColorStatic parse(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
+};
+
 } // namespace rules
 
 #endif

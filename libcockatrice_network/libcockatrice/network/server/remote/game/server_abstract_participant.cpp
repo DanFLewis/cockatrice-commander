@@ -736,6 +736,7 @@ Server_AbstractParticipant::processGameCommand(const GameCommand &original, Resp
     if (response == Response::RespOk && type != GameCommand::UNDO_RESOLVE) {
         sagaLore.offerChapters(ges, &sagaOffers);
     }
+    g->openDeferredEnterPrompt(ges); // any answer path may have closed the prompt that kept one waiting
     if (!sagaOffers.isEmpty() && g->getResolvesRecorded() > resolvesBefore) {
         g->addOffersToLastResolve(sagaOffers);
     } else if (!sagaOffers.isEmpty() && getManaActionsRecorded() > manaBefore) {

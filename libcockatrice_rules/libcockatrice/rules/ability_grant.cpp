@@ -146,7 +146,9 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
             result.manaAbilities.append(name);
         } else if (line.isValid() && line.kind == QLatin1String("AB") && line.api != QLatin1String("Mana") &&
                    line.api != QLatin1String("ManaReflected") && !line.has(QStringLiteral("ActivationZone")) &&
-                   !line.has(QStringLiteral("Planeswalker")) && ActivationRestriction::parse(line).limit == 0 &&
+                   !line.has(QStringLiteral("Planeswalker")) &&
+                   ActivationRestriction::parse(line).limit == 0 &&
+                   ActivationRestriction::parse(line).reasons.isEmpty() &&
                    grantedCostPayable(line.param(QStringLiteral("Cost")))) {
             result.activatedAbilities.append(name);
         }

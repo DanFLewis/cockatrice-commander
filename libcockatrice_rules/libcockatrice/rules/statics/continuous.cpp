@@ -49,6 +49,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     const bool cda = pt.kind == PtStatic::Cda;
     // SET-PT-STATION: a static that sets another card's base P/T (layer 7b) reads its keys like one that adds to it.
     const bool ptOnOthers = (pt.kind == PtStatic::Additive || pt.kind == PtStatic::Set) && !pt.defining;
+    // SET-COLOR-STATIC: `SetColor$` is layer 5; the server applies it in factsOf (colorStaticsOf).
+    const ColorStatic color = ColorStatic::parse(ability, face.svars);
+    const bool colorOk = color.supported();
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
     const KeywordGrant grant = KeywordGrant::parse(ability, face.svars);
     // A keyword grant may share its line with additive P/T ("gets +1/+1 and has flying"); PtStatic judges that half.
@@ -117,6 +120,16 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             for (const QString &part : ValidSelector::parse(value).unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
+        } else if (key == QLatin1String("SetColor")) {
+            if (!colorOk) {
+                reasons.append(color.unsupported);
+            }
+            continue;
+        } else if (colorOk && pt.kind == PtStatic::None &&
+                   (key == QLatin1String("AffectedDefined") || key == QLatin1String("EffectZone") ||
+                    key == QLatin1String("CharacteristicDefining")) &&
+                   !grant.present && !typeGrant.present && !abilityGrant.present && !block.present) {
+            continue; // ColorStatic has read the affected set, the zone and the CDA flag
         } else if (controlRuns && (key == QLatin1String("GainControl") || key == QLatin1String("AffectedDefined"))) {
             continue; // CONT-GRANTS-3: the server moves the enchanted permanent (Server_ControlStatics)
         } else if (grantOk && (key == QLatin1String("AddKeyword") || key == QLatin1String("AffectedDefined") ||
@@ -185,7 +198,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
         } else if (pt.defining && cdaKeys.contains(key)) {
             continue; // judged below, by whether the amounts parse
         } else if ((StaticCondition::isGateKey(key) || key == QLatin1String("Station")) &&
-                   ((cda && pt.condition.isSupported()) ||
+                   ((cda && pt.condition.isSupported()) || (colorOk && pt.kind == PtStatic::None) ||
                     (!pt.defining &&
                      (grantOk || abilityGrantRuns || (ptOnOthers && pt.condition.isSupported()) ||
                       (typeGrant.supported() && pt.kind == PtStatic::None))))) {

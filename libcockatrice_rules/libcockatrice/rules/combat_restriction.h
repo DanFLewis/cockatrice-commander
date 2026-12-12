@@ -77,6 +77,10 @@ struct CombatRestriction
             Keyword,             ///< `hasKeyword<K:V>` / `!...`, granted keywords included
             EnchantedByYourAura, ///< `EnchantedBy Aura.YouCtrl`
             ToughnessAbovePower, ///< `powerLTtoughness`
+            // ValidBlocker$ only:
+            NoName,                     ///< `noName`
+            ControllerIsMonarch,        ///< `ControlledBy Player.isMonarch`
+            ControlledByEnchantedOwner, ///< `ControlledBy EnchantedOwner`: owner of what the source is attached to
         };
         Test test = Named;
         bool negate = false;
@@ -103,6 +107,13 @@ struct CombatRestriction
     /// CantAttack `UnlessDefender$`: the creature may attack when ANY test holds for the defender (comma = or).
     QList<DefenderTest> unlessDefender;
     QList<CardTest> cardTests;
+    /// CantBlockBy: the same kind of test for ValidBlocker$ properties, judged on the blocker.
+    QList<CardTest> blockerTests;
+    /// CantBlockBy `ValidAttackerRelative$ Creature.powerGE<SVar>`: the attacker's stat compared with a value of the
+    /// blocker (`Count$CardPower` / `Count$CardToughness`). relativeVar is empty when absent.
+    QString relativeStat;
+    QString relativeOp;
+    QString relativeVar;
     bool whileMonarch = false; ///< `Condition$ Monarch`: the static's controller is the monarch
     ZoneGate zoneGate;
     /// The creature that attacks (ValidAttacker$, ValidCard$ or ValidCreature$ by mode). Card when absent
@@ -140,9 +151,9 @@ struct CombatRestriction
         return kind != None && reasons.isEmpty();
     }
 
-    /// CANT-BLOCK-BY: reasons for a `powerLTX` style selector whose SVar @p svars doesn't define as `Count$CardPower`
-    /// (the source's own power, the only variable the server reads). Empty when there is no such selector or it is
-    /// fine.
+    /// CANT-BLOCK-BY: reasons for a `powerLTX` style selector (or a ValidAttackerRelative$ variable) whose SVar in
+    /// @p svars the server can't read: `Count$CardPower` (the source's own power), the hand size on CantAttack /
+    /// CantBlock, any supported `Count$Valid` on CantBlockBy. Empty when there is none or it is fine.
     [[nodiscard]] QStringList unreadableX(const QMap<QString, QString> &svars) const;
 
     /// Parses a `Mode$` static; None for any other line. A `Mode$ Continuous` static whose only effect is

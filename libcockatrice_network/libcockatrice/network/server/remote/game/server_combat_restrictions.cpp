@@ -1,5 +1,6 @@
 #include "server_combat_restrictions.h"
 
+#include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
@@ -13,6 +14,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/combat_restriction.h>
+#include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
@@ -97,12 +99,15 @@ int zoneSize(const Server_Player *player, const QString &zoneName)
 
 /// Whether @p card passes the properties @p restriction keeps beside its selector.
 bool passesCardTests(Context &ctx,
-                     const rules::CombatRestriction &restriction,
+                     const QList<rules::CombatRestriction::CardTest> &tests,
                      const Server_Card *card,
-                     int controllerId)
+                     int controllerId,
+                     const Server_Card *source = nullptr)
 {
     using T = rules::CombatRestriction::CardTest;
-    for (const T &test : restriction.cardTests) {
+    const Server_CardZone *cardZone = card->getZone();
+    Server_Player *cardPlayer = cardZone ? qobject_cast<Server_Player *>(cardZone->getPlayer()) : nullptr;
+    for (const T &test : tests) {
         bool holds = false;
         switch (test.test) {
             case T::Named:
@@ -128,12 +133,61 @@ bool passesCardTests(Context &ctx,
                 holds = facts.powerKnown && facts.power < facts.toughness;
                 break;
             }
+            case T::NoName:
+                holds = card->getFaceDown() || card->getName().isEmpty();
+                break;
+            case T::ControllerIsMonarch:
+                holds = cardPlayer &&
+                        ctx.game->getDesignationHolder(Command_SetDesignation::MONARCH) == cardPlayer->getPlayerId();
+                break;
+            case T::ControlledByEnchantedOwner: {
+                const Server_Card *host = source ? source->getParentCard() : nullptr;
+                const Server_CardZone *hostZone = host ? host->getZone() : nullptr;
+                auto *hostPlayer = hostZone ? qobject_cast<Server_Player *>(hostZone->getPlayer()) : nullptr;
+                Server_Player *owner = nullptr;
+                if (hostPlayer) {
+                    // Only the owner matters here, not whether the card could return to them.
+                    effectsupport::findOwner(ctx.game, host, hostPlayer, owner);
+                }
+                if (!owner) {
+                    return false; // unknown owner: never report, whichever way the test is negated
+                }
+                holds = owner == cardPlayer;
+                break;
+            }
         }
         if (holds == test.negate) {
             return false;
         }
     }
     return true;
+}
+
+/// CantBlockBy `ValidAttackerRelative$`: whether @p attacker's stat compares that way with @p blocker's own value.
+bool relativeHolds(Context &ctx,
+                   const rules::CombatRestriction &restriction,
+                   const rules::CardFace &sourceFace,
+                   const Server_Card *attacker,
+                   const Server_Card *blocker)
+{
+    if (restriction.relativeVar.isEmpty()) {
+        return true;
+    }
+    const rules::CardFacts a = serverrules::factsOf(ctx.library, attacker, true, false);
+    const rules::CardFacts b = serverrules::factsOf(ctx.library, blocker, true, false);
+    if (!a.powerKnown || !b.powerKnown) {
+        return false;
+    }
+    const bool toughness =
+        sourceFace.svars.value(restriction.relativeVar).trimmed() == QLatin1String("Count$CardToughness");
+    const int lhs = restriction.relativeStat == QLatin1String("power") ? a.power : a.toughness;
+    const int rhs = toughness ? b.toughness : b.power;
+    const QString &op = restriction.relativeOp;
+    return op == QLatin1String("GE")   ? lhs >= rhs
+           : op == QLatin1String("LE") ? lhs <= rhs
+           : op == QLatin1String("EQ") ? lhs == rhs
+           : op == QLatin1String("GT") ? lhs > rhs
+                                       : lhs < rhs;
 }
 
 /// Whether @p restriction's monarch and hand/exile gates let it apply for @p controller.
@@ -458,6 +512,13 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                 }
                 using R = rules::CombatRestriction;
                 ctx.xValue.reset();
+                const rules::CardFace *relativeFace = nullptr;
+                if (!restriction.relativeVar.isEmpty()) {
+                    relativeFace = serverrules::faceOf(library, source);
+                    if (!relativeFace || !restriction.unreadableX(relativeFace->svars).isEmpty()) {
+                        continue;
+                    }
+                }
                 if (restriction.attacker.usesX() || restriction.blocker.usesX()) {
                     const rules::CardFace *xFace = serverrules::faceOf(library, source);
                     if (!xFace || !restriction.unreadableX(xFace->svars).isEmpty()) {
@@ -467,6 +528,13 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                         restriction.attacker.usesX() ? restriction.attacker.xVar : restriction.blocker.xVar;
                     if (xFace->svars.value(xName).trimmed() == QLatin1String(R::HandSizeX)) {
                         ctx.xValue = zoneSize(controller, ZoneNames::HAND);
+                    } else if (xFace->svars.value(xName).trimmed().startsWith(QLatin1String("Count$Valid "))) {
+                        if (!typesMutable) {
+                            typesMutable = serverrules::anyTypeChangingStatic(livePlayers, library);
+                        }
+                        ctx.xValue = rules::CountExpr::parseAmount(xName, xFace->svars)
+                                         .evaluate(serverrules::buildBoard(livePlayers, library, controller, source,
+                                                                           *typesMutable));
                     } else if (const rules::CardFacts own =
                                    serverrules::factsOf(library, source, true, true, false, source);
                                own.powerKnown) {
@@ -480,7 +548,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                                  restriction.kind != R::MustBlock &&
                                                  matches(ctx, restriction.attacker, attacker, source,
                                                          attack.attackerPlayerId, controllerId, holder.effect) &&
-                                                 passesCardTests(ctx, restriction, attacker, controllerId);
+                                                 passesCardTests(ctx, restriction.cardTests, attacker, controllerId);
                     switch (restriction.kind) {
                         case R::CantAttack:
                             if (attackerMatches &&
@@ -497,7 +565,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                     if (blocker &&
                                         matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
                                                 controllerId, holder.effect) &&
-                                        passesCardTests(ctx, restriction, blocker, controllerId)) {
+                                        passesCardTests(ctx, restriction.cardTests, blocker, controllerId)) {
                                         ctx.add(blockerPlayerId, blockerCardId,
                                                 QStringLiteral("%1 can't block because of %2")
                                                     .arg(nameOf(blocker), nameOf(source)));
@@ -541,8 +609,12 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                             if (attackerMatches) {
                                 for (const auto &[blockerPlayerId, blockerCardId] : attack.blockers) {
                                     const Server_Card *blocker = cardOf(game, blockerPlayerId, blockerCardId);
-                                    if (blocker && matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
-                                                           controllerId, holder.effect)) {
+                                    if (blocker &&
+                                        matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
+                                                controllerId, holder.effect) &&
+                                        passesCardTests(ctx, restriction.blockerTests, blocker, controllerId, source) &&
+                                        (!relativeFace ||
+                                         relativeHolds(ctx, restriction, *relativeFace, attacker, blocker))) {
                                         ctx.add(blockerPlayerId, blockerCardId,
                                                 QStringLiteral("%1 can't block %2 because of %3")
                                                     .arg(nameOf(blocker), nameOf(attacker), nameOf(source)));
@@ -556,7 +628,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                 if (blocker &&
                                     matches(ctx, restriction.blocker, blocker, source, blockerPlayerId, controllerId,
                                             holder.effect) &&
-                                    passesCardTests(ctx, restriction, blocker, controllerId)) {
+                                    passesCardTests(ctx, restriction.cardTests, blocker, controllerId)) {
                                     ctx.add(blockerPlayerId, blockerCardId,
                                             QStringLiteral("%1 can't block because of %2")
                                                 .arg(nameOf(blocker), nameOf(source)));
@@ -802,7 +874,7 @@ bool staticAppliesTo(Server_Game *game,
         if (restriction.kind == kind && restriction.isSupported() && !restriction.condition.conditional &&
             matches(ctx, restriction.attacker, card, effect.card, cardPlayerId, effect.controller->getPlayerId(),
                     &effect) &&
-            passesCardTests(ctx, restriction, card, effect.controller->getPlayerId())) {
+            passesCardTests(ctx, restriction.cardTests, card, effect.controller->getPlayerId())) {
             return true;
         }
     }
@@ -830,7 +902,7 @@ bool staticAppliesTo(Server_Game *game,
                     }
                 }
                 if (matches(ctx, restriction.attacker, card, source, cardPlayerId, controller->getPlayerId()) &&
-                    passesCardTests(ctx, restriction, card, controller->getPlayerId())) {
+                    passesCardTests(ctx, restriction.cardTests, card, controller->getPlayerId())) {
                     return true;
                 }
             }
