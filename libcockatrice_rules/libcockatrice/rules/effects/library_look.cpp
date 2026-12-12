@@ -63,8 +63,14 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         "DigNum",          "ChangeNum",        "NoReveal", "ChangeValid",     "DestinationZone", "DestinationZone2",
         "LibraryPosition", "LibraryPosition2", "Reveal",   "RememberChanged", "RestRandomOrder", "SkipReorder",
         "Defined",         "ValidTgts",        "Tapped",   "ExileFaceDown",   "WithCounters",    "WithCountersAmount", "WithMayLook",
-        "Imprint"};
+        "Imprint",         "Choser"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // Choser$ Targeted: the targeted player, not the caster, picks from their own library (Forge's spelling).
+    const bool targetChooses = ability.has(QStringLiteral("ValidTgts")) &&
+                               ability.param(QStringLiteral("Choser")).trimmed() == QLatin1String("Targeted");
+    if (ability.has(QStringLiteral("Choser")) && !targetChooses) {
+        reasons.append(QStringLiteral("param:Dig.Choser"));
+    }
     // DIG-PARAMS: a targeted Dig looks at one target player's library (`ValidTgts$ Player` or `Opponent`); the caster
     // still chooses, as in Forge without Choser$. Card targets stay manual.
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
@@ -179,7 +185,7 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
         }
     }
     // A targeted Dig puts the target's cards only into their own exile, graveyard or library (see the server plan).
-    if (targeted && (destination == QLatin1String("Hand") || destination == QLatin1String("Battlefield") ||
+    if (targeted && !targetChooses && (destination == QLatin1String("Hand") || destination == QLatin1String("Battlefield") ||
                      destination2 == QLatin1String("Hand"))) {
         reasons.append(QStringLiteral("dig:targeted-destination"));
     }
