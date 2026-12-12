@@ -255,8 +255,30 @@ public:
         return {QStringLiteral("Play")};
     }
 
+    /// PLAY-TARGETED: `ValidTgts$` + `TgtZone$ Graveyard|Exile|Hand` arrows a card in that zone (any player's) instead of
+    /// a permanent.
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        const QString zone = link.param(QStringLiteral("TgtZone")).trimmed();
+        if (zone == QLatin1String("Graveyard")) {
+            return {QString::fromLatin1(ZoneNames::GRAVE)};
+        }
+        if (zone == QLatin1String("Exile")) {
+            return {QString::fromLatin1(ZoneNames::EXILE)};
+        }
+        if (zone == QLatin1String("Hand")) {
+            return {QString::fromLatin1(ZoneNames::HAND)};
+        }
+        return targetZones();
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        // PLAY-TARGETED: the card is the link's target, read from the caster's arrow.
+        const bool targetedPlay = link.has(QStringLiteral("ValidTgts")) && link.has(QStringLiteral("TgtZone"));
+        if (targetedPlay && (!ctx.targeted || ctx.targets.isEmpty())) {
+            return QStringLiteral("this Play needs a target card; resolve it by hand");
+        }
         // PLAY-SELF: `Defined$ Self` casts the source card itself (an exile ability or trigger), wherever it sits.
         const bool playSelf = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self");
         // REMEMBERED-PLAY: a Valid$ without IsRemembered picks from the caster's own ValidZone$ (Baral's Expertise:
@@ -272,7 +294,7 @@ public:
         if (defined == QLatin1String("RememberedLKI") && (!ctx.remembered || !ctx.remembered->produced)) {
             return planNoted(link, ctx, out);
         }
-        if (!playSelf && !zonePool && !stored && (!ctx.remembered || !ctx.remembered->produced)) {
+        if (!playSelf && !zonePool && !stored && !targetedPlay && (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
         }
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
@@ -340,6 +362,13 @@ public:
                 if (thisResolve || (ctx.remembered && !ctx.remembered->imprinted.isEmpty())) {
                     allowedZones << QString::fromLatin1(ZoneNames::DECK) << QString::fromLatin1(ZoneNames::GRAVE)
                                  << QString::fromLatin1(ZoneNames::HAND);
+                }
+            }
+        } else if (targetedPlay) {
+            for (const EffectTarget &each : ctx.targets) {
+                if (each.card && each.card->getZone() &&
+                    each.card->getZone()->getName() == ctx.targetZone) {
+                    sources.append(each.card);
                 }
             }
         } else if (zonePool && link.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource")) &&
@@ -410,8 +439,8 @@ public:
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine, false);
             facts.ownerKnown = true;
             facts.youOwn = mine;
-            facts.rememberedKnown = stored ? ctx.remembered && ctx.remembered->produced : !zonePool;
-            facts.isRemembered = stored ? facts.rememberedKnown && ctx.remembered->cards.contains(card) : !zonePool;
+            facts.rememberedKnown = targetedPlay ? true : stored ? ctx.remembered && ctx.remembered->produced : !zonePool;
+            facts.isRemembered = targetedPlay ? true : stored ? facts.rememberedKnown && ctx.remembered->cards.contains(card) : !zonePool;
             facts.xValue = xValue;
             // `Permanent` must not match an instant or sorcery sitting in exile, hand or a graveyard.
             facts.offBattlefield = zone && zone->getName() != QLatin1String(ZoneNames::TABLE) &&

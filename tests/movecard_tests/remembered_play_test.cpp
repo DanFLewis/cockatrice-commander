@@ -99,6 +99,9 @@ const char *kScripts[][2] = {
     {"three_drop", "Name:Test Three Drop\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"five_drop", "Name:Test Five Drop\nManaCost:4 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"gy_replay", "Name:Test Replay\nManaCost:U\nTypes:Sorcery\n"
+                  "A:SP$ Play | TgtZone$ Graveyard | WithoutManaCost$ True | ValidTgts$ Instant,Sorcery | "
+                  "ValidSA$ Spell | Optional$ True | ReplaceGraveyard$ Exile\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -120,7 +123,7 @@ QString readScript(const char *rel)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Baral's Expertise", "Test Three Drop", "Test Five Drop", "Test Bear"}) {
+    for (const char *name : {"Baral's Expertise", "Test Replay", "Test Three Drop", "Test Five Drop", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -258,14 +261,15 @@ protected:
     static void drawArrow(Server_Player *caster,
                           const Server_Card *from,
                           Server_Player *targetPlayer,
-                          const Server_Card *targetCard)
+                          const Server_Card *targetCard,
+                          const char *targetZone = ZoneNames::TABLE)
     {
         Command_CreateArrow cmd;
         cmd.set_start_player_id(caster->getPlayerId());
         cmd.set_start_zone(ZoneNames::STACK);
         cmd.set_start_card_id(from->getId());
         cmd.set_target_player_id(targetPlayer->getPlayerId());
-        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_zone(targetZone);
         cmd.set_target_card_id(targetCard->getId());
         ResponseContainer rc(0);
         GameEventStorage ges;
@@ -381,6 +385,51 @@ TEST_F(RememberedPlayTest, BaralsExpertiseCastsTheCheapSpellFromHandAndUndoes)
     EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
     EXPECT_TRUE(inZone(me, ZoneNames::STACK, "Baral's Expertise"));
     EXPECT_TRUE(inZone(opponent, ZoneNames::TABLE, "Test Bear"));
+}
+
+TEST(RememberedPlaySupport, TargetedPlayZones)
+{
+    const auto reasonsOf = [](const char *tail) {
+        const rules::CardScript script = rules::CardScript::parse(
+            QStringLiteral("Name:Test T\nManaCost:U\nTypes:Sorcery\nA:SP$ Play | ") + QString::fromLatin1(tail) +
+            QStringLiteral("\n"));
+        return rules::checkSupport(script.faces.first()).abilities.first().reasons;
+    };
+    const auto blocked = [](const QStringList &reasons) {
+        return reasons.contains(QStringLiteral("param:Play.ValidTgts")) ||
+               reasons.contains(QStringLiteral("param:Play.TgtZone"));
+    };
+    EXPECT_FALSE(blocked(reasonsOf("TgtZone$ Graveyard | ValidTgts$ Instant.YouOwn,Sorcery.YouOwn | ValidSA$ Spell | "
+                                   "WithoutManaCost$ True | Optional$ True | ReplaceGraveyard$ Exile")));
+    EXPECT_FALSE(blocked(reasonsOf("TgtZone$ Exile | ValidTgts$ Card.YouOwn | ValidSA$ Spell | Optional$ True")));
+    EXPECT_TRUE(blocked(reasonsOf("TgtZone$ Library | ValidTgts$ Card.YouOwn | ValidSA$ Spell")));
+    EXPECT_TRUE(blocked(reasonsOf("ValidTgts$ Card.YouOwn | ValidSA$ Spell")));
+    EXPECT_TRUE(blocked(reasonsOf("TgtZone$ Graveyard | ValidTgts$ Card.YouOwn | CopyCard$ True | "
+                                  "WithoutManaCost$ True")));
+}
+
+TEST_F(RememberedPlayTest, TargetedGraveyardCastAndUndo)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    Server_Card *replay = moveFromDeck(me, "Test Replay", ZoneNames::STACK);
+    Server_Card *victim = moveFromDeck(me, "Test Three Drop", ZoneNames::GRAVE);
+    ASSERT_NE(replay, nullptr);
+    ASSERT_NE(victim, nullptr);
+    drawArrow(me, replay, me, victim, ZoneNames::GRAVE);
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, replay, ges), Response::RespOk);
+    const Event_PromptRequest req = promptRequestOf(ges);
+    ASSERT_TRUE(req.has_prompt());
+    GameEventStorage answerGes;
+    ASSERT_EQ(answerPrompt(me, req.prompt().prompt_id(), 0, answerGes), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
+    EXPECT_FALSE(inZone(me, ZoneNames::GRAVE, "Test Three Drop"));
+
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::GRAVE, "Test Three Drop"));
+    EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
 }
 
 TEST_F(RememberedPlayTest, AutomationOffCastsNothing)
