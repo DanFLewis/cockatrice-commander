@@ -856,7 +856,10 @@ bool combatAssignsToughness(Server_Game *game,
     return staticAppliesTo(game, library, rules::CombatRestriction::ToughnessDamage, card, playerId);
 }
 
-bool combatAssignsNone(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card, int playerId)
+bool combatAssignsNone(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *card,
+                       int playerId)
 {
     return staticAppliesTo(game, library, rules::CombatRestriction::NoCombatDamage, card, playerId);
 }
