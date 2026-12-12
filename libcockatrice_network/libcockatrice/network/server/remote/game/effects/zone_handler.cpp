@@ -2429,8 +2429,8 @@ private:
                              EffectPlan &out)
     {
         const bool anyOrigin = originArg.isEmpty();
-        const bool fromOk =
-            anyOrigin || originArg == QLatin1String(ZoneNames::GRAVE) || originArg == QLatin1String(ZoneNames::EXILE);
+        const bool fromOk = anyOrigin || originArg == QLatin1String(ZoneNames::GRAVE) ||
+                            originArg == QLatin1String(ZoneNames::EXILE) || originArg == QLatin1String(ZoneNames::HAND);
         if (spec.transformed &&
             (originArg != QLatin1String(ZoneNames::EXILE) || destination != QLatin1String(ZoneNames::TABLE))) {
             return QStringLiteral("this ChangeZone is not resolved by the server yet");
