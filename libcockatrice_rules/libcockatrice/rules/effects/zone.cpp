@@ -514,7 +514,9 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerC
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     // BLINK: `Origin$ All` (a flicker's return link): the card is wherever the earlier link left it. The resolver finds
     // it in exile or a graveyard when the move runs; a card that isn't in either is skipped.
-    static const QSet<QString> origins = {"Graveyard", "Exile", "All"};
+    // HAND-REMEMBERED: a remembered card in its owner's hand (a Seek's find) goes to the battlefield, graveyard, exile
+    // or library. The move is plain: no counters, control change or transform (those read a graveyard/exile card).
+    static const QSet<QString> origins = {"Graveyard", "Exile", "All", "Hand"};
     static const QSet<QString> destinations = {"Battlefield", "Hand", "Graveyard", "Exile", "Library"};
     // "Exile it at the beginning of the next end step": a remembered permanent leaves the battlefield. Only the plain
     // move; any enters-the-battlefield parameter has nothing to apply to.
@@ -548,7 +550,7 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability, bool playerC
     // under your control"); with Transformed$ the card must also be the caster's own (the resolver checks).
     if (ability.has(QStringLiteral("GainControl")) &&
         (ability.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") ||
-         destination != QLatin1String("Battlefield"))) {
+         destination != QLatin1String("Battlefield") || origin == QLatin1String("Hand"))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
     reasons.append(attackingReasons(ability)); // param:ChangeZone.Attacking (non-KW-NINJUTSU)
