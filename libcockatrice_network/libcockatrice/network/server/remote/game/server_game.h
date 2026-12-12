@@ -594,13 +594,27 @@ public:
         editTurnHistory().addNonCombatDamage(damage);
     }
     /// ATTACKED-BY-SOURCE: remembers (or, undeclaring, forgets) for the rest of the turn that @p source declared an
-    /// attack against @p playerId (`Target$ Player.attackedBySourceThisTurn`).
-    void noteAttackedPlayer(QPair<quintptr, int> source, int playerId, bool attacked)
+    /// attack against @p playerId (`Target$ Player.attackedBySourceThisTurn`), and tracks per-player distinct
+    /// opponents attacked this turn when @p attackerPlayerId >= 0.
+    void noteAttackedPlayer(QPair<quintptr, int> source, int playerId, bool attacked, int attackerPlayerId = -1)
     {
         if (attacked) {
             editTurnHistory().attackedPlayersBySource[source].insert(playerId);
+            if (attackerPlayerId >= 0 && attackerPlayerId != playerId) {
+                editTurnHistory().attackedOpponentsByPlayer[attackerPlayerId][playerId].insert(source);
+            }
         } else {
             editTurnHistory().attackedPlayersBySource[source].remove(playerId);
+            if (attackerPlayerId >= 0) {
+                auto &byDefender = editTurnHistory().attackedOpponentsByPlayer[attackerPlayerId];
+                auto it = byDefender.find(playerId);
+                if (it != byDefender.end()) {
+                    it->remove(source);
+                    if (it->isEmpty()) {
+                        byDefender.erase(it);
+                    }
+                }
+            }
         }
     }
     int getTurnHistoryEpoch() const

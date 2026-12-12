@@ -1721,6 +1721,20 @@ std::optional<int> costTally(const rules::CostModifier &mod,
         }
         return total;
     }
+    if (mod.tally == rules::CostModifier::Tally::OpponentsAttacked) {
+        const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
+        if (!history) {
+            return std::nullopt;
+        }
+        int count = 0;
+        const auto byDefender = history->attackedOpponentsByPlayer.value(controller->getPlayerId());
+        for (auto it = byDefender.cbegin(); it != byDefender.cend(); ++it) {
+            if (it.key() != controller->getPlayerId() && !it.value().isEmpty()) {
+                ++count;
+            }
+        }
+        return count;
+    }
     bool unknown = false;
     auto count = [&](const rules::CardFacts &facts) {
         const rules::Match match = mod.tallySelector.matches(facts);

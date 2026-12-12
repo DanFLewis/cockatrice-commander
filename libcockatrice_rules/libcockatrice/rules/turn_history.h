@@ -108,6 +108,9 @@ struct TurnHistory
     /// declared an attack against this turn (`Player.attackedBySourceThisTurn`), whether the attack targeted the
     /// player directly or a planeswalker/battle of theirs.
     QHash<QPair<quintptr, int>, QSet<int>> attackedPlayersBySource;
+    /// Distinct opponent player ids each player declared an attack against this turn (persists if attackers die or
+    /// change controllers, cleared if undeclared; `PlayerCountPropertyYou$OpponentsAttackedThisTurn`).
+    QHash<int, QHash<int, QSet<QPair<quintptr, int>>>> attackedOpponentsByPlayer;
     bool movesTruncated = false;
     bool castsTruncated = false;
     bool sacrificesTruncated = false;
