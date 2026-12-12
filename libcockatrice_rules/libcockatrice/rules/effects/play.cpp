@@ -6,6 +6,7 @@
 #include "../effect_registry.h"
 #include "../valid_selector.h"
 
+#include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 
@@ -169,17 +170,25 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
             // stay manual (hidden order).
             const QStringList zones = ability.param(QStringLiteral("ValidZone")).split(QLatin1Char(','));
             static const QSet<QString> poolZones = {"Hand", "Graveyard", "Exile"};
+            // PLAY-EXILED-WITH: `ExiledWithSource` names the cards this source's exiled-with records hold, so only
+            // exile can be searched; the caster need not own them.
+            // A negated `!ExiledWithSource`, or one with any pool but exile, stays manual.
+            const bool mentionsExiledWith = valid.contains(QLatin1String("ExiledWithSource"));
+            static const QRegularExpression positiveExiledWith(QStringLiteral("(^|[.+,])ExiledWithSource"));
+            const bool exiledWith = positiveExiledWith.match(valid).hasMatch() && !valid.contains(QLatin1Char('!')) &&
+                                    ability.param(QStringLiteral("ValidZone")).trimmed() == QLatin1String("Exile");
             const bool zonesOk = std::all_of(zones.begin(), zones.end(),
                                              [](const QString &z) { return poolZones.contains(z.trimmed()); });
             const QString sa = ability.param(QStringLiteral("ValidSA"));
-            bool own = valid.contains(QLatin1String("YouOwn")) || valid.contains(QLatin1String("YouCtrl"));
+            bool own =
+                exiledWith || valid.contains(QLatin1String("YouOwn")) || valid.contains(QLatin1String("YouCtrl"));
             if (!own && !sa.isEmpty()) {
                 own = true;
                 for (const QString &part : sa.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                     own = own && (part.contains(QLatin1String("YouOwn")) || part.contains(QLatin1String("YouCtrl")));
                 }
             }
-            if (!own || !zonesOk) {
+            if (!own || !zonesOk || (mentionsExiledWith && !exiledWith)) {
                 reasons.append(QStringLiteral("param:Play.Valid"));
             }
         }
