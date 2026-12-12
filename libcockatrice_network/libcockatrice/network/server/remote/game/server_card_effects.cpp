@@ -1643,7 +1643,31 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     eachCard = ordered;
                 }
                 for (const auto &entry : eachCard) {
-                    for (const rules::ScriptAbility &each_link : plan.instantiateCard(entry.second->getPlayerId())) {
+                    rules::CardFacts cardFacts;
+                    bool wantsPower = false;
+                    bool wantsCmc = false;
+                    for (const rules::RepeatEachPlan::Amount &amount : plan.amounts) {
+                        if (amount.card) {
+                            (amount.stat == QLatin1String("CardManaCost") ? wantsCmc : wantsPower) = true;
+                        }
+                    }
+                    if (wantsPower || wantsCmc) {
+                        // The amount reads this iteration's card (Remembered$CardPower and kin).
+                        cardFacts = factsOf(library, entry.first, entry.second == caster, false);
+                        if ((wantsPower && !cardFacts.powerKnown) || (wantsCmc && !cardFacts.cmcKnown)) {
+                            halted = true;
+                            prompts.refusal = QStringLiteral("can't tell the power or mana value of %1; resolve it by hand")
+                                                  .arg(nameOf(entry.first));
+                            return;
+                        }
+                    }
+                    const auto cardStat = [&cardFacts](const QString &stat) {
+                        return stat == QLatin1String("CardPower")       ? cardFacts.power
+                               : stat == QLatin1String("CardToughness") ? cardFacts.toughness
+                                                                        : cardFacts.cmc;
+                    };
+                    for (const rules::ScriptAbility &each_link :
+                         plan.instantiateCard(entry.second->getPlayerId(), cardStat)) {
                         self(self, each_link, depth + 1);
                         if (halted) {
                             return;

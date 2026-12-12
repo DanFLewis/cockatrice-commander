@@ -159,8 +159,10 @@ struct CostShape
     QString sacValid;
     QString sacDescription;
     QString xCounter; ///< STORAGE-MANA: `SubCounter<X/TYPE>` from the permanent itself
+    QString counterType; ///< fixed `SubCounter<N/TYPE>`
+    int counterAmount = 0;
     bool hasMana = false;
-    Cost mana;       ///< the mana part alone
+    Cost mana;      ///< the mana part alone
     QString blocker; ///< the first part the mana path does not pay, as the reason names it; empty when runnable
 };
 
@@ -187,6 +189,12 @@ CostShape costShape(const ScriptAbility &ability)
                    !part.selector.isEmpty() && part.selector != QLatin1String("LOYALTY") &&
                    part.description.isEmpty() && ability.api == QLatin1String("Mana")) {
             shape.xCounter = part.selector;
+        } else if (part.kind == QLatin1String("SubCounter") && !part.amountIsX && part.amount >= 1 &&
+                   shape.counterType.isEmpty() && !part.selector.isEmpty() &&
+                   part.selector != QLatin1String("LOYALTY") && ability.api == QLatin1String("Mana") &&
+                   part.amountText.trimmed() == QString::number(part.amount)) {
+            shape.counterType = part.selector;
+            shape.counterAmount = part.amount;
         } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && !part.amountIsX && part.amount == 1 &&
                    part.targetsSelf()) {
             shape.sacSelf = true;
@@ -215,8 +223,11 @@ CostShape costShape(const ScriptAbility &ability)
     if (!shape.xCounter.isEmpty() && (shape.sacSelf || !shape.sacValid.isEmpty())) {
         shape.blocker = QStringLiteral("SubCounter<X/%1>").arg(shape.xCounter);
     }
+    if (!shape.counterType.isEmpty() && (shape.sacSelf || !shape.sacValid.isEmpty() || !shape.xCounter.isEmpty())) {
+        shape.blocker = QStringLiteral("SubCounter<%1/%2>").arg(shape.counterAmount).arg(shape.counterType);
+    }
     if (!shape.tap && !shape.sacSelf && shape.sacValid.isEmpty() && !shape.hasMana && shape.life == 0 &&
-        shape.xCounter.isEmpty()) {
+        shape.xCounter.isEmpty() && shape.counterType.isEmpty()) {
         shape.blocker = QStringLiteral("none");
     }
     return shape;
@@ -350,6 +361,8 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         mana.sacDescription = shape.sacDescription;
     }
     mana.xCounter = shape.xCounter;
+    mana.counterCostType = shape.counterType;
+    mana.counterCostAmount = shape.counterAmount;
     mana.hasManaCost = shape.hasMana;
     mana.manaCost = shape.mana;
     mana.restricted = ability.has(QStringLiteral("RestrictValid"));

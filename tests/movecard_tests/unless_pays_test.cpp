@@ -133,6 +133,8 @@ const char *kScripts[][2] = {
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ PayLife<2> | UnlessPayer$ You\n"},
     {"leak", "Name:Test Leak\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3\n"},
+    {"snub", "Name:Test Snub\nManaCost:1 U\nTypes:Instant\n"
+             "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3 | UnlessPayer$ Targeted\n"},
     {"sink", "Name:Test Sink\nManaCost:X U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ X\nSVar:X:Count$xPaid\n"},
     {"tariff", "Name:Test Tariff\nManaCost:X\nTypes:Sorcery\n"
@@ -159,7 +161,7 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tithe", "Test Toll", "Test Tax", "Test Hard", "Test Leak", "Test Sink", "Test Tariff", "Test Pick", "Test Insight", "Test Energy", "Test Bear",
+    for (const char *name : {"Test Tithe", "Test Toll", "Test Tax", "Test Hard", "Test Leak", "Test Snub", "Test Sink", "Test Tariff", "Test Pick", "Test Insight", "Test Energy", "Test Bear",
                              "Abandon Attachments", "Crypt Lurker"}) {
         deck.addCard(name, "main");
     }
@@ -487,8 +489,12 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     ASSERT_EQ(spec.unsupported.size(), 1);
     EXPECT_TRUE(spec.unsupported.first().startsWith(QStringLiteral("unless:cost:Y:"))) << spec.unsupported.first().toStdString();
     EXPECT_EQ(withSvars("DB$ GainLife | UnlessCost$ Z").unsupported, QStringList{QStringLiteral("unless:cost:Z")});
-    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Targeted").unsupported,
-              QStringList{QStringLiteral("unless:payer:Targeted")});
+    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Targeted").payer, UnlessSpec::Payer::Targeted);
+    EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Targeted").isSupported());
+    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player").unsupported,
+              QStringList{QStringLiteral("unless:payer:Player")});
+    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<3> | UnlessPayer$ Targeted").isSupported())
+        << "a targeted payer pays mana only";
     const rules::ScriptAbility stripped = UnlessSpec::stripped(
         rules::ScriptAbility::parse("DB$ GainLife | LifeAmount$ 2 | UnlessCost$ 2 | UnlessPayer$ You | SubAbility$ X"));
     EXPECT_FALSE(stripped.has(QStringLiteral("UnlessCost")));
@@ -844,6 +850,37 @@ TEST_F(UnlessPaysTest, CounterUnlessTheSpellsControllerDeclines)
     EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 0);
     EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "declined: countered";
     EXPECT_EQ(countIn(players[0], ZoneNames::GRAVE, "Test Leak"), 1);
+}
+
+TEST(UnlessSpecTest, TargetedPayerNeedsTheLinksOwnTarget)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ GainLife | LifeAmount$ 2 | UnlessCost$ 2 | UnlessPayer$ Targeted | ValidTgts$ Opponent")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 2 | UnlessCost$ 2 | UnlessPayer$ Targeted")),
+              QStringList{QStringLiteral("unless:payer:Targeted")});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 2 | UnlessCost$ 2 | UnlessPayer$ Player")),
+              QStringList{QStringLiteral("unless:payer:Player")});
+}
+
+TEST_F(UnlessPaysTest, CounterUnlessPayerTargetedDeclines)
+{
+    startGame();
+    Server_Card *victim = place(players[1], "Test Insight", ZoneNames::STACK);
+    Server_Card *snub = place(players[0], "Test Snub", ZoneNames::STACK);
+    ASSERT_NE(victim, nullptr);
+    ASSERT_NE(snub, nullptr);
+    ASSERT_EQ(stackArrowCmd(players[0], snub, players[1], victim), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snub), Response::RespOk);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    EXPECT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
+    EXPECT_EQ(pending->responderId, players[1]->getPlayerId()) << "the targeted spell's controller answers";
+    answer(1);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1) << "declined: countered";
 }
 
 TEST_F(UnlessPaysTest, CounterUnlessPayingSpendsTheManaAndKeepsTheSpell)

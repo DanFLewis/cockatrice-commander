@@ -77,7 +77,8 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     spec.payerText = payer;
     if (payer == QLatin1String("You")) {
         spec.payer = Payer::You;
-    } else if (payer == QLatin1String("TargetedController")) {
+    } else if (payer == QLatin1String("TargetedController") || payer == QLatin1String("Targeted")) {
+        // `Targeted` is the link's targeted player (or a targeted card's controller): the same reading.
         spec.payer = Payer::Targeted; // read from the link's own target once targets are known (needs ValidTgts$)
         if (spec.hasPart) {
             // UNLESS-COSTS: the targeted payer is asked after the links are planned; only mana is paid there.
