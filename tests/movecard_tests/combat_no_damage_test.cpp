@@ -9,6 +9,7 @@
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
+#include "game/server_combat_restrictions.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -111,17 +112,30 @@ const char *kScripts[][2] = {
     {"duelist", "Name:Test Duelist\nManaCost:2 W\nTypes:Creature Knight\nPT:3/1\n"},
     {"star", "Name:Test Star\nManaCost:1 G\nTypes:Creature Wurm\nPT:*/2\n"},
     {"hush", "Name:Test Hush\nManaCost:W\nTypes:Enchantment\nS:Mode$ AssignNoCombatDamage | ValidCard$ Creature.YouCtrl\n"},
-    {"cond", "Name:Test Cond\nManaCost:W\nTypes:Enchantment\n"
-             "S:Mode$ AssignNoCombatDamage | ValidCard$ Creature | IsPresent$ Card.Self | PresentCompare$ GE9\n"},
+    {"presyes", "Name:Test Presyes\nManaCost:W\nTypes:Enchantment\n"
+                "S:Mode$ AssignNoCombatDamage | ValidCard$ Creature | IsPresent$ Card.Self | PresentCompare$ GE1\n"},
+    {"presno", "Name:Test Presno\nManaCost:W\nTypes:Enchantment\n"
+               "S:Mode$ AssignNoCombatDamage | ValidCard$ Creature | IsPresent$ Card.Self | PresentCompare$ GE9\n"},
+    {"turn", "Name:Test Turn\nManaCost:W\nTypes:Enchantment\n"
+             "S:Mode$ AssignNoCombatDamage | Condition$ PlayerTurn | ValidCard$ Creature\n"},
+    {"bogus", "Name:Test Bogus\nManaCost:W\nTypes:Enchantment\n"
+              "S:Mode$ AssignNoCombatDamage | Condition$ Bogus | ValidCard$ Creature\n"},
+    {"mute", "Name:Test Mute\nManaCost:W\nTypes:Enchantment\n"
+             "S:Mode$ AssignNoCombatDamage | ValidCard$ Creature.Knight+YouCtrl\n"},
     {"oath", "Name:Test Oath\nManaCost:W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Nod\n"
              "SVar:Nod:Mode$ AssignNoCombatDamage | ValidCard$ Creature.YouCtrl\n"},
+    {"selfoath", "Name:Test Selfoath\nManaCost:W\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ Nod\n"
+                 "SVar:Nod:Mode$ AssignNoCombatDamage | ValidCard$ Card.EffectSource\n"},
+    {"mark", "Name:Test Mark\nManaCost:W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | "
+             "StaticAbilities$ Nod | RememberObjects$ Targeted\n"
+             "SVar:Nod:Mode$ AssignNoCombatDamage | ValidCard$ Card.IsRemembered\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Wall", "Test Spider", "Test Duelist", "Test Hush", "Test Cond", "Test Oath"}) {
+    for (const char *name : {"Test Bear", "Test Wall", "Test Spider", "Test Duelist", "Test Hush", "Test Presyes", "Test Presno", "Test Turn", "Test Bogus", "Test Mute", "Test Oath", "Test Selfoath", "Test Mark"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -130,33 +144,8 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-QList<Event_GameLogNotice> noticesOf(const GameEventStorage &ges, Event_GameLogNotice::NoticeType type)
-{
-    QList<Event_GameLogNotice> result;
-    for (const auto *item : ges.getGameEventList()) {
-        const GameEvent &event = item->getGameEvent();
-        if (event.HasExtension(Event_GameLogNotice::ext) &&
-            event.GetExtension(Event_GameLogNotice::ext).notice_type() == type) {
-            result.append(event.GetExtension(Event_GameLogNotice::ext));
-        }
-    }
-    return result;
-}
-
-QList<Event_CombatChanged> combatEventsOf(const GameEventStorage &ges)
-{
-    QList<Event_CombatChanged> result;
-    for (const auto *item : ges.getGameEventList()) {
-        if (item->getGameEvent().HasExtension(Event_CombatChanged::ext)) {
-            result.append(item->getGameEvent().GetExtension(Event_CombatChanged::ext));
-        }
-    }
-    return result;
-}
-
 constexpr int kDeclareAttackers = 5;
 constexpr int kDeclareBlockers = 6;
-constexpr int kMain2 = 9;
 
 class NoCombatDamageTest : public ::testing::Test
 {
@@ -346,10 +335,6 @@ protected:
         ASSERT_EQ(declare(players[0], card, defender, ges, defenderCard), Response::RespOk);
     }
 
-    int attackCount() const
-    {
-        return game->getCombat().getAttacks().size();
-    }
 };
 
 static Response::ResponseCode dealDamage(Server_Player *player)
@@ -412,16 +397,134 @@ TEST_F(NoCombatDamageTest, TheirCreaturesAreNotMatchedByYouCtrl)
     EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3);
 }
 
-TEST_F(NoCombatDamageTest, AConditionalStaticIsNotApplied)
+namespace
+{
+Response::ResponseCode makeArrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)
+{
+    Command_CreateArrow cmd;
+    cmd.set_start_player_id(player->getPlayerId());
+    cmd.set_start_zone(ZoneNames::STACK);
+    cmd.set_start_card_id(spell->getId());
+    cmd.set_target_player_id(target->getZone()->getPlayer()->getPlayerId());
+    cmd.set_target_zone(target->getZone()->getName().toStdString());
+    cmd.set_target_card_id(target->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    return player->cmdCreateArrow(cmd, rc, ges);
+}
+} // namespace
+
+/// Attacks with @p duelist unblocked and returns the life total of player 1.
+#define UNBLOCKED_LIFE_AFTER_ATTACK(...)                                                                               \
+    do {                                                                                                               \
+        attackAndAdvance({__VA_ARGS__});                                                                               \
+        GameEventStorage c_;                                                                                           \
+        ASSERT_EQ(confirmBlocks(players[1], c_), Response::RespOk);                                                    \
+        ASSERT_EQ(dealDamage(players[0]), Response::RespOk);                                                           \
+    } while (0)
+
+TEST_F(NoCombatDamageTest, ASatisfiedPresenceConditionApplies)
 {
     startGame();
-    put(players[0], "Test Cond");
+    put(players[0], "Test Presyes");
+    Server_Card *duelist = put(players[0], "Test Duelist");
+    UNBLOCKED_LIFE_AFTER_ATTACK(duelist);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
+TEST_F(NoCombatDamageTest, AnUnmetPresenceConditionDoesNotApply)
+{
+    startGame();
+    put(players[0], "Test Presno");
+    Server_Card *duelist = put(players[0], "Test Duelist");
+    UNBLOCKED_LIFE_AFTER_ATTACK(duelist);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3);
+}
+
+TEST_F(NoCombatDamageTest, APlayerTurnConditionAppliesOnlyOnItsControllersTurn)
+{
+    startGame();
+    put(players[0], "Test Turn"); // player 0 is the active player
+    Server_Card *duelist = put(players[0], "Test Duelist");
+    UNBLOCKED_LIFE_AFTER_ATTACK(duelist);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40) << "their turn: applies";
+}
+
+TEST_F(NoCombatDamageTest, APlayerTurnConditionDoesNotApplyOnAnotherTurn)
+{
+    startGame();
+    put(players[1], "Test Turn"); // its controller is not the active player
+    Server_Card *duelist = put(players[0], "Test Duelist");
+    UNBLOCKED_LIFE_AFTER_ATTACK(duelist);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3);
+}
+
+TEST_F(NoCombatDamageTest, AnUnsupportedConditionIsNotAppliedAndIsReportedAsManual)
+{
+    startGame();
+    put(players[0], "Test Bogus");
     Server_Card *duelist = put(players[0], "Test Duelist");
     attackAndAdvance({duelist});
+    CombatAttack attack;
+    attack.attackerPlayerId = 0;
+    attack.attackerCardId = duelist->getId();
+    attack.defenderPlayerId = 1;
+    QStringList reasons;
+    for (const CombatIssue &issue : combatRestrictionIssues(game, server.library, {attack}, false)) {
+        reasons.append(issue.reason);
+    }
+    EXPECT_TRUE(reasons.join("|").contains("can't evaluate")) << reasons.join("|").toStdString();
     GameEventStorage c;
     ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
     ASSERT_EQ(dealDamage(players[0]), Response::RespOk);
-    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3) << "never applied";
+}
+
+TEST_F(NoCombatDamageTest, ASingleBlockerAssignsNoDamage)
+{
+    startGame();
+    put(players[1], "Test Hush");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *spider = put(players[1], "Test Spider");
+    attackAndAdvance({bear});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], spider, 0, bear->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+    ASSERT_EQ(dealDamage(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getDamage(), 0) << "the blocker deals none";
+    EXPECT_EQ(spider->getDamage(), 2) << "the attacker still does";
+}
+
+TEST_F(NoCombatDamageTest, OnlyTheMatchingBlockerOfSeveralAssignsNone)
+{
+    startGame();
+    put(players[1], "Test Mute"); // their Knights only
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *spider = put(players[1], "Test Spider");
+    Server_Card *duelist = put(players[1], "Test Duelist");
+    attackAndAdvance({bear});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], spider, 0, bear->getId(), b), Response::RespOk);
+    ASSERT_EQ(block(players[1], duelist, 0, bear->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+    ASSERT_EQ(dealDamage(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getDamage(), 1) << "the spider's 1; the muted 3/1 Knight deals none";
+}
+
+TEST_F(NoCombatDamageTest, AMutedBlockerDoesNotStopAnUnblockedAttacker)
+{
+    startGame();
+    put(players[1], "Test Hush");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *duelist = put(players[0], "Test Duelist");
+    Server_Card *spider = put(players[1], "Test Spider");
+    attackAndAdvance({bear, duelist});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], spider, 0, bear->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+    ASSERT_EQ(dealDamage(players[0]), Response::RespOk);
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3) << "the unblocked attacker connects";
 }
 
 TEST_F(NoCombatDamageTest, AnEffectGrantsItAndUndoRestoresDamage)
@@ -435,10 +538,7 @@ TEST_F(NoCombatDamageTest, AnEffectGrantsItAndUndoRestoresDamage)
     Command_UndoResolve undo;
     ResponseContainer urc(0);
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, urc, u), Response::RespOk);
-    attackAndAdvance({duelist});
-    GameEventStorage c;
-    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
-    ASSERT_EQ(dealDamage(players[0]), Response::RespOk);
+    UNBLOCKED_LIFE_AFTER_ATTACK(duelist);
     EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3) << "undone: damage is dealt";
 }
 
@@ -449,9 +549,51 @@ TEST_F(NoCombatDamageTest, AnEffectStopsDamageUntilItEnds)
     Server_Card *spell = put(players[0], "Test Oath", ZoneNames::STACK);
     GameEventStorage r;
     resolveSpell(players[0], spell, r);
-    attackAndAdvance({duelist});
-    GameEventStorage c;
-    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
-    ASSERT_EQ(dealDamage(players[0]), Response::RespOk);
-    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+    UNBLOCKED_LIFE_AFTER_ATTACK(duelist);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40) << "while the effect lasts";
+    game->setActivePlayer(1); // the turn ends, and with it the effect
+    game->setActivePlayer(0);
+    Server_Card *bear = put(players[0], "Test Bear");
+    UNBLOCKED_LIFE_AFTER_ATTACK(bear);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 2) << "damage resumes";
+}
+
+TEST_F(NoCombatDamageTest, AnEffectSourceShapeMatchesOnlyTheSourceCard)
+{
+    startGame();
+    Server_Card *duelist = put(players[0], "Test Duelist");
+    Server_Card *spell = put(players[0], "Test Selfoath", ZoneNames::STACK);
+    GameEventStorage r;
+    resolveSpell(players[0], spell, r);
+    UNBLOCKED_LIFE_AFTER_ATTACK(duelist);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3) << "the creature is not the effect's source";
+}
+
+TEST_F(NoCombatDamageTest, ARememberedShapeMutesOnlyTheTargetAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *duelist = put(players[0], "Test Duelist");
+    Server_Card *spell = put(players[0], "Test Mark", ZoneNames::STACK);
+    ASSERT_EQ(makeArrow(players[0], spell, duelist), Response::RespOk);
+    GameEventStorage r;
+    resolveSpell(players[0], spell, r);
+    UNBLOCKED_LIFE_AFTER_ATTACK(bear, duelist);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 2) << "only the remembered 3/1 is muted";
+}
+
+TEST_F(NoCombatDamageTest, UndoingARememberedShapeRestoresDamage)
+{
+    startGame();
+    Server_Card *duelist = put(players[0], "Test Duelist");
+    Server_Card *spell = put(players[0], "Test Mark", ZoneNames::STACK);
+    ASSERT_EQ(makeArrow(players[0], spell, duelist), Response::RespOk);
+    GameEventStorage r;
+    resolveSpell(players[0], spell, r);
+    GameEventStorage u;
+    Command_UndoResolve undo;
+    ResponseContainer urc(0);
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, urc, u), Response::RespOk);
+    UNBLOCKED_LIFE_AFTER_ATTACK(duelist);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 3);
 }
