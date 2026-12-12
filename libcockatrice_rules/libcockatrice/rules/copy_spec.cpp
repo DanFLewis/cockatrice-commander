@@ -44,6 +44,15 @@ bool parseInt(const QString &text, int &value)
     return ok;
 }
 
+QStringList splitList(const QString &text)
+{
+    QStringList out;
+    for (const QString &part : text.split(QRegularExpression(QStringLiteral("[&,]")), Qt::SkipEmptyParts)) {
+        out.append(part.trimmed());
+    }
+    return out;
+}
+
 QStringList splitAmp(const QString &text)
 {
     QStringList out;
@@ -71,7 +80,7 @@ struct Parser
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
         static const QSet<QString> permanent = {
             "NumCopies",    "TokenTapped", "TokenAttacking", "PumpKeywords", "AddTypes", "SetPower",  "SetToughness",
-            "PumpDuration", "Populate",    "AddKeywords",    "NonLegendary", "AtEOT",    "Controller",   "SetColor"};
+            "PumpDuration", "Populate",    "AddKeywords",    "NonLegendary", "AtEOT",    "Controller",   "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes"};
         static const QSet<QString> clone = {"Choices",  "CloneTarget",  "Duration",   "AddTypes",
                                             "SetPower", "SetToughness", "AddKeywords"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
@@ -301,7 +310,7 @@ struct Parser
             // Literal colour names only; a chosen or computed colour (`ChosenColor`, `Count$...`) is left manual.
             static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
             spec.setsColor = true;
-            for (const QString &name : splitAmp(value)) {
+            for (const QString &name : splitList(value)) { // `Blue & Black` and `Black,Green`
                 if (!names.contains(name)) {
                     refuse(QStringLiteral("value:%1.SetColor").arg(api));
                     break;
@@ -310,9 +319,28 @@ struct Parser
                     spec.setColors.append(name);
                 }
             }
-            if (splitAmp(value).isEmpty()) {
+            if (splitList(value).isEmpty()) {
                 refuse(QStringLiteral("value:%1.SetColor").arg(api));
             }
+        } else if (key == QLatin1String("SetCreatureTypes")) {
+            // Literal creature type words only (`Zombie`, `Zombie & Horror`); a chosen or computed type stays manual.
+            static const QRegularExpression word(QStringLiteral("^[A-Z][A-Za-z'-]*$"));
+            static const QRegularExpression computed(QStringLiteral("^(Chosen|Imprinted|Remembered|Targeted|Triggered|Count|Defined)"));
+            spec.setsCreatureTypes = true;
+            spec.setCreatureTypes = splitList(value);
+            for (const QString &t : spec.setCreatureTypes) {
+                if (!word.match(t).hasMatch() || computed.match(t).hasMatch()) {
+                    refuse(QStringLiteral("value:%1.SetCreatureTypes").arg(api));
+                    break;
+                }
+            }
+            if (spec.setCreatureTypes.isEmpty()) {
+                refuse(QStringLiteral("value:%1.SetCreatureTypes").arg(api));
+            }
+        } else if (key == QLatin1String("RemoveCardTypes")) {
+            boolFlag(key, value, spec.removeCardTypes);
+        } else if (key == QLatin1String("RemoveSubTypes")) {
+            boolFlag(key, value, spec.removeSubTypes);
         } else if (key == QLatin1String("SetPower")) {
             power(key, value, spec.setsPower, spec.setPower);
         } else if (key == QLatin1String("SetToughness")) {

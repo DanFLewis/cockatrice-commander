@@ -52,6 +52,10 @@ const QString kBeforeToughness = QStringLiteral("beforeToughness");
 const QString kBeforeNonLegendary = QStringLiteral("beforeNonLegendary");
 const QString kBeforeSetsColor = QStringLiteral("beforeSetsColor");
 const QString kBeforeColors = QStringLiteral("beforeColors");
+const QString kBeforeRemoveCardTypes = QStringLiteral("beforeRemoveCardTypes");
+const QString kBeforeRemoveSubTypes = QStringLiteral("beforeRemoveSubTypes");
+const QString kBeforeSetsCreatureTypes = QStringLiteral("beforeSetsCreatureTypes");
+const QString kBeforeCreatureTypes = QStringLiteral("beforeCreatureTypes");
 
 /// "Name (also Artifact; has Haste; 7/7)": what the copy exceptions say, for the note clients see.
 QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
@@ -65,6 +69,15 @@ QString copyNoteText(const QString &name, const CardRulesState::CopyMods &mods)
     }
     if (!mods.addKeywords.isEmpty()) {
         extras.append(QStringLiteral("has ") + mods.addKeywords.join(QStringLiteral(", ")));
+    }
+    if (mods.removeCardTypes) {
+        extras.append(QStringLiteral("no card types"));
+    }
+    if (mods.removeSubTypes) {
+        extras.append(QStringLiteral("no subtypes"));
+    }
+    if (mods.setsCreatureTypes) {
+        extras.append(mods.creatureTypes.join(QStringLiteral(" ")));
     }
     if (mods.setsColor) {
         extras.append(mods.colors.isEmpty() ? QStringLiteral("colorless") : mods.colors.join(QStringLiteral(" and ")));
@@ -86,6 +99,10 @@ void saveMods(ResolveUndoStep &step, const CardRulesState::CopyMods &mods)
     step.data.insert(kBeforeNonLegendary, mods.nonLegendary);
     step.data.insert(kBeforeSetsColor, mods.setsColor);
     step.data.insert(kBeforeColors, mods.colors);
+    step.data.insert(kBeforeRemoveCardTypes, mods.removeCardTypes);
+    step.data.insert(kBeforeRemoveSubTypes, mods.removeSubTypes);
+    step.data.insert(kBeforeSetsCreatureTypes, mods.setsCreatureTypes);
+    step.data.insert(kBeforeCreatureTypes, mods.creatureTypes);
 }
 
 CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
@@ -96,6 +113,10 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
     mods.nonLegendary = step.data.value(kBeforeNonLegendary).toBool();
     mods.setsColor = step.data.value(kBeforeSetsColor).toBool();
     mods.colors = step.data.value(kBeforeColors).toStringList();
+    mods.removeCardTypes = step.data.value(kBeforeRemoveCardTypes).toBool();
+    mods.removeSubTypes = step.data.value(kBeforeRemoveSubTypes).toBool();
+    mods.setsCreatureTypes = step.data.value(kBeforeSetsCreatureTypes).toBool();
+    mods.creatureTypes = step.data.value(kBeforeCreatureTypes).toStringList();
     const QVariant power = step.data.value(kBeforePower);
     const QVariant toughness = step.data.value(kBeforeToughness);
     mods.setsPower = power.isValid() && !power.isNull();
@@ -129,6 +150,10 @@ CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
     mods.nonLegendary = spec.nonLegendary;
     mods.setsColor = spec.setsColor;
     mods.colors = spec.setColors;
+    mods.removeCardTypes = spec.removeCardTypes;
+    mods.removeSubTypes = spec.removeSubTypes;
+    mods.setsCreatureTypes = spec.setsCreatureTypes;
+    mods.creatureTypes = spec.setCreatureTypes;
     mods.setsPower = spec.setsPower;
     mods.setsToughness = spec.setsToughness;
     mods.power = spec.setPower;
@@ -139,16 +164,7 @@ CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
 /// @p facts of the copied card as the copy has them, for token replacements and the battlefield row.
 void applyMods(rules::CardFacts &facts, const CardRulesState::CopyMods &mods)
 {
-    if (mods.nonLegendary) {
-        facts.types.removeAll(QStringLiteral("Legendary"));
-    }
-    for (const QString &type : mods.addTypes) {
-        for (const QString &word : type.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
-            if (!facts.types.contains(word)) {
-                facts.types.append(word);
-            }
-        }
-    }
+    mods.applyToTypes(facts.types);
     for (const QString &keyword : mods.addKeywords) {
         if (!facts.keywords.contains(keyword)) {
             facts.keywords.append(keyword);

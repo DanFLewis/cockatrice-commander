@@ -100,7 +100,8 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"voucher", "Name:Test Voucher\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ Library | Shuffle$ True | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
-    {"optvoucher", "Name:Test Optional Voucher\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ Library | Shuffle$ True | ChangeType$ Card | ChangeNum$ 1 | Optional$ True\n"},
+    {"optvoucher", "Name:Test Optional Voucher\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ Library | Shuffle$ True | ChangeType$ Card | ChangeNum$ 1\n"},
+    {"mayvoucher", "Name:Test May Voucher\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ Library | Shuffle$ True | ChangeType$ Card | ChangeNum$ 1 | Optional$ True\n"},
     {"aimed", "Name:Test Aimed Voucher\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | ValidTgts$ Player | Origin$ Hand | Destination$ Library | Shuffle$ True | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
     {"stream", "Name:Test Stream\nManaCost:B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Graveyard | Destination$ Library | DefinedPlayer$ You | Hidden$ True | ChangeNum$ 1 | Mandatory$ True | ChangeType$ Card.YouOwn | Shuffle$ True\n"},
 };
@@ -108,7 +109,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Voucher", "Test Stream", "Test Optional Voucher", "Test Aimed Voucher"}) {
+    for (const char *name : {"Test Voucher", "Test Stream", "Test Optional Voucher", "Test May Voucher", "Test Aimed Voucher"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -360,23 +361,34 @@ TEST_F(PickShuffleTest, DecliningAnOptionalPickStillShuffles)
     const int library = zone(players[0], ZoneNames::DECK)->getCards().size();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    GameEventStorage done = ges;
-    if (game->getPendingResolve()) {
-        done = GameEventStorage();
-        const bool confirm = game->getPendingResolve()->spec.kind != PromptSpec::PickCards;
-        const unsigned id = game->getPendingResolve()->promptId;
-        ASSERT_EQ(confirm ? answer(players[0], id, {1}, done) : answer(players[0], id, {}, done), Response::RespOk);
-        if (game->getPendingResolve() && confirm) {
-            done = GameEventStorage();
-            ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {}, done), Response::RespOk);
-        }
-    }
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickCards);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {}, done), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(handSize(players[0]), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
     EXPECT_TRUE(hasShuffle(done, players[0]->getPlayerId()));
     GameEventStorage undoEvents;
     EXPECT_NE(undoResolve(players[0], undoEvents), Response::RespOk) << "a shuffle cannot be undone";
+}
+
+TEST_F(PickShuffleTest, DecliningOptionalTrueSkipsShuffle)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::HAND);
+    CAST(spell, "Test May Voucher", players[0]);
+    const int library = zone(players[0], ZoneNames::DECK)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::Confirm);
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {1}, done), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(handSize(players[0]), 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
+    EXPECT_FALSE(hasShuffle(done, players[0]->getPlayerId()));
 }
 
 TEST_F(PickShuffleTest, TargetedPlayerPickShufflesThatPlayersLibrary)
