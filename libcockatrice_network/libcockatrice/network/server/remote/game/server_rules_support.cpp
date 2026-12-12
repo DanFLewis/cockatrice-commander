@@ -17,6 +17,7 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_self_state.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -261,6 +262,73 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     grantingTypes = false;
     return granted;
 }
+
+namespace
+{
+/// SET-COLOR-STATIC: layer 5. The colours a `SetColor$` static (`Colorless`, `Blue & Red`, `All`, `ChosenColor`) gives
+/// @p card, each in order; false when none applies. Like typeGrantsOf, a selector and a gate see printed values only.
+bool applyColorStatics(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
+{
+    const Server_CardZone *zone = card->getZone();
+    if (grantingTypes || card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer() ||
+        !zone->getPlayer()->getGame()) {
+        return false;
+    }
+    bool applied = false;
+    grantingTypes = true;
+    for (const Server_Player *player : livePlayers(zone->getPlayer()->getGame())) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *source : table->getCards()) {
+            const rules::CardFace *face =
+                (source->getFaceDown() || !exists(source)) ? nullptr : faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
+                    continue;
+                }
+                const rules::ColorStatic color = rules::ColorStatic::parse(ability, face->svars);
+                if (!color.supported()) {
+                    continue;
+                }
+                rules::CardFacts printed = factsOf(library, card, zone->getPlayer() == player, source == card,
+                                                   source->getParentCard() == card, source);
+                if (color.affected.matches(printed) != rules::Match::Yes) {
+                    continue;
+                }
+                if (color.condition.conditional) {
+                    const QList<Server_Player *> players = livePlayers(zone->getPlayer()->getGame());
+                    const rules::BoardView board =
+                        buildBoard(players, library, player, source, anyTypeChangingStatic(players, library));
+                    if (color.condition.evaluate(color.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                        continue;
+                    }
+                }
+                QStringList colors = color.colors;
+                if (color.all) {
+                    colors = {"White", "Blue", "Black", "Red", "Green"};
+                } else if (color.chosen) {
+                    colors.clear();
+                    const QString chosen = source->getChosenColor().trimmed();
+                    if (chosen.isEmpty()) {
+                        continue; // no colour chosen yet: nothing to set
+                    }
+                    colors.append(chosen.left(1).toUpper() + chosen.mid(1).toLower());
+                }
+                facts.colors = colors;
+                facts.colorsKnown = true;
+                applied = true;
+            }
+        }
+    }
+    grantingTypes = false;
+    return applied;
+}
+} // namespace
 
 rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *card,
@@ -510,6 +578,10 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     if (facts.typesKnown && !card->getFaceDown()) {
         // CONT-GRANTS: each grant in order; a `RemoveLandTypes$ True` one (Blood Moon) drops the land subtypes first.
         applyTypeGrants(facts.types, typeGrantsOf(library, card));
+    }
+    // SET-COLOR-STATIC: layer 5 statics first, then (later timestamp) the colours an Animate set.
+    if (!card->getFaceDown()) {
+        applyColorStatics(library, card, facts);
     }
     // ANIM-S1b / ANIM-POLISH: types an Animate changed on the permanent (layer 4), then its colours (layer 5).
     if (const Server_CardZone *zone = card->getZone();

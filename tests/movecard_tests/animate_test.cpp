@@ -120,6 +120,12 @@ const char *kScripts[][2] = {
                 "ValidTgts$ Enchantment.nonAura+YouCtrl | Power$ X | Toughness$ X | Types$ Creature | Duration$ "
                 "Permanent\nSVar:X:Targeted$CardManaCost\n"},
     {"shrine", "Name:Test Shrine\nManaCost:3 W\nTypes:Enchantment\n"},
+    {"colorpair", "Name:Test Color Pair\nManaCost:1\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Creature | SetColor$ Blue & Red\n"},
+    {"colorbleach", "Name:Test Color Bleach\nManaCost:1\nTypes:Enchantment\n"
+                    "S:Mode$ Continuous | Affected$ Creature.YouCtrl | SetColor$ Colorless\n"},
+    {"colorchosen", "Name:Test Color Chosen\nManaCost:2\nTypes:Artifact Creature\nPT:2/2\n"
+                    "S:Mode$ Continuous | AffectedDefined$ Self | SetColor$ ChosenColor\n"},
 };
 
 /// The real script of @p file ("a/azorius_keyrune.txt"), or an empty string when FORGE_CARDSFOLDER is unset.
@@ -141,7 +147,8 @@ std::string makeDeck()
     for (const char *name :
          {"Test Awaken", "Test Awaken", "Test Bless", "Test Forever", "Test Rally", "Test Rally Forever", "Test Hostly",
           "Test Stay", "Test Forest", "Test Terra", "Test Terra", "Test Prism", "Test Prism", "Test Mimic",
-          "Azorius Keyrune", "Amoeboid Changeling", "Test Schemer", "Test Shrine"}) {
+          "Azorius Keyrune", "Amoeboid Changeling", "Test Schemer", "Test Shrine", "Test Color Pair",
+          "Test Color Bleach", "Test Color Chosen"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -795,4 +802,26 @@ TEST_F(AnimateTest, ApplyTypeChangeKeepsSupertypesAndDropsSubtypesOfRemovedTypes
     types = {"Creature", "Elf", "Land", "Forest"};
     rules::applyTypeChange(types, false, true, false, {});
     EXPECT_EQ(types, (QStringList{"Creature", "Land"}));
+}
+
+TEST_F(AnimateTest, StaticSetColorAppliesInFactsOf)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    EXPECT_EQ(serverrules::factsOf(server.library, bear, true).colors, QStringList{QStringLiteral("Green")});
+
+    Server_Card *pair = put(players[0], "Test Color Pair", ZoneNames::TABLE);
+    EXPECT_EQ(serverrules::factsOf(server.library, bear, true).colors,
+              (QStringList{QStringLiteral("Blue"), QStringLiteral("Red")}));
+
+    Server_Card *chosen = put(players[0], "Test Color Chosen", ZoneNames::TABLE);
+    chosen->setChosenColor(QStringLiteral("White"));
+    EXPECT_EQ(serverrules::factsOf(server.library, chosen, true).colors, QStringList{QStringLiteral("White")});
+
+    Server_Card *bleach = put(players[0], "Test Color Bleach", ZoneNames::TABLE);
+    const rules::CardFacts bleached = serverrules::factsOf(server.library, bear, true);
+    EXPECT_TRUE(bleached.colorsKnown);
+    EXPECT_TRUE(bleached.colors.isEmpty());
+    Q_UNUSED(pair);
+    Q_UNUSED(bleach);
 }
