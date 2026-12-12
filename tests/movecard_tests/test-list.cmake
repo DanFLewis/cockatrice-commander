@@ -21,6 +21,7 @@ set(MOVECARD_STANDARD_TESTS
   at_random_test
   attach_effect_test
   attach_nonspell_test
+  attach_remember_test
   attached_by_static_test
   attached_by_trigger_test
   attached_damage_source_test
@@ -37,6 +38,7 @@ set(MOVECARD_STANDARD_TESTS
   card_eot_buffs_test
   card_trigger_amount_test
   cascade_test
+  cast_caster_qualifier_test
   cast_modes_test
   cast_phase_restrict_test
   cast_restrict_test
@@ -205,6 +207,7 @@ set(MOVECARD_STANDARD_TESTS
   optional_attack_cost_test
   pay_cost_test
   origin_alternative_test
+  peek_reveal_target_test
   peek_reveal_test
   phase_count_test
   phase_enchanted_trigger_test
@@ -217,6 +220,7 @@ set(MOVECARD_STANDARD_TESTS
   play_exile_test
   play_pay_cost_test
   play_permission_test
+  play_valid_exiled_test
   player_forms_server_test
   player_order_test
   player_protection_test
