@@ -72,10 +72,11 @@ public:
                   Server_Game *_game,
                   const rules::CardScriptLibrary *_library,
                   Server_Player *_caster,
-                  QString _spellName)
+                  QString _spellName,
+                  bool _tapped = false)
         : moves(std::move(_moves)), origin(std::move(_origin)), gainControl(_gainControl), isSacrifice(_isSacrifice),
           destination(std::move(_destination)), omitted(_omitted), auras(_auras), game(_game), library(_library),
-          caster(_caster), spellName(std::move(_spellName))
+          caster(_caster), spellName(std::move(_spellName)), tapped(_tapped)
     {
     }
 
@@ -196,6 +197,10 @@ private:
             const int slot = from->getCards().indexOf(m.card);
             const int fromId = m.card->getId();
             effectsupport::moveCards(ges, owner, from, {m.card}, to, destination == ZoneNames::TABLE ? 0 : -1);
+            if (tapped && destination == ZoneNames::TABLE && m.card->getZone() == to && !m.card->getTapped()) {
+                // `Tapped$ True`: state of this battlefield visit, so undo moving the card back clears it.
+                mutators::setCardTapped(destPlayer, ges, m.card->getId(), true, false);
+            }
             if (origin != QLatin1String(ZoneNames::EXILE)) {
                 moved << owner->getPlayerId() << m.card->getId() << slot;
                 continue;
@@ -240,6 +245,7 @@ private:
     const rules::CardScriptLibrary *library;
     Server_Player *caster;
     QString spellName;
+    bool tapped;
 };
 
 QString zoneNamed(rules::ZoneMoveSpec::Zone zone)
@@ -391,6 +397,7 @@ public:
         bool fromHand = false;
         bool bottomRandom = false;
         bool gainControl = false;
+        bool tapped = false;
         QString destination = ZoneNames::GRAVE;
         if (link.api == QLatin1String("SacrificeAll")) {
             valid = link.param(QStringLiteral("ValidCards"));
@@ -445,6 +452,11 @@ public:
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
             gainControl = spec.gainControl;
+            // `Tapped$ True` only into the battlefield, from a graveyard, exile or hand.
+            tapped = spec.tapped;
+            if (tapped && (destination != ZoneNames::TABLE || fromBattlefield)) {
+                return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+            }
             valid = spec.changeType;
         }
         const rules::ValidSelector selector =
@@ -600,7 +612,7 @@ public:
         const bool isSacrifice = link.api == QLatin1String("SacrificeAll");
         out.effects.append(std::make_shared<ZoneAllEffect>(moves, originZone, gainControl, isSacrifice, destination,
                                                            omitted, auras, ctx.game, ctx.library, ctx.caster,
-                                                           ctx.spell ? ctx.spell->getName() : QString()));
+                                                           ctx.spell ? ctx.spell->getName() : QString(), tapped));
         if (destination == ZoneNames::DECK && !bottomRandom) {
             // Each owner of a moved card shuffles once, as do the targeted player and a caster moving their own.
             QList<Server_Player *> shuffled;
