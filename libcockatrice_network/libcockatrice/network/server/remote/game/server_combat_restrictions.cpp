@@ -76,13 +76,45 @@ bool evasionAllowsBlock(const rules::CardScriptLibrary &library, const Server_Ca
             }
             for (const Server_Card *land : serverrules::permanentsOf(defender)) {
                 const rules::CardFacts facts = serverrules::factsOf(library, land, true, false);
-                if (!land->getFaceDown() && facts.typesKnown && facts.types.contains(type)) {
+                if (!land->getFaceDown() && facts.typesKnown && facts.types.contains(QStringLiteral("Land")) &&
+                    facts.types.contains(type)) {
                     return false; // unblockable: the defender controls the land type
                 }
             }
         }
     }
     return true;
+}
+
+bool menaceHasPartner(Server_Game *game,
+                      const rules::CardScriptLibrary &library,
+                      const CombatAttack &attack,
+                      const Server_Card *attacker,
+                      const Server_Card *blocker,
+                      int defenderPlayerId,
+                      const QSet<QPair<int, int>> &blocking)
+{
+    if (!combatKeywordsOf(library, attacker).contains(QStringLiteral("Menace")) || !attack.blockers.isEmpty()) {
+        return true;
+    }
+    auto *defenderPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(defenderPlayerId, nullptr));
+    if (!defenderPlayer) {
+        return false;
+    }
+    for (const Server_Card *other : serverrules::permanentsOf(defenderPlayer)) {
+        if (other == blocker || other->getTapped() || other->getFaceDown() ||
+            blocking.contains({defenderPlayerId, other->getId()})) {
+            continue;
+        }
+        const rules::CardFacts facts = serverrules::factsOf(library, other, true, false);
+        if (!facts.typesKnown || !facts.types.contains(QStringLiteral("Creature"))) {
+            continue;
+        }
+        if (evasionAllowsBlock(library, attacker, other)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 struct Context
@@ -726,7 +758,9 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                 const Server_Card *attacker =
                                     cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
                                 able = able || (attack.defenderPlayerId == candidateId && attacker &&
-                                                evasionAllowsBlock(library, attacker, candidate));
+                                                evasionAllowsBlock(library, attacker, candidate) &&
+                                                menaceHasPartner(game, library, attack, attacker, candidate,
+                                                                 candidateId, blocking));
                             }
                             if (able) {
                                 ctx.add(candidateId, candidate->getId(),
@@ -858,6 +892,12 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
     // that attacker, while the attacker attacks the creature's controller and could be blocked by it (flying needs
     // flying or reach), is reported. Other evasion and blocking costs are left to the players.
     if (blockersDeclared || game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+        QSet<QPair<int, int>> eotBlocking;
+        for (const CombatAttack &a : attacks) {
+            for (const auto &b : a.blockers) {
+                eotBlocking.insert(b);
+            }
+        }
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (buff.mustBlockAttackerCardId < 0) {
                 continue;
@@ -874,25 +914,9 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                     continue;
                 }
                 const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
-                if (!attacker || !evasionAllowsBlock(library, attacker, blocker)) {
+                if (!attacker || !evasionAllowsBlock(library, attacker, blocker) ||
+                    !menaceHasPartner(game, library, attack, attacker, blocker, buff.targetPlayerId, eotBlocking)) {
                     continue;
-                }
-                if (combatKeywordsOf(library, attacker).contains(QStringLiteral("Menace")) &&
-                    attack.blockers.isEmpty()) {
-                    // Menace: a lone block is illegal, so the requirement only bites once a second creature could
-                    // join it (another must-block creature for the same attacker, or any other untapped creature).
-                    int partners = 0;
-                    for (const EndOfTurnBuff &other : game->getEotBuffs()) {
-                        partners += other.mustBlockAttackerCardId == buff.mustBlockAttackerCardId &&
-                                            other.mustBlockAttackerPlayerId == buff.mustBlockAttackerPlayerId &&
-                                            other.targetPlayerId == buff.targetPlayerId &&
-                                            other.targetCardId != buff.targetCardId
-                                        ? 1
-                                        : 0;
-                    }
-                    if (partners == 0) {
-                        continue;
-                    }
                 }
                 ctx.add(buff.targetPlayerId, blocker->getId(),
                         QStringLiteral("%1 must block %2 if able").arg(nameOf(blocker), nameOf(attacker)));
