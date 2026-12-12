@@ -418,6 +418,15 @@ public:
         }
         const bool tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
         const bool exileFaceDown = link.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True");
+        // WithMayLook$: the owner already sees their own face-down exile; another player's would need a permission.
+        if (isDig && link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True")) {
+            for (Server_Player *p : lookers) {
+                if (ctx.targeted || p != ctx.caster || !exileFaceDown || pickedZone != QLatin1String(ZoneNames::EXILE)) {
+                    return QStringLiteral("Dig may-look at another player's exiled cards is not supported; resolve it "
+                                          "by hand");
+                }
+            }
+        }
         QString withCountersType;
         int withCountersAmount = 0;
         if (isDig && (link.has(QStringLiteral("WithCounters")) || link.has(QStringLiteral("WithCountersAmount")))) {
