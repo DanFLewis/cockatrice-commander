@@ -36,6 +36,7 @@ struct CombatRestriction
         MustBlock,       ///< MustBlock (COMBAT-REQS): `blocker` blocks each combat if able
         ToughnessDamage, ///< CombatDamageToughness: `attacker` (attacking or blocking) assigns by toughness
         NoCombatDamage,  ///< AssignNoCombatDamage: `attacker` (attacking or blocking) assigns no combat damage
+        AssignUnblocked, ///< AssignCombatDamageAsUnblocked: blocked `attacker` assigns its damage as though unblocked
     };
 
     enum DefenderBit
@@ -103,6 +104,7 @@ struct CombatRestriction
     QList<DefenderTest> unlessDefender;
     QList<CardTest> cardTests;
     bool whileMonarch = false; ///< `Condition$ Monarch`: the static's controller is the monarch
+    bool optional = false;     ///< `Optional$ True` (AssignUnblocked): the controller "may" use it
     ZoneGate zoneGate;
     /// The creature that attacks (ValidAttacker$, ValidCard$ or ValidCreature$ by mode). Card when absent
     /// on CantBlockBy.

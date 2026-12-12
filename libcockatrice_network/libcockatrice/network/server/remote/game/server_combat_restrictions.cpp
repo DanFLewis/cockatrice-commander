@@ -423,7 +423,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                 }
                 // CombatDamageToughness restricts no declaration: the damage plan reads it.
                 if (!restriction.isSupported() || restriction.kind == rules::CombatRestriction::ToughnessDamage ||
-                    restriction.kind == rules::CombatRestriction::NoCombatDamage) {
+                    restriction.kind == rules::CombatRestriction::NoCombatDamage ||
+                    restriction.kind == rules::CombatRestriction::AssignUnblocked) {
                     continue;
                 }
                 if (!extraGatesHold(ctx, restriction, controller)) {
@@ -787,7 +788,8 @@ bool staticAppliesTo(Server_Game *game,
                      const rules::CardScriptLibrary &library,
                      rules::CombatRestriction::Kind kind,
                      const Server_Card *card,
-                     int cardPlayerId)
+                     int cardPlayerId,
+                     int optionalFilter = -1) // -1 any, 0 only mandatory statics, 1 only `Optional$ True`
 {
     if (!game->getAutomateCardEffects()) {
         return false;
@@ -799,6 +801,7 @@ bool staticAppliesTo(Server_Game *game,
     for (const serverrules::EffectStaticSource &effect : serverrules::effectStaticSources(game, library)) {
         const rules::CombatRestriction restriction = rules::CombatRestriction::parse(effect.ability);
         if (restriction.kind == kind && restriction.isSupported() && !restriction.condition.conditional &&
+            (optionalFilter < 0 || restriction.optional == (optionalFilter == 1)) &&
             matches(ctx, restriction.attacker, card, effect.card, cardPlayerId, effect.controller->getPlayerId(),
                     &effect) &&
             passesCardTests(ctx, restriction, card, effect.controller->getPlayerId())) {
@@ -814,6 +817,7 @@ bool staticAppliesTo(Server_Game *game,
             for (const rules::ScriptAbility &ability : face->statics) {
                 const rules::CombatRestriction restriction = rules::CombatRestriction::parse(ability);
                 if (restriction.kind != kind || !restriction.isSupported() ||
+                    (optionalFilter >= 0 && restriction.optional != (optionalFilter == 1)) ||
                     !restriction.condition.unmeasurable(face->svars).isEmpty()) {
                     continue;
                 }
@@ -862,4 +866,14 @@ bool combatAssignsNone(Server_Game *game,
                        int playerId)
 {
     return staticAppliesTo(game, library, rules::CombatRestriction::NoCombatDamage, card, playerId);
+}
+
+bool combatAssignsAsUnblocked(Server_Game *game,
+                              const rules::CardScriptLibrary &library,
+                              const Server_Card *card,
+                              int playerId,
+                              bool optional)
+{
+    return staticAppliesTo(game, library, rules::CombatRestriction::AssignUnblocked, card, playerId,
+                           optional ? 1 : 0);
 }

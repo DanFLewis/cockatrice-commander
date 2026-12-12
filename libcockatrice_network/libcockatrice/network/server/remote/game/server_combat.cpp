@@ -1523,7 +1523,17 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         // A blocked attacker divides its damage among its blockers (rule 510.1c): by default lethal damage to
         // each in the order they blocked and the rest to the last one, or with trample to the player.
         int toDefender = qMax(0, power);
-        if (attack.blocked) {
+        // AssignCombatDamageAsUnblocked: a mandatory static sends it all to the defender; an optional one ("you may")
+        // keeps the blocked default and offers the choice (send assignments to take it).
+        const bool asUnblocked = attack.blocked && power > 0 &&
+                                 combatAssignsAsUnblocked(game, library, card, pid, false);
+        if (attack.blocked && !asUnblocked && power > 0 && combatAssignsAsUnblocked(game, library, card, pid, true)) {
+            addIssue(out, Plan::Issue::INFO, pid, cid,
+                     QStringLiteral("%1 may assign its combat damage as though it weren't blocked; send an "
+                                    "assignment to the defender to use it")
+                         .arg(nameOf(card)));
+        }
+        if (attack.blocked && !asUnblocked) {
             toDefender = 0;
             if (blockers.isEmpty()) {
                 if (!trample) {
@@ -1637,7 +1647,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         }
         CombatAssignment *a = describeDamage(card, victim, toDefender, infect, lifelink);
         a->set_source_player_id(pid);
-        a->set_trample_over(attack.blocked);
+        a->set_trample_over(attack.blocked && !asUnblocked);
         if (commanderRules && card->isCommander() && !infect && !a->commander()) {
             addIssue(out, Plan::Issue::INFO, pid, cid,
                      QStringLiteral("%1 has no commander damage counter against %2; the damage is plain life loss")
