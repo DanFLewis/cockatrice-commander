@@ -243,6 +243,8 @@ public:
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
         }
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
+        // PLAY-PAY: without WithoutManaCost$ True the caster pays the cost by hand; a copy is always free.
+        const bool payCost = !copyCard && link.param(QStringLiteral("WithoutManaCost")).trimmed() != QLatin1String("True");
         const bool hasValid = link.has(QStringLiteral("Valid"));
         const rules::ValidSelector validSel =
             hasValid ? rules::ValidSelector::parse(link.param(QStringLiteral("Valid")), true) : rules::ValidSelector{};
@@ -398,10 +400,10 @@ public:
         } else {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
-            spec.text = anyNumber ? QStringLiteral("Choose any number of cards to cast without paying their mana costs")
-                        : amount == 1
-                            ? QStringLiteral("Choose a card to cast without paying its mana cost")
-                            : QStringLiteral("Choose %1 cards to cast without paying their mana costs").arg(amount);
+            const QString free = payCost ? QString() : QStringLiteral(" without paying");
+            spec.text = anyNumber ? QStringLiteral("Choose any number of cards to cast%1").arg(free)
+                        : amount == 1 ? QStringLiteral("Choose a card to cast%1").arg(free)
+                                      : QStringLiteral("Choose %1 cards to cast%2").arg(amount).arg(free);
             spec.min = anyNumber ? 0 : amount;
             spec.max = amount;
             for (int i = 0; i < candidates.size(); ++i) {
@@ -435,7 +437,9 @@ public:
             for (const Candidate &cand : chosen) {
                 names.append(cand.card->getName());
             }
-            spec.text = QStringLiteral("Cast %1 without paying its mana cost?").arg(names.join(QStringLiteral(", ")));
+            spec.text = QStringLiteral("Cast %1%2?")
+                            .arg(names.join(QStringLiteral(", ")),
+                                 payCost ? QString() : QStringLiteral(" without paying its mana cost"));
             spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
                             {QStringLiteral("no"), QStringLiteral("No")}};
             QStringList keys;

@@ -43,9 +43,68 @@ void parseCounterAddedOnce(const ScriptAbility &trigger, TriggerSpec &spec)
     }
 }
 
+/// Mode$ CounterPlayerAddedAll shares the CounterAddedOnce event (the server notes one event per kind of counter put
+/// on a permanent). ValidObject$ is the permanent selector (`.inRealZoneBattlefield` is implied; a `Player`
+/// alternative is dropped because counters on players are not tracked), ValidSource$ You / Opponent says who put the
+/// counters. ValidObjectToSource$ and the like keep the trigger manual.
+void parseCounterPlayerAddedAll(const ScriptAbility &trigger, TriggerSpec &spec)
+{
+    using Filter = TriggerSpec::PlayerFilter;
+    spec.event = TriggerSpec::Event::CounterAddedOnce;
+    eventparams::checkParams(trigger, spec, QStringLiteral("CounterPlayerAddedAll"),
+                             {"ValidObject", "ValidSource", "CounterType", "Execute", "TriggerZones", "OptionalDecider"});
+    QStringList kept;
+    const QStringList alternatives = trigger.param(QStringLiteral("ValidObject")).trimmed().split(QLatin1Char(','));
+    for (QString alt : alternatives) {
+        alt = alt.trimmed();
+        if (alt.isEmpty() || alt == QLatin1String("Player") || alt.startsWith(QLatin1String("Player."))) {
+            continue;
+        }
+        const int dot = alt.indexOf(QLatin1Char('.'));
+        if (dot >= 0) {
+            QStringList quals = alt.mid(dot + 1).split(QLatin1Char('+'));
+            quals.removeAll(QStringLiteral("inRealZoneBattlefield"));
+            alt = alt.left(dot);
+            if (!quals.isEmpty()) {
+                alt += QLatin1Char('.') + quals.join(QLatin1Char('+'));
+            }
+        }
+        kept.append(alt);
+    }
+    if (kept.isEmpty()) {
+        spec.unsupported.append(QStringLiteral("trigger-valid:ValidObject.") +
+                                trigger.param(QStringLiteral("ValidObject")).trimmed());
+    } else {
+        const QString valid = kept.join(QLatin1Char(','));
+        spec.selfOnly = valid == QLatin1String("Card.Self");
+        spec.validCard = eventparams::cardSelector(valid, spec, QStringLiteral("ValidObject"));
+    }
+    const QString source = trigger.param(QStringLiteral("ValidSource")).trimmed();
+    if (source.isEmpty()) {
+        spec.activator = Filter::Any;
+    } else if (source == QLatin1String("You")) {
+        spec.activator = Filter::You;
+    } else if (source == QLatin1String("Opponent")) {
+        spec.activator = Filter::Opponent;
+    } else {
+        spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + source);
+    }
+    const QString type = trigger.param(QStringLiteral("CounterType")).trimmed();
+    if (type.contains(QLatin1Char(',')) || type.compare(QStringLiteral("Any"), Qt::CaseInsensitive) == 0) {
+        spec.unsupported.append(QStringLiteral("trigger-param:CounterPlayerAddedAll.CounterType"));
+    } else {
+        spec.counterType = serverCounterType(type);
+    }
+}
+
 bool counterAddedMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
+    using Filter = TriggerSpec::PlayerFilter;
     if (!spec.counterType.isEmpty() && spec.counterType != context.counterType) {
+        return false;
+    }
+    if (spec.activator != Filter::Any &&
+        (!context.sourceKnown || (spec.activator == Filter::You) != context.sourceIsController)) {
         return false;
     }
     return spec.validCard.matches(context.facts) == Match::Yes;
@@ -67,6 +126,14 @@ void registerCounterAddedOnceTrigger(TriggerModeRegistry &registry)
     rule.defaultText = QStringLiteral("When counters are put on a permanent.");
     mode.events.append(rule);
     registry.add(mode);
+
+    // Parse-only: its trigger is offered through the CounterAddedOnce event rule above.
+    TriggerMode all;
+    all.name = QStringLiteral("CounterPlayerAddedAll");
+    all.apis = {QStringLiteral("CounterPlayerAddedAll")};
+    all.parse = parseCounterPlayerAddedAll;
+    all.checksChain = true;
+    registry.add(all);
 }
 
 } // namespace rules
