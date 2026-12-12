@@ -16,6 +16,7 @@
 #include "../effect_support.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -254,6 +255,14 @@ public:
         endStepSource = _source;
     }
 
+    /// `TokenAttacking$ True`: the new tokens join the combat attacking this defender (rule 508.4).
+    void armAttack(Server_Game *_game, int _defenderPlayerId, int _defenderCardId)
+    {
+        game = _game;
+        attackPlayerId = _defenderPlayerId;
+        attackCardId = _defenderCardId;
+    }
+
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
@@ -275,6 +284,9 @@ public:
                 mutators::setCardTapped(caster, ges, token->getId(), true, false);
             }
             undoStep.createdTokenIds.append(token->getId());
+            if (game && attackPlayerId >= 0) {
+                combat::enterAttacking(game, ges, caster, token, attackPlayerId, attackCardId);
+            }
             if (game && endStep != rules::TokenEffect::EndStep::None) {
                 EndStepDuty duty;
                 duty.playerId = caster->getPlayerId();
@@ -302,6 +314,8 @@ private:
     QString annotation;
     CardRulesState::CopyMods mods; ///< copy exceptions (CR 707.9) of the new tokens
     Server_Game *game = nullptr;
+    int attackPlayerId = -1;
+    int attackCardId = -1;
     rules::TokenEffect::EndStep endStep = rules::TokenEffect::EndStep::None;
     QString endStepSource;
 };
@@ -363,6 +377,55 @@ void effecthandlers::applyCloneCopy(Server_Card *card,
 
 namespace
 {
+
+/// `TokenAttacking$ True` (rule 508.4): who the new tokens attack, chosen at plan time. What the source attacks, else
+/// the only opponent, else asked. Outside combat the tokens just enter. Sets @p pending when the question is open.
+QString chooseTokenDefender(const EffectPlanContext &ctx, Server_Player *controller, int &playerId, int &cardId, bool &pending)
+{
+    playerId = -1;
+    cardId = -1;
+    pending = false;
+    // As Token: only the active player's tokens made in the combat phases join it (508.4); anyone else's just enter.
+    if (ctx.game->getActivePlayer() != controller->getPlayerId() || ctx.game->getActivePhase() < combat::FIRST_PHASE ||
+        ctx.game->getActivePhase() > combat::LAST_PHASE || !ctx.game->getCombat().isActive()) {
+        return {};
+    }
+    if (const Server_Card *src = ctx.sourcePermanent; src && src->getZone()) {
+        if (const auto *srcCtl = qobject_cast<Server_Player *>(src->getZone()->getPlayer())) {
+            if (const CombatAttack *attack = ctx.game->getCombat().findAttack(srcCtl->getPlayerId(), src->getId())) {
+                playerId = attack->defenderPlayerId;
+                cardId = attack->defenderCardId;
+                return {};
+            }
+        }
+    }
+    QList<Server_Player *> opponents;
+    for (Server_Player *p : ctx.players) {
+        if (p != controller) {
+            opponents.append(p);
+        }
+    }
+    if (opponents.size() == 1) {
+        playerId = opponents.first()->getPlayerId();
+    } else if (opponents.size() > 1) {
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickPlayer;
+        prompt.text = QStringLiteral("Choose the player the tokens attack");
+        for (Server_Player *p : opponents) {
+            prompt.options.append(
+                {QStringLiteral("p%1").arg(p->getPlayerId()), QString::fromStdString(p->getUserInfo()->name()), p->getPlayerId()});
+        }
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            pending = true;
+            return {};
+        }
+        if (!keys.isEmpty()) {
+            playerId = keys.first().mid(1).toInt();
+        }
+    }
+    return {};
+}
 
 /// Adds @p effect to the plan with the spell's AtEOT$ armed.
 void appendTokens(const rules::CopySpec &spec,
@@ -623,7 +686,10 @@ public:
             (spec.duration != rules::CopySpec::Duration::Permanent &&
              !(pumpIsKeywords(spec) && spec.duration == rules::CopySpec::Duration::EndOfTurn)) ||
             spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() || (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
-            spec.attacking ||
+            (spec.attacking && (spec.api != rules::CopySpec::Api::CopyPermanent || spec.populate ||
+                                spec.defined == QLatin1String("TriggeredCards") ||
+                                spec.defined == QLatin1String("Remembered") || spec.targetsController() ||
+                                (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) ||
             (spec.api == rules::CopySpec::Api::CopyPermanent &&
              (spec.setsPower != spec.setsToughness || (spec.populate && !modsOf(spec).isEmpty())))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
@@ -709,6 +775,18 @@ public:
                                               : QString();
             const QString note =
                 mods.isEmpty() ? QString() : annotationWithCopy(QString(), copyNoteText(copied->getName(), mods));
+            int attackPlayer = -1;
+            int attackCard = -1;
+            if (spec.attacking) {
+                bool pending = false;
+                if (const QString reason = chooseTokenDefender(ctx, controllers.first(), attackPlayer, attackCard, pending);
+                    !reason.isEmpty()) {
+                    return reason;
+                }
+                if (pending) {
+                    return {}; // the resolver reports the question
+                }
+            }
             // DOUBLE-TOKEN: each controller's own replacements change how many they create.
             for (Server_Player *controller : controllers) {
                 int numCopies = spec.numCopies;
@@ -730,11 +808,13 @@ public:
                 if (ctx.tokensPlanned) {
                     *ctx.tokensPlanned = already + numCopies;
                 }
-                appendTokens(spec, ctx, out,
-                             std::make_shared<CopyTokensEffect>(controller, copied->getName(), copied->getProviderId(),
-                                                                copied->getColor(), pt, numCopies, spec.tapped,
-                                                                rules::tableGridRow(copiedFacts.types), QString(),
-                                                                QString(), note, mods));
+                auto effect = std::make_shared<CopyTokensEffect>(
+                    controller, copied->getName(), copied->getProviderId(), copied->getColor(), pt, numCopies,
+                    spec.tapped, rules::tableGridRow(copiedFacts.types), QString(), QString(), note, mods);
+                if (attackPlayer >= 0) {
+                    effect->armAttack(ctx.game, attackPlayer, attackCard);
+                }
+                appendTokens(spec, ctx, out, effect);
             }
             return {};
         }
