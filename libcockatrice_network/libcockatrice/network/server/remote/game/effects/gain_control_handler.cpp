@@ -665,6 +665,9 @@ public:
             if (changed[i]->getParentCard()) {
                 changes[i]->setReattached();
             }
+            for (Server_Card *child : changed[i]->getAttachedCards()) {
+                changes[i]->addReattachedChild(reinterpret_cast<quintptr>(child));
+            }
             gain.append(changes[i]);
         }
         for (const auto &effect : detach + gain + attach) {
