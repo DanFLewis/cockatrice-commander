@@ -385,7 +385,9 @@ QString chooseTokenDefender(const EffectPlanContext &ctx, Server_Player *control
     playerId = -1;
     cardId = -1;
     pending = false;
-    if (!ctx.game->getCombat().isActive()) {
+    // As Token: only the active player's tokens made in the combat phases join it (508.4); anyone else's just enter.
+    if (ctx.game->getActivePlayer() != controller->getPlayerId() || ctx.game->getActivePhase() < combat::FIRST_PHASE ||
+        ctx.game->getActivePhase() > combat::LAST_PHASE || !ctx.game->getCombat().isActive()) {
         return {};
     }
     if (const Server_Card *src = ctx.sourcePermanent; src && src->getZone()) {

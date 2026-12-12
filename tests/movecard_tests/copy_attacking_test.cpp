@@ -4,11 +4,9 @@
  */
 
 #include "game/game_config.h"
-#include "game/server_arrow.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
 #include "game/server_cardzone.h"
-#include "game/server_counter.h"
+#include "game/server_combat.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -16,46 +14,26 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
-#include <QFile>
 #include <QList>
-#include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
-#include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
-#include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -92,15 +70,9 @@ public:
     void sendProtocolItem(const SessionEvent &) override
     {
     }
-    void sendProtocolItem(const GameEventContainer &container) override
+    void sendProtocolItem(const GameEventContainer &) override
     {
-        for (const GameEvent &event : container.event_list()) {
-            if (event.HasExtension(Event_GameLogNotice::ext)) {
-                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
-            }
-        }
     }
-    QList<int> notices;
     void sendProtocolItem(const RoomEvent &) override
     {
     }
@@ -124,21 +96,22 @@ const char *kScripts[][2] = {
      "Name:Test Copier\nManaCost:2 R\nTypes:Creature Goblin\nPT:3/3\n"
      "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigCopy | TriggerZones$ Battlefield | TriggerDescription$ x\n"
      "SVar:TrigCopy:DB$ CopyPermanent | Defined$ Self | TokenTapped$ True | TokenAttacking$ True\n"},
+    // Copies itself when another creature of its controller attacks (it isn't attacking itself).
+    {"scout",
+     "Name:Test Scout\nManaCost:2 R\nTypes:Creature Scout\nPT:1/1\n"
+     "T:Mode$ Attacks | ValidCard$ Creature.Other+YouCtrl | Execute$ TrigCopy | TriggerZones$ Battlefield | TriggerDescription$ x\n"
+     "SVar:TrigCopy:DB$ CopyPermanent | Defined$ Self | TokenTapped$ True | TokenAttacking$ True\n"},
+    // Copies itself when an opponent's creature attacks, so its controller resolves it in the opponent's combat.
+    {"watcher",
+     "Name:Test Watcher\nManaCost:2 R\nTypes:Creature Watcher\nPT:1/1\n"
+     "T:Mode$ Attacks | ValidCard$ Creature.OppCtrl | Execute$ TrigCopy | TriggerZones$ Battlefield | TriggerDescription$ x\n"
+     "SVar:TrigCopy:DB$ CopyPermanent | Defined$ Self | TokenTapped$ True | TokenAttacking$ True\n"},
 };
-
-/// The real script of @p file ("a/adeline_resplendent_cathar.txt"), or an empty string.
-QString realScript(const QString &file)
-{
-    const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
-    QFile f(folder + "/" + file);
-    return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
-}
-
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Copier"}) {
+    for (const char *name : {"Test Copier", "Test Scout", "Test Watcher"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -253,36 +226,6 @@ protected:
         return nullptr;
     }
 
-    /// A client's Command_MoveCard of @p card from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, Server_Card *card, const char *from, const char *to,
-                                   int faceDown = -1)
-    {
-        GameCommand command;
-        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
-        cmd->set_start_player_id(player->getPlayerId());
-        cmd->set_start_zone(from);
-        CardToMove *item = cmd->mutable_cards_to_move()->add_card();
-        item->set_card_id(card->getId());
-        if (faceDown >= 0) {
-            item->set_face_down(faceDown != 0);
-        }
-        cmd->set_target_player_id(player->getPlayerId());
-        cmd->set_target_zone(to);
-        cmd->set_x(0);
-        cmd->set_y(0);
-        GameEventStorage ges;
-        const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
-        ges.sendToGame(game);
-        return response;
-    }
-
-    /// Draws @p name into @p player's hand and casts it.
-    Response::ResponseCode cast(Server_Player *player, const QString &name, int faceDown = -1)
-    {
-        Server_Card *card = place(player, name, ZoneNames::HAND);
-        return card ? moveCmd(player, card, ZoneNames::HAND, ZoneNames::STACK, faceDown) : Response::RespNameNotFound;
-    }
-
     static QList<Server_Card *> offers(Server_Player *player)
     {
         QList<Server_Card *> result;
@@ -292,11 +235,6 @@ protected:
             }
         }
         return result;
-    }
-
-    int noticeCount(Event_GameLogNotice::NoticeType type) const
-    {
-        return int(uis[0]->notices.count(int(type)));
     }
 
     static constexpr int kDeclareAttackers = 5;
@@ -317,31 +255,6 @@ protected:
     {
         Command_ConfirmCombat cmd;
         cmd.set_step(Command_ConfirmCombat::ATTACKERS);
-        cmd.set_unconfirm(unconfirm);
-        GameEventStorage ges;
-        const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
-        ges.sendToGame(game);
-        return response;
-    }
-
-    static constexpr int kDeclareBlockers = 6;
-
-    Response::ResponseCode block(Server_Player *player, const Server_Card *blocker, const Server_Card *attacked)
-    {
-        Command_DeclareBlocker cmd;
-        cmd.set_card_id(blocker->getId());
-        cmd.set_attacker_player_id(players[0]->getPlayerId());
-        cmd.set_attacker_card_id(attacked->getId());
-        GameEventStorage ges;
-        const Response::ResponseCode response = player->cmdDeclareBlocker(cmd, rc, ges);
-        ges.sendToGame(game);
-        return response;
-    }
-
-    Response::ResponseCode confirmBlockers(Server_Player *player, bool unconfirm = false)
-    {
-        Command_ConfirmCombat cmd;
-        cmd.set_step(Command_ConfirmCombat::BLOCKERS);
         cmd.set_unconfirm(unconfirm);
         GameEventStorage ges;
         const Response::ResponseCode response = player->cmdConfirmCombat(cmd, rc, ges);
@@ -406,6 +319,103 @@ TEST_F(CopyAttackingTest, AutomationOffAutomatesNothing)
     game->setActivePhase(kDeclareAttackers);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_FALSE(game->getCombat().isActive());
+}
+
+TEST_F(CopyAttackingTest, SupportCheck)
+{
+    using rules::ScriptAbility;
+    const auto reasons = [](const char *line) {
+        return rules::checkAbilityLink(ScriptAbility::parse(line), false, nullptr);
+    };
+    EXPECT_TRUE(reasons("DB$ CopyPermanent | Defined$ Self | TokenAttacking$ True").isEmpty());
+    EXPECT_TRUE(reasons("DB$ CopyPermanent | ValidTgts$ Creature | TokenAttacking$ True | Controller$ You").isEmpty());
+    EXPECT_FALSE(reasons("DB$ CopyPermanent | Populate$ True | TokenAttacking$ True").isEmpty());
+    EXPECT_FALSE(reasons("DB$ CopyPermanent | Defined$ TriggeredCards | TokenAttacking$ True").isEmpty());
+    EXPECT_FALSE(reasons("DB$ CopyPermanent | Defined$ Remembered | TokenAttacking$ True").isEmpty());
+    EXPECT_FALSE(reasons("DB$ CopyPermanent | Defined$ Self | TokenAttacking$ True | Controller$ Opponent").isEmpty());
+}
+
+TEST_F(CopyAttackingTest, NonActivePlayerResolvingInOpponentsCombatEntersWithoutAttacking)
+{
+    startGame();
+    place(players[1], "Test Watcher", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    attacker("Test Bear", 2);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    RESOLVE_OFFER(players[1], offers(players[1]).first());
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "no defender question outside the caster's own combat";
+    EXPECT_EQ(game->getCombat().getAttacks().size(), 1) << "only the opponent's bear attacks";
+    const QList<Server_Card *> table = zone(players[1], ZoneNames::TABLE)->getCards();
+    ASSERT_EQ(table.size(), 2);
+    for (const Server_Card *card : table) {
+        EXPECT_FALSE(card->getAttacking());
+    }
+    EXPECT_TRUE(table.last()->getTapped()) << "TokenTapped$ still applies";
+}
+
+TEST_F(CopyAttackingTest, ActivePlayerCopyOfNonAttackerAsksWhichOpponentToAttack)
+{
+    startGame();
+    place(players[0], "Test Scout", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    attacker("Test Bear", 1);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    RESOLVE_OFFER(players[0], offers(players[0]).first());
+
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const PromptSpec &spec = game->getPendingResolve()->spec;
+    EXPECT_EQ(spec.kind, PromptSpec::PickPlayer);
+    EXPECT_EQ(spec.options.size(), 2);
+    int index = -1;
+    for (int i = 0; i < spec.options.size(); ++i) {
+        if (spec.options[i].playerId == players[2]->getPlayerId()) {
+            index = i;
+        }
+    }
+    ASSERT_GE(index, 0);
+    Command_PromptResponse pick;
+    pick.set_prompt_id(game->getPendingResolve()->promptId);
+    pick.add_option(unsigned(index));
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, rc, ges), Response::RespOk);
+    ges.sendToGame(game);
+
+    const CombatAttack *tokenAttack = nullptr;
+    for (const CombatAttack &attack : game->getCombat().getAttacks()) {
+        if (attack.enteredAttacking) {
+            tokenAttack = &attack;
+        }
+    }
+    ASSERT_NE(tokenAttack, nullptr);
+    EXPECT_EQ(tokenAttack->defenderPlayerId, players[2]->getPlayerId());
+}
+
+TEST_F(CopyAttackingTest, SingleOpponentLeftIsTheDefenderWithoutAsking)
+{
+    startGame();
+    Command_Concede concede;
+    GameEventStorage concedeGes;
+    ASSERT_EQ(players[2]->cmdConcede(concede, rc, concedeGes), Response::RespOk);
+    concedeGes.sendToGame(game);
+    place(players[0], "Test Scout", ZoneNames::TABLE);
+    game->setActivePhase(kDeclareAttackers);
+    attacker("Test Bear", 1);
+    ASSERT_EQ(confirm(players[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    RESOLVE_OFFER(players[0], offers(players[0]).first());
+
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    const CombatAttack *tokenAttack = nullptr;
+    for (const CombatAttack &attack : game->getCombat().getAttacks()) {
+        if (attack.enteredAttacking) {
+            tokenAttack = &attack;
+        }
+    }
+    ASSERT_NE(tokenAttack, nullptr);
+    EXPECT_EQ(tokenAttack->defenderPlayerId, players[1]->getPlayerId());
 }
 
 } // namespace
