@@ -2620,6 +2620,11 @@ private:
             return QStringLiteral("%1 is not on the battlefield to attach %2 to; resolve it by hand")
                 .arg(nameOf(host), nameOf(card));
         }
+        // cmdAttachCard refuses a host that is itself attached to a permanent
+        if (host->getParentCard()) {
+            return QStringLiteral("%1 is attached to another permanent, so %2 can't be attached to it; attach it by hand")
+                .arg(nameOf(host), nameOf(card));
+        }
         const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
         const QString types = face ? face->types : QString();
         const rules::CardFacts facts = serverrules::factsOf(*ctx.library, host, hostController == owner);

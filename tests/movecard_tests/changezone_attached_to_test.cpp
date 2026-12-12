@@ -327,6 +327,20 @@ TEST_F(ChangeZoneAttachedToTest, UndoPutsTheAuraBackInTheGraveyardDetached)
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
 }
 
+TEST_F(ChangeZoneAttachedToTest, AnAttachedHostLeavesTheAuraInTheGraveyard)
+{
+    startGame();
+    Server_Card *bear = nullptr;
+    Server_Card *offer = enterBear(QStringLiteral("Test Aura"), bear);
+    ASSERT_NE(offer, nullptr);
+    Server_Card *other = put(players[0], QStringLiteral("Test Land Aura"), ZoneNames::TABLE);
+    ASSERT_NE(other, nullptr);
+    bear->setParentCard(other); // the host is itself attached, so cmdAttachCard would refuse it
+    resolve(players[0], offer);
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_TRUE(bear->getAttachedCards().isEmpty());
+}
+
 TEST_F(ChangeZoneAttachedToTest, AnIllegalHostLeavesTheAuraInTheGraveyard)
 {
     startGame();
