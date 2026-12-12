@@ -86,6 +86,7 @@ set(MOVECARD_STANDARD_TESTS
   cont_grants3_test
   convoke_test
   copy_ateot_test
+  copy_attacking_test
   copy_controller_test
   copy_lki_test
   copy_permanent_test
