@@ -25,7 +25,9 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_reverse_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_printing.pb.h>
 #include <libcockatrice/protocol/pb/command_set_freeform_battlefield.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_printing.pb.h>
 #include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
@@ -354,6 +356,82 @@ TEST_F(ReconnectTest, SnapshotCarriesTheRecipientsPhaseStopsAndTheActiveEffectSt
     }
     EXPECT_TRUE(sawState);
     p1->disconnectClient(&reconnected);
+}
+
+TEST_F(ReconnectTest, CardPrintingChangesOnlyYourOwnCardsAndIsShownToWhoeverCanSeeThem)
+{
+    startGame(4);
+    ResponseContainer rc(0);
+    Server_CardZone *hand = p1->getZones().value(ZoneNames::HAND);
+    Server_CardZone *table = p1->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *library = p1->getZones().value(ZoneNames::DECK);
+    ASSERT_NE(hand, nullptr);
+    ASSERT_FALSE(library->getCards().isEmpty());
+    Server_Card *inHand = library->getCard(library->getCards().first()->getId(), nullptr, true);
+    hand->insertCard(inHand, 0, 0);
+
+    auto command = [](const QString &zone, int cardId, const QString &providerId) {
+        Command_SetCardPrinting cmd;
+        cmd.set_zone(zone.toStdString());
+        cmd.set_card_id(cardId);
+        cmd.set_provider_id(providerId.toStdString());
+        return cmd;
+    };
+
+    // A card in hand: changed, but only its holder hears about it.
+    GameEventStorage handGes;
+    ASSERT_EQ(p1->cmdSetCardPrinting(command(ZoneNames::HAND, inHand->getId(), "pack-uuid-1"), rc, handGes),
+              Response::RespOk);
+    EXPECT_EQ(inHand->getProviderId(), QStringLiteral("pack-uuid-1"));
+    ASSERT_EQ(handGes.getGameEventList().size(), 1);
+    const GameEventStorageItem *privateItem = handGes.getGameEventList().first();
+    EXPECT_EQ(privateItem->getRecipients(), GameEventStorageItem::EventRecipients(GameEventStorageItem::SendToPrivate));
+    EXPECT_EQ(handGes.getPrivatePlayerId(), p1->getPlayerId());
+    ASSERT_TRUE(privateItem->getGameEvent().HasExtension(Event_SetCardPrinting::ext));
+
+    // On the battlefield: everyone hears, with the zone, card and printing.
+    Server_Card *onTable = hand->getCard(inHand->getId(), nullptr, true);
+    table->insertCard(onTable, 0, 0);
+    GameEventStorage tableGes;
+    ASSERT_EQ(p1->cmdSetCardPrinting(command(ZoneNames::TABLE, onTable->getId(), "pack-uuid-2"), rc, tableGes),
+              Response::RespOk);
+    ASSERT_EQ(tableGes.getGameEventList().size(), 1);
+    const GameEventStorageItem *publicItem = tableGes.getGameEventList().first();
+    EXPECT_TRUE(publicItem->getRecipients().testFlag(GameEventStorageItem::SendToOthers));
+    const auto &event = publicItem->getGameEvent().GetExtension(Event_SetCardPrinting::ext);
+    EXPECT_EQ(event.zone_name(), std::string(ZoneNames::TABLE));
+    EXPECT_EQ(event.card_id(), onTable->getId());
+    EXPECT_EQ(event.provider_id(), "pack-uuid-2");
+    EXPECT_EQ(publicItem->getGameEvent().player_id(), p1->getPlayerId());
+
+    // The same printing again changes nothing and says nothing.
+    GameEventStorage same;
+    EXPECT_EQ(p1->cmdSetCardPrinting(command(ZoneNames::TABLE, onTable->getId(), "pack-uuid-2"), rc, same),
+              Response::RespOk);
+    EXPECT_EQ(same.getGameEventList().size(), 0);
+
+    // Empty goes back to drawing by name.
+    GameEventStorage cleared;
+    EXPECT_EQ(p1->cmdSetCardPrinting(command(ZoneNames::TABLE, onTable->getId(), ""), rc, cleared), Response::RespOk);
+    EXPECT_TRUE(onTable->getProviderId().isEmpty());
+
+    // Refused: a zone that isn't this player's (other players' cards can't be named), a face-down card, a malformed
+    // id, and a judge acting for the player.
+    GameEventStorage refused;
+    EXPECT_EQ(p1->cmdSetCardPrinting(command(QStringLiteral("nowhere"), onTable->getId(), "x"), rc, refused),
+              Response::RespNameNotFound);
+    onTable->setFaceDown(true);
+    EXPECT_EQ(p1->cmdSetCardPrinting(command(ZoneNames::TABLE, onTable->getId(), "x"), rc, refused),
+              Response::RespContextError);
+    onTable->setFaceDown(false);
+    EXPECT_EQ(p1->cmdSetCardPrinting(command(ZoneNames::TABLE, onTable->getId(), "<img src=x>"), rc, refused),
+              Response::RespInvalidCommand);
+    GameEventStorage judged;
+    judged.setForcedByJudge(p0->getPlayerId());
+    EXPECT_EQ(p1->cmdSetCardPrinting(command(ZoneNames::TABLE, onTable->getId(), "x"), rc, judged),
+              Response::RespFunctionNotAllowed);
+    EXPECT_TRUE(refused.getGameEventList().isEmpty());
+    EXPECT_TRUE(onTable->getProviderId().isEmpty());
 }
 
 TEST_F(ReconnectTest, FreeformBattlefieldIsBroadcastKeptOnReconnectAndOnlyOwnerSetsIt)
