@@ -18,12 +18,14 @@
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
+#include "server_response_containers.h"
 #include "../server_rules_support.h"
 #include "defined_choosers.h"
 
 #include <QVariant>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
@@ -131,6 +133,7 @@ struct DigResult
     QList<int> restOrder;      ///< the rest in the order they go to the bottom, first the highest; empty when random
     bool random = false;       ///< shuffle the rest's order when they go to the bottom
     bool tapped = false;       ///< the found card enters the battlefield tapped
+    bool shuffle = false;      ///< DIG-SHUFFLE: the library is shuffled once the cards have moved
 };
 
 class DigUntilEffect : public PlannedEffect
@@ -190,10 +193,18 @@ public:
             }
         }
 
+        if (result.shuffle) {
+            Command_Shuffle shuffle;
+            shuffle.set_zone_name(ZoneNames::DECK);
+            ResponseContainer shuffleRc(0);
+            player->cmdShuffle(shuffle, shuffleRc, ges); // the shuffle event, as by hand
+        }
+
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::Handler;
         step.handler = kFamily;
         step.playerId = player->getPlayerId();
+        step.data.insert(QStringLiteral("shuffled"), result.shuffle);
         step.data.insert(QStringLiteral("revealed"), toVariants(result.revealed));
         step.data.insert(QStringLiteral("found"), found ? result.foundId : -1);
         step.data.insert(QStringLiteral("foundZone"), result.foundZone);
@@ -254,6 +265,11 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        // DIG-VALIDTGTS: a targeting link digs the targeted player's library; with no target left it must not fall
+        // back to the caster's.
+        if (link.has(QStringLiteral("ValidTgts")) && effecthandlers::targetedPlayers(ctx).isEmpty()) {
+            return QStringLiteral("there is no targeted player; resolve it by hand");
+        }
         // The revealing players are read like a DefinedPlayer$ (defined_choosers.h): live players, in seat order.
         rules::ScriptAbility who = link;
         if (link.has(QStringLiteral("Defined"))) {
@@ -292,6 +308,7 @@ public:
         result.restZone = zoneOf(restForge);
         result.random = link.param(QStringLiteral("RevealRandomOrder")).trimmed() == QLatin1String("True");
         result.tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
+        result.shuffle = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
         const bool mine = player == ctx.caster; // "you" in Valid$ is the caster, whoever's library this is
 
         Server_Card *found = nullptr;
@@ -365,7 +382,7 @@ public:
                 }
             }
         }
-        if (result.restZone == QLatin1String(ZoneNames::DECK) && !result.random && rest.size() > 1) {
+        if (result.restZone == QLatin1String(ZoneNames::DECK) && !result.random && !result.shuffle && rest.size() > 1) {
             PromptSpec spec;
             spec.kind = PromptSpec::OrderCards;
             spec.responderId = player->getPlayerId();
@@ -417,6 +434,9 @@ public:
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         Server_Player *p = findLivePlayer(game, step.playerId);
+        if (step.data.value(QStringLiteral("shuffled")).toBool()) {
+            return QStringLiteral("a dig can't be undone: the library was shuffled");
+        }
         Server_CardZone *deck = p ? p->getZones().value(ZoneNames::DECK) : nullptr;
         if (!deck) {
             return QStringLiteral("the player who revealed the cards is no longer in the game");
