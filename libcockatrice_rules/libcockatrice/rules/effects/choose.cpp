@@ -256,7 +256,11 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
         "ChoiceGreatest",   // written by RepeatEachPlan
         "AILogic",          "ForgetOtherRemembered"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
-    reasons.append(ChooseCardSpec::parse(ability).reasons);
+    const ChooseCardSpec spec = ChooseCardSpec::parse(ability);
+    reasons.append(spec.reasons);
+    if (spec.hand && ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True")) {
+        reasons.append(QStringLiteral("choosecard:reveal")); // a hidden-hand choice emits no reveal
+    }
     return reasons;
 }
 

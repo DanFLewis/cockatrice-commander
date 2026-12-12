@@ -387,6 +387,7 @@ public:
             rules::CardFacts facts =
                 serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source, attachedTo, source);
             if (spec.exile || spec.graveyard || spec.hand) {
+                facts.offBattlefield = true; // `Permanent` must not match an instant in hand
                 facts.ownerKnown = true; // outside the battlefield the zone's player owns the card
                 facts.youOwn = player == ctx.caster;
                 facts.rememberedKnown = ctx.remembered->produced;
