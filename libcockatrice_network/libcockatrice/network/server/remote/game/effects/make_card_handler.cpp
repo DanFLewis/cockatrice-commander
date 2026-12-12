@@ -1,7 +1,7 @@
 // MakeCard: the resolve side. The support side is libcockatrice/rules/effects/make_card.cpp.
 // A conjured card is a real card (not a token) that the card database knows: the server takes the name from the card
 // script library, as the Token handler reads its token scripts, and refuses a name it has no script for. It is made in
-// the caster's hand (the others see a card they can't read, like one drawn), graveyard or exile. The undo step deletes
+// the caster's hand (the others see a card they can't read, like one drawn), graveyard, exile or battlefield. The undo step deletes
 // the cards.
 
 #include "../../server_response_containers.h"
@@ -46,8 +46,9 @@ public:
         QVariantList created;
         for (int i = 0; i < amount; ++i) {
             // A card made in the hand is created face down so only its owner is told the name, then turned up again.
-            Server_Card *card = player->createTokenCard(zone, {name, QString()}, int(zone->getCards().size()), 0,
-                                                        QString(), false, ges, hidden);
+            const bool onTable = zoneName == QLatin1String(ZoneNames::TABLE);
+            const int x = onTable ? qMax(0, zone->getFreeGridColumn(-1, 0, name, false)) : int(zone->getCards().size());
+            Server_Card *card = player->createTokenCard(zone, {name, QString()}, x, 0, QString(), false, ges, hidden);
             if (hidden) {
                 card->setFaceDown(false);
                 Event_SetCardAttr event;
