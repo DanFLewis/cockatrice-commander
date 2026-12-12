@@ -141,6 +141,10 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event, const QList<int> &m
         record.card = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredCard
         record.cardZoneChanges = event.subjectZoneChanges;
     }
+    if (event.kind == rules::TriggerSpec::Event::DamageDone) {
+        record.damageSource = qobject_cast<Server_Card *>(event.subject.data()); // Defined$ TriggeredSource
+        record.damageSourceZoneChanges = event.damageSourceZoneChanges;
+    }
     // LKI-TRIGGERED: the card in its new zone. A leaving card's event is noted before the move, so the new object is
     // one zone change later; a token that ceased to exist leaves the pointer null.
     if (scope.hasTriggeredCard) {

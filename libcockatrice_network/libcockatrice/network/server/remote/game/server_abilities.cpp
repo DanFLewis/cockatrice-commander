@@ -298,6 +298,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // POWER-UP: once per object, like Exhaust; play by hand still works.
         return refused(result, QStringLiteral("%1 already used that power-up ability").arg(source->getName()), false);
     }
+    if (restriction.blessing && !player->getGame()->hasCitysBlessing(player->getPlayerId())) {
+        return refused(result,
+                       QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName()),
+                       false);
+    }
     rules::Cost loyaltyCost;
     bool loyaltyOnly = false;
     if (loyaltyAbility) {
@@ -412,6 +417,11 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(granted.line);
     if (restriction.exhaust && source->isExhausted(key)) {
         return refused(result, QStringLiteral("%1 already used that exhaust ability").arg(source->getName()), false);
+    }
+    if (restriction.blessing && !game->hasCitysBlessing(player->getPlayerId())) {
+        return refused(result,
+                       QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName()),
+                       false);
     }
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
     if (!stack) {

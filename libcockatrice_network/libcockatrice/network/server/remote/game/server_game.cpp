@@ -271,6 +271,7 @@ void Server_Game::pingClockTimeout()
 
     if (pendingResolve && secondsElapsed >= pendingResolve->deadline) {
         closePrompt(Event_PromptClosed::TIMEOUT, QStringLiteral("nobody answered in time"), ges);
+        openDeferredEnterPrompt(ges);
     }
 
     bool allPlayersInactive = true;
@@ -624,6 +625,7 @@ void Server_Game::sendGameStateToPlayers()
 
 void Server_Game::doStartGameIfReady(bool forceStartGame)
 {
+    deferredEnterPrompts.clear(); // none carries over into a new game
     Server_DatabaseInterface *databaseInterface = room->getServer()->getDatabaseInterface();
     QMutexLocker locker(&gameMutex);
 
@@ -1687,17 +1689,6 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         } else if (tapUnlessLife > 0 && !card->getTapped()) {
             if (!controller->hasLifeCounter() || serverrules::payableLife(controller) < tapUnlessLife) {
                 tapCard(controller, table, card); // cannot pay the life cost (rule 119.4)
-            } else if (pendingResolve) {
-                gaplog::recordGap(this, QStringLiteral("pick:enter-pay-life-busy"), card->getName(), {}, {}, {},
-                                  QStringLiteral("enter")); // GAP-LOG-2
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                notice.set_card_id(card->getId());
-                notice.set_card_name(card->getName().toStdString());
-                notice.set_zone_name(ZoneNames::TABLE);
-                notice.set_reason(
-                    "enters tapped unless you pay life by hand: another question is waiting for an answer");
-                ges.enqueueGameEvent(notice, playerId);
             } else {
                 PendingResolve pending;
                 pending.promptId = newPromptId();
@@ -1714,8 +1705,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                     QStringLiteral("Pay %1 life so %2 enters untapped?").arg(tapUnlessLife).arg(card->getName());
                 pending.spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1 life").arg(tapUnlessLife)},
                                         {QStringLiteral("decline"), QStringLiteral("Enter tapped")}};
-                pending.deadline = promptDeadline();
-                openPrompt(pending, ges);
+                deferredEnterPrompts.append(pending);
             }
         }
         if (tapUnlessReveal && tapUnlessLife == 0 && !card->getTapped()) {
@@ -1733,17 +1723,6 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             }
             if (choices.isEmpty()) {
                 tapCard(controller, table, card); // nothing to reveal
-            } else if (pendingResolve) {
-                gaplog::recordGap(this, QStringLiteral("pick:enter-reveal-busy"), card->getName(), {}, {}, {},
-                                  QStringLiteral("enter")); // GAP-LOG-2
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-                notice.set_card_id(card->getId());
-                notice.set_card_name(card->getName().toStdString());
-                notice.set_zone_name(ZoneNames::TABLE);
-                notice.set_reason(
-                    "enters tapped unless you reveal a card by hand: another question is waiting for an answer");
-                ges.enqueueGameEvent(notice, playerId);
             } else {
                 PendingResolve pending;
                 pending.promptId = newPromptId();
@@ -1762,14 +1741,35 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
                     pending.spec.options.append({choice.first, choice.second});
                 }
                 pending.spec.options.append({QStringLiteral("decline"), QStringLiteral("Enter tapped")});
-                pending.deadline = promptDeadline();
-                openPrompt(pending, ges);
+                deferredEnterPrompts.append(pending);
             }
         }
         if (noUntap && !card->getDoesntUntap()) {
             controller->setCardAttrHelper(ges, playerId, table->getName(), card->getId(), AttrDoesntUntap,
                                           QStringLiteral("1"));
         }
+    }
+    openDeferredEnterPrompt(ges);
+}
+
+void Server_Game::openDeferredEnterPrompt(GameEventStorage &ges)
+{
+    while (!pendingResolve && !deferredEnterPrompts.isEmpty()) {
+        PendingResolve pending = deferredEnterPrompts.takeFirst();
+        auto *controller = qobject_cast<Server_Player *>(getPlayers().value(pending.casterId, nullptr));
+        Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
+        Server_Card *card = table ? table->getCard(pending.cardId) : nullptr;
+        // Gone, already tapped, or renamed: there is nothing left to ask.
+        if (!card || controller->getConceded() || card->getTapped() || card->getName() != pending.cardName) {
+            continue;
+        }
+        // The life total may have dropped since the card entered (an earlier answer).
+        if (pending.enterTapUnlessLife > 0 && serverrules::payableLife(controller) < pending.enterTapUnlessLife) {
+            mutators::setCardTapped(controller, ges, card, true, false);
+            continue;
+        }
+        pending.deadline = promptDeadline();
+        openPrompt(pending, ges);
     }
 }
 
@@ -1805,6 +1805,7 @@ Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStri
             notice.set_zone_name(ZoneNames::TABLE);
             ges.enqueueGameEvent(notice, playerId);
         }
+        openDeferredEnterPrompt(ges);
         return Response::RespOk;
     }
     const bool wantsPay = !keys.isEmpty() && keys.first() == QLatin1String("pay");
@@ -1827,6 +1828,7 @@ Server_Game::answerEnterTapUnlessLife(const PendingResolve &pending, const QStri
         notice.set_zone_name(ZoneNames::TABLE);
         ges.enqueueGameEvent(notice, playerId);
     }
+    openDeferredEnterPrompt(ges);
     return Response::RespOk;
 }
 
