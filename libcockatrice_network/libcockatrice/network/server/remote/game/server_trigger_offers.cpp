@@ -1056,7 +1056,7 @@ void offerTriggers(Server_Game *game,
         auto *subject = qobject_cast<Server_Card *>(event.subject.data());
         auto *spell = qobject_cast<Server_Card *>(event.sourceCard.data());
         if (event.kind != rules::TriggerSpec::Event::BecomesTarget || !subject || !spell || event.sourceControllerId < 0 ||
-            event.sourceControllerId == event.controllerId || subject->isOfferedTrigger() || subject->getFaceDown()) {
+            event.sourceControllerId == event.controllerId || subject->isOfferedTrigger()) {
             continue;
         }
         Server_CardZone *table = subject->getZone();
@@ -1071,7 +1071,11 @@ void offerTriggers(Server_Game *game,
             if (!rules::wardCostOf(keyword, cost) || ordinal >= rules::kWardOfferLimit - rules::kWardOfferBase) {
                 continue;
             }
-            watchers.append({subject, -1, subject->getName(), subject->getProviderId(), subject->getActiveFace(), owner});
+            // A face-down Disguise permanent (combatKeywordsOf gives it only Ward {2}) is offered anonymously.
+            const bool hidden = subject->getFaceDown();
+            watchers.append({subject, -1, hidden ? QStringLiteral("a face-down card") : subject->getName(),
+                             hidden ? QString() : subject->getProviderId(), hidden ? QString() : subject->getActiveFace(),
+                             owner});
             candidates.append({e, int(watchers.size()) - 1, -1, rankOf(owner->getPlayerId()), ordinal++});
         }
     }
