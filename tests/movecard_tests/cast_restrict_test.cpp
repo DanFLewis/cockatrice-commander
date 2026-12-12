@@ -56,6 +56,7 @@
 #include "game/server_cast_restrictions.h"
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <QFile>
 #include <libcockatrice/rules/effect_registry.h>
 #include <QProcessEnvironment>
@@ -579,33 +580,6 @@ TEST_F(CastRestrictTest, HasTapCostRefusesTapManaAbilitiesButNotOthers)
     EXPECT_EQ(tapFor(lifeRock), Response::RespOk);
 }
 
-TEST_F(CastRestrictTest, HasTapCostAutoPayDoesNotTapARestrictedTapManaSource)
-{
-    startGame();
-    Server_Player *p = activePlayer();
-    Server_Card *rock = place(p, "Tap Rock", ZoneNames::DECK, ZoneNames::TABLE);
-    Server_Card *bear1 = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
-    Server_Card *bear2 = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
-    ASSERT_NE(rock, nullptr);
-    ASSERT_NE(bear1, nullptr);
-    ASSERT_NE(bear2, nullptr);
-    auto payFor = [&](Server_Card *spell) {
-        EXPECT_EQ(play(p, ZoneNames::HAND, spell, ZoneNames::STACK), Response::RespOk);
-        Command_PayCost pay;
-        pay.set_card_id(spell->getId());
-        GameEventStorage ges;
-        return p->cmdPayCost(pay, rc, ges);
-    };
-    // Control: unrestricted, auto-pay taps the {T} mana source.
-    EXPECT_EQ(payFor(bear1), Response::RespOk);
-    EXPECT_TRUE(rock->getTapped());
-    rock->setTapped(false);
-    // Restricted: the auto-payer must not list or tap it.
-    ASSERT_NE(place(p, "Tap Curse", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
-    EXPECT_NE(payFor(bear2), Response::RespOk);
-    EXPECT_FALSE(rock->getTapped());
-}
-
 TEST_F(CastRestrictTest, CombinedModeHasTapCostRefusesOnlyTheTapAbility)
 {
     startGame();
@@ -635,6 +609,48 @@ TEST_F(CastRestrictTest, CombinedModeRefusesTheActivationToo)
     EXPECT_TRUE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), bear, nullptr).isEmpty());
     ASSERT_NE(place(p, "Combo Pin", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     EXPECT_FALSE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), bear, nullptr).isEmpty());
+}
+
+TEST_F(FlashTimingTest, HasTapCostAutoPayDoesNotOfferOrTapARestrictedTapManaSource)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *rock = place(p, "Tap Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *lifeRock = place(p, "Life Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(rock, nullptr);
+    ASSERT_NE(lifeRock, nullptr);
+    ASSERT_NE(bear, nullptr);
+    setPhase(p, 3);
+    ASSERT_EQ(play(p, ZoneNames::HAND, bear, ZoneNames::STACK), Response::RespOk);
+    auto payWith = [&](bool preview, int sourceId) {
+        Command_PayCost cmd;
+        cmd.set_card_id(bear->getId());
+        cmd.set_preview(preview);
+        if (sourceId >= 0) {
+            auto *src = cmd.add_sources();
+            src->set_card_id(sourceId);
+            src->set_ability_index(0);
+        }
+        ResponseContainer rcp(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = p->cmdPayCost(cmd, rcp, ges);
+        auto *re = dynamic_cast<Response_PayCost *>(rcp.getResponseExtension());
+        int listed = 0;
+        if (re) {
+            for (const auto &source : re->sources()) {
+                listed += source.card_id() == rock->getId() ? 1 : 0;
+            }
+        }
+        return std::pair<Response::ResponseCode, int>(code, listed);
+    };
+    // Control: unrestricted, the auto-payer offers the {T} mana source.
+    EXPECT_EQ(payWith(true, -1).second, 1);
+    ASSERT_NE(place(p, "Tap Curse", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    // Restricted: it is no longer offered, and naming it explicitly neither taps it nor pays.
+    EXPECT_EQ(payWith(true, -1).second, 0);
+    EXPECT_EQ(payWith(false, rock->getId()).first, Response::RespContextError);
+    EXPECT_FALSE(rock->getTapped());
 }
 
 TEST_F(CastRestrictTest, OriginGraveyardRestrictionAdvisesOnMoveAndRefusesPayCost)
