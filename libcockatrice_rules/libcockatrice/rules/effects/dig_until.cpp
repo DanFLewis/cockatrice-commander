@@ -3,11 +3,13 @@
 // matches `Valid$`; that card goes to the hand, the battlefield (tapped with `Tapped$ True`) or exile, and the other
 // revealed cards go to the bottom of the library (in a random order when the script says so, otherwise in an order that
 // player picks), the graveyard or exile. A card that says "reveal" shows its cards to everyone, so these cards are
-// public. `RememberFound$` / `RememberRevealed$` feed `Defined$ Remembered`. Targeted and trigger-named players,
+// public. `ValidTgts$ Player|Opponent` digs a targeted player's library; `Shuffle$ True` shuffles it afterwards (no
+// undo). `RememberFound$` / `RememberRevealed$` feed `Defined$ Remembered`. Trigger-named players,
 // several cards (`Amount$`), `NoMoveRevealed$`, imprinting, control changes and the other destinations stay manual and
 // report `param:` / `dig:` reasons.
 
 #include "../effect_registry.h"
+#include "../target_spec.h"
 #include "../valid_selector.h"
 
 #include <QSet>
@@ -30,8 +32,26 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen)
                                           "RememberRevealed",
                                           "Amount",
                                           "Defined",
-                                          "Tapped"};
+                                          "Tapped",
+                                          "ValidTgts",
+                                          "Shuffle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // DIG-VALIDTGTS: `ValidTgts$ Player|Opponent` names the player whose library is dug (instead of Defined$); it
+    // can't also name cards or sit beside a Defined$. DIG-SHUFFLE: `Shuffle$ True` shuffles that library afterwards.
+    if (ability.has(QStringLiteral("ValidTgts"))) {
+        const TargetSpec tgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
+        if (tgts.players == TargetSpec::None || tgts.hasCards || tgts.activeOnly) {
+            reasons.append(QStringLiteral("param:DigUntil.ValidTgts"));
+        }
+        if (ability.has(QStringLiteral("Defined"))) {
+            reasons.append(QStringLiteral("param:DigUntil.ValidTgts"));
+        }
+    }
+    if (ability.has(QStringLiteral("Shuffle")) &&
+        ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True") &&
+        ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False")) {
+        reasons.append(QStringLiteral("param:DigUntil.Shuffle"));
+    }
     const QString defined = ability.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
     static const QSet<QString> players = {"You", "Player", "Opponent", "Player.Opponent"};
     if (!players.contains(defined)) {
