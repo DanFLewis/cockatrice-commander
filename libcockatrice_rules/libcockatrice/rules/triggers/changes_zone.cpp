@@ -43,7 +43,8 @@ QString stripDamagedBy(const QString &valid, bool &found)
 void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     static const QSet<QString> known = {"Destination",     "ValidCard",    "Origin", "Execute",
-                                        "OptionalDecider", "TriggerZones", "Static"};
+                                        "OptionalDecider", "TriggerZones", "Static",
+                                        "TriggerController"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -110,6 +111,15 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
                                    (spec.selfOnly || valid.contains(QLatin1String("YouCtrl")));
     if (trigger.has(QStringLiteral("OptionalDecider")) && decider != QLatin1String("You") && !controllerDecides) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
+    }
+    // TriggerController$ TriggeredCardController: the ability is controlled by the controller of the card that moved.
+    // Same cases as above: the watcher itself, or a card the watcher's controller controls. Other values stay manual.
+    if (trigger.has(QStringLiteral("TriggerController"))) {
+        const bool ok = trigger.param(QStringLiteral("TriggerController")).trimmed() == QLatin1String("TriggeredCardController") &&
+                        (spec.selfOnly || valid.contains(QLatin1String("YouCtrl")));
+        if (!ok) {
+            spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.TriggerController"));
+        }
     }
 }
 
