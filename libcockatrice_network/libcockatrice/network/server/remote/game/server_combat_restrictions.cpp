@@ -1,8 +1,8 @@
 #include "server_combat_restrictions.h"
 
+#include "effect_support.h"
 #include "server_card.h"
 #include "server_cardzone.h"
-#include "effect_support.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
@@ -137,8 +137,8 @@ bool passesCardTests(Context &ctx,
                 holds = card->getFaceDown() || card->getName().isEmpty();
                 break;
             case T::ControllerIsMonarch:
-                holds = cardPlayer && ctx.game->getDesignationHolder(Command_SetDesignation::MONARCH) ==
-                                          cardPlayer->getPlayerId();
+                holds = cardPlayer &&
+                        ctx.game->getDesignationHolder(Command_SetDesignation::MONARCH) == cardPlayer->getPlayerId();
                 break;
             case T::ControlledByEnchantedOwner: {
                 const Server_Card *host = source ? source->getParentCard() : nullptr;
@@ -612,8 +612,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                     if (blocker &&
                                         matches(ctx, restriction.blocker, blocker, source, blockerPlayerId,
                                                 controllerId, holder.effect) &&
-                                        passesCardTests(ctx, restriction.blockerTests, blocker, controllerId,
-                                                        source) &&
+                                        passesCardTests(ctx, restriction.blockerTests, blocker, controllerId, source) &&
                                         (!relativeFace ||
                                          relativeHolds(ctx, restriction, *relativeFace, attacker, blocker))) {
                                         ctx.add(blockerPlayerId, blockerCardId,

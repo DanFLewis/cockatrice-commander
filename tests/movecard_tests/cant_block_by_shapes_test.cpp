@@ -5,9 +5,9 @@
  */
 
 #include "game/game_config.h"
-#include "game/server_combat_restrictions.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat_restrictions.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -23,24 +23,24 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
-#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -117,18 +117,26 @@ const char *kScripts[][2] = {
     {"kraken", "Name:Test Kraken\nManaCost:1\nTypes:Creature Kraken\nPT:6/6\n"},
     {"island", "Name:Island\nManaCost:1\nTypes:Basic Land Island\n"},
     {"forest", "Name:Forest\nManaCost:1\nTypes:Basic Land Forest\n"},
-    {"admiral", "Name:Test Admiral\nManaCost:1\nTypes:Creature Human\nPT:3/3\nS:Mode$ CantBlockBy | ValidAttacker$ Card.Self | ValidBlocker$ Creature.ControlledBy Player.isMonarch\n"},
-    {"pilot", "Name:Test Pilot Aura\nManaCost:1\nTypes:Enchantment Aura\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.EnchantedBy | ValidBlocker$ Creature.!ControlledBy EnchantedOwner\n"},
-    {"gadabout", "Name:Test Gadabout\nManaCost:1\nTypes:Creature Human\nPT:3/3\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.Self | ValidBlocker$ Creature.noName\n"},
-    {"serpent", "Name:Test Deep Serpent\nManaCost:1\nTypes:Creature Serpent\nPT:4/4\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.Kraken+YouCtrl,Creature.Serpent+YouCtrl | ValidBlocker$ Creature.nonKraken+nonSerpent\n"},
-    {"tide", "Name:Test Tide Beast\nManaCost:1\nTypes:Creature Beast\nPT:5/5\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.Self | ValidBlocker$ Creature.powerLEX\nSVar:X:Count$Valid Island.YouCtrl\n"},
-    {"claw", "Name:Test Claw\nManaCost:1\nTypes:Enchantment Aura\nS:Mode$ CantBlockBy | ValidAttackerRelative$ Creature.powerGEClawX | ValidBlocker$ Creature.EnchantedBy\nSVar:ClawX:Count$CardToughness\n"},
+    {"admiral", "Name:Test Admiral\nManaCost:1\nTypes:Creature Human\nPT:3/3\nS:Mode$ CantBlockBy | ValidAttacker$ "
+                "Card.Self | ValidBlocker$ Creature.ControlledBy Player.isMonarch\n"},
+    {"pilot", "Name:Test Pilot Aura\nManaCost:1\nTypes:Enchantment Aura\nS:Mode$ CantBlockBy | ValidAttacker$ "
+              "Creature.EnchantedBy | ValidBlocker$ Creature.!ControlledBy EnchantedOwner\n"},
+    {"gadabout", "Name:Test Gadabout\nManaCost:1\nTypes:Creature Human\nPT:3/3\nS:Mode$ CantBlockBy | ValidAttacker$ "
+                 "Creature.Self | ValidBlocker$ Creature.noName\n"},
+    {"serpent",
+     "Name:Test Deep Serpent\nManaCost:1\nTypes:Creature Serpent\nPT:4/4\nS:Mode$ CantBlockBy | ValidAttacker$ "
+     "Creature.Kraken+YouCtrl,Creature.Serpent+YouCtrl | ValidBlocker$ Creature.nonKraken+nonSerpent\n"},
+    {"tide", "Name:Test Tide Beast\nManaCost:1\nTypes:Creature Beast\nPT:5/5\nS:Mode$ CantBlockBy | ValidAttacker$ "
+             "Creature.Self | ValidBlocker$ Creature.powerLEX\nSVar:X:Count$Valid Island.YouCtrl\n"},
+    {"claw", "Name:Test Claw\nManaCost:1\nTypes:Enchantment Aura\nS:Mode$ CantBlockBy | ValidAttackerRelative$ "
+             "Creature.powerGEClawX | ValidBlocker$ Creature.EnchantedBy\nSVar:ClawX:Count$CardToughness\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Giant", "Test Kraken", "Test Admiral", "Test Pilot Aura", "Test Gadabout", "Test Deep Serpent", "Test Tide Beast", "Test Claw"}) {
+    for (const char *name : {"Test Giant", "Test Kraken", "Test Admiral", "Test Pilot Aura", "Test Gadabout",
+                             "Test Deep Serpent", "Test Tide Beast", "Test Claw"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -243,8 +251,9 @@ protected:
         return nullptr;
     }
 
-
-    static CombatAttack attack(const Server_Card *attacker, int attackerPlayer, int defender,
+    static CombatAttack attack(const Server_Card *attacker,
+                               int attackerPlayer,
+                               int defender,
                                QList<QPair<int, const Server_Card *>> blockers = {})
     {
         CombatAttack result;
