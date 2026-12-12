@@ -372,6 +372,10 @@ public:
                 if (spec.ofRememberedPlayer && player->getPlayerId() != spec.controllerId) {
                     continue;
                 }
+                if (spec.chooserCards && player->getPlayerId() != (spec.chooserId >= 0 ? spec.chooserId
+                                                                                     : ctx.caster->getPlayerId())) {
+                    continue;
+                }
                 if (Server_CardZone *zone = player->getZones().value(zoneName)) {
                     for (Server_Card *card : zone->getCards()) {
                         if (!spec.exile || !card->getFaceDown()) {
