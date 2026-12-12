@@ -126,7 +126,11 @@ const char *const kScripts[][2] = {
      "Name:Test Digger\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDig\n"
      "SVar:TrigDig:DB$ Dig | Defined$ You | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True\n"},
-    {"two_drop", "Name:Test Two Drop\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
+    {"digger_zero",
+     "Name:Test Digger Zero\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDig\n"
+     "SVar:TrigDig:DB$ Dig | Defined$ You | DigNum$ 2 | ChangeNum$ 0 | DestinationZone$ Exile | Imprint$ True\n"},
+    {"two_drop","Name:Test Two Drop\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"three_drop", "Name:Test Three Drop\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"five_drop", "Name:Test Five Drop\nManaCost:4 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -145,7 +149,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Exile Choose", "Test Exile Pool", "Test Three Drop", "Test Five Drop",
-                             "Test Forget Others", "Test Vessel", "Test Keeper", "Test Two Drop", "Test Digger"}) {
+                             "Test Forget Others", "Test Vessel", "Test Keeper", "Test Two Drop", "Test Digger", "Test Digger Zero"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -436,6 +440,42 @@ TEST_F(PlayExileTest, DigImprintsTheExiledCardsOnTheSourceAndUndoes)
         EXPECT_EQ(card->getZone(), exile);
     }
     ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(digger->getImprintedCards().isEmpty());
+}
+
+TEST_F(PlayExileTest, DigImprintingNothingLeavesTheSourceUntouched)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    Server_Card *digger = enter("Test Digger Zero");
+    Server_Card *offer = offeredTrigger();
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, offer, ges), Response::RespOk);
+    EXPECT_TRUE(digger->getImprintedCards().isEmpty());
+}
+
+TEST_F(PlayExileTest, DigDoesNotImprintOntoASourceThatLeftTheBattlefield)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    Server_Card *digger = enter("Test Digger");
+    Server_Card *offer = offeredTrigger();
+    ASSERT_NE(offer, nullptr);
+    Server_CardZone *table = me->getZones().value(ZoneNames::TABLE);
+    Server_CardZone *grave = me->getZones().value(ZoneNames::GRAVE);
+    CardToMove move;
+    move.set_card_id(digger->getId());
+    GameEventStorage moveGes;
+    ASSERT_EQ(me->moveCard(moveGes, table, {&move}, grave, 0, 0), Response::RespOk);
+    const int exileBefore = me->getZones().value(ZoneNames::EXILE)->getCards().size();
+    offer = offeredTrigger();
+    if (offer) {
+        GameEventStorage ges;
+        resolveCard(me, offer, ges);
+    }
+    // Refused rather than silently dropping the imprint: nothing is exiled and nothing is imprinted.
+    EXPECT_EQ(me->getZones().value(ZoneNames::EXILE)->getCards().size(), exileBefore);
     EXPECT_TRUE(digger->getImprintedCards().isEmpty());
 }
 

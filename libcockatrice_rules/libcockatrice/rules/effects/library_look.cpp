@@ -150,7 +150,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             reasons.append(QStringLiteral("param:Dig.") + key);
         }
     };
-    flag(QStringLiteral("Imprint"), true); // CHOSEN-STATE: only `Imprint$ True`
+    // CHOSEN-STATE: only `Imprint$ True`, and only on a non-spell ability (a spell has no permanent to imprint onto)
+    flag(QStringLiteral("Imprint"), ability.kind != QLatin1String("SP"));
     flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);

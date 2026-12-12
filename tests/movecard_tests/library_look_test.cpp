@@ -538,27 +538,19 @@ TEST_F(LibraryLookTest, ASmallLibraryLooksAtWhatIsThere)
     EXPECT_EQ(requestOf(ges).prompt().options_size(), 1);
 }
 
-TEST_F(LibraryLookTest, DigImprintsTheCardsAcceptsImprintAndMovesThePickedCards)
+TEST_F(LibraryLookTest, DigImprintIsAcceptedOnAPermanentAbilityAndRefusedOnASpell)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
-                  "SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True")),
+                  "DB$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True")),
               QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ All | Imprint$ False"))
+    // a spell has no permanent to imprint onto: refused, not silently dropped
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
+                                     "SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True"))
                     .contains(QStringLiteral("param:Dig.Imprint")));
-    startGame();
-    Server_Card *spell = cast(players[0], "Test Dig Imprint");
-    const QList<int> before = library(players[0]);
-    GameEventStorage ges;
-    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    Server_CardZone *exile = players[0]->getZones().value(ZoneNames::EXILE);
-    for (int i = 0; i < 3; ++i) {
-        EXPECT_NE(exile->getCard(before[i]), nullptr);
-    }
-    EXPECT_EQ(library(players[0]), before.mid(3));
-    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(library(players[0]), before);
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Dig | DigNum$ 3 | ChangeNum$ All | Imprint$ False"))
+                    .contains(QStringLiteral("param:Dig.Imprint")));
 }
 
 TEST_F(LibraryLookTest, DigExilesEveryLookedCardAndRemembersThemForTheNextLink)

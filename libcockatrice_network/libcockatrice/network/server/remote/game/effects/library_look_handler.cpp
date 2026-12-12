@@ -694,9 +694,15 @@ public:
         }
         // CHOSEN-STATE: Imprint$ True keeps the picked cards on the source permanent (Defined$ Imprinted later); the
         // effect does nothing once the source has left the battlefield.
-        if (isDig && imprint && ctx.remembered && ctx.sourcePermanent) {
-            ctx.remembered->imprinted.append(imprintCards);
-            out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, imprintCards));
+        if (isDig && imprint) {
+            if (!ctx.remembered || !ctx.sourcePermanent || !ctx.sourcePermanent->getZone() ||
+                ctx.sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
+                return QStringLiteral("the source of the imprint is not on the battlefield; resolve it by hand");
+            }
+            if (!imprintCards.isEmpty()) {
+                ctx.remembered->imprinted.append(imprintCards);
+                out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, imprintCards, true));
+            }
         }
         return {};
     }
