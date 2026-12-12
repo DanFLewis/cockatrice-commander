@@ -211,6 +211,7 @@ set(MOVECARD_STANDARD_TESTS
   player_order_test
   player_protection_test
   populate_test
+  power_up_test
   prevent_damage_test
   prevent_damage_token_test
   proliferate_test

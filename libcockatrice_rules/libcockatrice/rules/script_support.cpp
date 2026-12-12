@@ -1983,6 +1983,14 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
             r.reasons.append(QStringLiteral("param:%1.Exhaust").arg(ability.api));
         }
     }
+    if (ability.has(QStringLiteral("PowerUp"))) {
+        if (ability.param(QStringLiteral("PowerUp")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
+            0) {
+            r.powerUp = true;
+        } else {
+            r.reasons.append(QStringLiteral("param:%1.PowerUp").arg(ability.api));
+        }
+    }
     return r;
 }
 
@@ -1994,7 +2002,7 @@ bool isIgnoredParam(const QString &key)
                                           "Planeswalker", "Ultimate",
                                           // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
                                           // activated (server_abilities.cpp); values judged by ActivationRestriction
-                                          "ActivationLimit", "SorcerySpeed", "Exhaust",
+                                          "ActivationLimit", "SorcerySpeed", "Exhaust", "PowerUp",
                                           // RING-VENTURE: a dungeon room's name and the rooms it leads to,
                                           // read by the Venture handler from the dungeon token script
                                           "RoomName", "NextRoom"};

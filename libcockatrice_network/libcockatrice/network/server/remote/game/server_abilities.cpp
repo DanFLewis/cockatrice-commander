@@ -294,6 +294,10 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // EXHAUST (CR 702.177): once per object; play by hand still works.
         return refused(result, QStringLiteral("%1 already used that exhaust ability").arg(source->getName()), false);
     }
+    if (restriction.powerUp && source->isExhausted(exhaustKey)) {
+        // POWER-UP: once per object, like Exhaust; play by hand still works.
+        return refused(result, QStringLiteral("%1 already used that power-up ability").arg(source->getName()), false);
+    }
     rules::Cost loyaltyCost;
     bool loyaltyOnly = false;
     if (loyaltyAbility) {
@@ -347,6 +351,9 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     if (restriction.exhaust) {
         source->exhaust(exhaustKey, token);
         player->getGame()->notePlayerEvent(rules::TriggerSpec::Event::ExhaustActivated, player->getPlayerId());
+    }
+    if (restriction.powerUp) {
+        source->exhaust(exhaustKey, token);
     }
     if (loyaltyAbility || restriction.sorcerySpeed) {
         // Advisory only: the ability is on the stack either way.

@@ -2359,6 +2359,24 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                             changes.adjustments.append({ownSource->getId(), ownSource->getName(), false});
                         }
                     }
+                    // POWER-UP: PowerUp$ True reduces the ability's cost by the card's own mana cost while it is
+                    // summoning sick (CR 302.6 clears that only at the start of its controller's turn, so it is a
+                    // reliable stand-in for "entered the battlefield this turn").
+                    if (offered.param(QStringLiteral("PowerUp")).trimmed().compare(QLatin1String("True"),
+                                                                                   Qt::CaseInsensitive) == 0) {
+                        const Server_Card *ownSource =
+                            spell->getOfferedTriggerSource() ? spell->getOfferedTriggerSource() : spell;
+                        const rules::ManaCost ownManaCost = rules::ManaCost::parse(spellFace->manaCost);
+                        if (ownSource->getSummoningSick() && !ownManaCost.isEmpty() && !ownManaCost.noCost &&
+                            ownManaCost.valid) {
+                            rules::CostModifier reduction;
+                            reduction.kind = rules::CostModifier::Kind::Reduce;
+                            reduction.amount = 1;
+                            reduction.colors = ownManaCost;
+                            changes.modifiers.append(reduction);
+                            changes.adjustments.append({ownSource->getId(), ownSource->getName(), false});
+                        }
+                    }
                     if (!changes.vetoer.isEmpty()) {
                         result.costMayChange = true;
                         result.issues << QStringLiteral("cost may be changed by %1; check the payment").arg(changes.vetoer);
