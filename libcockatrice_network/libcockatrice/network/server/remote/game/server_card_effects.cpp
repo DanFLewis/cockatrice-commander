@@ -4281,8 +4281,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         // ALT-S2: a spell cast from the graveyard with Flashback is exiled instead of going to the graveyard. A
         // redirect to exile that already applies stays the one that is announced.
-        if (!spellPlaced && card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !card->getFaceDown() &&
-            rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None &&
+        // PLAY-REPLACE-GRAVEYARD: a spell cast by a Play with `ReplaceGraveyard$ Exile` takes the same exile.
+        const bool flashbackCast =
+            card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !card->getFaceDown() &&
+            rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None;
+        if (!spellPlaced && (flashbackCast || card->getExileInsteadOfGrave()) &&
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::EXILE;
@@ -6236,6 +6239,9 @@ creaturedamage::moveZeroToughness(Server_Game *game,
 
 QString creaturedamage::checkLeaveStep(Server_Game *game, const ResolveUndoStep &step)
 {
+    // Snapshots put on the bottom of one library are listed last moved first: the k-th of them sits k cards above the
+    // bottom once the earlier ones are taken out (the undo takes them out in this order).
+    QMap<int, int> bottomSeen;
     for (const ResolveSnapshotCard &snap : step.leftBattlefield) {
         Server_Player *controller = findLivePlayer(game, snap.playerId);
         Server_Player *owner = findLivePlayer(game, snap.ownerId);
@@ -6252,7 +6258,10 @@ QString creaturedamage::checkLeaveStep(Server_Game *game, const ResolveUndoStep 
         if (!snap.wasToken) {
             if (destName == QLatin1String(ZoneNames::DECK)) {
                 const QList<Server_Card *> &deckCards = destZone->getCards();
-                const int idx = effectsupport::libraryIndexOf(snap.destinationX, int(deckCards.size()));
+                int idx = effectsupport::libraryIndexOf(snap.destinationX, int(deckCards.size()));
+                if (snap.destinationX == -1) {
+                    idx -= bottomSeen[snap.ownerId]++;
+                }
                 if (deckCards.isEmpty() || idx < 0 || deckCards.at(idx)->getName() != snap.name) {
                     return QStringLiteral("%1 is no longer at its expected position in %2's library")
                         .arg(snap.name, owner->getPlayerName());

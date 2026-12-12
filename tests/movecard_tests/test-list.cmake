@@ -73,6 +73,7 @@ set(MOVECARD_STANDARD_TESTS
   block_count_test
   combat_damage_test
   combat_damage_toughness_test
+  combat_no_damage_test
   combat_restrictions_test
   combat_test
   combat_triggers_test
@@ -90,6 +91,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_controller_test
   copy_lki_test
   copy_permanent_test
+  copy_pump_haste_test
   copy_setcolor_test
   copy_spell_controller_test
   copy_spell_test
@@ -229,6 +231,7 @@ set(MOVECARD_STANDARD_TESTS
   play_damage_dig_test
   play_exile_test
   play_pay_cost_test
+  play_replace_graveyard_test
   play_permission_test
   play_valid_exiled_test
   player_forms_server_test
@@ -261,6 +264,7 @@ set(MOVECARD_STANDARD_TESTS
   repl_moved_2_test
   repl_untap_prevent_test
   replace_qw_test
+  replacement_other_redirect_test
   resolved_limit_test
   reveal_look_test
   reveal_random_test

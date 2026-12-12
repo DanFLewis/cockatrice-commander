@@ -148,8 +148,13 @@ private:
 class PlayCardEffect : public PlannedEffect
 {
 public:
-    PlayCardEffect(Server_Player *_caster, Server_Card *_card, QStringList _allowedZones, bool _suspendCast = false)
-        : caster(_caster), card(_card), allowedZones(std::move(_allowedZones)), suspendCast(_suspendCast)
+    PlayCardEffect(Server_Player *_caster,
+                   Server_Card *_card,
+                   QStringList _allowedZones,
+                   bool _suspendCast = false,
+                   bool _replaceGraveyard = false)
+        : caster(_caster), card(_card), allowedZones(std::move(_allowedZones)), suspendCast(_suspendCast),
+          replaceGraveyard(_replaceGraveyard)
     {
     }
 
@@ -205,6 +210,12 @@ public:
             card->setSuspendCastBy(caster->getPlayerId());
         }
 
+        if (replaceGraveyard && card && card->getZone() == stack) {
+            // PLAY-REPLACE-GRAVEYARD: set after the move (a zone change clears it); the resolve exiles the spell
+            // instead of graveyarding it, and the Play undo's move back clears it again.
+            card->setExileInsteadOfGrave(true);
+        }
+
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
         undoStep.handler = kFamily;
@@ -228,6 +239,7 @@ private:
     QPointer<Server_Card> card;
     QStringList allowedZones;
     bool suspendCast = false;
+    bool replaceGraveyard = false;
 };
 
 class PlayHandler : public EffectHandler
@@ -506,6 +518,7 @@ public:
             }
         }
         const bool suspendCast = link.param(QStringLiteral("SuspendCast")).trimmed() == QLatin1String("True");
+        const bool replaceGraveyard = link.param(QStringLiteral("ReplaceGraveyard")).trimmed() == QLatin1String("Exile");
 
         if (copyCard && ctx.tokensPlanned) {
             if (*ctx.tokensPlanned + chosen.size() > effectsupport::MAX_TOKENS_PER_RESOLVE) {
@@ -529,7 +542,8 @@ public:
             if (copyCard) {
                 out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, cand.card, allowedZones));
             } else {
-                out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones, suspendCast));
+                out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones, suspendCast,
+                                                                    replaceGraveyard));
             }
             // FORGET-PLAYED: later links are planned after this one, so they no longer read the cast card as
             // remembered. A declined or uncastable card is never chosen and stays.
