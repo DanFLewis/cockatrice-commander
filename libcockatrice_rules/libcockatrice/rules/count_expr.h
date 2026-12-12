@@ -136,6 +136,8 @@ struct BoardView
     QList<PlayerStats> playerStats;
     /// Whether you are the monarch (`Count$Monarch.A.B`); unset when the game does not track it.
     std::optional<bool> youAreMonarch;
+    /// Whether you have the city's blessing (`Condition$ Blessing`, `Count$Blessing.A.B`); unset when not tracked.
+    std::optional<bool> youHaveCitysBlessing;
     /// Names of dungeons this player has completed (CR 704.5t, `DungeonsCompleted$Amount` / `$DifferentCardNames` /
     /// `$Valid Card.named...`); unset when the server does not track it.
     std::optional<QStringList> completedDungeons;
@@ -194,7 +196,7 @@ struct BoardView
  * only), `Count$CardPower`, `Count$CardToughness`, `Count$YourLifeTotal`, `Count$xPaid`, `Count$Converge`,
  * `Count$CastTotalManaSpent`, `Count$Compare <SVar> GE1.5.3` (if the SVar compares true to the first number, the first
  * result, else the second; EQ NE GE GT LE LT), `Count$NumInAllHands`, `Count$Domain`, `Targeted$CardPower`, `Number$3`
- * and `SVar$Name`, `Count$YourCounters<Kind>`, `Count$Monarch.A.B`, `Count$ValidLibrary Card.YouOwn`,
+ * and `SVar$Name`, `Count$YourCounters<Kind>`, `Count$Monarch.A.B`, `Count$Blessing.A.B`, `Count$ValidLibrary Card.YouOwn`,
  * `PlayerCount{Players,Opponents}${Highest,Lowest}{LifeTotal,CardsInHand,CardsInGraveyard,CardsInLibrary,Counters.<Kind>}`,
  * `PlayerCount{Players,Opponents,RegisteredOpponents}$HasPropertyLostLifeThisTurn`,
  * `PlayerCount{Players,Opponents,RegisteredOpponents}$HasPropertywasDealt{,Combat,NonCombat}DamageThisTurn`,

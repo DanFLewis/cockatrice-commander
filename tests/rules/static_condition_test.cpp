@@ -142,7 +142,7 @@ TEST(StaticCondition, BothPartsMustHold)
 
 TEST(StaticCondition, NamedConditionIsUnsupportedAndUnknown)
 {
-    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Blessing");
+    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ TestNeverSupported");
     EXPECT_TRUE(c.conditional);
     EXPECT_FALSE(c.isSupported());
     EXPECT_TRUE(c.reasons.contains("param:Condition"));
@@ -286,8 +286,8 @@ TEST(StaticCondition, MissingSVarIsUnmeasurable)
 
 TEST(StaticCondition, UnknownNamedConditionNamesItself)
 {
-    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ Blessing");
-    EXPECT_TRUE(c.reasons.contains("condition:Blessing"));
+    const StaticCondition c = parse("Mode$ Continuous | Affected$ Card.Self | AddPower$ 1 | Condition$ TestNeverSupported");
+    EXPECT_TRUE(c.reasons.contains("condition:TestNeverSupported"));
 }
 
 TEST(StaticCondition, PlayerTurnAndNotPlayerTurn)

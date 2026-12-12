@@ -395,7 +395,7 @@ TEST(ScriptSupport, ParameterisedAndUnreadableKeywordGrantsStayVetoed)
     for (const char *line : {"Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Protection from red",
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Ward:Sacrifice a creature",
                              "Mode$ Continuous | AffectedDefined$ Remembered | AddKeyword$ Flying",
-                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ Blessing",
+                             "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Condition$ TestNeverSupported",
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | AffectedZone$ Graveyard"}) {
         CardFace face;
         face.statics.append(ScriptAbility::parse(line));
@@ -1329,7 +1329,7 @@ TEST(PtStaticParse, UnsupportedWhenTheServerCannotEvaluateIt)
     for (const char *line : {"Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1 | SetColor$ Blue",
                              "Mode$ Continuous | Affected$ Creature | SetPower$ 1 | AddPower$ 1",
                              "Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ X",
-                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ Blessing",
+                             "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | Condition$ TestNeverSupported",
                              "Mode$ Continuous | AddPower$ 1",
                              "Mode$ Continuous | Affected$ Creature.Paired | AddPower$ 1",
                              "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddStaticAbility$ Foo"}) {
@@ -1722,7 +1722,7 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetToughness$ X").contains("cda:no-base.power"));
     // CDA-CONDITION: a gated CDA reads the same Condition$ an additive static does.
     EXPECT_TRUE(reasons("*/*", cda + " | Condition$ PlayerTurn").isEmpty());
-    EXPECT_TRUE(reasons("*/*", cda + " | Condition$ Blessing").contains("cda:param.Condition"));
+    EXPECT_TRUE(reasons("*/*", cda + " | Condition$ TestNeverSupported").contains("cda:param.Condition"));
     EXPECT_TRUE(reasons("*/*", cda + " | EffectZone$ Graveyard").contains("zone:Continuous.EffectZone.Graveyard"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | SetToughness$ Y")
                     .contains("count:ChromaInGrave"));
@@ -2303,9 +2303,9 @@ TEST(ScriptSupport, ContinuousLayersAddTypeConditionAddAbility)
     // A type the server cannot read, or one behind a condition it cannot read, stays manual and says why.
     EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ ChosenType2")
                     .vetoReasons.contains("type:ChosenType2"));
-    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ Angel | Condition$ Blessing")
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddType$ Angel | Condition$ TestNeverSupported")
                     .vetoReasons.contains("static-param:Continuous.Condition"));
-    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying | Condition$ Blessing").vetoedByStatic);
+    EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | AddKeyword$ Flying | Condition$ TestNeverSupported").vetoedByStatic);
     // A granted ability is not run: the reason names its kind when the SVar is there.
     CardFace face;
     face.svars.insert("Ping", "AB$ Damage | Cost$ T | NumDmg$ 1");

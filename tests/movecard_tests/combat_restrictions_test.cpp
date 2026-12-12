@@ -145,7 +145,7 @@ const char *kScripts[][2] = {
     {"glimmer", "Name:Test Glimmer\nManaCost:1 W\nTypes:Creature Glimmer\nPT:1/1\n"},
     {"wall", "Name:Test Wall\nManaCost:1\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
     {"gift", "Name:Test Gift\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature.YouCtrl | "
-             "AddKeyword$ Flying | Condition$ Blessing\n"},
+             "AddKeyword$ Flying | Condition$ TestNeverSupported\n"},
     {"prison", "Name:Test Prison\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | "
                "Target$ You | Cost$ 2\n"},
     {"annex", "Name:Test Annex\nManaCost:3 W\nTypes:Enchantment\nS:Mode$ CantAttackUnless | ValidCard$ Creature | "

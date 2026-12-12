@@ -1287,7 +1287,11 @@ Response::ResponseCode Server_Player::cmdSetDesignation(const Command_SetDesigna
                                                         ResponseContainer & /*rc*/,
                                                         GameEventStorage &ges)
 {
-    if (!game->getCommanderRules()) {
+    if (cmd.designation() == Command_SetDesignation::CITYS_BLESSING) {
+        if (!game->getCommanderRules() && !game->getAutomateCardEffects()) {
+            return Response::RespFunctionNotAllowed;
+        }
+    } else if (!game->getCommanderRules()) {
         return Response::RespFunctionNotAllowed;
     }
     if (!game->getGameStarted()) {
@@ -1305,6 +1309,14 @@ Response::ResponseCode Server_Player::cmdSetDesignation(const Command_SetDesigna
         if (!targetPlayer || targetPlayer->getConceded()) {
             return Response::RespNameNotFound;
         }
+    }
+    if (cmd.designation() == Command_SetDesignation::CITYS_BLESSING) {
+        if (target == -1) {
+            game->clearAllCitysBlessing(ges);
+        } else {
+            game->setCitysBlessing(target, !cmd.clear(), ges);
+        }
+        return Response::RespOk;
     }
     game->setDesignationHolder(cmd.designation(), target, ges);
     return Response::RespOk;
@@ -2839,6 +2851,9 @@ void Server_Player::getPlayerProperties(ServerInfo_PlayerProperties &result)
         for (const QString &name : completedDungeons) {
             result.add_completed_dungeons(name.toStdString());
         }
+    }
+    if (game->getCommanderRules() || game->getAutomateCardEffects()) {
+        result.set_citys_blessing(game->hasCitysBlessing(playerId));
     }
     serverrules::fillPlayState(game, playerId, result);
 }

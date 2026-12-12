@@ -204,6 +204,8 @@ private:
     int monarchId = -1;
     int initiativeId = -1;
     QSet<int> pendingDesignations;
+    // CR 702.131: non-exclusive per-player city's blessing; once gained it persists for the rest of the game.
+    QSet<int> citysBlessingHolders;
     // Set once this turn's end-step hooks ran, so phase toggling or skipping the end step can't repeat them.
     bool endStepHandled = false;
     void runEndStepHooks();
@@ -770,6 +772,11 @@ public:
     /// Commander rules: designation is a Command_SetDesignation::Designation value.
     int getDesignationHolder(int designation) const;
     void setDesignationHolder(int designation, int playerId, GameEventStorage &ges);
+    /// CR 702.131: non-exclusive per-player city's blessing designation.
+    bool hasCitysBlessing(int playerId) const;
+    QSet<int> getCitysBlessingHolders() const;
+    void setCitysBlessing(int playerId, bool has, GameEventStorage &ges);
+    void clearAllCitysBlessing(GameEventStorage &ges);
     /// Commander rules: hands a leaving or conceding player's designations on (rule 800.4a).
     void passDesignationsFrom(int playerId, GameEventStorage &ges);
     Response::ResponseCode

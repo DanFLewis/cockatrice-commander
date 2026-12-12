@@ -118,6 +118,7 @@ struct CountExpr::Node
         PlayersControl,   ///< PlayerCountOpponents$HasPropertycontrols<sel>: opponents controlling a match
         OppPoison,        ///< Count$TotalOppPoisonCounters
         Monarch,          ///< Count$Monarch.A.B
+        Blessing,         ///< Count$Blessing.A.B
         DefenderHand,     ///< TriggeredDefendingPlayer$CardsInHand
         TriggeredPlayerStat,   ///< TriggeredPlayer$CardsInHand / $LifeTotal: the player whose phase began (listProp)
         TriggeredPlayerDomain, ///< TriggeredPlayer$DomainPlayer: basic land types among that player's lands
@@ -946,6 +947,11 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::Monarch:
             if (board.youAreMonarch) {
                 value = *board.youAreMonarch ? node.number : node.number2;
+            }
+            break;
+        case Node::Blessing:
+            if (board.youHaveCitysBlessing) {
+                value = *board.youHaveCitysBlessing ? node.number : node.number2;
             }
             break;
         case Node::DungeonsCompleted:
@@ -2241,6 +2247,13 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::Monarch;
         node->number = crown.captured(1).toInt();
         node->number2 = crown.captured(2).toInt();
+        return node;
+    }
+    static const QRegularExpression blessingForm{QStringLiteral("^Blessing\\.(\\d+)\\.(\\d+)$")};
+    if (const auto city = blessingForm.match(keyword); city.hasMatch() && arg.isEmpty()) {
+        node->kind = Node::Blessing;
+        node->number = city.captured(1).toInt();
+        node->number2 = city.captured(2).toInt();
         return node;
     }
     if (keyword.startsWith(QLatin1String("Void.")) && arg.isEmpty()) {

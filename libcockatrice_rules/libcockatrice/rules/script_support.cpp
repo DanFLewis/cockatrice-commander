@@ -2216,6 +2216,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // KW-CLASS: class_spec.h writes the levels as a gated level-up ability, triggers and statics.
             entry.recognised = true;
             prefixed(ClassSpec::problems(face));
+        } else if (line.trimmed() == QLatin1String("Ascend")) {
+            // CR 702.131: handled by server recomputeStatics (permanents) and CardEffectResolver (spells).
+            entry.recognised = true;
         }
         entry.parsed = entry.recognised && entry.reasons.isEmpty();
         out.append(entry);

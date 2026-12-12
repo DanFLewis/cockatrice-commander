@@ -897,8 +897,15 @@ QString CardEffectResolver::resolvePermanentSpell(Server_Card *card,
     record.originalStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
     record.globalStackIndex = game->globalStackIndexOf(caster->getPlayerId(), card->getId());
     record.spellSnapshot = snapshotCard(card, caster->getPlayerId(), caster->getPlayerId(), ZoneNames::TABLE, 0);
+    const QSet<int> blessingBefore = game->getCitysBlessingHolders();
     if (!effecthandlers::enterPermanentSpell(game, caster, card, ges, record.steps)) {
         return QStringLiteral("the spell could not be put onto the battlefield; use Play on it");
+    }
+    serverrules::checkPermanentAscend(game, library, ges);
+    for (int pid : game->getCitysBlessingHolders()) {
+        if (!blessingBefore.contains(pid)) {
+            record.citysBlessingGrantedTo.append(pid);
+        }
     }
     if (recordOut) {
         *recordOut = std::move(record);
@@ -1386,6 +1393,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // Plan every step before changing anything. Links that are not automated yet are skipped and
     // reported as a partial-resolve warning as long as at least one non-Cleanup link can run.
     const QList<Server_Player *> players = livePlayers(game);
+    const bool spellAscends = !card->isOfferedTrigger() && face.keywords.contains(QStringLiteral("Ascend")) &&
+                              !game->hasCitysBlessing(caster->getPlayerId()) &&
+                              serverrules::countControlledPermanents(caster) >= 10;
     Server_Player *chosenPlayer = nullptr;
     Server_Player *targetedController = nullptr;
     Server_Player *targetedOwner = nullptr; // DIG-TARGETED-OWNER: the owner of the latest link's single targeted card
@@ -2410,6 +2420,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     rangeContext.svars = &face.svars;
                     rangeContext.sourcePermanent = sourcePermanent;
                     rangeContext.players = players;
+                    rangeContext.plannedAscend = spellAscends;
                     int computed = 0;
                     if (!effectsupport::amountOf(link, key, rangeContext, &computed, QStringLiteral("1"))) {
                         return QStringLiteral("can't work out how many targets this spell takes (%1$ %2); "
@@ -2432,6 +2443,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 xCtx.svars = &face.svars;
                 xCtx.sourcePermanent = sourcePermanent;
                 xCtx.players = players;
+                xCtx.plannedAscend = spellAscends;
                 int xVal = 0;
                 gaplog::QuietProbe probe; // a probe: an unreadable X just leaves the pick open
                 if (effectsupport::evalAmount(QStringLiteral("X"), xCtx, &xVal)) {
@@ -3000,6 +3012,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     handlerContext.spell = card;
     handlerContext.svars = &face.svars;
     handlerContext.sourcePermanent = sourcePermanent;
+    handlerContext.plannedAscend = spellAscends;
     handlerContext.triggeredCard = card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventCard() : nullptr;
     handlerContext.triggeredSpell = card->isOfferedTrigger() && !wardOffer ? card->getOfferedEventSpell() : nullptr;
     handlerContext.players = players;
@@ -4393,6 +4406,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     }
     const int stepsBefore = record.steps.size();      // TOKEN-ETB: the tokens this resolve creates are noted below
     QHash<int, QList<Server_Card *>> tokenGroupCards; // TOKEN-ATEOT: RememberTokens, the tokens each group made
+    const QSet<int> blessingBefore = game->getCitysBlessingHolders();
+    if (spellAscends && !fizzled) {
+        game->setCitysBlessing(caster->getPlayerId(), true, ges);
+    }
     for (const Step &step : steps) {
         switch (step.kind) {
             case Step::Damage: {
@@ -5004,6 +5021,12 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     }
     // Offered last, so the board the triggers see is the one after the spell and what died of the damage.
     record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
+    serverrules::checkPermanentAscend(game, library, ges);
+    for (int pid : game->getCitysBlessingHolders()) {
+        if (!blessingBefore.contains(pid)) {
+            record.citysBlessingGrantedTo.append(pid);
+        }
+    }
 
     if (resolvedLimitCardId >= 0 && !fizzled) {
         Server_Player *holder = findLivePlayer(game, resolvedLimitPlayerId);
@@ -5147,6 +5170,9 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     queryContext.sourcePermanent = spell->getOfferedTriggerSource();
     queryContext.players = livePlayers(game);
     queryContext.targeted = true;
+    queryContext.plannedAscend = !spell->isOfferedTrigger() && face.keywords.contains(QStringLiteral("Ascend")) &&
+                                 !game->hasCitysBlessing(caster->getPlayerId()) &&
+                                 serverrules::countControlledPermanents(caster) >= 10;
     // A registered family can answer the query itself, or widen it to other zones.
     QStringList otherZones;
     if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
@@ -5714,9 +5740,17 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
             }
         }
     }
+    for (int pid : record.citysBlessingGrantedTo) {
+        if (!findLivePlayer(game, pid) || !game->hasCitysBlessing(pid)) {
+            return QStringLiteral("the city's blessing changed since the resolve");
+        }
+    }
 
     // Phase 2: apply exact inverse operations in reverse order. The offers this resolve made go first.
     effectsupport::withdrawOffers(game, record.offeredTokens, ges);
+    for (int pid : record.citysBlessingGrantedTo) {
+        game->setCitysBlessing(pid, false, ges);
+    }
     for (const ResolvedLimitUse &use : record.resolvedLimitUses) {
         Server_Player *holder = findLivePlayer(game, use.playerId);
         Server_CardZone *zone = holder ? holder->getZones().value(use.zone) : nullptr;

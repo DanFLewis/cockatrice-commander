@@ -32,4 +32,6 @@ message ServerInfo_PlayerProperties {
     // Automated card effects (CR 704.5t): dungeons completed by this player (count marks presence in partial updates)
     optional uint32 dungeons_completed_count = 15;
     repeated string completed_dungeons = 16;
+    // Automated card effects / Commander rules (CR 702.131): player has the city's blessing (non-exclusive, persists)
+    optional bool citys_blessing = 17;
 }

@@ -12,6 +12,7 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
 
+class GameEventStorage;
 class Server_Card;
 class Server_Game;
 class Server_Player;
@@ -148,6 +149,12 @@ rules::Match phaseGateHolds(Server_Game *game,
 /// True when any face-up permanent has a static that adds, removes or sets types. Then no type test
 /// on a battlefield card can be trusted.
 bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::CardScriptLibrary &library);
+
+/// CR 702.131: number of permanents @p player controls (live battlefield cards excluding phased-out and ability tokens).
+int countControlledPermanents(const Server_Player *player);
+
+/// CR 702.131b: grants the city's blessing to any live player controlling 10+ permanents and a face-up Ascend permanent.
+void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
 
 } // namespace serverrules
 

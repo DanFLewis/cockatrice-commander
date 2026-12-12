@@ -175,6 +175,9 @@ struct EffectPlanContext
     std::function<bool(const PromptSpec &spec, QStringList &keys)> askRevealingDraw;
     /// The face's SVars plus the results this resolve's rolls stored; null until one does. Planning-time only.
     mutable std::shared_ptr<const QMap<QString, QString>> rolledSvars;
+    /// CR 702.131c: an instant/sorcery with Ascend whose caster controls 10+ permanents projects city's blessing
+    /// during planning before the resolve grants it.
+    bool plannedAscend = false;
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.

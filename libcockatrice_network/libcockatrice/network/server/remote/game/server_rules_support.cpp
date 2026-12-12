@@ -658,6 +658,7 @@ void fillPlayerNumbers(rules::BoardView &board, const QList<Server_Player *> &pl
     if (controller->getGame() && controller->getGame()->getAutomateCardEffects()) {
         board.youAreMonarch =
             controller->getGame()->getDesignationHolder(Command_SetDesignation::MONARCH) == controller->getPlayerId();
+        board.youHaveCitysBlessing = controller->getGame()->hasCitysBlessing(controller->getPlayerId());
         board.completedDungeons = controller->getCompletedDungeons();
     }
     for (const Server_Player *player : players) {
@@ -874,6 +875,40 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
         }
     }
     return false;
+}
+
+int countControlledPermanents(const Server_Player *player)
+{
+    int count = 0;
+    for (const Server_Card *card : permanentsOf(player)) {
+        if (!card->isOfferedTrigger()) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
+{
+    if (!game || !game->getAutomateCardEffects() || !game->getGameStarted()) {
+        return;
+    }
+    for (const Server_Player *player : livePlayers(game)) {
+        const int pid = player->getPlayerId();
+        if (game->hasCitysBlessing(pid) || countControlledPermanents(player) < 10) {
+            continue;
+        }
+        for (const Server_Card *card : permanentsOf(player)) {
+            if (card->getFaceDown() || card->isOfferedTrigger()) {
+                continue;
+            }
+            const rules::CardFace *face = faceOf(library, card);
+            if (face && face->keywords.contains(QStringLiteral("Ascend"))) {
+                game->setCitysBlessing(pid, true, ges);
+                break;
+            }
+        }
+    }
 }
 
 } // namespace serverrules

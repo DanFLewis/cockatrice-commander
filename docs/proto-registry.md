@@ -142,3 +142,4 @@ extendee, so the same number may appear under different extendees.
 - TRIGGER-MODES-4 (trigger-modes-4, 2026-12-07): ServerInfo_Card field 45 `unlocked_doors` (repeated string). No others.
 - KW-MORPH (kw-morph): message-local only: Command_FlipCard field 5 `pay_cost`. No global numbers.
 - IN-GAME-PRINTING (in-game-card-printing, 2026-12-12): GameCommand ext 1365 `Command_SetCardPrinting` (SET_CARD_PRINTING = 1365); GameEvent ext 2054 `Event_SetCardPrinting`. No others.
+- ASCEND-BLESSING (branch ascend-citys-blessing, 2026-12-11): message-local only: Command_SetDesignation::CITYS_BLESSING = 3, Command_SetDesignation field 3 `clear`; ServerInfo_PlayerProperties field 17 `citys_blessing`. No global numbers.
