@@ -133,6 +133,13 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
     if (name == QLatin1String("Monarch")) {
         return board.youAreMonarch;
     }
+    if (name == QLatin1String("Blessing")) { // the city's blessing: 10 or more permanents you control
+        int mine = 0;
+        for (const CardFacts &card : board.battlefield) {
+            mine += card.youControl ? 1 : 0;
+        }
+        return mine >= 10;
+    }
     if (name == QLatin1String("FatefulHour")) { // 5 or less life
         std::optional<int> life = board.yourLife;
         for (const PlayerStats &stats : board.playerStats) {
@@ -280,7 +287,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("Condition"))) {
         const QString name = ability.param(QStringLiteral("Condition")).trimmed();
         static const QStringList known = {"PlayerTurn", "NotPlayerTurn", "Threshold", "Hellbent",
-                                          "Metalcraft", "Delirium",      "Monarch",   "FatefulHour"};
+                                          "Metalcraft", "Delirium",      "Monarch",   "FatefulHour", "Blessing"};
         result.conditional = true;
         if (known.contains(name)) {
             result.named = name;
