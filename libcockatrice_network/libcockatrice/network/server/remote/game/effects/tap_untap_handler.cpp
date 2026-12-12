@@ -412,6 +412,15 @@ public:
         }
         const bool tapOrUntap = link.api == QLatin1String("TapOrUntap");
         const bool tap = link.api == QLatin1String("Tap");
+        // TAP-REMEMBER-TAPPED: `RememberTapped$ True` remembers the permanents this link taps (untapped when planned).
+        const bool rememberTapped =
+            tap && link.param(QStringLiteral("RememberTapped")).trimmed() == QLatin1String("True");
+        if (link.has(QStringLiteral("RememberTapped")) && (!rememberTapped || !ctx.remembered)) {
+            return QStringLiteral("Tap RememberTapped is not resolved by the server yet");
+        }
+        if (rememberTapped) {
+            ctx.remembered->produced = true;
+        }
         // TAP-OR-UNTAP: "tap or untap target permanent": the caster picks the direction for each permanent, in plan
         // order.
         const auto addTap = [&](Server_Card *card, Server_Player *controller, QString &refusal) {
@@ -436,6 +445,9 @@ public:
                     return;
                 }
                 tapIt = keys.value(0) == QLatin1String("tap");
+            }
+            if (rememberTapped && !card->getTapped() && !ctx.remembered->cards.contains(card)) {
+                ctx.remembered->cards.append(card);
             }
             out.effects.append(std::make_shared<TapEffect>(card, controller, tapIt));
         };
