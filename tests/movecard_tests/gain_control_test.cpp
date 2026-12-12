@@ -116,6 +116,9 @@ const char *kScripts[][2] = {
     // PLAYER-TARGET-GAIN: a permanent that hands itself to a targeted opponent.
     {"jinx", "Name:Test Jinx\nManaCost:2\nTypes:Artifact\n"
              "A:AB$ GainControl | Cost$ T | Defined$ Self | ValidTgts$ Opponent\n"},
+    // GAINCONTROL-NEXTTURN: `until the end of your next turn`.
+    {"lease", "Name:Test Lease\nManaCost:3 U\nTypes:Sorcery\n"
+              "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | Untap$ True\n"},
     {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -136,7 +139,7 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Threaten", "Test Steal", "Test Borrow", "Test Aura Steal", "Test Giver",
+    for (const char *name : {"Test Threaten", "Test Lease", "Test Steal", "Test Borrow", "Test Aura Steal", "Test Giver",
                              "Test Chain Steal", "Test Swap", "Test Aladdin", "Test Old Man", "Test Wrong Turn",
                              "Aladdin", "Wrong Turn", "Test Jinx", "Test Rock", "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
@@ -339,7 +342,13 @@ TEST_F(GainControlTest, SupportCheck)
                              "DB$ GainControl | Defined$ Self | ValidTgts$ Player"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(line)), QStringList{}) << line;
     }
-    for (const char *line : {"AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn",
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | Untap$ True")),
+              QStringList{});
+    for (const char *line : {"AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn,LeavesPlay",
+                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | AddKWs$ Haste",
+                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ EndOfCombat",
+                             "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilSourceUnattached",
                              "AB$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay,StaticCommandCheck",
                              "AB$ GainControl | ValidTgts$ Creature | LoseControl$ EOT,LeavesPlay",
                              "DB$ GainControl | Defined$ Self | NewController$ TriggeredPlayer"}) {
@@ -399,6 +408,39 @@ TEST_F(GainControlTest, ATempStealUntapsGrantsHasteAndGivesTheCardBackAtTurnEnd)
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     // The turn after, nothing moves again.
     game->setActivePlayer(2);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(GainControlTest, AnUntilYourNextTurnEndStealIsKeptThroughTheCastersNextTurnAndUndoDropsIt)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    game->setActivePlayer(0); // the caster's turn is under way
+    ASSERT_EQ(castAt(players[0], "Test Lease", bear), Response::RespOk);
+    auto mine = [&] { return players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(); };
+    ASSERT_EQ(mine(), 1);
+    game->setActivePlayer(1); // the end of the caster's own turn: not yet
+    EXPECT_EQ(mine(), 1);
+    game->setActivePlayer(0); // the end of the opponent's turn; the caster's next turn begins
+    EXPECT_EQ(mine(), 1);
+    game->setActivePlayer(1); // the end of the caster's next turn: back
+    EXPECT_EQ(mine(), 0);
+    ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
+}
+
+TEST_F(GainControlTest, UndoOfAnUntilYourNextTurnEndStealGivesTheCardBackAndNothingIsDueLater)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    game->setActivePlayer(0); // the caster's turn is under way
+    ASSERT_EQ(castAt(players[0], "Test Lease", bear), Response::RespOk);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
+    game->setActivePlayer(1);
+    game->setActivePlayer(0);
+    game->setActivePlayer(1);
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
 

@@ -17,7 +17,7 @@ namespace rules
  *   `Mode$ CastWithFlash | ValidCard$ <sel> | ValidSA$ Activated.Equip|Activated.Loyalty | Caster$ <who>`
  * and a combined `Mode$ CantAttack,CantBlock,CantBeActivated` (its CantBeActivated part). Pure parse; the server reads
  * the board each time, so nothing is stored. Anything it can't read (a named card, any other Phases$, a spell-timing flash line,
- * `You.!Active`) is a reason and the static stays manual.
+ * `You.attackedWithCreaturesThisTurn`, `Player.EnchantedBy`) is a reason and the static stays manual.
  */
 struct CastRestrictionStatic
 {
@@ -43,6 +43,14 @@ struct CastRestrictionStatic
     bool hasCard = false;
     SaKind sa = SaKind::Any;
     ValidSelector::PlayerWord who = ValidSelector::PlayerWord::Player; ///< Caster$ or Activator$
+    /// A `.Active` / `.!Active` suffix on Caster$ (`Player.Active`, `You.!Active`): the caster must (not) be the active player.
+    enum class ActiveFilter
+    {
+        Any,
+        Active,
+        NotActive,
+    };
+    ActiveFilter activeFilter = ActiveFilter::Any;
     int numLimit = 0;       ///< NumLimitEachTurn$: the most spells a player may cast each turn; 0 for none
     QStringList origins;    ///< Origin$ zone words, lower case (`hand`, `graveyard`, `library`, `exile`, `command`)
     QStringList affectedZones; ///< AffectedZone$ zone words, lower case; battlefield when absent
@@ -65,6 +73,18 @@ struct CastRestrictionStatic
     {
         using W = ValidSelector::PlayerWord;
         return who == W::Player || (who == W::You && playerIsController) || (who == W::Opponent && !playerIsController);
+    }
+
+    /// Whether the static affects a caster, also checking a `.Active` / `.!Active` qualifier.
+    [[nodiscard]] bool affectsCaster(bool playerIsController, bool playerIsActive) const
+    {
+        if (activeFilter == ActiveFilter::Active && !playerIsActive) {
+            return false;
+        }
+        if (activeFilter == ActiveFilter::NotActive && playerIsActive) {
+            return false;
+        }
+        return affects(playerIsController);
     }
 
     /// The `Mode$` words of @p ability (a combined mode lists several); Kind None when it is none of ours.

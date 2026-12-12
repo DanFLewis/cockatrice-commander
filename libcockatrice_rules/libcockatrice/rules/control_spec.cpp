@@ -112,6 +112,8 @@ void readLoseControl(const ScriptAbility &line, ControlSpec &s)
         s.loseControl.append(v);
         if (v == QLatin1String("EOT")) {
             s.endOfTurn = true;
+        } else if (v == QLatin1String("UntilTheEndOfYourNextTurn")) {
+            s.untilNextTurnEnd = true;
         } else if (v == QLatin1String("LeavesPlay")) {
             s.leavesPlay = true;
         } else if (v == QLatin1String("LoseControl")) {
@@ -126,6 +128,8 @@ void readLoseControl(const ScriptAbility &line, ControlSpec &s)
     }
     if (s.endOfTurn) {
         s.duration = ControlSpec::Duration::UntilEndOfTurn;
+    } else if (s.untilNextTurnEnd) {
+        s.duration = ControlSpec::Duration::UntilYourNextTurnEnd;
     } else if (s.leavesPlay || s.loseControlCondition || s.untapCondition || s.staticCommandCheck) {
         s.duration = ControlSpec::Duration::WhileSource;
     }
