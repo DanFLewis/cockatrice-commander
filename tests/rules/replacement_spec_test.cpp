@@ -552,12 +552,13 @@ TEST(ReplacementRedirect, ValidLkiNamesTheDyingCard)
     EXPECT_TRUE(s.redirect.supported()) << s.redirect.reasons.join(",").toStdString();
     EXPECT_FALSE(s.redirect.selfOnly);
 
-    // "Another creature" needs to know which permanent holds the line: stays manual.
+    // "Another creature" is the global line minus its holder (REPLACE-MOVED-EXILE): the server skips the holder.
     const CardFace other =
         face("Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
              "ValidLKI$ Creature.Other | ReplaceWith$ Redir",
              exile);
-    EXPECT_EQ(parse(other).kind, ReplacementSpec::Unsupported);
+    EXPECT_EQ(parse(other).kind, ReplacementSpec::GraveyardRedirect);
+    EXPECT_TRUE(parse(other).redirect.excludeHolder);
 
     // ValidCard$ and ValidLKI$ together are ambiguous.
     const CardFace both = face("Event$ Moved | Destination$ Graveyard | ValidCard$ Card | ValidLKI$ Card.Black | "
