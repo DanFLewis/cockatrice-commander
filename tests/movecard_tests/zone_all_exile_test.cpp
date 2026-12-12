@@ -100,6 +100,12 @@ const char *kScripts[][2] = {
     {"gravesink", "Name:Test Gravesink\nManaCost:3 U\nTypes:Sorcery\n"
                   "A:SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Library | ChangeType$ Card | "
                   "LibraryPosition$ -1 | RandomOrder$ True\n"},
+    {"bfsink", "Name:Test Bfsink\nManaCost:3 U\nTypes:Sorcery\n"
+               "A:SP$ ChangeZoneAll | Origin$ Battlefield | Destination$ Library | ChangeType$ Creature | "
+               "LibraryPosition$ -1 | RandomOrder$ True\n"},
+    {"handsink", "Name:Test Handsink\nManaCost:3 U\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZoneAll | Origin$ Hand | Destination$ Library | ChangeType$ Card | "
+                 "LibraryPosition$ -1 | RandomOrder$ True\n"},
     {"keeper",
      "Name:Test Keeper\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
@@ -112,7 +118,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Homecoming", "Test Flicker All", "Test Sink", "Test Gravesink", "Test Keeper", "Test Rock"}) {
+    for (const char *name : {"Test Homecoming", "Test Flicker All", "Test Sink", "Test Gravesink", "Test Bfsink", "Test Handsink", "Test Keeper", "Test Rock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -412,4 +418,80 @@ TEST_F(ZoneAllExileTest, OnlyTheCardsExiledWithTheSourceReturn)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(1, ZoneNames::TABLE), 0);
     EXPECT_EQ(count(1, ZoneNames::EXILE), 2);
+}
+
+TEST_F(ZoneAllExileTest, BattlefieldPermanentsGoToTheBottomOfTheirOwnersLibraryAndUndo)
+{
+    startGame();
+    Server_Card *bear1 = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *bear2 = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear1, nullptr);
+    ASSERT_NE(bear2, nullptr);
+    const int before = count(1, ZoneNames::DECK);
+    const Server_Card *top = players[1]->getZones().value(ZoneNames::DECK)->getCards().first();
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Bfsink", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::TABLE), 0);
+    ASSERT_EQ(count(1, ZoneNames::DECK), before + 2);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::DECK)->getCards().first(), top);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::DECK)->getCards().last()->getName(), QString("Test Bear"));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::TABLE), 2);
+    EXPECT_EQ(count(1, ZoneNames::DECK), before);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::DECK)->getCards().first(), top);
+}
+
+TEST_F(ZoneAllExileTest, BattlefieldBottomMoveKeepsTheOrderMovesWereMadeIn)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    const int before = count(1, ZoneNames::DECK);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Bfsink", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_EQ(count(1, ZoneNames::DECK), before + 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::TABLE), 3);
+    EXPECT_EQ(count(1, ZoneNames::DECK), before);
+}
+
+TEST_F(ZoneAllExileTest, HandCardsGoToTheBottomOfTheirOwnersLibraryAndUndo)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::HAND);
+    put(players[0], "Test Rock", ZoneNames::HAND);
+    Server_Card *spell = put(players[0], "Test Handsink", ZoneNames::STACK);
+    const int handBefore = count(0, ZoneNames::HAND);
+    const int before = count(0, ZoneNames::DECK);
+    const Server_Card *top = players[0]->getZones().value(ZoneNames::DECK)->getCards().first();
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    EXPECT_EQ(count(0, ZoneNames::HAND), 0);
+    ASSERT_EQ(count(0, ZoneNames::DECK), before + handBefore);
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::DECK)->getCards().first(), top);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(0, ZoneNames::HAND), handBefore);
+    EXPECT_EQ(count(0, ZoneNames::DECK), before);
+}
+
+TEST_F(ZoneAllExileTest, BattlefieldBottomMoveForSeveralOwnersAndUndo)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[2], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Bfsink", ZoneNames::STACK);
+    const int before[3] = {count(0, ZoneNames::DECK), count(1, ZoneNames::DECK), count(2, ZoneNames::DECK)};
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    const int after[3] = {before[0] + 2, before[1] + 2, before[2] + 1};
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(count(i, ZoneNames::TABLE), 0) << i;
+        EXPECT_EQ(count(i, ZoneNames::DECK), after[i]) << i;
+    }
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    const int tables[3] = {2, 2, 1};
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(count(i, ZoneNames::TABLE), tables[i]) << i;
+        EXPECT_EQ(count(i, ZoneNames::DECK), before[i]) << i;
+    }
 }

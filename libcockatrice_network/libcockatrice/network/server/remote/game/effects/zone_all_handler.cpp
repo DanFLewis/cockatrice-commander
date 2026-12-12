@@ -118,58 +118,63 @@ private:
     /// battlefield first, and the undo is the core LeaveBattlefield undo.
     void leaveBattlefield(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
     {
-        QMap<QPair<Server_Player *, Server_Player *>, QList<Server_Card *>> groups;
+        QList<Move> live;
         QSet<QPair<int, int>> leavingSet;
         for (const Move &m : moves) {
             Server_CardZone *table = m.holder->getZones().value(ZoneNames::TABLE);
             if (!table || table->getCard(m.card->getId()) != m.card) {
                 continue; // it left already (an earlier effect of the chain): skip, never refuse
             }
-            groups[{m.holder, m.owner}].append(m.card);
+            live.append(m);
             leavingSet.insert({m.holder->getPlayerId(), m.card->getId()});
         }
         ResolveUndoStep step;
         // The core's step: it knows when a later link moved a card on and that move is undone first.
         step.kind = ResolveUndoStep::LeaveBattlefield;
         step.playerId = caster->getPlayerId();
-        for (auto it = groups.cbegin(); it != groups.cend(); ++it) {
-            Server_Player *battlefield = it.key().first;
-            Server_Player *owner = it.key().second;
-            const int batchStart = step.leftBattlefield.size();
-            for (Server_Card *permanent : it.value()) {
-                if (isSacrifice && game && library) {
-                    rules::CardFacts sacFacts = serverrules::factsOf(*library, permanent, true, false);
-                    if (permanent->getFaceDown()) {
-                        sacFacts.typesKnown = false;
-                        sacFacts.types.clear();
-                    }
-                    game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
+        const bool toLibrary = destination == QLatin1String(ZoneNames::DECK);
+        // One card at a time in `moves` order: a batch move would sort the cards and lose a shuffled order.
+        QList<ResolveSnapshotCard> snaps;
+        for (const Move &m : live) {
+            Server_Player *battlefield = m.holder;
+            Server_Player *owner = m.owner;
+            Server_Card *permanent = m.card;
+            if (isSacrifice && game && library) {
+                rules::CardFacts sacFacts = serverrules::factsOf(*library, permanent, true, false);
+                if (permanent->getFaceDown()) {
+                    sacFacts.typesKnown = false;
+                    sacFacts.types.clear();
                 }
-                step.leftBattlefield.append(effectsupport::snapshotCard(permanent, battlefield->getPlayerId(),
-                                                                        owner->getPlayerId(), destination, 0));
-                for (Server_Card *attached : permanent->getAttachedCards()) {
-                    if (attached->getZone() && attached->getZone()->getPlayer()) {
-                        const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
-                        if (!leavingSet.contains({attOwner, attached->getId()})) {
-                            step.detachedAttachments.append(
-                                {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
-                        }
+                game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
+            }
+            ResolveSnapshotCard snap = effectsupport::snapshotCard(permanent, battlefield->getPlayerId(),
+                                                                   owner->getPlayerId(), destination, toLibrary ? -1 : 0);
+            for (Server_Card *attached : permanent->getAttachedCards()) {
+                if (attached->getZone() && attached->getZone()->getPlayer()) {
+                    const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
+                    if (!leavingSet.contains({attOwner, attached->getId()})) {
+                        step.detachedAttachments.append(
+                            {attOwner, attached->getId(), battlefield->getPlayerId(), permanent->getId()});
                     }
                 }
             }
             if (battlefield != owner) {
-                effectsupport::moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE), it.value(),
-                                         owner->getZones().value(ZoneNames::TABLE), 0);
+                effectsupport::moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE),
+                                         {permanent}, owner->getZones().value(ZoneNames::TABLE), 0);
             }
-            effectsupport::moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), it.value(),
+            effectsupport::moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), {permanent},
                                      owner->getZones().value(destination), destination == ZoneNames::TABLE ? 0 : -1);
-            for (int k = 0; k < it.value().size(); ++k) {
-                ResolveSnapshotCard &snap = step.leftBattlefield[batchStart + k];
-                if (!snap.wasToken) {
-                    snap.movedCardId = it.value().at(k)->getId();
-                }
+            if (!snap.wasToken) {
+                snap.movedCardId = permanent->getId();
             }
+            snaps.append(snap);
         }
+        if (toLibrary) {
+            // Each card went to the bottom, so the last one moved is the bottom card: the undo takes the bottom
+            // card of a library for each snapshot in turn, so list them last moved first.
+            std::reverse(snaps.begin(), snaps.end());
+        }
+        step.leftBattlefield = snaps;
         if (!step.leftBattlefield.isEmpty()) {
             undoSteps.append(step);
         }
