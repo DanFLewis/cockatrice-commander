@@ -1397,6 +1397,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         playersContext.game = game;
         playersContext.caster = caster;
         playersContext.spell = card;
+        playersContext.sourcePermanent = sourcePermanent; // EnchantedController and kin read the host
         playersContext.players = players;
         playersContext.chosenPlayer = chosenPlayer;
         playersContext.targetedController = targetedController;

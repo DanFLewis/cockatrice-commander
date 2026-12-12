@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -88,6 +89,9 @@ public:
 
 const char *kScripts[][2] = {
     {"gift", "Name:Test Gift\nManaCost:R\nTypes:Instant\nA:SP$ Mana | Produced$ R | Amount$ 2 | Defined$ Opponent\n"},
+    {"boon", "Name:Test Boon\nManaCost:G\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
+             "A:AB$ PutCounter | Cost$ 1 | CounterType$ CHARGE | CounterNum$ 1 | SubAbility$ DBMana\n"
+             "SVar:DBMana:DB$ Mana | Produced$ B | Amount$ 2 | Defined$ EnchantedController\n"},
     {"both", "Name:Test Both\nManaCost:R\nTypes:Instant\nA:SP$ Mana | Produced$ G | Defined$ Player\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -95,7 +99,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Gift", "Test Both"}) {
+    for (const char *name : {"Test Gift", "Test Both", "Test Boon"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -229,6 +233,12 @@ TEST_F(ManaDefinedPlayerTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Defined$ You")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Defined$ Opponent")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Defined$ Player")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Defined$ EnchantedController")),
+              QStringList{});
+    // The Mana check has no trigger scope, so trigger-scoped forms stay manual instead of being claimed.
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Defined$ TriggeredPlayer")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Defined$ TriggeredCardController")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Defined$ Self")).isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ Mana | Produced$ R | Defined$ Bogus")).isEmpty());
 }
@@ -258,6 +268,37 @@ TEST_F(ManaDefinedPlayerTest, EveryPlayerGetsItAndUndoRefusesWhenSpent)
         }
     }
     EXPECT_EQ(undoResolve(players[0]), Response::RespContextError);
+}
+
+TEST_F(ManaDefinedPlayerTest, EnchantedControllerGetsTheMana)
+{
+    // The source permanent must reach the player resolver: an Aura on the opponent's creature pays that creature's
+    // controller, not nobody.
+    startGame();
+    Server_Card *host = put(players[1], "Forest", ZoneNames::TABLE);
+    Server_Card *boon = put(players[0], "Test Boon", ZoneNames::TABLE);
+    Command_AttachCard attach;
+    attach.set_start_zone(ZoneNames::TABLE);
+    attach.set_card_id(boon->getId());
+    attach.set_target_player_id(players[1]->getPlayerId());
+    attach.set_target_zone(ZoneNames::TABLE);
+    attach.set_target_card_id(host->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdAttachCard(attach, rc, ges), Response::RespOk);
+    ASSERT_EQ(boon->getParentCard(), host);
+
+    Command_ActivateAbility act;
+    act.set_card_id(boon->getId());
+    act.set_ability_index(0);
+    act.set_pay_cost(false);
+    GameEventStorage actGes;
+    ASSERT_EQ(players[0]->cmdActivateAbility(act, rc, actGes), Response::RespOk);
+    const QList<Server_Card *> stack = players[0]->getZones().value(ZoneNames::STACK)->getCards();
+    ASSERT_FALSE(stack.isEmpty());
+    ASSERT_EQ(resolve(players[0], stack.last()), Response::RespOk);
+    EXPECT_EQ(pool(players[1], "b"), 2);
+    EXPECT_EQ(pool(players[0], "b"), 0);
 }
 
 } // namespace

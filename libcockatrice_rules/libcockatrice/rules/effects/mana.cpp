@@ -4,8 +4,9 @@
 // like any other, as for mana abilities: the pool does not track what it may be spent on, and the resolve says so.
 // `PersistentMana$ True` ("until end of turn, you don't lose this mana as steps and phases end") needs nothing more:
 // the server never empties a mana pool itself, players do, so the mana is already there as long as the card says.
-// `Defined$` names who gets the mana (You when absent): any player form checkLinkParams() supports (`TriggeredPlayer`,
-// `TriggeredCardController`, `Opponent`, `EnchantedController`, ...). Other forms and conditions stay manual.
+// `Defined$` names who gets the mana (You when absent): any player form checkLinkParams() supports (`Opponent`, `Player`,
+// `EnchantedController`, ...). The trigger-scoped forms (`Triggered*`) stay manual: the Mana check carries no trigger
+// scope, so they are refused honestly. Other forms and conditions stay manual.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
@@ -22,6 +23,9 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Amount"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
+    if (ability.param(QStringLiteral("Defined")).trimmed().startsWith(QLatin1String("Triggered"))) {
+        reasons.append(QStringLiteral("defined:Mana.%1").arg(ability.param(QStringLiteral("Defined")).trimmed()));
+    }
     if (ability.has(QStringLiteral("PersistentMana")) &&
         ability.param(QStringLiteral("PersistentMana")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Mana.PersistentMana"));
