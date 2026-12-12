@@ -109,7 +109,8 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         // STATION-ADDSTATIC: a Station line's AddStaticAbility$ is AbilityGrant's to judge.
         const bool stationGrant =
             key == QLatin1String("AddStaticAbility") && !result.defining && ability.has(QStringLiteral("Station"));
-        const bool gate = !result.defining && StaticCondition::isGateKey(key);
+        // CDA-CONDITION: a defining static may also carry a `Condition$` gate, read the same as an additive one.
+        const bool gate = StaticCondition::isGateKey(key);
         if (!isIgnoredParam(key) && !allowed.contains(key) && !gate && !stationGrant) {
             return result;
         }
@@ -120,6 +121,21 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
             (ability.has(QStringLiteral("Affected")) &&
              ability.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.Self"))) {
             return result;
+        }
+        // CDA-CONDITION: `Condition$ PlayerTurn | SetPower$ X ... ` and a second line with `Condition$
+        // NotPlayerTurn` are how Forge writes "X/X during your turn, 2/2 otherwise"; the server reads each
+        // line's gate the same way as an additive static's.
+        result.condition = StaticCondition::parse(ability);
+        if (result.condition.conditional) {
+            result.reasons.append(result.condition.reasons);
+            if (!result.condition.isSupported()) {
+                return result;
+            }
+            const QStringList unmeasurable = result.condition.unmeasurable(svars);
+            if (!unmeasurable.isEmpty()) {
+                result.reasons.append(unmeasurable);
+                return result;
+            }
         }
         result.setsPower = ability.has(QStringLiteral("SetPower"));
         result.setsToughness = ability.has(QStringLiteral("SetToughness"));

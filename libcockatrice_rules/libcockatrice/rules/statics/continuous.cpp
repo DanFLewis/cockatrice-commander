@@ -177,9 +177,11 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
             continue; // PtStatic has parsed the amounts (layer 7b)
         } else if (pt.defining && cdaKeys.contains(key)) {
             continue; // judged below, by whether the amounts parse
-        } else if ((StaticCondition::isGateKey(key) || key == QLatin1String("Station")) && !pt.defining &&
-                   (grantOk || abilityGrantRuns || (ptOnOthers && pt.condition.isSupported()) ||
-                    (typeGrant.supported() && pt.kind == PtStatic::None))) {
+        } else if ((StaticCondition::isGateKey(key) || key == QLatin1String("Station")) &&
+                   ((cda && pt.condition.isSupported()) ||
+                    (!pt.defining &&
+                     (grantOk || abilityGrantRuns || (ptOnOthers && pt.condition.isSupported()) ||
+                      (typeGrant.supported() && pt.kind == PtStatic::None))))) {
             continue; // the server measures this gate from the board (StaticCondition)
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key

@@ -59,8 +59,8 @@ struct PtStatic
     bool setsPower = false;     ///< Cda / Set: SetPower$ present
     bool setsToughness = false; ///< Cda / Set: SetToughness$ present
     bool defining = false;      ///< CharacteristicDefining$ True, whatever the kind
-    /// Additive / Set: the `CheckSVar$` / `IsPresent$` / `Station$` gate (not conditional when the static is
-    /// unconditional).
+    /// Additive / Set / Cda: the `Condition$` / `CheckSVar$` / `IsPresent$` / `Station$` gate (not conditional
+    /// when the static is unconditional; a Cda whose gate fails or is Unknown keeps the printed P/T, below).
     StaticCondition condition;
     /// Why an amount can't be used (`svar-missing:X`, `count:CardCounters`, ...), for the coverage report.
     QStringList reasons;
