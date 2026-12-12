@@ -270,7 +270,7 @@ TEST_F(PumpDurationTest, SupportCheck)
         EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(line), false, nullptr).isEmpty()) << line;
     }
     EXPECT_FALSE(rules::checkAbilityLink(
-                     rules::ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilYourNextUpkeep"),
+                     rules::ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | Duration$ UntilNextEndStep"),
                      false, nullptr)
                      .isEmpty());
 }
