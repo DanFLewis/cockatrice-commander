@@ -145,6 +145,8 @@ struct CardRulesState
     {
         QStringList addTypes;
         QStringList addKeywords;
+        bool setsColor = false;  ///< "except it's red": `colors` replaces the copied colours (empty = colourless)
+        QStringList colors;
         bool setsPower = false;
         bool setsToughness = false;
         bool nonLegendary = false; ///< the copied Legendary supertype is not copied (the legend rule skips it)
@@ -152,7 +154,7 @@ struct CardRulesState
         int toughness = 0;
         [[nodiscard]] bool isEmpty() const
         {
-            return addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower && !setsToughness && !nonLegendary;
+            return addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower && !setsToughness && !nonLegendary && !setsColor;
         }
     };
     CopyMods copyMods;

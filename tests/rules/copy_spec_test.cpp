@@ -98,9 +98,8 @@ TEST(CopyPermanent, ReasonsForEverythingElse)
 {
     const CopySpec eot = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | AtEOT$ ExileCombat");
     EXPECT_EQ(eot.unsupported, (QStringList{"param:CopyPermanent.AtEOT"}));
-    const CopySpec nonLegendary = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NonLegendary$ True | SetColor$ Black");
-    EXPECT_EQ(nonLegendary.unsupported,
-              (QStringList{"param:CopyPermanent.SetColor"}));
+    const CopySpec nonLegendary = parseLine("SP$ CopyPermanent | ValidTgts$ Creature | NonLegendary$ True | SetColor$ ChosenColor");
+    EXPECT_EQ(nonLegendary.unsupported, (QStringList{"value:CopyPermanent.SetColor"}));
     const CopySpec remembered = parseLine("DB$ CopyPermanent | Defined$ RememberedLKI");
     EXPECT_EQ(remembered.unsupported, (QStringList{"defined:CopyPermanent.RememberedLKI"}));
     const CopySpec xPower = parseLine("DB$ CopyPermanent | Defined$ Self | SetPower$ X");
