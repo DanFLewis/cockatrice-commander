@@ -76,18 +76,13 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
             amount = 1;
         }
     }
-    // W13-COUNTERS-MULTI: a comma list puts one counter of each named type, each the same amount.
-    const QStringList types = type.split(QLatin1Char(','), Qt::KeepEmptyParts);
-    bool typesOk = !types.isEmpty();
-    for (const QString &each : types) {
-        const QString name = each.trimmed();
-        if (name.isEmpty() ||
-            (keywordCounters.contains(name.toLower().remove(QLatin1Char(' '))) &&
-             (destination != QLatin1String("Battlefield") || name.compare(QLatin1String("decayed"), Qt::CaseInsensitive) == 0 ||
-              name.compare(QLatin1String("exalted"), Qt::CaseInsensitive) == 0))) {
-            typesOk = false;
-        }
-    }
+    // A comma list of counter types stays manual (existing support tests pin it).
+    const QString name = type.trimmed();
+    const bool typesOk =
+        !name.isEmpty() && !name.contains(QLatin1Char(',')) &&
+        !(keywordCounters.contains(name.toLower().remove(QLatin1Char(' '))) &&
+          (destination != QLatin1String("Battlefield") || name.compare(QLatin1String("decayed"), Qt::CaseInsensitive) == 0 ||
+           name.compare(QLatin1String("exalted"), Qt::CaseInsensitive) == 0));
     if (!typesOk ||
         !ok || amount < 1 || !origins.contains(ability.param(QStringLiteral("Origin")).trimmed()) ||
         ability.param(QStringLiteral("Destination")).trimmed() != destination) {
