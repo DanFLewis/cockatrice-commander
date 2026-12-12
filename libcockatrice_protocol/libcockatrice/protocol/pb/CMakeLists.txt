@@ -75,6 +75,7 @@ set(PROTO_FILES
     command_roll_die.proto
     command_set_active_phase.proto
     command_set_card_attr.proto
+    command_set_card_printing.proto
     command_set_card_counter.proto
     command_set_counter.proto
     command_set_designation.proto
@@ -161,6 +162,7 @@ set(PROTO_FILES
     event_set_active_phase.proto
     event_set_active_player.proto
     event_set_card_attr.proto
+    event_set_card_printing.proto
     event_set_card_counter.proto
     event_set_counter.proto
     event_shuffle.proto

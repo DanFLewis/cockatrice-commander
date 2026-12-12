@@ -192,7 +192,13 @@ bool effectTriggerRemembers(const QString &svarValue)
     return marksRememberedSubject(line.api) && onlyIsRemembered(line.param(QStringLiteral("ValidCard")));
 }
 
-ScriptAbility effectTriggerLine(const QString &svarValue)
+bool effectTriggerOneOff(const QString &svarValue)
+{
+    const ScriptAbility line = ScriptAbility::parse(svarValue);
+    return !isDelayedLine(line) && line.param(QStringLiteral("OneOff")).trimmed() == QLatin1String("True");
+}
+
+ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk)
 {
     ScriptAbility line = ScriptAbility::parse(svarValue);
     if (isDelayedLine(line)) {
@@ -216,8 +222,10 @@ ScriptAbility effectTriggerLine(const QString &svarValue)
         return trigger;
     }
     for (int i = line.params.size() - 1; i >= 0; --i) {
-        if (line.params[i].first == QLatin1String("TriggerZones") &&
-            line.params[i].second.trimmed() == QLatin1String("Command")) {
+        if ((line.params[i].first == QLatin1String("TriggerZones") &&
+             line.params[i].second.trimmed() == QLatin1String("Command")) ||
+            (oneOffOk && line.params[i].first == QLatin1String("OneOff") &&
+             line.params[i].second.trimmed() == QLatin1String("True"))) {
             line.params.removeAt(i);
         }
     }
@@ -343,7 +351,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     if (spec.rememberObjects == QLatin1String("ThisTargetedCard")) {
         spec.rememberObjects = QStringLiteral("Targeted");
     }
-    static const QSet<QString> rememberForms = {"Targeted", "Self", "Remembered", "RememberedCard", "TriggeredPlayer"};
+    static const QSet<QString> rememberForms = {"Targeted",      "Self",           "Remembered",
+                                                "RememberedCard", "TriggeredPlayer", "TriggeredCard"};
+    spec.remembersTriggered = spec.rememberObjects == QLatin1String("TriggeredCard");
     static const QSet<QString> moveZones = {"Battlefield", "Exile", "Graveyard"};
     if (link.has(QStringLiteral("RememberObjects")) && !rememberForms.contains(spec.rememberObjects)) {
         spec.reasons.append(QStringLiteral("param:Effect.RememberObjects.") + spec.rememberObjects);
@@ -416,7 +426,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     spec.reasons.append(QStringLiteral("svar-missing:") + triggerName);
                     continue;
                 }
-                const ScriptAbility trigger = effectTriggerLine(svars.value(triggerName));
+                const ScriptAbility trigger = effectTriggerLine(svars.value(triggerName), true);
+                if (effectTriggerOneOff(svars.value(triggerName))) {
+                    // The effect is spent after its trigger's one offer, so it carries exactly one trigger.
+                    spec.oneOff = names.size() == 1;
+                    if (!spec.oneOff) {
+                        spec.reasons.append(QStringLiteral("trigger-param:%1.OneOff").arg(trigger.api));
+                    }
+                }
                 // EFFECT-REMEMBERED: a trigger may read the set as `ValidCard$ ...IsRemembered`; its chain may not, as
                 // the offer doesn't carry the cards.
                 const bool linkRemembers = link.has(QStringLiteral("RememberObjects"));
