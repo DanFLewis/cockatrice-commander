@@ -91,6 +91,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_controller_test
   copy_lki_test
   copy_permanent_test
+  copy_pump_haste_test
   copy_setcolor_test
   copy_spell_controller_test
   copy_spell_test
@@ -231,6 +232,7 @@ set(MOVECARD_STANDARD_TESTS
   play_damage_dig_test
   play_exile_test
   play_pay_cost_test
+  play_replace_graveyard_test
   play_permission_test
   play_valid_exiled_test
   player_forms_server_test

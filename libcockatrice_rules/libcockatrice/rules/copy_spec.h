@@ -95,6 +95,14 @@ struct CopySpec
     QString cloneTarget;   ///< `CloneTarget$`: which card becomes the copy; empty = the source card
     bool optional = false; ///< `Optional$ True`: "you may"
 
+    /// CopyPermanent `PumpKeywords$ Haste` with `PumpDuration$ EOT`: haste only matters on the turn the token arrives, so
+    /// "gains haste until end of turn" is the same as the token having haste (the other keywords are not).
+    [[nodiscard]] bool pumpIsHasteUntilEot() const
+    {
+        return api == Api::CopyPermanent && pumpKeywords == QStringList{QStringLiteral("Haste")} &&
+               duration == Duration::EndOfTurn && !populate;
+    }
+
     /// Short reasons for the coverage report, deduplicated, in the order met.
     QStringList unsupported;
 
