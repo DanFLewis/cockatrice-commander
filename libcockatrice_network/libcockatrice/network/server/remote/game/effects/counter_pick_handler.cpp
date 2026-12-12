@@ -136,7 +136,9 @@ public:
         const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
         return link.api == QLatin1String("MoveCounter") ||
                link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any") ||
-               num == QLatin1String("All") || num == QLatin1String("Any") || link.has(QStringLiteral("RememberRemoved"));
+               num == QLatin1String("All") || num == QLatin1String("Any") ||
+               (link.api == QLatin1String("RemoveCounter") &&
+                link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True"));
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -232,6 +234,26 @@ public:
         QMap<QString, int> available = namedCounters(from.card);
         const QString wanted = link.param(QStringLiteral("CounterType")).trimmed();
         QMap<QString, int> kinds; // what to take, kind to count
+        if (!move && rememberPut && !anyNum && !allNum) {
+            // A remembered fixed removal takes up to the amount (Forge removes what is there) and remembers the real
+            // count; with nothing there it resolves cleanly with 0 remembered.
+            int have = 0;
+            if (wanted == QLatin1String("Any") || wanted == QLatin1String("All")) {
+                for (int n : available) {
+                    have += n;
+                }
+            } else {
+                have = available.value(Server_Card::normalizeCounterType(wanted));
+            }
+            count = qMin(count, have);
+            if (count == 0) {
+                if (ctx.remembered) {
+                    ctx.remembered->amount = 0;
+                    ctx.remembered->produced = true;
+                }
+                return {};
+            }
+        }
         if (anyNum || allNum) {
             QMap<QString, int> candidates;
             if (wanted == QLatin1String("Any") || wanted == QLatin1String("All")) {

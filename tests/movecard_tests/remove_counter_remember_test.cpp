@@ -21,11 +21,9 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -85,13 +83,16 @@ public:
     }
 };
 
-
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"remover", "Name:Test Remover\nManaCost:2\nTypes:Creature Test\nPT:2/2\n"
                 "A:AB$ RemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | RememberRemoved$ True | "
                 "SubAbility$ DBDraw\n"
                 "A:AB$ RemoveCounter | Cost$ 0 | CounterType$ P1P1 | CounterNum$ All | RememberRemoved$ True | "
+                "SubAbility$ DBDraw\n"
+                "A:AB$ RemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 2 | RememberRemoved$ True | "
+                "SubAbility$ DBDraw\n"
+                "A:AB$ RemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ Any | CounterNum$ 2 | RememberRemoved$ True | "
                 "SubAbility$ DBDraw\n"
                 "SVar:DBDraw:DB$ Draw | NumCards$ X | SubAbility$ DBClean\n"
                 "SVar:DBClean:DB$ Cleanup | ClearRemembered$ True\n"
@@ -209,14 +210,6 @@ protected:
         return nullptr;
     }
 
-    static void move(Server_Player *player, Server_Card *card, const char *from, const char *to)
-    {
-        CardToMove what;
-        what.set_card_id(card->getId());
-        GameEventStorage ges;
-        ASSERT_EQ(player->moveCard(ges, zone(player, from), {&what}, zone(player, to), 0, 0), Response::RespOk);
-    }
-
     Response::ResponseCode activate(Server_Card *card, int index, GameEventStorage &ges)
     {
         Command_ActivateAbility cmd;
@@ -245,19 +238,6 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    }
-
-    /// The generic cost `Command_PayCost` plans for @p token, as text.
-    static std::string priced(Server_Player *player, const Server_Card *token)
-    {
-        GameEventStorage ges;
-        ResponseContainer rc(0);
-        Command_PayCost cmd;
-        cmd.set_card_id(token->getId());
-        cmd.set_preview(true);
-        EXPECT_EQ(player->cmdPayCost(cmd, rc, ges), Response::RespOk);
-        auto *response = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
-        return response ? response->cost() : std::string();
     }
 };
 
@@ -302,6 +282,65 @@ TEST_F(RemoveCounterRememberTest, FixedAmountRemovesOneAndDraws)
     finish(stackTop());
     EXPECT_EQ(card->getCounter(plus), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + 1);
+}
+
+/// Activates ability @p index with @p have +1/+1 counters, undoes it if @p undoes, and checks counters and cards drawn.
+#define EXPECT_REMOVE(index, have, left, drawn)                                                                       \
+    do {                                                                                                               \
+        startGame();                                                                                                   \
+        Server_Card *card = put(players[0], QStringLiteral("Test Remover"));                                           \
+        if ((have) > 0) {                                                                                              \
+            ASSERT_TRUE(card->setCounterByType(QStringLiteral("+1/+1"), (have)));                                      \
+        }                                                                                                              \
+        const int plus = card->counterIdForType(QStringLiteral("+1/+1"));                                              \
+        const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();                                   \
+        ASSERT_EQ(tryActivate(card, (index)), Response::RespOk);                                                       \
+        finish(stackTop());                                                                                            \
+        EXPECT_EQ(plus < 0 ? 0 : card->getCounter(plus), (left));                                                      \
+        EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore + (drawn));                         \
+        if ((have) > 0) {                                                                                              \
+            Command_UndoResolve undo;                                                                                  \
+            ResponseContainer rc(0);                                                                                   \
+            GameEventStorage ges;                                                                                      \
+            ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);                                    \
+            EXPECT_EQ(card->getCounter(plus), (have));                                                                 \
+            EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);                               \
+        }                                                                                                              \
+    } while (0)
+
+TEST_F(RemoveCounterRememberTest, FixedKindTwoWithOneCounterRemovesOneAndRemembersOne)
+{
+    EXPECT_REMOVE(2, 1, 0, 1);
+}
+
+TEST_F(RemoveCounterRememberTest, FixedKindTwoWithNoCountersResolvesCleanlyRememberingZero)
+{
+    EXPECT_REMOVE(2, 0, 0, 0);
+}
+
+TEST_F(RemoveCounterRememberTest, FixedKindTwoWithThreeRemovesTwo)
+{
+    EXPECT_REMOVE(2, 3, 1, 2);
+}
+
+TEST_F(RemoveCounterRememberTest, AnyKindTwoWithOneCounterRemovesOne)
+{
+    EXPECT_REMOVE(3, 1, 0, 1);
+}
+
+TEST_F(RemoveCounterRememberTest, AnyKindTwoWithNoCountersResolvesCleanly)
+{
+    EXPECT_REMOVE(3, 0, 0, 0);
+}
+
+TEST_F(RemoveCounterRememberTest, AnyKindTwoWithTwoRemovesBothAndUndoes)
+{
+    EXPECT_REMOVE(3, 2, 0, 2);
+}
+
+TEST_F(RemoveCounterRememberTest, AnyKindTwoWithFiveRemovesTwo)
+{
+    EXPECT_REMOVE(3, 5, 3, 2);
 }
 
 } // namespace
