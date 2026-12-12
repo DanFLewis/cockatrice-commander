@@ -1441,10 +1441,10 @@ TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
     EXPECT_TRUE(check("SP$ GainLife | LifeAmount$ X").isEmpty());
     EXPECT_TRUE(check("SP$ Draw | NumCards$ X").isEmpty());
     EXPECT_TRUE(check("SP$ Pump | ValidTgts$ Creature | NumAtt$ X | NumDef$ X").isEmpty());
-    // EXPR-COUNT-2: Bulk Up "double target creature's power"; PumpAll's Double stays manual.
+    // EXPR-COUNT-2: Bulk Up "double target creature's power".
     EXPECT_TRUE(check("SP$ Pump | ValidTgts$ Creature | NumAtt$ Double").isEmpty());
     EXPECT_TRUE(check("SP$ Pump | Defined$ Self | NumAtt$ Double | NumDef$ Double").isEmpty());
-    EXPECT_TRUE(check("SP$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ Double").contains("expr:PumpAll.NumAtt"));
+    EXPECT_TRUE(check("SP$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ Double").isEmpty());
     EXPECT_TRUE(check("SP$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X").isEmpty());
     EXPECT_TRUE(check("SP$ DealDamage | ValidTgts$ Creature | NumDmg$ P").isEmpty());
     EXPECT_EQ(check("SP$ DealDamage | Defined$ Player.Opponent | NumDmg$ P"),

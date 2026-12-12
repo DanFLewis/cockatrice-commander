@@ -73,9 +73,9 @@ QString planPumpArm(PlanArmContext &arm,
         }
     }
     // EXPR-COUNT-2: `NumAtt$ Double` / `NumDef$ Double` ("double its power"): each subject gets +X where X is its own
-    // power (toughness) as the pump resolves, worked out per card below. Pump only; PumpAll stays manual.
-    const bool doubleAtt = api == QLatin1String("Pump") && link.param(QStringLiteral("NumAtt")).trimmed() == QLatin1String("Double");
-    const bool doubleDef = api == QLatin1String("Pump") && link.param(QStringLiteral("NumDef")).trimmed() == QLatin1String("Double");
+    // power (toughness) as the pump resolves, worked out per card below (Pump and PumpAll).
+    const bool doubleAtt = link.param(QStringLiteral("NumAtt")).trimmed() == QLatin1String("Double");
+    const bool doubleDef = link.param(QStringLiteral("NumDef")).trimmed() == QLatin1String("Double");
     if ((!doubleAtt && !effectsupport::amountOf(link, QStringLiteral("NumAtt"), handlerContext, &proto.addPower,
                                                 QStringLiteral("0"))) ||
         (!doubleDef && !effectsupport::amountOf(link, QStringLiteral("NumDef"), handlerContext, &proto.addToughness,
@@ -126,7 +126,16 @@ QString planPumpArm(PlanArmContext &arm,
         const QString duration = link.param(QStringLiteral("Duration")).trimmed();
         if (duration == QLatin1String("Permanent") || duration == QLatin1String("Perpetual")) {
             proto.permanent = true;
-        } else if (duration == QLatin1String("UntilYourNextTurn")) {
+        } else if (duration == QLatin1String("UntilHostLeavesPlayOrEOT")) {
+            // W24: lapses at end of turn (not permanent), or sooner when the source leaves the battlefield.
+            if (!sourcePermanent || !handlerContext.game) {
+                return QStringLiteral("this pump lasts only while its source does; apply it by hand");
+            }
+            proto.whileSource = reinterpret_cast<quintptr>(sourcePermanent);
+            proto.whileSourceZoneChanges = sourcePermanent->getZoneChanges();
+            durationOver = !handlerContext.game->buffSourceHolds(proto);
+        } else if (duration == QLatin1String("UntilYourNextTurn") || duration == QLatin1String("UntilYourNextUpkeep")) {
+            // UntilYourNextUpkeep ends at the untap step, which only precedes the upkeep (no priority between).
             if (!caster) {
                 return QStringLiteral("nobody controls this pump; apply it by hand");
             }

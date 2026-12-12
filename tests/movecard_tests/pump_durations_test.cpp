@@ -301,7 +301,7 @@ TEST_F(PumpDurationsTest, SupportCheck)
         EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(line)).isEmpty()) << duration;
     }
     EXPECT_TRUE(rules::checkAbilityLink(
-                    rules::ScriptAbility::parse("DB$ Pump | Defined$ Self | NumAtt$ 1 | Duration$ UntilYourNextUpkeep"))
+                    rules::ScriptAbility::parse("DB$ Pump | Defined$ Self | NumAtt$ 1 | Duration$ UntilNextEndStep"))
                     .contains("param:Pump.Duration"));
 }
 
