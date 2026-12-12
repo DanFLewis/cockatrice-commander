@@ -62,6 +62,10 @@ struct ZoneMoveSpec
     /// `FaceDownSetType$ Artifact & Creature & Cyberman`: the types of the face-down permanent. Always includes
     /// `Creature` (a non-creature face-down permanent is not represented).
     QStringList faceDownSetType;
+    /// `DifferentNames$ True` (ChangeZone out of a library only): the cards taken must all have different names.
+    bool differentNames = false;
+    /// `NoShuffle$ True` (ChangeZone out of a library only): the search doesn't shuffle (a later link does).
+    bool noShuffle = false;
     bool rememberChanged = false; ///< `RememberChanged$ True`: later links of the resolve read the moved cards.
     /// `ForgetOtherRemembered$ True` (ChangeZone only): earlier remembered cards are dropped before the moved ones are
     /// remembered.
