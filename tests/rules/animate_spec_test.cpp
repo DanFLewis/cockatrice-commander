@@ -105,6 +105,11 @@ TEST(AnimateSpec, GrantedAbilitiesAreUnsupported)
     EXPECT_TRUE(granted.isSupported()) << granted.unsupported.join(",").toStdString();
     EXPECT_EQ(granted.triggers, QStringList{"TrigDmg"});
     EXPECT_TRUE(parse("AB$ Animate | Defined$ Self | staticAbilities$ StBuff | Types$ Creature").unsupported.contains("grants:staticAbilities"));
+    // A "when this dies" trigger of the permanent itself is granted; others dying stay manual.
+    const AnimateSpec dies = parse("AB$ Animate | Defined$ Self | Triggers$ TrigDies", {{"TrigDies", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ TrigDraw"}, {"TrigDraw", "DB$ Draw"}});
+    EXPECT_TRUE(dies.isSupported()) << dies.unsupported.join(",").toStdString();
+    const AnimateSpec others = parse("AB$ Animate | Defined$ Self | Triggers$ TrigDies", {{"TrigDies", "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Other | Execute$ TrigDraw"}, {"TrigDraw", "DB$ Draw"}});
+    EXPECT_TRUE(others.unsupported.contains("grants:Triggers.leaves"));
 }
 
 TEST(AnimateSpec, UnsupportedShapes)

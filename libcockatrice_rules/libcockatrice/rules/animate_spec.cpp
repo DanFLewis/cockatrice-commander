@@ -119,8 +119,16 @@ void parseTriggers(AnimateSpec &spec, const QString &value, const QMap<QString, 
         }
         const TriggerSpec parsed = TriggerSpec::parse(trigger);
         const TriggerEventRule *rule = TriggerModeRegistry::instance().ruleFor(parsed.event);
+        // A leaves-the-battlefield trigger of the permanent itself ("when this dies / leaves": Dies or ChangesZone from
+        // the battlefield, ValidCard$ Card.Self) is judged after it left from the buff the game keeps for that command
+        // (Server_Game::departedTriggerBuffs). Any other leaver form (others dying, batches, sacrifices) stays manual.
         if (rule && (rule->watchesLeavers || rule->subjectIsBatch)) {
-            refuse(spec, QStringLiteral("grants:Triggers.leaves"));
+            const bool selfLeaver = !rule->subjectIsBatch && (parsed.event == TriggerSpec::Event::Dies ||
+                                                              parsed.event == TriggerSpec::Event::ZoneChanged) &&
+                                    trigger.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self");
+            if (!selfLeaver) {
+                refuse(spec, QStringLiteral("grants:Triggers.leaves"));
+            }
         }
         // The Execute chain: no target (an offered trigger asks no one), nothing remembered.
         QString execute = trigger.param(QStringLiteral("Execute")).trimmed();

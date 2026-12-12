@@ -1815,6 +1815,7 @@ void Server_Game::offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *c
     const QList<TriggerEvent> events = pendingTriggerEvents;
     pendingTriggerEvents.clear();
     ::offerTriggers(this, events, ges, created);
+    departedTriggerBuffs.clear();
 }
 
 void Server_Game::noteZoneBatch(const TriggerEvent &batch)
@@ -1861,6 +1862,7 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
     }
     pendingTriggerEvents.clear();
     ::offerTriggers(this, events, ges, createdOut);
+    departedTriggerBuffs.clear();
 }
 
 void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
@@ -1870,10 +1872,13 @@ void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
     }
 }
 
-void Server_Game::pruneEotBuffsOf(int playerId, int cardId)
+void Server_Game::pruneEotBuffsOf(int playerId, int cardId, quintptr cardKey)
 {
     for (int i = eotBuffs.size() - 1; i >= 0; --i) {
         if (eotBuffs[i].targetPlayerId == playerId && eotBuffs[i].targetCardId == cardId) {
+            if (cardKey != 0 && !eotBuffs[i].addTriggers.isEmpty() && departedTriggerBuffs.size() < 32) {
+                departedTriggerBuffs.append({cardKey, eotBuffs[i]});
+            }
             if (eotBuffs[i].perpetualCard) {
                 eotBuffs[i].targetCardId = EndOfTurnBuff::kOffBattlefield; // PUMP-PERPETUAL: stays with the card
             } else {
