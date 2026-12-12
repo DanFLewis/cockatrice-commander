@@ -4294,8 +4294,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         // ALT-S2: a spell cast from the graveyard with Flashback is exiled instead of going to the graveyard. A
         // redirect to exile that already applies stays the one that is announced.
-        if (!spellPlaced && card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !card->getFaceDown() &&
-            rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None &&
+        // PLAY-REPLACE-GRAVEYARD: a spell cast by a Play with `ReplaceGraveyard$ Exile` takes the same exile.
+        const bool flashbackCast =
+            card->getCastFromZone() == QLatin1String(ZoneNames::GRAVE) && !card->getFaceDown() &&
+            rules::AltCastSpec::firstSupported(face, rules::AltCastSpec::Flashback).kind != rules::AltCastSpec::None;
+        if (!spellPlaced && (flashbackCast || card->getExileInsteadOfGrave()) &&
             !(spellVerdict.redirector && spellVerdict.zone == QLatin1String(ZoneNames::EXILE))) {
             spellVerdict.redirector = nullptr;
             spellVerdict.zone = ZoneNames::EXILE;

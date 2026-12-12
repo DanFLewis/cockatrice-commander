@@ -398,7 +398,8 @@ TEST_F(ApiSmall1Test, SupportCheck)
     EXPECT_FALSE(supported("DB$ Debuff | ValidTgts$ Creature | Keywords$ Flying | Duration$ Permanent"));
     EXPECT_TRUE(supported("SP$ Fog"));
     EXPECT_TRUE(supported("DB$ Goad | ValidTgts$ Creature.OppCtrl"));
-    EXPECT_FALSE(supported("DB$ Goad | Defined$ Targeted | Duration$ Permanent"));
+    EXPECT_TRUE(supported("DB$ Goad | Defined$ Targeted | Duration$ Permanent"));
+    EXPECT_FALSE(supported("DB$ Goad | Defined$ Targeted | Duration$ UntilEndOfCombat"));
 }
 
 TEST_F(ApiSmall1Test, TapOrUntapAsksThenTapsOrUntapsAndUndoes)
