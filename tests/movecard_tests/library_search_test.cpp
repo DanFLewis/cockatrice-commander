@@ -926,10 +926,24 @@ TEST_F(LibrarySearchTest, DifferentNamesAndNoShuffleSupportCheck)
               QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | DifferentNames$ Maybe"))
                     .contains(QStringLiteral("param:ChangeZone.DifferentNames")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Defined$ Player | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 2 | DifferentNames$ True"))
+                    .contains(QStringLiteral("param:ChangeZone.DifferentNames")));
     // A search of another zone doesn't read DifferentNames or NoShuffle.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | DifferentNames$ True")).isEmpty());
-    // A NoShuffle search needs a later link to shuffle; alone it stays manual.
+    // A NoShuffle search needs a later link to shuffle; alone or chained with another NoShuffle$ True link it stays manual.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True")).isEmpty());
+    {
+        const QMap<QString, QString> chainNoShuffle = {
+            {QStringLiteral("Next"), QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | NoShuffle$ True")},
+        };
+        EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True | SubAbility$ Next"), false, &chainNoShuffle)
+                        .contains(QStringLiteral("zone:ChangeZone.NoShuffle")));
+        const QMap<QString, QString> chainShuffle = {
+            {QStringLiteral("Next"), QStringLiteral("DB$ Shuffle")},
+        };
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Library | Destination$ Hand | NoShuffle$ True | SubAbility$ Next"), false, &chainShuffle),
+                  QStringList{});
+    }
     const rules::ZoneMoveSpec spec = rules::ZoneMoveSpec::parse(ScriptAbility::parse(
         "SP$ ChangeZone | Origin$ Library | Destination$ Hand | DifferentNames$ True | NoShuffle$ True"));
     EXPECT_TRUE(spec.unsupported.isEmpty());
@@ -969,13 +983,21 @@ TEST_F(LibrarySearchTest, DifferentNamesRefusesTwoCardsWithTheSameName)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     const Event_PromptRequest request = requestOf(ges);
+    EXPECT_NE(request.prompt().text().find("(different names)"), std::string::npos);
     ASSERT_EQ(request.prompt().options_size(), 4);
     EXPECT_EQ(library(players[0]), before); // nothing moves until answered
-    // Two cards of one name: nothing is taken and the library stays as it was.
+    // Two cards of one name: refused cleanly without revealing hidden card names, nothing moves.
     GameEventStorage refused;
-    answer(players[0], request.prompt().prompt_id(), {same0, same1}, refused);
+    EXPECT_NE(answer(players[0], request.prompt().prompt_id(), {same0, same1}, refused), Response::RespOk);
     EXPECT_EQ(library(players[0]).size(), before.size());
     EXPECT_FALSE(hasShuffle(refused));
+    for (const auto *item : refused.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            EXPECT_EQ(event.GetExtension(Event_GameLogNotice::ext).reason().find("Test Gem"), std::string::npos);
+            EXPECT_EQ(event.GetExtension(Event_GameLogNotice::ext).reason().find("Test Idol"), std::string::npos);
+        }
+    }
 }
 
 TEST_F(LibrarySearchTest, DifferentNamesTakesTwoDifferentlyNamedCardsAndShuffles)

@@ -100,7 +100,8 @@ bool laterLinkShuffles(const ScriptAbility &ability, const QMap<QString, QString
         if (link.api == QLatin1String("ChangeZone") && !link.has(QStringLiteral("ValidTgts")) &&
             !link.has(QStringLiteral("Defined")) &&
             link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
-            link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False")) {
+            link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") &&
+            link.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True")) {
             return true;
         }
         next = link.param(QStringLiteral("SubAbility")).trimmed();
