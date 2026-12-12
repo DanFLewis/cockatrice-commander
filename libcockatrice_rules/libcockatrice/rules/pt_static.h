@@ -18,6 +18,10 @@ struct PtAmount
     int constant = 0;
     bool negate = false;
     std::optional<CountExpr> expr;
+    /// `AddPower$ AffectedX`: the count is read once per affected card, as if that card were the source (its counters,
+    /// colours, and "You" / "Other" taken from it), not once from the static's source. The caller evaluates it against
+    /// a board built for the affected card.
+    bool perAffected = false;
 
     /// The amount, or nullopt when its count can't be known right now.
     [[nodiscard]] std::optional<int> evaluate(const BoardView &board) const
