@@ -502,7 +502,22 @@ public:
         QList<Move> moves;
         int omitted = 0;
         int auras = 0;
-        const QList<Server_Player *> scanned = playerTargeted ? QList<Server_Player *>{ctx.targetPlayer} : ctx.players;
+        QList<Server_Player *> scanned = playerTargeted ? QList<Server_Player *>{ctx.targetPlayer} : ctx.players;
+        // Defined$ You / Opponent / Player: only those players' zones are looked at.
+        const QString definedWho =
+            link.api == QLatin1String("ChangeZoneAll") ? link.param(QStringLiteral("Defined")).trimmed() : QString();
+        if (!definedWho.isEmpty()) {
+            if (definedWho != QLatin1String("You") && definedWho != QLatin1String("Opponent") &&
+                definedWho != QLatin1String("Player")) {
+                return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+            }
+            scanned.clear();
+            for (Server_Player *p : ctx.players) {
+                if (definedWho == QLatin1String("Player") || (definedWho == QLatin1String("You")) == (p == ctx.caster)) {
+                    scanned.append(p);
+                }
+            }
+        }
         // Every (holder, card) the link looks at: the Defined$ cards, else each card of the scanned zones.
         QList<QPair<Server_Player *, Server_Card *>> pool;
         if (useDefined) {
@@ -618,6 +633,8 @@ public:
             QList<Server_Player *> shuffled;
             if (playerTargeted) {
                 shuffled.append(ctx.targetPlayer);
+            } else if (!definedWho.isEmpty()) {
+                shuffled = scanned;
             } else if (onlyCastersCards(valid, fromBattlefield)) {
                 shuffled.append(ctx.caster);
             }
