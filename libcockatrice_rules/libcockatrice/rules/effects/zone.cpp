@@ -72,9 +72,11 @@ QStringList counterShapeReasons(const ScriptAbility &ability, const QSet<QString
     return {};
 }
 
+/// `pick`: the untargeted hand or graveyard pick also shuffles the cards it puts into a library ("shuffle any number
+/// of cards from your hand into your library"); it never combines with `Reorder$`.
 /// CHANGEZONE-V4: `Shuffle$ True` on a move into a library ("its owner shuffles it into their library"): the cards come
 /// off the battlefield or out of a graveyard, and each owner's library is shuffled once after the move.
-QStringList shuffleReasons(const ScriptAbility &ability)
+QStringList shuffleReasons(const ScriptAbility &ability, bool pick = false)
 {
     if (!ability.has(QStringLiteral("Shuffle"))) {
         return {};
@@ -86,7 +88,9 @@ QStringList shuffleReasons(const ScriptAbility &ability)
     }
     if (value != QLatin1String("True") ||
         ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Library") ||
-        (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard"))) {
+        (origin != QLatin1String("Battlefield") && origin != QLatin1String("Graveyard") &&
+         !(pick && origin == QLatin1String("Hand"))) ||
+        (pick && ability.has(QStringLiteral("Reorder")))) {
         return {QStringLiteral("param:ChangeZone.Shuffle")};
     }
     return {};
@@ -345,8 +349,10 @@ checkChangeZoneFromHand(const ScriptAbility &ability, bool playerChosen, const Q
                                           "Imprint",
                                           "DefinedPlayer",
                                           "Reorder",
+                                          "Shuffle",
                                           "AtRandom"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    reasons.append(shuffleReasons(ability, true));
     reasons.append(atRandomReasons(ability));
     reasons.append(reorderReasons(ability));
     reasons.append(chooserReasons(ability, false));
@@ -403,8 +409,10 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
                                           "DefinedPlayer",
                                           "Reorder",
                                           "GainControl",
+                                          "Shuffle",
                                           "AtRandom"};
     QStringList reasons = checkLinkParams(ability, pickParams(ability, allowed), playerChosen);
+    reasons.append(shuffleReasons(ability, true));
     reasons.append(atRandomReasons(ability));
     reasons.append(reorderReasons(ability));
     reasons.append(chooserReasons(ability, false));
