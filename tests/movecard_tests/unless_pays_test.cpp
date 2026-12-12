@@ -436,6 +436,26 @@ protected:
         return code;
     }
 
+    // Declines every UnlessPayer$ Player prompt, returning the responder ids in the order they were asked.
+    QList<int> declineAll()
+    {
+        QList<int> order;
+        while (game->getPendingResolve() != nullptr && order.size() <= 3) {
+            const int id = game->getPendingResolve()->responderId;
+            order.append(id);
+            Server_Player *responder = nullptr;
+            for (Server_Player *candidate : players) {
+                if (candidate->getPlayerId() == id) {
+                    responder = candidate;
+                }
+            }
+            if (responder == nullptr || !answer(responder, 1)) {
+                break;
+            }
+        }
+        return order;
+    }
+
     static QList<Server_Card *> offers(Server_Player *player)
     {
         QList<Server_Card *> result;
@@ -945,6 +965,56 @@ TEST_F(UnlessPaysTest, AnyPlayerPayerAllDeclineLetsTheEffectHappen)
     }
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(lifeOf(players[0]), life + 3);
+}
+
+// Levy on `owner`, offered by player 1 drawing; the offer is resolved after `setup` has changed the table.
+#define LEVY_RESOLVE(owner, setup)                                                                                     \
+    place(players[owner], "Test Levy", ZoneNames::TABLE);                                                              \
+    ASSERT_EQ(drawCmd(players[(owner) == 1 ? 2 : 1], 1), Response::RespOk); \
+    ASSERT_EQ(offers(players[owner]).size(), 1);                                                                       \
+    setup;                                                                                                             \
+    ASSERT_EQ(resolveCmd(players[owner], offers(players[owner])[0]), Response::RespOk)
+
+TEST_F(UnlessPaysTest, AnyPlayerPayerWrapsAroundFromANonZeroActivePlayer)
+{
+    startGame();
+    LEVY_RESOLVE(0, game->setActivePlayer(players[1]->getPlayerId()));
+    EXPECT_EQ(declineAll(),
+              (QList<int>{players[1]->getPlayerId(), players[2]->getPlayerId(), players[0]->getPlayerId()}));
+}
+
+TEST_F(UnlessPaysTest, AnyPlayerPayerReversedTurnOrderAsksBackwards)
+{
+    startGame();
+    LEVY_RESOLVE(0, (game->setActivePlayer(players[1]->getPlayerId()), game->reverseTurnOrder()));
+    ASSERT_TRUE(game->isTurnOrderReversed());
+    EXPECT_EQ(declineAll(),
+              (QList<int>{players[1]->getPlayerId(), players[0]->getPlayerId(), players[2]->getPlayerId()}));
+}
+
+TEST_F(UnlessPaysTest, AnyPlayerPayerFollowsSeatOrderNotPlayerIds)
+{
+    startGame();
+    LEVY_RESOLVE(0, game->reorderPlayerSeats({QStringLiteral("A"), QStringLiteral("C"), QStringLiteral("B")}));
+    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    EXPECT_EQ(declineAll(),
+              (QList<int>{players[0]->getPlayerId(), players[2]->getPlayerId(), players[1]->getPlayerId()}));
+}
+
+TEST_F(UnlessPaysTest, AnyPlayerPayerSkipsAConcededActivePlayerToTheNextInSeatOrder)
+{
+    startGame();
+    LEVY_RESOLVE(1, players[0]->setConceded(true));
+    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    EXPECT_EQ(declineAll(), (QList<int>{players[1]->getPlayerId(), players[2]->getPlayerId()}))
+        << "the conceded active player is skipped and the next live seat is asked first";
+}
+
+TEST_F(UnlessPaysTest, AnyPlayerPayerConcededActivePlayerReversedStartsAtThePreviousSeat)
+{
+    startGame();
+    LEVY_RESOLVE(1, (players[0]->setConceded(true), game->reverseTurnOrder()));
+    EXPECT_EQ(declineAll(), (QList<int>{players[2]->getPlayerId(), players[1]->getPlayerId()}));
 }
 
 TEST_F(UnlessPaysTest, CounterUnlessPayerTargetedDeclines)

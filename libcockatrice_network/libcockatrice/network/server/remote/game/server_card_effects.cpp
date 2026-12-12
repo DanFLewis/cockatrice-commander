@@ -2100,14 +2100,25 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 if (unless.payer == rules::UnlessSpec::Payer::Any) {
                     // UnlessPayer$ Player: any player may pay, asked in turn order from the active player (rule 101.4),
                     // stopping at the first who pays.
-                    int start = 0;
-                    for (int i = 0; i < players.size(); ++i) {
-                        if (players.at(i)->getPlayerId() == game->getActivePlayer()) {
-                            start = i;
+                    // Seat order (backwards while turn order is reversed), starting at the active player's seat; a
+                    // player who has conceded is skipped, so the next live player in turn order is asked first.
+                    QList<int> seats = game->getSeatOrder();
+                    if (game->isTurnOrderReversed()) {
+                        std::reverse(seats.begin(), seats.end());
+                    }
+                    for (Server_Player *p : std::as_const(players)) {
+                        if (!seats.contains(p->getPlayerId())) {
+                            seats.append(p->getPlayerId());
                         }
                     }
-                    for (int i = 0; i < players.size(); ++i) {
-                        payers.append(players.at((start + i) % players.size()));
+                    const int start = qMax(0, int(seats.indexOf(game->getActivePlayer())));
+                    for (int i = 0; i < seats.size(); ++i) {
+                        const int id = seats.at((start + i) % seats.size());
+                        for (Server_Player *p : std::as_const(players)) {
+                            if (p->getPlayerId() == id) {
+                                payers.append(p);
+                            }
+                        }
                     }
                 } else if (singlePayer) {
                     payers.append(singlePayer);
