@@ -242,6 +242,7 @@ set(MOVECARD_STANDARD_TESTS
   pump_tail_test
   reconnect_test
   reducecost_amount_test
+  reducecost_relative_test
   regenerate_test
   remember_tokens_test
   remembered_play_test
