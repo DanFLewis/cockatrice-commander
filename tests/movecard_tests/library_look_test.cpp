@@ -112,6 +112,8 @@ const char *kScripts[][2] = {
     {"gonti", "Name:Test Gonti Dig\nManaCost:2 B\nTypes:Sorcery\nA:SP$ Dig | ValidTgts$ Opponent | DigNum$ 4 | "
               "ChangeNum$ 1 | DestinationZone$ Exile | "
               "ExileFaceDown$ True | NoReveal$ True | RestRandomOrder$ True\n"},
+    {"maylook", "Name:Test Dig May Look\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 2 | ChangeNum$ All | "
+                "DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ True\n"},
     {"digtapped", "Name:Test Dig Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | "
                   "DestinationZone$ Battlefield | "
                   "Tapped$ True | DestinationZone2$ Graveyard\n"},
@@ -122,7 +124,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight",
-                             "Test Dig Exile", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped"}) {
+                             "Test Dig Exile", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped", "Test Dig May Look"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -336,10 +338,20 @@ TEST_F(LibraryLookTest, SupportCheck)
                   "SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ Exile | ExileFaceDown$ True | "
                   "NoReveal$ True | ValidTgts$ Opponent")),
               QStringList{});
-    EXPECT_TRUE(
-        checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | "
-                                              "WithMayLook$ True"))
-            .contains(QStringLiteral("param:Dig.WithMayLook")));
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | "
+                                                    "ExileFaceDown$ True | WithMayLook$ True")),
+              QStringList{});
+    for (const char *bad : {"SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | WithMayLook$ True",
+                            "SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | WithMayLook$ False",
+                            "SP$ Dig | DigNum$ 3 | DestinationZone$ Exile | ExileFaceDown$ True | Defined$ Opponent | "
+                            "WithMayLook$ True",
+                            "SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ValidTgts$ Opponent | DestinationZone$ Exile | "
+                            "ExileFaceDown$ True | WithMayLook$ True",
+                            "SP$ Dig | DigNum$ 3 | DestinationZone$ Hand | ExileFaceDown$ True | WithMayLook$ True"}) {
+        EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(bad)))
+                        .contains(QStringLiteral("param:Dig.WithMayLook")))
+            << bad;
+    }
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | ValidTgts$ Opponent"))
                     .contains(QStringLiteral("dig:targeted-destination")));
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
@@ -604,6 +616,23 @@ TEST_F(LibraryLookTest, TargetedDigExilesTheCastersPickFaceDownAndUndoes)
     }
     EXPECT_EQ(library(players[1]), before);
     EXPECT_TRUE(exile->getCards().isEmpty());
+}
+
+TEST_F(LibraryLookTest, DigWithMayLookExilesFaceDownIntoTheOwnersExileAndUndoes)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig May Look");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    Server_CardZone *exile = players[0]->getZones().value(ZoneNames::EXILE);
+    ASSERT_EQ(exile->getCards().size(), 2);
+    for (const Server_Card *card : exile->getCards()) {
+        EXPECT_TRUE(card->getFaceDown());
+    }
+    EXPECT_EQ(library(players[0]), before.mid(2));
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
 }
 
 TEST_F(LibraryLookTest, DigTappedPutsThePickOntoTheBattlefieldTappedAndUndoes)
