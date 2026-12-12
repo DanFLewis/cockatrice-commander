@@ -44,7 +44,7 @@ TEST(CopySetColor, ComputedColourStaysManual)
 TEST(CopySetColor, CloneAndOtherParamsStayRefused)
 {
     EXPECT_FALSE(parseLine("DB$ Clone | Choices$ Creature | SetColor$ Red").isSupported());
-    EXPECT_FALSE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | SetCreatureTypes$ Elf").isSupported());
+    EXPECT_FALSE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | SetCreatureTypes$ ChosenType").isSupported());
     EXPECT_FALSE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True").isSupported());
 }
 
