@@ -390,9 +390,9 @@ TEST_F(RememberedPlayTest, BaralsExpertiseCastsTheCheapSpellFromHandAndUndoes)
 TEST(RememberedPlaySupport, TargetedPlayZones)
 {
     const auto reasonsOf = [](const char *tail) {
-        const rules::CardScript script = rules::CardScript::parse(
-            QStringLiteral("Name:Test T\nManaCost:U\nTypes:Sorcery\nA:SP$ Play | ") + QString::fromLatin1(tail) +
-            QStringLiteral("\n"));
+        const rules::CardScript script =
+            rules::CardScript::parse(QStringLiteral("Name:Test T\nManaCost:U\nTypes:Sorcery\nA:SP$ Play | ") +
+                                     QString::fromLatin1(tail) + QStringLiteral("\n"));
         return rules::checkSupport(script.faces.first()).abilities.first().reasons;
     };
     const auto blocked = [](const QStringList &reasons) {

@@ -91,9 +91,9 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
 
 QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"WithoutManaCost", "Controller", "CopyCard", "Defined",     "Valid",
-                                          "ValidZone",       "ValidSA",    "Amount",   "SuspendCast", "ForgetPlayed",
-                                          "ReplaceGraveyard",  "ValidTgts",  "TgtZone"};
+    static const QSet<QString> allowed = {"WithoutManaCost",  "Controller", "CopyCard", "Defined",     "Valid",
+                                          "ValidZone",        "ValidSA",    "Amount",   "SuspendCast", "ForgetPlayed",
+                                          "ReplaceGraveyard", "ValidTgts",  "TgtZone"};
     // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
     // NOTED-PLAY: `Defined$ RememberedLKI | CopyCard$ True` copies the cards this chain remembered, or the card noted
     // on the source permanent, wherever the original is now (so ZoneRegardless$ says nothing more).
@@ -160,7 +160,8 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
             reasons.append(QStringLiteral("param:Play.TgtZone"));
         }
         if (ability.has(QStringLiteral("Defined")) || ability.has(QStringLiteral("Valid")) ||
-            ability.has(QStringLiteral("ValidZone")) || ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True")) {
+            ability.has(QStringLiteral("ValidZone")) ||
+            ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True")) {
             reasons.append(QStringLiteral("param:Play.ValidTgts"));
         }
         if (!ValidSelector::parse(ability.param(QStringLiteral("ValidTgts")), true).isSupported()) {

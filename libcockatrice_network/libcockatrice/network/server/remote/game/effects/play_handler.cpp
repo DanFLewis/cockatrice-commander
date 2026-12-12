@@ -255,8 +255,8 @@ public:
         return {QStringLiteral("Play")};
     }
 
-    /// PLAY-TARGETED: `ValidTgts$` + `TgtZone$ Graveyard|Exile|Hand` arrows a card in that zone (any player's) instead of
-    /// a permanent.
+    /// PLAY-TARGETED: `ValidTgts$` + `TgtZone$ Graveyard|Exile|Hand` arrows a card in that zone (any player's) instead
+    /// of a permanent.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
         const QString zone = link.param(QStringLiteral("TgtZone")).trimmed();
@@ -366,8 +366,7 @@ public:
             }
         } else if (targetedPlay) {
             for (const EffectTarget &each : ctx.targets) {
-                if (each.card && each.card->getZone() &&
-                    each.card->getZone()->getName() == ctx.targetZone) {
+                if (each.card && each.card->getZone() && each.card->getZone()->getName() == ctx.targetZone) {
                     sources.append(each.card);
                 }
             }
@@ -439,8 +438,12 @@ public:
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine, false);
             facts.ownerKnown = true;
             facts.youOwn = mine;
-            facts.rememberedKnown = targetedPlay ? true : stored ? ctx.remembered && ctx.remembered->produced : !zonePool;
-            facts.isRemembered = targetedPlay ? true : stored ? facts.rememberedKnown && ctx.remembered->cards.contains(card) : !zonePool;
+            facts.rememberedKnown = targetedPlay ? true
+                                    : stored     ? ctx.remembered && ctx.remembered->produced
+                                                 : !zonePool;
+            facts.isRemembered = targetedPlay ? true
+                                 : stored     ? facts.rememberedKnown && ctx.remembered->cards.contains(card)
+                                              : !zonePool;
             facts.xValue = xValue;
             // `Permanent` must not match an instant or sorcery sitting in exile, hand or a graveyard.
             facts.offBattlefield = zone && zone->getName() != QLatin1String(ZoneNames::TABLE) &&
@@ -547,7 +550,8 @@ public:
             }
         }
         const bool suspendCast = link.param(QStringLiteral("SuspendCast")).trimmed() == QLatin1String("True");
-        const bool replaceGraveyard = link.param(QStringLiteral("ReplaceGraveyard")).trimmed() == QLatin1String("Exile");
+        const bool replaceGraveyard =
+            link.param(QStringLiteral("ReplaceGraveyard")).trimmed() == QLatin1String("Exile");
 
         if (copyCard && ctx.tokensPlanned) {
             if (*ctx.tokensPlanned + chosen.size() > effectsupport::MAX_TOKENS_PER_RESOLVE) {
@@ -663,8 +667,8 @@ public:
             entry.controllerId = record.value(QStringLiteral("controllerId")).toInt();
             entry.sourcePlayerId = record.value(QStringLiteral("sourcePlayerId")).toInt();
             entry.sourceCardId = record.value(QStringLiteral("sourceCardId")).toInt();
-            entry.sourceCard =
-                reinterpret_cast<const Server_Card *>(quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
+            entry.sourceCard = reinterpret_cast<const Server_Card *>(
+                quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
             entry.exiledWith = true;
             entry.permanent = record.value(QStringLiteral("permanent")).toBool();
             entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
