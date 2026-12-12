@@ -15,6 +15,8 @@ namespace rules
 struct TriggerContext
 {
     int phase = -1;                         ///< Phase events: Cockatrice phase number that began
+    int phaseCount = -1;                    ///< Phase events: this is the Nth time this phase began this turn; -1 unknown
+    int mainPhaseCount = -1;                ///< Phase events: the Nth main phase (either one) this turn; -1 unknown
     bool controllerIsTurnPlayer = false;    ///< Phase events: the watcher's controller is the turn player
     bool turnPlayerIsMonarch = false;       ///< Phase events: the turn player holds the monarch designation
     bool turnPlayerIsEnchanted = false;     ///< Phase events: the watcher enchants the turn player
