@@ -45,4 +45,11 @@ bool combatAssignsToughness(Server_Game *game,
                             const Server_Card *card,
                             int playerId);
 
+/// Whether a `Mode$ AssignNoCombatDamage` static (printed or from an Effect) makes @p card, controlled by
+/// @p playerId, assign no combat damage.
+bool combatAssignsNone(Server_Game *game,
+                       const rules::CardScriptLibrary &library,
+                       const Server_Card *card,
+                       int playerId);
+
 #endif
