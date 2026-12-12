@@ -127,12 +127,13 @@ bool ScriptAbility::isSpellSelfExile() const
         param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
         return false;
     }
-    for (const QString &key : {QStringLiteral("ValidTgts"), QStringLiteral("Defined"), QStringLiteral("ChangeType")}) {
+    for (const QString &key : {QStringLiteral("ValidTgts"), QStringLiteral("ChangeType")}) {
         if (has(key)) {
             return false;
         }
     }
-    return true;
+    // An explicit `Defined$ Self` names the same spell as the bare form.
+    return !has(QStringLiteral("Defined")) || param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self");
 }
 
 ScriptAbility ScriptAbility::parse(const QString &text)

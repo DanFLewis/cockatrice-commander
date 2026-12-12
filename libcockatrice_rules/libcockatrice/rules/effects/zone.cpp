@@ -771,8 +771,10 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     if (ability.isSpellSelfExile()) {
         // TGT-NONE: "Exile CARDNAME": the resolving spell goes to exile instead of the graveyard. CHANGEZONE-V3: it may
         // carry counters (Arc Blade, suspend-like: one type, a literal amount); any other parameter stays manual.
-        static const QSet<QString> allowed = {"Origin", "Destination", "WithCountersType", "WithCountersAmount"};
+        static const QSet<QString> allowed = {"Origin", "Destination", "WithCountersType", "WithCountersAmount",
+                                              "Defined"};
         QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+        reasons.removeAll(QStringLiteral("defined:ChangeZone.Self"));
         reasons.append(counterShapeReasons(ability, {QStringLiteral("Stack")}, QStringLiteral("Exile")));
         return reasons;
     }
