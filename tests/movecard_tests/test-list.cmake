@@ -213,6 +213,7 @@ set(MOVECARD_STANDARD_TESTS
   phase_enchanted_trigger_test
   phase_history_counts_test
   phase_present_gate_test
+  phase_revolt_delirium_test
   phase_triggered_player_gate_test
   phase_triggers_test
   phasing_test
@@ -311,6 +312,7 @@ set(MOVECARD_STANDARD_TESTS
   zone_all_exile_test
   zone_all_hand_test
   zone_all_shuffle_test
+  zone_all_tapped_test
   zone_all_test
   zone_effect_test
 )

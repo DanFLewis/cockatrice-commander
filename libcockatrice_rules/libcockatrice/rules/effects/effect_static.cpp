@@ -629,6 +629,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 spec.reasons.append(QStringLiteral("static:MayPlay:") +
                                     reason); // price, limit and condition variants stay manual
             }
+            if (permission.costOnly) {
+                spec.reasons.append(QStringLiteral("static:MayPlay:effect-cost-only")); // no stored grant to make
+            }
             if (permission.zone == QLatin1String("Library")) {
                 spec.reasons.append(QStringLiteral("static:MayPlay:effect-library"));
             }
