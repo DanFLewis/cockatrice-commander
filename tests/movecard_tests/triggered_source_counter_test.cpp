@@ -378,6 +378,9 @@ TEST_F(TriggeredSourceCounterTest, CountersGoOnTheDamageSource)
     ASSERT_EQ(resolve(offers(players[0]).first()), Response::RespOk);
     EXPECT_EQ(plusCounters(bear), 2) << "that many counters";
     EXPECT_EQ(plusCounters(mentor), 0);
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_EQ(plusCounters(bear), 0);
 }
 
 TEST_F(TriggeredSourceCounterTest, ASourceThatLeftGetsNothing)
