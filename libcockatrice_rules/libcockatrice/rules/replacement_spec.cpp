@@ -280,13 +280,23 @@ ReplacementSpec::Redirect parseRedirect(const CardFace &face, const ScriptAbilit
     if (lki && r.has(QStringLiteral("ValidCard"))) {
         out.reasons.append(QStringLiteral("param.ValidLKI"));
     }
-    const QString subject = r.param(lki ? QStringLiteral("ValidLKI") : QStringLiteral("ValidCard")).trimmed();
+    QString subject = r.param(lki ? QStringLiteral("ValidLKI") : QStringLiteral("ValidCard")).trimmed();
+    // REPLACE-MOVED-EXILE: a single alternative carrying the `Other` property ("another creature") is the global line
+    // minus the permanent holding it; the server knows the holder, so it skips the holder itself. Several alternatives
+    // with `Other` stay manual.
+    if (subject.contains(QLatin1String("Other")) && !subject.contains(QLatin1Char(','))) {
+        const int dot = subject.indexOf(QLatin1Char('.'));
+        QStringList props = dot >= 0 ? subject.mid(dot + 1).split(QLatin1Char('+')) : QStringList();
+        if (props.removeAll(QStringLiteral("Other")) > 0) {
+            out.excludeHolder = true;
+            subject = props.isEmpty() ? subject.left(dot) : subject.left(dot + 1) + props.join(QLatin1Char('+'));
+        }
+    }
     if (subject == QLatin1String("Card.Self")) {
         out.selfOnly = true;
     } else if (subject.isEmpty()) {
         out.reasons.append(QStringLiteral("valid:missing"));
     } else if (subject.contains(QLatin1String("Other"))) {
-        // The server's global-redirect check does not say which permanent holds the line, so "another" cannot be told.
         out.reasons.append(QStringLiteral("valid:Other"));
     } else {
         out.validCard = ValidSelector::parse(subject);
