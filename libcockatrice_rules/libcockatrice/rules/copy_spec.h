@@ -75,7 +75,11 @@ struct CopySpec
     bool nonLegendary = false; ///< CopyPermanent `NonLegendary$ True`: "except it isn't legendary"
     /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
-    bool setsColor = false;    ///< CopyPermanent `SetColor$ Red[ & Blue]`: "except it's red" (CR 707.9b)
+    bool removeCardTypes = false; ///< CopyPermanent `RemoveCardTypes$ True`: the copy has none of the copied card types
+    bool removeSubTypes = false;  ///< CopyPermanent `RemoveSubTypes$ True`: the copy has none of the copied subtypes
+    bool setsCreatureTypes = false; ///< CopyPermanent `SetCreatureTypes$ Zombie`: "except it's a Zombie" (CR 707.9b)
+    QStringList setCreatureTypes;   ///< the new creature types, in order; replace the copied creature subtypes
+    bool setsColor = false;    ///< CopyPermanent `SetColor$ Red[ & Blue]` or `Black,Green`: "except it's red" (CR 707.9b)
     QStringList setColors;     ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
     bool setsPower = false;
     bool setsToughness = false;

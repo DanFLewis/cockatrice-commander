@@ -477,16 +477,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
             facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
         }
         facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        for (const QString &type : card->getCopyMods().addTypes) { // ETB-CLONE-MODS: "except it's also an X"
-            for (const QString &word : type.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
-                if (!facts.types.contains(word)) {
-                    facts.types.append(word);
-                }
-            }
-        }
-        if (card->getCopyMods().nonLegendary) {
-            facts.types.removeAll(QStringLiteral("Legendary"));
-        }
+        card->getCopyMods().applyToTypes(facts.types); // ETB-CLONE-MODS: "except it's also an X", SetCreatureTypes$ ...
         const bool creature = facts.types.contains(QStringLiteral("Creature")) ||
                               facts.types.contains(QStringLiteral("Kindred")) ||
                               facts.types.contains(QStringLiteral("Tribal"));

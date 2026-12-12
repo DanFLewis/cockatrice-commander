@@ -70,7 +70,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         // PumpKeywords$ without AtEOT$ is not a copy exception; a lone SetPower$/SetToughness$ and a populate with exceptions are
         // left manual too.
         const bool exceptions = spec.nonLegendary || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
-                                spec.setsPower || spec.setsToughness || spec.setsColor;
+                                spec.setsPower || spec.setsToughness || spec.setsColor || spec.setsCreatureTypes ||
+                                spec.removeCardTypes || spec.removeSubTypes;
         if ((!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || spec.setsPower != spec.setsToughness || (spec.populate && exceptions)) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }
