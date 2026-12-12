@@ -91,6 +91,9 @@ struct BoardView
     /// The attackers an AttackersDeclared trigger matched (`TriggerObjectsAttackers$Amount`); unset outside those
     /// triggers.
     std::optional<int> triggerAttackerCount;
+    /// The distinct players an AttackersDeclared trigger's controller attacked
+    /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`); unset outside those triggers.
+    std::optional<int> triggerOpponentsAttackedCount;
     /// The permanent that set an Entered trigger off, while it is on a battlefield (`TriggeredCard$CardPower`,
     /// `CardToughness`, `CardManaCost`); unset when the trigger has none or it has since left.
     std::optional<CardFacts> triggeredCard;
@@ -194,7 +197,8 @@ struct BoardView
  * `{PlayerCountPropertyYou,TargetedPlayer}$DamageThisTurn`, `Count$MaxOppDamageThisTurn`,
  * `Count$TotalDamage{DoneBy,Received}ThisTurn`, `Count$CountersAddedThisTurn <kind> {You,Player} <sel>`,
  * `TargetedPlayer${LifeTotal,LifeLostThisTurn,CardsDrawn,CreaturesInPlay,DomainPlayer,Valid <sel>,ValidGraveyard
- * <sel>}`, `PlayerCountPropertyYou${Valid <sel>,CardsInLibrary,DomainPlayer,HasPropertyActive}`, each followed by any
+ * <sel>}`, `PlayerCountPropertyYou${Valid <sel>,CardsInLibrary,DomainPlayer,HasPropertyActive,
+ * OpponentsAttackedThisCombat}`, each followed by any
  * of the suffixes `/Plus.N`, `/Minus.N`, `/Times.N`, `/NMinus.N`, `/LimitMax.N`,
  * `/LimitMin.N`, `/Twice`,
  * `/Thrice`, `/HalfUp`, `/HalfDown` (N an integer or the name of another SVar).
@@ -227,6 +231,9 @@ public:
     [[nodiscard]] bool usesTriggerStormCount() const;
     /// The expression reads an AttackersDeclared trigger's matched attackers (`TriggerObjectsAttackers$Amount`).
     [[nodiscard]] bool usesTriggerAttackerCount() const;
+    /// The expression reads the distinct players an AttackersDeclared trigger's controller attacked
+    /// (`PlayerCountPropertyYou$OpponentsAttackedThisCombat`).
+    [[nodiscard]] bool usesTriggerOpponentsAttackedCount() const;
     /// The expression reads the permanent that set the trigger off (`TriggeredCard$CardPower`).
     [[nodiscard]] bool usesTriggeredCard() const;
     /// The expression reads the attacking creature of an attack or block trigger (`TriggeredAttacker$CardPower`).

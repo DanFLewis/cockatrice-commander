@@ -325,6 +325,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         board.triggerStormCount = ctx.spell->getOfferedEventAmount();    // SpellCast: spells cast before it (KW-STORM)
         board.triggerAttackerCount = ctx.spell->getOfferedEventAmount(); // AttackersDeclared: matched attackers
     }
+    if (ctx.spell && ctx.spell->getOfferedEventOpponentsAttacked() >= 0) {
+        board.triggerOpponentsAttackedCount = ctx.spell->getOfferedEventOpponentsAttacked();
+    }
     // Count$ResolvedThisTurn: the resolutions already counted on the source (resolveSpell), plus this one. Only the
     // permanent's own activated abilities and `T:` triggers are counted; granted/effect/Saga/Ward/etc. offers stay
     // unset so `Count$ResolvedThisTurn` stays manual instead of reading a wrong or colliding count.

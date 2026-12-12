@@ -127,6 +127,9 @@ struct CombatRestriction
     /// `Planeswalker.YouCtrl`, `Jace.YouCtrl`, `Card.Self`, `Permanent.OppCtrl`): matched against the attacked
     /// permanent's facts in defenderMatches(). Empty when Target$ is absent or only names `You`.
     QList<ValidSelector> defenderSelectors;
+    /// CantAttack `Target$ Player.attackedBySourceThisTurn`: the attacker can't attack a player it (the source) has
+    /// already declared an attack against this turn.
+    bool targetAttackedBySourceThisTurn = false;
     /// Why the server can't use it (`param:IsPresent`, `selector:powerGE7`, `cost:...`), for the coverage report.
     QStringList reasons;
 
