@@ -3,6 +3,7 @@ cockatrice_add_test(NAME blocker_attribution_test SOURCES blocker_attribution_te
 # Skips itself unless FORGE_CARDSFOLDER is set; see docs/forge-rules.md.
 cockatrice_add_test(NAME forge_coverage_test SOURCES forge_coverage_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_spec_test SOURCES trigger_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME trigger_rolled_die_spec_test SOURCES trigger_rolled_die_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_attacks_test SOURCES trigger_attacks_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_damage_done_test SOURCES trigger_damage_done_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_spellcast_test SOURCES trigger_spellcast_test.cpp LIBS libcockatrice_rules)

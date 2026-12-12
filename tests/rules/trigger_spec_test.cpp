@@ -336,6 +336,7 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                     "CounterAdded",
                                     "AbilityCast",
                                     "Clashed",
+                                    "RolledDie",
                                     "Exploited",
                                     "Always",
                                     "CounterPlayerAddedAll"}));
@@ -378,10 +379,12 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                    "CounterAdded",
                                    "AbilityCast",
                                    "Clashed",
+                                   "RolledDie",
                                    "Exploited",
                                    "Always",
                                    "CounterPlayerAddedAll"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Clashed), nullptr);
+    EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::RolledDie), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::ZoneChanged), nullptr);
