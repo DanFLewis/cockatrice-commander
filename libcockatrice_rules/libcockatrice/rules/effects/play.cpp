@@ -92,7 +92,8 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
 QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"WithoutManaCost", "Controller", "CopyCard", "Defined",     "Valid",
-                                          "ValidZone",       "ValidSA",    "Amount",   "SuspendCast", "ForgetPlayed"};
+                                          "ValidZone",       "ValidSA",    "Amount",   "SuspendCast", "ForgetPlayed",
+                                          "ReplaceGraveyard"};
     // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
     // NOTED-PLAY: `Defined$ RememberedLKI | CopyCard$ True` copies the cards this chain remembered, or the card noted
     // on the source permanent, wherever the original is now (so ZoneRegardless$ says nothing more).
@@ -134,6 +135,14 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     if (ability.has(QStringLiteral("ForgetPlayed")) &&
         ability.param(QStringLiteral("ForgetPlayed")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Play.ForgetPlayed"));
+    }
+    // PLAY-REPLACE-GRAVEYARD: "if the spell would go to a graveyard, exile it instead". Only `Exile` on a cast of the
+    // card itself is automated; a copy (never reaches a graveyard as a card) and a per-type filter stay manual.
+    if (ability.has(QStringLiteral("ReplaceGraveyard")) &&
+        (ability.param(QStringLiteral("ReplaceGraveyard")).trimmed() != QLatin1String("Exile") ||
+         ability.has(QStringLiteral("ReplaceGraveyardValid")) ||
+         ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:Play.ReplaceGraveyard"));
     }
     if (ability.has(QStringLiteral("CopyCard"))) {
         const QString val = ability.param(QStringLiteral("CopyCard")).trimmed();

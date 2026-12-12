@@ -1150,6 +1150,10 @@ bool combatDamageOf(Server_Game *game,
     if (!m.hasMatch()) {
         return false;
     }
+    if (combatAssignsNone(game, library, card, playerId)) {
+        amount = 0; // AssignNoCombatDamage
+        return true;
+    }
     bool ok = false;
     amount = m.captured(combatAssignsToughness(game, library, card, playerId) ? 2 : 1).toInt(&ok);
     return ok;

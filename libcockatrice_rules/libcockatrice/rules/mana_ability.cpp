@@ -478,6 +478,14 @@ QList<ManaAbility> manaAbilities(const CardFace &face, const QStringList &extraT
     return result;
 }
 
+bool TypeGrant::removesLandTypesOf(const ScriptAbility &ability)
+{
+    return ability.has(QStringLiteral("RemoveLandTypes")) &&
+           ability.param(QStringLiteral("RemoveLandTypes")).trimmed() == QLatin1String("True") &&
+           !ability.has(QStringLiteral("AddAbility")) && !ability.has(QStringLiteral("AddPower")) &&
+           !ability.has(QStringLiteral("AddToughness"));
+}
+
 TypeGrant TypeGrant::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     TypeGrant result;

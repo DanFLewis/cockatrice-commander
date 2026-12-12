@@ -44,15 +44,24 @@ QList<rules::ManaAbility> manaAbilitiesOf(Server_Game *game,
                                           const Server_Card *card,
                                           const rules::CardFace &face)
 {
-    const QStringList granted = serverrules::grantedTypesOf(library, card);
-    QList<rules::ManaAbility> result = rules::manaAbilities(face, granted, grantedManaOf(game, library, card).lines);
+    // Each type grant layers on in order: `RemoveLandTypes$ True` (Blood Moon) drops the land subtypes (and their
+    // intrinsic abilities) first, and when it makes the land a basic type (CR 305.7) the land's own mana abilities go.
+    QStringList printed = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    bool setsBasic = false;
+    serverrules::applyTypeGrants(printed, serverrules::typeGrantsOf(library, card), &setsBasic);
+    rules::CardFace shown = face;
+    shown.types = printed.join(QLatin1Char(' '));
+    if (setsBasic) {
+        shown.abilities.clear();
+    }
+    QList<rules::ManaAbility> result = rules::manaAbilities(shown, QStringList(), grantedManaOf(game, library, card).lines);
     // CONT-GRANTS-4: an Animate's type change (layer 4) decides the intrinsic land abilities too (CR 305.6/305.7): a
     // basic land type it removes takes its ability away, one it adds gives it.
     const Server_CardZone *zone = card->getZone();
     if (card->getFaceDown() || !zone || !zone->getPlayer() || zone->getName() != ZoneNames::TABLE) {
         return result;
     }
-    QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts) + granted;
+    QStringList types = printed;
     if (!game->eotApplyTypes(zone->getPlayer()->getPlayerId(), card->getId(), types)) {
         return result;
     }
@@ -133,7 +142,7 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
                 bool changes = s.api == QLatin1String("ManaConvert");
                 // MANA-S7: a plain AddType$ is read (grantedTypesOf), so it no longer vetoes.
                 const bool plainGrant = s.api == QLatin1String("Continuous") && s.has(QStringLiteral("AddType")) &&
-                                        rules::TypeGrant::parse(s, face->svars).supported() &&
+                                        serverrules::typeGrantOf(s, face->svars).supported() &&
                                         !s.has(QStringLiteral("AddAbility")) &&
                                         !s.has(QStringLiteral("RemoveAllAbilities"));
                 if (!plainGrant && s.api == QLatin1String("Continuous") &&
@@ -900,7 +909,9 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
         if (options.size() == 1) {
             picks = QStringList(amount, options);
         } else if (choice.isEmpty()) {
-            const int trigDmg = ability.taps ? selfTapTriggerDamage(chosen.script->faces[chosen.face]) : 0;
+            const int trigDmg = ability.taps && !serverrules::losesIntrinsicAbilities(library, card)
+                                    ? selfTapTriggerDamage(chosen.script->faces[chosen.face])
+                                    : 0;
             ManaTapResult r;
             r.status = ManaTapResult::NeedsChoice;
             for (const QChar c : options) {
@@ -1180,7 +1191,7 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
         return runnable.first();
     }
 
-    const int cardTapTrigDmg = selfTapTriggerDamage(face);
+    const int cardTapTrigDmg = serverrules::losesIntrinsicAbilities(library, card) ? 0 : selfTapTriggerDamage(face);
     ManaTapResult combined;
     combined.status = ManaTapResult::NeedsChoice;
     combined.abilityIndex = runnableIdx.first();
@@ -1249,7 +1260,8 @@ QList<ManaSource> ManaTapper::sources() const
             continue;
         }
         const rules::CardFace &face = chosen.script->faces[chosen.face];
-        const int tapTrigDmg = selfTapTriggerDamage(face);
+        // CR 305.7: a land that lost its printed abilities to a basic type loses their tap triggers too.
+        const int tapTrigDmg = serverrules::losesIntrinsicAbilities(library, card) ? 0 : selfTapTriggerDamage(face);
         const QList<rules::ManaAbility> abilities = manaAbilitiesOf(game, library, card, face);
         for (int i = 0; i < abilities.size(); ++i) {
             const rules::ManaAbility &ability = abilities[i];
