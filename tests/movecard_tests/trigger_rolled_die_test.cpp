@@ -461,6 +461,6 @@ TEST_F(RolledDieTest, UndoResolveDoesNotRollAgain)
     rollWith(*this, 3);
     GameCommand command;
     command.MutableExtension(Command_UndoResolve::ext);
-    send(players[0], command);
-    EXPECT_LE(offers(players[0]).size(), 1) << "an undo never rolls or offers a second time";
+    EXPECT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(offers(players[0]).size(), 0) << "an undo withdraws the offer and never rolls again";
 }

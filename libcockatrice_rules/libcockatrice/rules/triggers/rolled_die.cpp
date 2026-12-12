@@ -73,6 +73,9 @@ bool rolledDieMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (spec.rolledResults.isEmpty()) {
         return true;
     }
+    if (context.rolledResult < 1) {
+        return false; // unset (-1) result must not satisfy LE/LT filters
+    }
     for (const TriggerSpec::RollTest &test : spec.rolledResults) {
         const int n = context.rolledResult;
         switch (test.op) {

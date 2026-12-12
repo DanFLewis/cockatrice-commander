@@ -50,6 +50,15 @@ TEST(RolledDieSpec, ResultFilters)
     EXPECT_FALSE(matchesRoll(le, 4));
 }
 
+TEST(RolledDieSpec, UnsetResultNeverSatisfiesFilters)
+{
+    const TriggerSpec le = specOf(QStringLiteral("Mode$ RolledDie | ValidResult$ LE3 | Execute$ X"));
+    ASSERT_TRUE(le.supported());
+    EXPECT_FALSE(matchesRoll(le, -1));
+    const TriggerSpec lt = specOf(QStringLiteral("Mode$ RolledDie | ValidResult$ LT3 | Execute$ X"));
+    EXPECT_FALSE(matchesRoll(lt, -1));
+}
+
 TEST(RolledDieSpec, UntrackedFormsStayManual)
 {
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | ValidResult$ Highest | Execute$ X")).supported());
