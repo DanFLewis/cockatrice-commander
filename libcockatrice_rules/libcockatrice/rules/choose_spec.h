@@ -55,6 +55,7 @@ struct ChooseCardSpec
     int chooserId = -1;             ///< the RepeatEach player who chooses; -1 is the caster
     bool ofRememberedPlayer = false; ///< only the iteration player's cards are candidates
     int controllerId = -1;          ///< that player; -1 in the support check
+    bool chooserCards = false;      ///< `ControlledByPlayer$ Chooser`/`You`: only the chooser's own cards are candidates
     QString greatest;               ///< `Power` or `CMC`: only the candidates with the most of it
     bool graveyard = false;         ///< `ChoiceZone$ Graveyard`
     bool exile = false; ///< `ChoiceZone$ Exile`

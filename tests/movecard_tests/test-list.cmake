@@ -66,6 +66,7 @@ set(MOVECARD_STANDARD_TESTS
   charm_num_test
   charm_repeat_test
   charm_restriction_test
+  choose_controlledby_test
   choose_direction_test
   choose_test
   class_test
@@ -120,6 +121,7 @@ set(MOVECARD_STANDARD_TESTS
   devour_test
   dice_coins_test
   dig_until_test
+  discard_any_number_test
   discard_defined_targeted_test
   discard_trigger_test
   discard_unless_type_test
@@ -190,6 +192,7 @@ set(MOVECARD_STANDARD_TESTS
   loselife_targeted_test
   madness_test
   mana_eachcolor_test
+  mana_defined_player_test
   mana_effect_test
   mana_qw_test
   mana_sub_test
