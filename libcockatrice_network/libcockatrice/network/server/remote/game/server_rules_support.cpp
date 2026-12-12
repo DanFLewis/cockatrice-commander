@@ -692,6 +692,9 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                 if (card->getFaceDown()) {
                     facts.typesKnown = false;
                     facts.types.clear();
+                    facts.cmcKnown = false;
+                    facts.manaCostKnown = false;
+                    facts.colorsKnown = false;
                 }
                 (mine ? board.yourExile : board.oppExiles).append(facts);
             }

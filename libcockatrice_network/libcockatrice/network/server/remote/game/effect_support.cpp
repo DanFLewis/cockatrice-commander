@@ -242,6 +242,22 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
             board.highestGraveyard =
                 std::max(board.highestGraveyard.value_or(0), static_cast<int>(grave->getCards().size()));
         }
+        if (const Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE)) {
+            for (const Server_Card *card : exile->getCards()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine);
+                facts.ownerKnown = true; // an exiled card is listed under its owner
+                facts.youOwn = mine;
+                if (card->getFaceDown()) {
+                    facts.typesKnown = false;
+                    facts.types.clear();
+                    facts.cmcKnown = false;
+                    facts.manaCostKnown = false;
+                    facts.colorsKnown = false;
+                }
+                (mine ? board.yourExile : board.oppExiles).append(facts);
+            }
+            board.exileKnown = true;
+        }
         // Only the size of a hand is public, never its cards.
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;

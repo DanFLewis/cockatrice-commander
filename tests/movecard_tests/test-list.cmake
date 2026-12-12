@@ -59,6 +59,7 @@ set(MOVECARD_STANDARD_TESTS
   changezone_self_default_test
   changezone_static_test
   changezone_transformed_return_test
+  changezone_trigger_controller_test
   changezone_triggered_counters_test
   changezone_v4_test
   changezone_v6_test
@@ -86,6 +87,7 @@ set(MOVECARD_STANDARD_TESTS
   cont_grants3_test
   convoke_test
   copy_ateot_test
+  copy_attacking_test
   copy_controller_test
   copy_lki_test
   copy_permanent_test
@@ -253,6 +255,7 @@ set(MOVECARD_STANDARD_TESTS
   regenerate_test
   remember_tokens_test
   remembered_play_test
+  remove_counter_remember_test
   repeat_choose_card_test
   repeat_each_test
   repeat_starting_with_test
