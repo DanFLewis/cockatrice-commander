@@ -16,7 +16,8 @@ bool parseAmount(const ScriptAbility &ability,
                  const QString &key,
                  const QMap<QString, QString> &svars,
                  PtAmount &amount,
-                 QStringList &reasons)
+                 QStringList &reasons,
+                 bool allowAffected = false)
 {
     if (!ability.has(key)) {
         return true; // absent means no change
@@ -32,9 +33,30 @@ bool parseAmount(const ScriptAbility &ability,
     if (negate) {
         text = text.mid(1);
     }
+    bool perAffected = false;
     if (text.startsWith(QLatin1String("Affected"))) {
-        reasons.append(QStringLiteral("count:") + text); // counted from each affected card, not the source
-        return false;
+        // Counted from each affected card, not the source. Only an additive static reads it per card, and only for
+        // counts about that card (its counters, colours, mana symbols) or the permanents the static's controller sees
+        // (`Count$Valid`, with "You" meaning the static's controller and "Other" excluding the affected card).
+        // `Attached` would need the selector to say attached to *that* card, which it does not.
+        const QString body = svars.value(text);
+        static const QStringList heads = {"Count$CardCounters.", "Count$CardNumColors", "Count$ChromaSource.",
+                                          "Count$Valid "};
+        bool headOk = false;
+        for (const QString &head : heads) {
+            headOk = headOk || body.startsWith(head);
+        }
+        bool attached = body.contains(QLatin1String("Attached"));
+        for (auto it = svars.cbegin(); it != svars.cend() && !attached; ++it) {
+            if (it.key() != text && body.contains(it.key()) && it.value().contains(QLatin1String("Attached"))) {
+                attached = true;
+            }
+        }
+        if (!allowAffected || !headOk || attached) {
+            reasons.append(QStringLiteral("count:") + text);
+            return false;
+        }
+        perAffected = true;
     }
     if (!svars.contains(text)) {
         reasons.append(QStringLiteral("svar-missing:") + text);
@@ -47,6 +69,7 @@ bool parseAmount(const ScriptAbility &ability,
     }
     amount.negate = negate;
     amount.expr = expr;
+    amount.perAffected = perAffected;
     return true;
 }
 
@@ -179,8 +202,8 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         return result;
     }
     if (!result.affected.isSupported() ||
-        !parseAmount(ability, QStringLiteral("AddPower"), svars, result.power, result.reasons) ||
-        !parseAmount(ability, QStringLiteral("AddToughness"), svars, result.toughness, result.reasons)) {
+        !parseAmount(ability, QStringLiteral("AddPower"), svars, result.power, result.reasons, true) ||
+        !parseAmount(ability, QStringLiteral("AddToughness"), svars, result.toughness, result.reasons, true)) {
         return result;
     }
     result.kind = Additive;

@@ -6,6 +6,7 @@ set(MOVECARD_STANDARD_TESTS
   activation_zone_test
   active_face_test
   add_phase_test
+  affected_x_test
   alt_cost_test
   alter_attribute_test
   alter_repeat_test
@@ -72,6 +73,7 @@ set(MOVECARD_STANDARD_TESTS
   choose_test
   class_test
   block_count_test
+  combat_assign_unblocked_test
   combat_damage_test
   combat_damage_toughness_test
   combat_no_damage_test
@@ -105,6 +107,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_defined_test
   counter_pick_test
   counter_remove_all_test
+  counter_targeting_test
   crew_test
   cumulative_upkeep_test
   cycling_test
