@@ -152,11 +152,15 @@ QString activationRefusal(Server_Game *game,
     const bool isMana = !ability || ability->api == QLatin1String("Mana");
     const bool isLoyalty =
         ability && ability->param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    // `Activated.hasTapCost`: the cost has the {T} symbol; an activation whose ability is unknown can't be told apart.
+    const bool hasTapCost =
+        ability && ability->param(QStringLiteral("Cost")).split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("T"));
     const QString zone = zoneWord(source->getZone()->getName());
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     QString reason;
     eachProvider(game, library, rules::CastRestrictionStatic::CantBeActivated, source, [&](const Provider &p) {
-        if ((p.spec.sa == Sa::ActivatedNoMana && isMana) || (p.spec.sa == Sa::Loyalty && !isLoyalty)) {
+        if ((p.spec.sa == Sa::ActivatedNoMana && isMana) || (p.spec.sa == Sa::Loyalty && !isLoyalty) ||
+            (p.spec.sa == Sa::ActivatedTapCost && !hasTapCost)) {
             return false;
         }
         if (!p.spec.affectedZones.contains(zone) || !p.spec.affects(activatorId == p.controller->getPlayerId()) ||

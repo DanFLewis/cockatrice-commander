@@ -142,6 +142,8 @@ const char *kScripts[][2] = {
              "S:Mode$ CantBeCast | Origin$ Graveyard,Library | Description$ Players can't cast spells from graveyards or libraries.\n"},
     {"sun", "Name:Loyalty Lock\nManaCost:6\nTypes:Artifact\n"
             "S:Mode$ CantBeActivated | ValidCard$ Planeswalker | ValidSA$ Activated.Loyalty | Description$ Planeswalkers' loyalty abilities can't be activated.\n"},
+    {"tapcurse", "Name:Tap Curse\nManaCost:1\nTypes:Enchantment\n"
+                 "S:Mode$ CantBeActivated | ValidCard$ Artifact | ValidSA$ Activated.hasTapCost | Description$ Artifacts' {T} abilities can't be activated.\n"},
     {"pw", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker Test\nLoyalty:3\n"
            "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1 | SpellDescription$ Draw a card.\n"
            "A:AB$ Draw | Cost$ T | NumCards$ 1 | SpellDescription$ Draw a card.\n"
@@ -152,7 +154,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Rule of Law", "Null Lock", "Test Rock", "Combo Pin",
-                             "Flash Walker", "Test Cage", "Loyalty Lock", "Test Walker", "Vedalken Orrery"}) {
+                             "Flash Walker", "Test Cage", "Loyalty Lock", "Test Walker", "Vedalken Orrery", "Tap Curse"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -324,6 +326,8 @@ TEST(CastRestrictParser, ReadsTheThreeModesAndKeepsUnreadableLinesManual)
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | Origin$ Graveyard,Library").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeActivated | AffectedZone$ Battlefield | ValidCard$ Artifact | ValidSA$ Activated").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature | ValidSA$ Activated").isEmpty());
+    EXPECT_TRUE(reasonsOf("S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature.withFlying | ValidSA$ Activated.hasTapCost").isEmpty());
+    EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | ValidSA$ Activated.hasTapCost").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Activated.Loyalty | Caster$ You").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You").isEmpty());
     // Unreadable parameters stay manual with a specific reason.
@@ -514,6 +518,29 @@ TEST_F(CastRestrictTest, CantBeActivatedRefusesTheAutomatedActivationOnly)
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), before);
     // Manual play is untouched: the artifact can still be tapped and moved by hand.
     EXPECT_EQ(play(p, ZoneNames::TABLE, rock, ZoneNames::GRAVE), Response::RespOk);
+}
+
+TEST_F(CastRestrictTest, HasTapCostRefusesOnlyAbilitiesWithTapInTheCost)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *rock = place(p, "Test Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(rock, nullptr);
+    const rules::ScriptAbility tapAb = rules::ScriptAbility::parse(QStringLiteral("AB$ Draw | Cost$ T | NumCards$ 1"));
+    const rules::ScriptAbility payAb = rules::ScriptAbility::parse(QStringLiteral("AB$ Draw | Cost$ 2 | NumCards$ 1"));
+    EXPECT_TRUE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), rock, &tapAb).isEmpty());
+    ASSERT_NE(place(p, "Tap Curse", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    EXPECT_FALSE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), rock, &tapAb).isEmpty());
+    EXPECT_TRUE(serverrules::activationRefusal(game, server.library, p->getPlayerId(), rock, &payAb).isEmpty());
+    // The real {T} ability of the rock is refused through the command, with nothing put on the stack.
+    Command_ActivateAbility cmd;
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_card_id(rock->getId());
+    cmd.set_ability_index(0);
+    const int before = zone(p, ZoneNames::STACK)->getCards().size();
+    GameEventStorage ges;
+    EXPECT_NE(p->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), before);
 }
 
 TEST_F(CastRestrictTest, CombinedModeRefusesTheActivationToo)

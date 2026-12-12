@@ -107,6 +107,8 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
             out.sa = SaKind::ActivatedNoMana;
         } else if (sa == QLatin1String("Activated.Loyalty")) {
             out.sa = SaKind::Loyalty;
+        } else if (sa == QLatin1String("Activated.hasTapCost") && out.kind == CantBeActivated) {
+            out.sa = SaKind::ActivatedTapCost;
         } else {
             out.reasons.append(QStringLiteral("valid_sa:") + sa);
         }
