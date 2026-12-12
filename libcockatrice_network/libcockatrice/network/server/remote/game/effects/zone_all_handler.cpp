@@ -395,7 +395,7 @@ public:
             }
             fromBattlefield = spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield;
             if ((!fromBattlefield && !fromExile && spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) ||
-                (playerTargeted && (fromBattlefield || fromExile)) || (fromExile && destination == ZoneNames::EXILE)) {
+                (playerTargeted && fromExile) || (fromExile && destination == ZoneNames::EXILE)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
             if (spec.gainControl && (fromBattlefield || destination != ZoneNames::TABLE)) {

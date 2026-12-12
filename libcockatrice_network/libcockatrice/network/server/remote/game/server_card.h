@@ -420,6 +420,11 @@ public:
     {
         return cardRef.providerId;
     }
+    /// IN-GAME-PRINTING: the printing (art) this card shows for the rest of the game; the deck is unchanged.
+    void setProviderId(const QString &providerId)
+    {
+        cardRef.providerId = providerId;
+    }
     /// DECK-FOIL: the foil finish from the card's deck entry; empty for non-foil (tokens never are).
     QString getFoil() const
     {
