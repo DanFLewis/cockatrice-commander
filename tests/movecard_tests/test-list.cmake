@@ -105,6 +105,7 @@ set(MOVECARD_STANDARD_TESTS
   counter_defined_test
   counter_pick_test
   counter_remove_all_test
+  counter_targeting_test
   crew_test
   cumulative_upkeep_test
   cycling_test
@@ -128,6 +129,7 @@ set(MOVECARD_STANDARD_TESTS
   dig_until_test
   discard_any_number_test
   discard_defined_targeted_test
+  discard_all_trigger_test
   discard_trigger_test
   discard_unless_type_test
   discover_computed_test

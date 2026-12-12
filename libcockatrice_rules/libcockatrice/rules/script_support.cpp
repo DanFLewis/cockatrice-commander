@@ -79,7 +79,9 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"TakeInitiative", {"Defined", "ValidTgts", "TargetMin", "TargetMax"}},
         // Counters a spell on the stack (TargetType$ Spell only); remembered counters and so on are refused.
         // UnlessCost$ (COUNTER-UNLESS) is read by UnlessSpec, not here.
-        {"Counter", {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax"}},
+        {"Counter",
+         {"ValidTgts", "TargetType", "Destination", "LibraryPosition", "TargetMin", "TargetMax",
+          "TargetValidTargeting"}},
         // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
         {"PutCounter",
          {"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax", "DividedAsYouChoose"}},
@@ -974,6 +976,25 @@ void checkParams(const ScriptAbility &ability,
 
 /// What a single-target effect can target and where it moves things. Targets come from arrows,
 /// which give one target per spell (docs/forge-rules.md, build order step 5).
+/// One `TargetValidTargeting$` alternative with a trailing `inRealZoneBattlefield` stripped (@p battlefield says it was
+/// there); `*` reads as any card.
+static QString normalizeTargeting(const QString &part, bool &battlefield)
+{
+    QString text = part.trimmed();
+    static const QString zoneProp = QStringLiteral("inRealZoneBattlefield");
+    battlefield = false;
+    for (const QString &sep : {QStringLiteral("+"), QStringLiteral(".")}) {
+        if (text.endsWith(sep + zoneProp)) {
+            text.chop(zoneProp.size() + 1);
+            battlefield = true;
+        }
+    }
+    if (text.isEmpty() || text == QLatin1String("*")) {
+        text = QStringLiteral("Card");
+    }
+    return text;
+}
+
 void checkTargets(const ScriptAbility &ability, QStringList &reasons)
 {
     const QString &api = ability.api;
@@ -1056,6 +1077,24 @@ void checkTargets(const ScriptAbility &ability, QStringList &reasons)
             reasons.append(QStringLiteral("targets:none"));
         } else if (TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
             reasons.append(QStringLiteral("valid:Player"));
+        }
+        // TargetValidTargeting$: "that targets you or a permanent you control". Player words and card selectors (a
+        // trailing `inRealZoneBattlefield` read as the battlefield) are read; anything else stays manual.
+        if (ability.has(QStringLiteral("TargetValidTargeting"))) {
+            const QString targeting = ability.param(QStringLiteral("TargetValidTargeting")).trimmed();
+            if (targeting.isEmpty()) {
+                reasons.append(QStringLiteral("value:Counter.TargetValidTargeting"));
+            }
+            for (const QString &part : targeting.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                if (ValidSelector::parsePlayerWord(part.trimmed()) != ValidSelector::PlayerWord::None) {
+                    continue;
+                }
+                bool battlefield = false;
+                const ValidSelector selector = ValidSelector::parse(normalizeTargeting(part, battlefield));
+                for (const QString &bad : selector.unsupported) {
+                    reasons.append(QStringLiteral("valid:") + bad);
+                }
+            }
         }
         // Countering an activated or triggered ability is not automated; only spells are.
         const QString targetType = ability.param(QStringLiteral("TargetType")).trimmed();
