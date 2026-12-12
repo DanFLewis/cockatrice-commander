@@ -350,11 +350,30 @@ TEST_F(DisguiseWardTest, FaceDownDisguiseOffersAnonymousWard)
     ASSERT_EQ(offers(players[1]).size(), 1) << "the Ward {2} of the face-down Disguise permanent is offered";
     Server_Card *offer = offers(players[1])[0];
     EXPECT_NE(offer->getName(), QString("Test Disguiser")) << "the hidden name must not leak";
+    EXPECT_TRUE(offer->getProviderId().isEmpty()) << "provider id must stay empty";
     ASSERT_EQ(resolveCmd(players[1], offer), Response::RespOk);
     const PendingResolve *pending = game->getPendingResolve();
     ASSERT_NE(pending, nullptr);
     EXPECT_EQ(pending->spec.kind, PromptSpec::UnlessPay);
     EXPECT_EQ(pending->responderId, players[0]->getPlayerId());
+    EXPECT_EQ(pending->spec.text.indexOf("Test Disguiser"), -1);
+
+    // Declining Ward {2} counters the bolt, and undo puts it back on the stack.
+    {
+        GameCommand cmd;
+        auto *ans = cmd.MutableExtension(Command_PromptResponse::ext);
+        ans->set_prompt_id(pending->promptId);
+        ans->add_option(1);
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+    EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
+    EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    {
+        GameCommand undo;
+        undo.MutableExtension(Command_UndoResolve::ext);
+        ASSERT_EQ(send(players[1], undo), Response::RespOk);
+    }
+    EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
 }
 
 TEST_F(DisguiseWardTest, FaceDownMorphHasNoWard)
@@ -365,6 +384,42 @@ TEST_F(DisguiseWardTest, FaceDownMorphHasNoWard)
     faceDown(players[1], card);
     CAST_AT(players[0], card, bolt);
     EXPECT_TRUE(offers(players[1]).isEmpty());
+}
+
+TEST_F(DisguiseWardTest, AnonymousWardOfferRefusesCleanlyWhenSourceLeavesBeforeResolve)
+{
+    startGame();
+    Server_Card *first = place(players[1], "Test Disguiser", ZoneNames::TABLE);
+    ASSERT_NE(first, nullptr);
+    faceDown(players[1], first);
+    CAST_AT(players[0], first, bolt1);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    Server_Card *offer1 = offers(players[1])[0];
+    ASSERT_EQ(moveCmd(players[1], {first}, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
+    EXPECT_NE(resolveCmd(players[1], offer1), Response::RespOk);
+}
+
+TEST_F(DisguiseWardTest, AnonymousWardOfferHandlesSourceTurningFaceUpBeforeResolve)
+{
+    startGame();
+    Server_Card *second = place(players[1], "Test Disguiser", ZoneNames::TABLE);
+    ASSERT_NE(second, nullptr);
+    faceDown(players[1], second);
+    CAST_AT(players[0], second, bolt2);
+    ASSERT_EQ(offers(players[1]).size(), 1);
+    Server_Card *offer2 = offers(players[1])[0];
+    {
+        GameCommand flip;
+        auto *cmd = flip.MutableExtension(Command_FlipCard::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(second->getId());
+        cmd->set_face_down(false);
+        ASSERT_EQ(send(players[1], flip), Response::RespOk);
+        ASSERT_FALSE(second->getFaceDown());
+    }
+    // Turning a Disguise permanent face-up drops its face-down Ward {2}; the Ward branch refuses cleanly.
+    EXPECT_NE(resolveCmd(players[1], offer2), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
 } // namespace

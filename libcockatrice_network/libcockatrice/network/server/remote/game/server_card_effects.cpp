@@ -1177,8 +1177,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                                           immediateSvar == effecthandlers::kMonarchStealSvar;
     // KW-MORPH: the Ward {2} offer of a face-down Disguise permanent is named "a face-down card" (the hidden name must
     // not leak), so it has no script of its own: its keyword is read from the permanent, not from a face.
-    const bool anonymousWardOffer = card->isOfferedTrigger() && rules::isWardOffer(card->getOfferedTrigger()) &&
-                                    card->getOfferedTriggerSource() && card->getOfferedTriggerSource()->getFaceDown();
+    // Even if the source leaves or turns face-up before resolution, the Ward branch handles it cleanly.
+    const bool anonymousWardOffer = card->isOfferedTrigger() && rules::isWardOffer(card->getOfferedTrigger());
     const FaceChoice choice = syntheticInitiativeOffer || anonymousWardOffer ? FaceChoice{} : chooseFace(library, card, faceName);
     if (!syntheticInitiativeOffer && !anonymousWardOffer && !choice.script) {
         return QStringLiteral("no card script for this card");
