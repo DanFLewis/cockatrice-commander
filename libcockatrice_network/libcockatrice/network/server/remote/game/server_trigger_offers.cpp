@@ -651,6 +651,11 @@ void offerTriggers(Server_Game *game,
             const auto attachedToWatcher = [&watcher](const rules::CardFacts &judged) {
                 return watcher.card && judged.attachedBy.contains(reinterpret_cast<quintptr>(watcher.card.data()));
             };
+            if (event.kind == rules::TriggerSpec::Event::CounterAddedOnce) {
+                // Mode$ CounterPlayerAddedAll ValidSource$: who put the counters on.
+                context.sourceKnown = event.counterPutter >= 0;
+                context.sourceIsController = event.counterPutter == watcher.controller->getPlayerId();
+            }
             if (rule->subjectIsSpell) {
                 context.casterIsController = event.controllerId == watcher.controller->getPlayerId();
                 context.spell.card.youControl = context.casterIsController;
