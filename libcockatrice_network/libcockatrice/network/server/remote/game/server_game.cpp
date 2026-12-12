@@ -2036,7 +2036,21 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
     int setPower = 0;
     int setToughness = 0;
     if (eotSetPtOf(playerId, cardId, setPower, setToughness)) {
-        parts.append(QStringLiteral("becomes %1/%2").arg(setPower).arg(setToughness));
+        bool setsPower = false;
+        bool setsToughness = false;
+        for (const EndOfTurnBuff &buff : eotBuffs) {
+            if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
+                setsPower = setsPower || buff.setsPower;
+                setsToughness = setsToughness || buff.setsToughness;
+            }
+        }
+        if (setsPower && setsToughness) {
+            parts.append(QStringLiteral("becomes %1/%2").arg(setPower).arg(setToughness));
+        } else if (setsPower) {
+            parts.append(QStringLiteral("power becomes %1").arg(setPower));
+        } else if (setsToughness) {
+            parts.append(QStringLiteral("toughness becomes %1").arg(setToughness));
+        }
     }
     const QStringList types = eotTypesOf(playerId, cardId);
     bool removesCardTypes = false;

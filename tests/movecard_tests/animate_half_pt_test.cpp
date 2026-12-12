@@ -375,4 +375,17 @@ TEST_F(AnimateHalfPtTest, AStarPrintedSideIsLeftToHand)
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
+TEST_F(AnimateHalfPtTest, SummaryNamesOnlyTheSideThatIsSet)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Powup", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const QString summary = game->eotSummaryOf(players[0]->getPlayerId(), bear->getId());
+    EXPECT_TRUE(summary.contains(QStringLiteral("power becomes 5"))) << summary.toStdString();
+    EXPECT_FALSE(summary.contains(QStringLiteral("5/0"))) << summary.toStdString();
+}
+
 } // namespace

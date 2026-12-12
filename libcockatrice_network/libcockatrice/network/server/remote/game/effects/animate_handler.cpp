@@ -299,9 +299,11 @@ public:
                 Server_Card *card = chosen.first().second;
                 int basePower = 0;
                 int baseToughness = 0;
-                if (!card->getFaceDown() &&
-                    !ctx.game->eotSetPtOf(chosen.first().first->getPlayerId(), card->getId(), basePower,
-                                          baseToughness) &&
+                bool bothSides = false;
+                const bool eotBase = ctx.game->eotSetPtOf(chosen.first().first->getPlayerId(), card->getId(),
+                                                          basePower, baseToughness, &bothSides) &&
+                                     bothSides;
+                if (!card->getFaceDown() && !eotBase &&
                     !serverrules::basePtOf(*ctx.library, card, basePower, baseToughness)) {
                     return QStringLiteral("%1 has no plain printed power and toughness; animate it by hand")
                         .arg(nameOf(card));
