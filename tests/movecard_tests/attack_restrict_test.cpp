@@ -44,7 +44,9 @@
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/attack_restrict.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/untap_other_static.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -117,6 +119,9 @@ const char *kScripts[][2] = {
     {"arbiter", "Name:Test Arbiter\nManaCost:4\nTypes:Artifact\nS:Mode$ AttackRestrict | MaxAttackers$ 1\n"},
     {"gated", "Name:Test Gated\nManaCost:4\nTypes:Artifact\n"
               "S:Mode$ AttackRestrict | IsPresent$ Card.Self+tapped | MaxAttackers$ 1 | ValidDefender$ You\n"},
+    {"walker", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker\nLoyalty:3\n"},
+    {"bastion", "Name:Test Bastion\nManaCost:2\nTypes:Planeswalker\nLoyalty:4\n"
+                "S:Mode$ AttackRestrict | MaxAttackers$ 1 | ValidDefender$ Card.Self\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -126,7 +131,7 @@ std::string makeDeck()
     for (int i = 0; i < 5; ++i) {
         deck.addCard("Test Bear", "main");
     }
-    for (const char *name : {"Test Crawl", "Test Arbiter", "Test Gated"}) {
+    for (const char *name : {"Test Crawl", "Test Arbiter", "Test Gated", "Test Walker", "Test Bastion"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -239,12 +244,13 @@ protected:
 
 
     static CombatAttack attack(const Server_Card *attacker, int attackerPlayer, int defender,
-                               QList<QPair<int, const Server_Card *>> blockers = {})
+                               QList<QPair<int, const Server_Card *>> blockers = {}, int defenderCardId = -1)
     {
         CombatAttack result;
         result.attackerPlayerId = attackerPlayer;
         result.attackerCardId = attacker->getId();
         result.defenderPlayerId = defender;
+        result.defenderCardId = defenderCardId;
         for (const auto &[player, card] : blockers) {
             result.blockers.append({player, card->getId()});
         }
@@ -302,4 +308,84 @@ TEST_F(RestrictionTest, AutomationOffReportsNothing)
     Server_Card *b = put(players[0], "Test Bear");
     put(players[2], "Test Arbiter");
     EXPECT_TRUE(issues({attack(a, 0, 1), attack(b, 0, 2)}).isEmpty());
+}
+
+TEST(AttackRestrictParseTest, ParsesAndChecksSupportReasons)
+{
+    auto parseOne = [](const QString &scriptText) {
+        const auto script = rules::CardScript::parse(QStringLiteral("Name:Test Unit\nTypes:Artifact\n") + scriptText);
+        const auto &face = script.faces.first();
+        return std::make_pair(rules::AttackRestrict::parse(face.statics.first()), rules::checkSupport(face));
+    };
+
+    const auto [anyCap, anySupport] = parseOne(QStringLiteral("S:Mode$ AttackRestrict | MaxAttackers$ 0\n"));
+    EXPECT_TRUE(anyCap.isSupported());
+    EXPECT_EQ(anyCap.max, 0);
+    EXPECT_EQ(anyCap.defender, rules::AttackRestrict::AnyDefender);
+    EXPECT_FALSE(anySupport.vetoed);
+
+    const auto [selfCap, selfSupport] =
+        parseOne(QStringLiteral("S:Mode$ AttackRestrict | MaxAttackers$ 1 | ValidDefender$ Card.Self | EffectZone$ Battlefield\n"));
+    EXPECT_TRUE(selfCap.isSupported());
+    EXPECT_EQ(selfCap.defender, rules::AttackRestrict::SourcePermanent);
+    EXPECT_FALSE(selfSupport.vetoed);
+
+    const auto [badZone, badZoneSupport] =
+        parseOne(QStringLiteral("S:Mode$ AttackRestrict | MaxAttackers$ 1 | EffectZone$ Graveyard\n"));
+    EXPECT_FALSE(badZone.isSupported());
+    EXPECT_TRUE(badZone.reasons.contains(QStringLiteral("zone:Graveyard")));
+    EXPECT_TRUE(badZoneSupport.vetoed);
+
+    const auto [badDef, badDefSupport] =
+        parseOne(QStringLiteral("S:Mode$ AttackRestrict | MaxAttackers$ 1 | ValidDefender$ Card.Other\n"));
+    EXPECT_FALSE(badDef.isSupported());
+    EXPECT_TRUE(badDef.reasons.contains(QStringLiteral("ValidDefender:Card.Other")));
+    EXPECT_TRUE(badDefSupport.vetoed);
+
+    const auto [badParam, badParamSupport] =
+        parseOne(QStringLiteral("S:Mode$ AttackRestrict | IsPresent$ Card.Self | MaxAttackers$ 1\n"));
+    EXPECT_FALSE(badParam.isSupported());
+    EXPECT_TRUE(badParam.reasons.contains(QStringLiteral("param:IsPresent")));
+    EXPECT_TRUE(badParamSupport.vetoed);
+}
+
+TEST_F(RestrictionTest, PhasedOutSourceDoesNotRestrictAttacks)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    Server_Card *arbiter = put(players[2], "Test Arbiter");
+    arbiter->setAttribute(AttrPhasedOut, "1");
+    EXPECT_TRUE(issues({attack(a, 0, 1), attack(b, 0, 2)}).isEmpty());
+}
+
+TEST_F(RestrictionTest, ValidDefenderCardSelfCapsOnlyAttacksOnSourcePermanent)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    Server_Card *bastion = put(players[1], "Test Bastion");
+    Server_Card *walker = put(players[1], "Test Walker");
+
+    EXPECT_TRUE(issues({attack(a, 0, 1, {}, bastion->getId())}).isEmpty());
+    const auto result = issues({attack(a, 0, 1, {}, bastion->getId()), attack(b, 0, 1, {}, bastion->getId())});
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].cardId, b->getId());
+    EXPECT_TRUE(result[0].reason.contains("Test Bastion"));
+
+    // Attacking its controller or another planeswalker is unaffected.
+    EXPECT_TRUE(issues({attack(a, 0, 1, {}, -1), attack(b, 0, 1, {}, walker->getId())}).isEmpty());
+}
+
+TEST_F(RestrictionTest, ValidDefenderYouIgnoresPlaneswalkerAttacks)
+{
+    startGame();
+    Server_Card *a = put(players[0], "Test Bear");
+    Server_Card *b = put(players[0], "Test Bear");
+    Server_Card *c = put(players[0], "Test Bear");
+    put(players[1], "Test Crawl");
+    Server_Card *walker = put(players[1], "Test Walker");
+
+    // Two attackers at the player plus one at their planeswalker stay within MaxAttackers$ 2 on You.
+    EXPECT_TRUE(issues({attack(a, 0, 1), attack(b, 0, 1), attack(c, 0, 1, {}, walker->getId())}).isEmpty());
 }
