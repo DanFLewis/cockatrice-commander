@@ -71,7 +71,7 @@ struct Parser
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
         static const QSet<QString> permanent = {
             "NumCopies",    "TokenTapped", "TokenAttacking", "PumpKeywords", "AddTypes", "SetPower",  "SetToughness",
-            "PumpDuration", "Populate",    "AddKeywords",    "NonLegendary", "AtEOT",    "Controller"};
+            "PumpDuration", "Populate",    "AddKeywords",    "NonLegendary", "AtEOT",    "Controller",   "SetColor"};
         static const QSet<QString> clone = {"Choices",  "CloneTarget",  "Duration",   "AddTypes",
                                             "SetPower", "SetToughness", "AddKeywords"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
@@ -296,6 +296,22 @@ struct Parser
                     refuse(QStringLiteral("value:%1.AddKeywords").arg(api));
                     break;
                 }
+            }
+        } else if (key == QLatin1String("SetColor")) {
+            // Literal colour names only; a chosen or computed colour (`ChosenColor`, `Count$...`) is left manual.
+            static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
+            spec.setsColor = true;
+            for (const QString &name : splitAmp(value)) {
+                if (!names.contains(name)) {
+                    refuse(QStringLiteral("value:%1.SetColor").arg(api));
+                    break;
+                }
+                if (name != QLatin1String("Colorless") && !spec.setColors.contains(name)) {
+                    spec.setColors.append(name);
+                }
+            }
+            if (splitAmp(value).isEmpty()) {
+                refuse(QStringLiteral("value:%1.SetColor").arg(api));
             }
         } else if (key == QLatin1String("SetPower")) {
             power(key, value, spec.setsPower, spec.setPower);

@@ -58,6 +58,9 @@ struct RepeatEachPlan
         QString key;
         QString stat;  ///< `LifeTotal`, `CardsInHand`, `CardsInLibrary` or `CardsInGraveyard`
         QString round; ///< empty, `HalfUp` or `HalfDown`
+        /// The amount reads the card the iteration is on (`Remembered$CardPower | CardToughness | CardManaCost` in a
+        /// LoseLife LifeAmount$ or DealDamage NumDmg$); stat then names that card stat.
+        bool card = false;
     };
 
     /// What the RepeatEach iterates (REPEAT-CARDS): players, the cards `RepeatCards$` matches, or `DefinedCards$ Self`.
@@ -93,7 +96,9 @@ struct RepeatEachPlan
     [[nodiscard]] QList<ScriptAbility> instantiate(int playerId, const std::function<int(const QString &stat)> &stat) const;
     /// The chain for one iteration over cards: `Defined$ RememberedController` names @p controllerId (-1 for the
     /// support check).
-    [[nodiscard]] QList<ScriptAbility> instantiateCard(int controllerId) const;
+    /// @p cardStat reads `CardPower`, `CardToughness` or `CardManaCost` of the iteration's card (null: 1, for the check).
+    [[nodiscard]] QList<ScriptAbility> instantiateCard(int controllerId,
+                                                       const std::function<int(const QString &stat)> &cardStat = {}) const;
     /// The value of @p stat for a player with these numbers, rounded as @p round says.
     static int rounded(int value, const QString &round);
 };

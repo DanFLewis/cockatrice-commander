@@ -16,7 +16,7 @@ namespace rules
  *   `Mode$ CantBeActivated | ValidCard$ <sel> | ValidSA$ Activated[.!ManaAbility] | Activator$ <who> | AffectedZone$ <zone>`
  *   `Mode$ CastWithFlash | ValidCard$ <sel> | ValidSA$ Activated.Equip|Activated.Loyalty | Caster$ <who>`
  * and a combined `Mode$ CantAttack,CantBlock,CantBeActivated` (its CantBeActivated part). Pure parse; the server reads
- * the board each time, so nothing is stored. Anything it can't read (a named card, Phases$, a spell-timing flash line,
+ * the board each time, so nothing is stored. Anything it can't read (a named card, any other Phases$, a spell-timing flash line,
  * `You.!Active`) is a reason and the static stays manual.
  */
 struct CastRestrictionStatic
@@ -46,6 +46,8 @@ struct CastRestrictionStatic
     int numLimit = 0;       ///< NumLimitEachTurn$: the most spells a player may cast each turn; 0 for none
     QStringList origins;    ///< Origin$ zone words, lower case (`hand`, `graveyard`, `library`, `exile`, `command`)
     QStringList affectedZones; ///< AffectedZone$ zone words, lower case; battlefield when absent
+    bool combatOnly = false;    ///< Phases$ BeginCombat->EndCombat (CantBeCast): the restriction holds only during combat
+    bool sorcerySpeedOnly = false; ///< OnlySorcerySpeed$ True (CantBeCast): spells only at sorcery timing for the caster
     bool everyZone = false; ///< EffectZone$ All: the static works from any zone (applies to its own card)
     StaticCondition condition;
     QStringList reasons;
