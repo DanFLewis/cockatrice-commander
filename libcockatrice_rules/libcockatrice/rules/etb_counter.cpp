@@ -1,6 +1,8 @@
 #include "etb_counter.h"
 
+#include "card_script.h"
 #include "count_expr.h"
+#include "valid_selector.h"
 
 #include <QRegularExpression>
 
@@ -153,6 +155,46 @@ EtbDevour EtbDevour::parse(const QString &keyword)
     result.perCreature = n;
     result.selector = type + QStringLiteral(".YouCtrl+Other");
     return result;
+}
+
+} // namespace rules
+
+namespace rules
+{
+
+EtbOtherCounter EtbOtherCounter::parse(const QString &keyword, const QMap<QString, QString> &svars)
+{
+    EtbOtherCounter out;
+    const QStringList parts = keyword.split(QLatin1Char(':'));
+    if (parts.size() < 4 || parts.value(0).trimmed() != QLatin1String("ETBReplacement") ||
+        parts.value(1).trimmed() != QLatin1String("Other")) {
+        return out;
+    }
+    const ScriptAbility link = ScriptAbility::parse(svars.value(parts.value(2).trimmed()));
+    if (!link.isValid() || link.api != QLatin1String("PutCounter") ||
+        link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard")) {
+        return out;
+    }
+    out.present = true;
+    bool ok = false;
+    out.count = link.param(QStringLiteral("CounterNum")).trimmed().toInt(&ok);
+    out.type = link.param(QStringLiteral("CounterType")).trimmed();
+    if (!ok || out.count <= 0 || out.type.isEmpty() || out.type.contains(QLatin1Char(','))) {
+        out.unsupported.append(QStringLiteral("keyword:ETBReplacement.counter"));
+    }
+    if (link.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") || link.has(QStringLiteral("Optional"))) {
+        out.unsupported.append(QStringLiteral("keyword:ETBReplacement.variant"));
+    }
+    if (parts.size() != 6 || parts.value(3).trimmed() != QLatin1String("Mandatory") ||
+        parts.value(4).trimmed() != QLatin1String("Battlefield")) {
+        out.unsupported.append(QStringLiteral("keyword:ETBReplacement.variant"));
+        return out;
+    }
+    out.selector = parts.value(5).trimmed();
+    if (!ValidSelector::parse(out.selector).isSupported()) {
+        out.unsupported.append(QStringLiteral("keyword:ETBReplacement.selector"));
+    }
+    return out;
 }
 
 } // namespace rules

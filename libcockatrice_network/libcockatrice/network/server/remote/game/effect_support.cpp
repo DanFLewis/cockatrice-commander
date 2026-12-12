@@ -1056,6 +1056,16 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     if (verdict.blocker || destination != QLatin1String("Graveyard")) {
         return verdict;
     }
+    // Finality counter: a creature carrying one that would die is exiled instead.
+    if (origin == QLatin1String("Battlefield") && affected) {
+        const int finalityId = affected->counterIdForType(QStringLiteral("finality"));
+        if (finalityId >= 0 && affected->getCounter(finalityId) > 0 &&
+            serverrules::factsOf(library, affected, true, false).types.contains(QStringLiteral("Creature"))) {
+            verdict.redirector = affected;
+            verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
+            return verdict;
+        }
+    }
     const Server_Card *applied = nullptr;
     rules::ReplacementSpec appliedSpec;
     // One replacement line held by @p holder (a permanent, or for an effect the card whose script made it) that
