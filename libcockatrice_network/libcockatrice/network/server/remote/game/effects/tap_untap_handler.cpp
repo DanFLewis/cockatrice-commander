@@ -14,6 +14,8 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/parsed_specs.h>
+#include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -25,6 +27,69 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("TapUntap");
+
+bool untapBound(const QString &op, int value, int n)
+{
+    return op == QLatin1String("LE")   ? value <= n
+           : op == QLatin1String("LT") ? value < n
+           : op == QLatin1String("GE") ? value >= n
+           : op == QLatin1String("GT") ? value > n
+                                       : value == n;
+}
+
+/// True when a battlefield `Event$ Untap | Layer$ CantHappen` line without `ValidStepTurnToController$` holds @p card
+/// tapped: it can't become untapped from an untap effect (the untap step is handled by untapRestrictedCards).
+bool untapEffectBlocked(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        const Server_Card *card,
+                        const Server_Player *cardController)
+{
+    if (!game || !game->getAutomateCardEffects()) {
+        return false;
+    }
+    for (Server_AbstractPlayer *each : game->getPlayers()) {
+        auto *holderPlayer = qobject_cast<Server_Player *>(each);
+        Server_CardZone *table =
+            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+        for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            const rules::CardFace *face =
+                (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : serverrules::faceOf(library, holder);
+            for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
+                const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                if (spec.kind != rules::ReplacementSpec::UntapPrevention || spec.untapBlock.stepOnly) {
+                    continue;
+                }
+                if (spec.untapBlock.hasPresent) {
+                    int present = 0;
+                    for (Server_AbstractPlayer *other : game->getPlayers()) {
+                        auto *player = qobject_cast<Server_Player *>(other);
+                        Server_CardZone *zone =
+                            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+                        for (const Server_Card *c : zone ? zone->getCards() : QList<Server_Card *>()) {
+                            if (c->getFaceDown() || c->isOfferedTrigger()) {
+                                continue;
+                            }
+                            const rules::CardFacts facts =
+                                serverrules::factsOf(library, c, player == holderPlayer, c == holder,
+                                                     holder->getParentCard() == c, holder);
+                            present += spec.untapBlock.present.matches(facts) == rules::Match::Yes ? 1 : 0;
+                        }
+                    }
+                    if (!untapBound(spec.untapBlock.presentOp, present, spec.untapBlock.presentN)) {
+                        continue;
+                    }
+                }
+                const rules::CardFacts facts =
+                    serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
+                                         holder->getParentCard() == card, holder);
+                if (spec.untapBlock.validCard.matches(facts) == rules::Match::Yes) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
 
 /// Taps or untaps one permanent. Undo records its state before, and is refused once it has changed again.
 class TapEffect : public PlannedEffect
@@ -126,7 +191,8 @@ public:
             }
         }
         for (Server_Card *card : cards) {
-            if (table->getCard(card->getId()) == card) {
+            if (table->getCard(card->getId()) == card &&
+                !(card->getTapped() && untapEffectBlocked(controller->getGame(), *library, card, controller))) {
                 TapEffect(card, controller, false).execute(ges, undoSteps);
             }
         }
@@ -322,7 +388,8 @@ public:
                     continue;
                 }
                 for (Server_Card *c : table->getCards()) {
-                    if (!c->getTapped() || (ctx.isLeaving && ctx.isLeaving(c)) || !serverrules::exists(c)) {
+                    if (!c->getTapped() || (ctx.isLeaving && ctx.isLeaving(c)) || !serverrules::exists(c) ||
+                        untapEffectBlocked(ctx.caster->getGame(), *ctx.library, c, owner)) {
                         continue;
                     }
                     rules::CardFacts facts =
@@ -448,6 +515,10 @@ public:
             }
             if (rememberTapped && !card->getTapped() && !ctx.remembered->cards.contains(card)) {
                 ctx.remembered->cards.append(card);
+            }
+            if (!tapIt && card->getTapped() && ctx.library &&
+                untapEffectBlocked(ctx.caster ? ctx.caster->getGame() : nullptr, *ctx.library, card, controller)) {
+                return; // "can't become untapped": it stays tapped
             }
             out.effects.append(std::make_shared<TapEffect>(card, controller, tapIt));
         };

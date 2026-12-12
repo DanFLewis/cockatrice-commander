@@ -818,8 +818,12 @@ static bool parseUntapBlock(const ScriptAbility &r, ReplacementSpec::UntapBlock 
         "ValidCard", "ValidStepTurnToController", "Layer", "ActiveZones", "Secondary", "IsPresent", "PresentCompare",
         "AddSVar"};
     if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Untap") || r.has(QStringLiteral("ReplaceWith")) ||
-        !onlyKeys(r, keys) || r.param(QStringLiteral("ValidStepTurnToController")).trimmed() != QLatin1String("You") ||
-        r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
+        !onlyKeys(r, keys) || r.param(QStringLiteral("Layer")).trimmed() != QLatin1String("CantHappen")) {
+        return false;
+    }
+    // Without ValidStepTurnToController the line stops every untap (step and effects).
+    out.stepOnly = r.has(QStringLiteral("ValidStepTurnToController"));
+    if (out.stepOnly && r.param(QStringLiteral("ValidStepTurnToController")).trimmed() != QLatin1String("You")) {
         return false;
     }
     const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
