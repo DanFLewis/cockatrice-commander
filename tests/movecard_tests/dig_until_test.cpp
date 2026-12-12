@@ -383,6 +383,16 @@ TEST_F(DigUntilTest, SupportCheck)
                     .contains(QStringLiteral("param:DigUntil.Shuffle")));
 }
 
+TEST_F(DigUntilTest, TargetedControllerIsAReadablePlayer)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Defined$ TargetedController | Valid$ Creature | "
+                                                       "FoundDestination$ Battlefield | RevealedDestination$ Library | "
+                                                       "Shuffle$ True"))
+                     .contains(QStringLiteral("dig:player")));
+}
+
 TEST_F(DigUntilTest, TargetedPlayerDigsTheirOwnLibraryAndUndoRestoresIt)
 {
     startGame();
