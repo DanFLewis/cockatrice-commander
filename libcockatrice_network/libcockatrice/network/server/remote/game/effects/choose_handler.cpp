@@ -338,6 +338,22 @@ public:
         }
         if (spec.fromRemembered) {
             pool = ctx.remembered->cards;
+        } else if (spec.hand) {
+            // the chooser's own hand (the caster, or the RepeatEach player who chooses)
+            Server_Player *chooser = ctx.caster;
+            if (spec.chooserId >= 0) {
+                chooser = nullptr;
+                for (Server_Player *player : ctx.players) {
+                    if (player->getPlayerId() == spec.chooserId) {
+                        chooser = player;
+                    }
+                }
+            }
+            Server_CardZone *zone = chooser ? chooser->getZones().value(ZoneNames::HAND) : nullptr;
+            if (!zone) {
+                return QStringLiteral("the chooser's hand can't be found; choose by hand");
+            }
+            pool = zone->getCards();
         } else {
             const QString zoneName = spec.exile       ? QString(ZoneNames::EXILE)
                                      : spec.graveyard ? QString(ZoneNames::GRAVE)
@@ -370,7 +386,7 @@ public:
             const bool attachedTo = source && source->getParentCard() == card;
             rules::CardFacts facts =
                 serverrules::factsOf(*ctx.library, card, player == ctx.caster, card == source, attachedTo, source);
-            if (spec.exile || spec.graveyard) {
+            if (spec.exile || spec.graveyard || spec.hand) {
                 facts.ownerKnown = true; // outside the battlefield the zone's player owns the card
                 facts.youOwn = player == ctx.caster;
                 facts.rememberedKnown = ctx.remembered->produced;
@@ -499,6 +515,7 @@ public:
             } else if (most > 0) {
                 const QString fallback =
                     spec.exile  ? QStringLiteral("Choose from exile (%1)").arg(spec.choices)
+                    : spec.hand ? QStringLiteral("Choose a card from your hand (%1)").arg(spec.choices)
                     : most == 1 ? QStringLiteral("Choose a permanent (%1)").arg(spec.choices)
                                 : QStringLiteral("Choose up to %1 permanents (%2)").arg(most).arg(spec.choices);
                 if (!choose(candidates, least, most, fallback, chosen)) {

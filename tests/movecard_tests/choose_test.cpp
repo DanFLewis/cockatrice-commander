@@ -142,7 +142,10 @@ const char *kScripts[][2] = {
     {"picker", "Name:Test Picker\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBDestroy\n"
                "SVar:DBDestroy:DB$ Destroy | Defined$ ChosenCard\n"
-               "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Creature | ChoiceZone$ Hand\n"},
+               "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Creature | ChoiceZone$ Library\n"},
+    {"handpicker", "Name:Test Handpicker\nManaCost:2\nTypes:Artifact\n"
+                   "A:AB$ ChooseCard | Cost$ T | Choices$ Creature | ChoiceZone$ Hand | Mandatory$ True | SubAbility$ DBLife\n"
+                   "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"bouncer", "Name:Test Bouncer\nManaCost:2\nTypes:Artifact\n"
                 "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBBounce\n"
                 "SVar:DBBounce:DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ ChosenCard\n"},
@@ -156,7 +159,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Cave", "Test Elf", "Test Bear", "Test Adaptive", "Test Hue", "Test Solo", "Test Fancy", "Test Player",
-          "Test Goblin", "Test Mox", "Test Picker", "Test Bouncer", "Test Banner"}) {
+          "Test Goblin", "Test Mox", "Test Picker", "Test Handpicker", "Test Bouncer", "Test Banner"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -774,7 +777,11 @@ TEST_F(ChosenStateTest, RulesReadTheNewForms)
     using rules::ScriptAbility;
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature.YouCtrl | Mandatory$ True"))
                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Hand")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Library")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Hand")).isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
+                                      "DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Hand | ChoiceController$ Opponent"))
+                     .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Defined$ Player | Choices$ Creature")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Destroy | Defined$ ChosenCard")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | "
@@ -872,7 +879,33 @@ TEST_F(ChosenStateTest, UndoRestoresTheFullRulesStateAfterBounce)
     checkUndoRestoresRules(QStringLiteral("Test Bouncer"));
 }
 
-TEST_F(ChosenStateTest, ChooseCardFromHandStaysManual)
+TEST_F(ChosenStateTest, ChooseCardFromHandOffersOnlyTheChoosersHand)
+{
+    startGame();
+    Server_Card *handpicker = put(players[0], QStringLiteral("Test Handpicker"));
+    Server_Card *onTable = put(players[0], QStringLiteral("Test Goblin"));
+    Server_Card *elf = toHand(players[0], QStringLiteral("Test Elf"));
+    Server_Card *bear = toHand(players[0], QStringLiteral("Test Bear"));
+    toHand(players[1], QStringLiteral("Test Goblin"));
+    ASSERT_TRUE(handpicker && onTable && elf && bear);
+    GameEventStorage ges;
+    ASSERT_EQ(run(handpicker, 0, ges), Response::RespOk);
+    ASSERT_NE(pendingId(), 0u);
+    const auto &options = game->getPendingResolve()->spec.options;
+    ASSERT_EQ(options.size(), 2);
+    for (const auto &option : options) {
+        EXPECT_EQ(option.zoneName, QString(ZoneNames::HAND));
+        EXPECT_EQ(option.playerId, players[0]->getPlayerId());
+    }
+    GameEventStorage done;
+    ASSERT_EQ(pick(bear, done), Response::RespOk) << reasonOf(done, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
+    ASSERT_EQ(handpicker->getChosenCards().size(), 1);
+    EXPECT_EQ(handpicker->getChosenCards().first(), bear);
+    ASSERT_EQ(undoResolve(), Response::RespOk);
+    EXPECT_TRUE(handpicker->getChosenCards().isEmpty());
+}
+
+TEST_F(ChosenStateTest, ChooseCardFromLibraryStaysManual)
 {
     startGame();
     Server_Card *picker = put(players[0], QStringLiteral("Test Picker"));
