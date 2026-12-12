@@ -160,7 +160,7 @@ public:
         static const QMap<QString, QString> none;
         const rules::AnimateSpec spec = rules::AnimateSpec::parse(link, svars ? *svars : none);
         if (!spec.isSupported() || spec.duration == rules::AnimateSpec::UntilHostLeavesPlay ||
-            spec.targetPtUnavailable() || spec.hasPower != spec.hasToughness) {
+            spec.targetPtUnavailable()) {
             return QStringLiteral("this Animate is applied by hand");
         }
         // The permanents to animate: (controller, card).
@@ -285,10 +285,42 @@ public:
             buff.addAbilities = spec.abilities; // CONT-GRANTS-5: grantedAbilitiesOf derives them from the buff
             buff.grantProviderId = ctx.spell->getProviderId();
         }
-        if (spec.hasPower) {
+        if (spec.hasPower || spec.hasToughness) {
             // Worked out once, as the effect resolves (CR 608.2h), from the board and the link's target.
             int power = spec.power;
             int toughness = spec.toughness;
+            if (spec.hasPower != spec.hasToughness) {
+                // Only one stat is set: the other stays what it is (layer 7b sets just that one). The buff holds both,
+                // so the other is the one card's current base: an earlier animation's, else its printed number.
+                if (chosen.size() != 1 || !arriving.isEmpty() || spec.defineRemembered || spec.all || !ctx.library) {
+                    return QStringLiteral("this Animate sets only one of power and toughness; apply it by hand");
+                }
+                Server_Card *card = chosen.first().second;
+                int basePower = 0;
+                int baseToughness = 0;
+                bool known = ctx.game->eotSetPtOf(chosen.first().first->getPlayerId(), card->getId(), basePower,
+                                                  baseToughness);
+                if (!known) {
+                    const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
+                    const QStringList parts = face ? face->pt.split(QLatin1Char('/')) : QStringList();
+                    bool okP = false;
+                    bool okT = false;
+                    if (parts.size() == 2) {
+                        basePower = parts[0].trimmed().toInt(&okP);
+                        baseToughness = parts[1].trimmed().toInt(&okT);
+                    }
+                    known = okP && okT;
+                }
+                if (!known) {
+                    return QStringLiteral("%1 has no plain printed power and toughness; animate it by hand")
+                        .arg(nameOf(card));
+                }
+                if (!spec.hasPower) {
+                    power = basePower;
+                } else {
+                    toughness = baseToughness;
+                }
+            }
             if ((spec.powerIsExpr && !effectsupport::evalAmount(link.param(QStringLiteral("Power")), ctx, &power)) ||
                 (spec.toughnessIsExpr &&
                  !effectsupport::evalAmount(link.param(QStringLiteral("Toughness")), ctx, &toughness))) {
