@@ -834,6 +834,17 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
     }
     int xRemoved = 0;
     int xHeld = 0;
+    if (!ability.counterCostType.isEmpty()) {
+        // `SubCounter<N/TYPE>`: the permanent needs N counters of the type and loses them.
+        xHeld = card->getCounters().value(card->counterIdForType(ability.counterCostType), 0);
+        if (xHeld < ability.counterCostAmount) {
+            return refused(QStringLiteral("%1 needs %2 %3 counters to remove")
+                               .arg(card->getName())
+                               .arg(ability.counterCostAmount)
+                               .arg(ability.counterCostType.toLower()));
+        }
+        xRemoved = ability.counterCostAmount;
+    }
     if (!ability.xCounter.isEmpty()) {
         // STORAGE-MANA: X is read from `choice` (ManaAbility::xCounter says how); nothing given asks.
         xHeld = card->getCounters().value(card->counterIdForType(ability.xCounter), 0);
@@ -994,7 +1005,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
     // Sacrificing the source itself is the self-sacrifice path (nothing is left to untap on undo).
     record.sacrificedCardId = sacrificedId == card->getId() ? -1 : sacrificedId;
     record.riderSvar = ability.riderSvar;
-    record.xCounter = ability.xCounter;
+    record.xCounter = ability.counterCostType.isEmpty() ? ability.xCounter : ability.counterCostType;
     record.xRemoved = xRemoved;
     record.xBefore = xHeld;
     if (ability.exhaust) {
@@ -1026,7 +1037,8 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
     r.amount = produced.size();
     r.restricted = ability.restricted;
     r.extraCost = ability.hasManaCost || ability.sacrificesSelf || !ability.sacValid.isEmpty() || ability.exhaust ||
-                  !ability.riderSvar.isEmpty() || !ability.xCounter.isEmpty();
+                  !ability.riderSvar.isEmpty() || !ability.xCounter.isEmpty() ||
+                  !ability.counterCostType.isEmpty();
     r.produced = produced;
     r.record = record;
     return r;
@@ -1244,7 +1256,7 @@ QList<ManaSource> ManaTapper::sources() const
             if (!ability.isSupported() || ability.lifeCost > 0 || ability.selfDamage > 0 ||
                 (ability.taps && tapTrigDmg > 0) || ability.hasManaCost || ability.sacrificesSelf ||
                 !ability.sacValid.isEmpty() || !ability.taps || !ability.riderSvar.isEmpty() || ability.exhaust ||
-                !ability.xCounter.isEmpty()) {
+                !ability.xCounter.isEmpty() || !ability.counterCostType.isEmpty()) {
                 continue; // life, damage, mana, a sacrifice or a once-only use is never spent by the auto-payer
             }
             if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {

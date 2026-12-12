@@ -200,6 +200,21 @@ QString castRestriction(Server_Game *game,
             !cardMatches(library, p, spell, casterId) || !conditionHolds(game, library, p)) {
             return false;
         }
+        if (p.spec.combatOnly && (game->getActivePhase() < 4 || game->getActivePhase() > 8)) {
+            return false;
+        }
+        if (p.spec.sorcerySpeedOnly) {
+            bool otherOnStack = false;
+            for (const StackRef &ref : game->getStackOrder()) {
+                otherOnStack |= !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() && ref.cardId == spell->getId());
+            }
+            const int phase = game->getActivePhase();
+            if (game->getActivePlayer() == casterId && (phase == 3 || phase == 9) && !otherOnStack) {
+                return false;
+            }
+            reason = QStringLiteral("%1 allows casting %2 only at sorcery speed").arg(p.card->getName(), spell->getName());
+            return true;
+        }
         if (p.spec.numLimit > 0) {
             const auto history = game->getTurnHistory();
             if (!history || history->castsTruncated) {
