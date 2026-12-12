@@ -266,11 +266,11 @@ TEST_F(TapRememberTappedTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Tap | Defined$ Self | RememberTapped$ True")), QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Tap | ValidTgts$ Creature | RememberTapped$ False")).isEmpty());
-    // The pick-any-number form stays manual.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                                      "DB$ Tap | CardChoices$ Creature.YouCtrl+untapped | AnyNumber$ True | "
-                                      "ChoiceAmount$ Count$Valid Creature.YouCtrl+untapped | RememberTapped$ True"))
-                     .isEmpty());
+    // The pick-any-number form is automated (W23-TAP-ANYNUMBER).
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "DB$ Tap | CardChoices$ Creature.YouCtrl+untapped | AnyNumber$ True | "
+                  "ChoiceAmount$ Count$Valid Creature.YouCtrl+untapped | RememberTapped$ True")),
+              QStringList{});
 }
 
 TEST_F(TapRememberTappedTest, OnlyNewlyTappedAreRemembered)
