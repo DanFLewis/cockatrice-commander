@@ -306,6 +306,11 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         case Kind::TargetedPlayer:
             one(ctx.targetPlayer);
             return {};
+        case Kind::TargetedOrController:
+            // TargetedOrController: the targeted player when the link targeted a player, else the controller
+            // of the targeted card.
+            one(ctx.targetPlayer ? ctx.targetPlayer : ctx.targetedController);
+            return {};
         // PLAYER-SUBJECTS S2: each name reads its own record field. A mode that doesn't fill it leaves -1, and the
         // support check (TriggerScope) keeps such a script manual, so an unfilled field names nobody here.
         case Kind::TriggeredPlayer:

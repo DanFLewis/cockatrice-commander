@@ -535,7 +535,15 @@ void checkParams(const ScriptAbility &ability,
                (who == QLatin1String("Targeted") && hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
                 (ability.api == QLatin1String("LoseLife") || ability.api == QLatin1String("GainLife") ||
                  ability.api == QLatin1String("DealDamage"))) ||
-               (who == QLatin1String("Targeted") && targetAvailable && ability.api == QLatin1String("TakeInitiative"));
+               (who == QLatin1String("Targeted") && targetAvailable && ability.api == QLatin1String("TakeInitiative")) ||
+               // DISCARD-TARGETED-2: a Discard / Sacrifice subability naming the parent link's targeted player, by
+               // any of Forge's spellings (`Targeted`/`TargetedPlayer` the player itself, `TargetedOwner` that
+               // player's owner (a player targets nobody else, so this is itself), `TargetedOrController` that
+               // player or else the targeted card's controller).
+               ((who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer") ||
+                 who == QLatin1String("TargetedOwner") || who == QLatin1String("TargetedOrController")) &&
+                hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+                (ability.api == QLatin1String("Discard") || ability.api == QLatin1String("Sacrifice")));
     };
     const bool playerProtection = isPlayerProtectionPump(ability);
     for (const auto &[key, value] : ability.params) {

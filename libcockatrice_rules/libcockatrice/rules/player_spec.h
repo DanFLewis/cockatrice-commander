@@ -24,7 +24,8 @@ struct PlayerSpec
         RememberedPlayer,            ///< the player this RepeatEach iteration is on (repeat_each.h)
         TargetedController,          ///< whose zone the link's single target is in
         TargetedOwner,               ///< `TargetedOwner`: the owner of the link's single targeted card
-        TargetedPlayer,              ///< `Targeted`: ValidTgts' player; TokenOwner$ only, set by TokenEffect::parse
+        TargetedPlayer,              ///< `Targeted` / `TargetedPlayer`: the earlier link's single targeted player
+        TargetedOrController, ///< `TargetedOrController`: the targeted player, or the targeted card's controller
         TriggeredPlayer,             ///< the offered trigger's event player
         TriggeredActivator,          ///< the player who cast the spell or activated the ability
         TriggeredCardController,     ///< the controller of the triggering card
