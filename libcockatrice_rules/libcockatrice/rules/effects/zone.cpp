@@ -79,8 +79,9 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
             amount = 1;
         }
     }
-    // A comma list ("P1P1,FLYING") places each type with the same amount; every entry follows the single-type rules.
-    bool typesOk = !type.isEmpty();
+    // A comma list ("P1P1,FLYING") places each type with the same amount on Battlefield moves; other destinations
+    // (such as Stack -> Exile self-exile) keep single-type counter placement.
+    bool typesOk = !type.isEmpty() && !(type.contains(QLatin1Char(',')) && destination != QLatin1String("Battlefield"));
     for (const QString &part : type.split(QLatin1Char(','))) {
         const QString name = part.trimmed();
         const bool keyword = keywordCounters.contains(name.toLower().remove(QLatin1Char(' ')));

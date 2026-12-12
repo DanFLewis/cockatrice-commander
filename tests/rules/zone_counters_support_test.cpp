@@ -47,6 +47,12 @@ TEST(ZoneCounters, ACommaListOfCounterTypesIsSupported)
                                 "Permanent.YouOwn | WithCountersType$ P1P1,CHARGE | WithCountersAmount$ 2"));
 }
 
+TEST(ZoneCounters, CommaCountersOnSelfExileStayManual)
+{
+    EXPECT_FALSE(spellSupported("SP$ ChangeZone | Origin$ Stack | Destination$ Exile | Defined$ Self | "
+                                "WithCountersType$ TIME,CHARGE | WithCountersAmount$ 2"));
+}
+
 TEST(ZoneCounters, PickedFromHandOrGraveyard)
 {
     EXPECT_TRUE(spellSupported("SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
