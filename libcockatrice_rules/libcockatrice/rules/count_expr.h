@@ -34,6 +34,10 @@ struct BoardView
     QList<CardFacts> battlefield; ///< every permanent; face-down ones carry no types
     QList<CardFacts> yourGraveyard;
     QList<CardFacts> oppGraveyards; ///< every opponent's graveyard together
+    /// Cards in exile (`Count$ValidExile`); only meaningful when exileKnown, which the server sets once it lists them.
+    QList<CardFacts> yourExile;
+    QList<CardFacts> oppExiles; ///< every opponent's exile together
+    bool exileKnown = false;
     /// The power of the effect's one targeted card, for `Targeted$CardPower`; unset when there is no card target
     /// or its power isn't known.
     std::optional<int> targetPower;

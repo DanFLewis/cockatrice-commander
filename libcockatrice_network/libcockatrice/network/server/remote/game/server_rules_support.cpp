@@ -684,6 +684,19 @@ rules::BoardView buildBoard(const QList<Server_Player *> &players,
                 (mine ? board.yourGraveyard : board.oppGraveyards).append(facts);
             }
         }
+        if (const Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE)) {
+            for (const Server_Card *card : exile->getCards()) {
+                rules::CardFacts facts = serverrules::factsOf(library, card, mine, card == source);
+                facts.ownerKnown = true; // an exiled card is listed under its owner
+                facts.youOwn = mine;
+                if (card->getFaceDown()) {
+                    facts.typesKnown = false;
+                    facts.types.clear();
+                }
+                (mine ? board.yourExile : board.oppExiles).append(facts);
+            }
+            board.exileKnown = true;
+        }
         const Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
         const int handSize = hand ? hand->getCards().size() : 0;
         if (mine) {
