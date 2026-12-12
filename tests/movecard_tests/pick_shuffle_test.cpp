@@ -363,7 +363,13 @@ TEST_F(PickShuffleTest, DecliningAnOptionalPickStillShuffles)
     GameEventStorage done = ges;
     if (game->getPendingResolve()) {
         done = GameEventStorage();
-        ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {}, done), Response::RespOk);
+        const bool confirm = game->getPendingResolve()->spec.kind != PromptSpec::PickCards;
+        const unsigned id = game->getPendingResolve()->promptId;
+        ASSERT_EQ(confirm ? answer(players[0], id, {1}, done) : answer(players[0], id, {}, done), Response::RespOk);
+        if (game->getPendingResolve() && confirm) {
+            done = GameEventStorage();
+            ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {}, done), Response::RespOk);
+        }
     }
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(handSize(players[0]), 1);
