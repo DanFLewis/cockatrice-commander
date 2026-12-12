@@ -52,4 +52,11 @@ bool combatAssignsNone(Server_Game *game,
                        const Server_Card *card,
                        int playerId);
 
+/// Whether a `Mode$ AssignCombatDamageAsUnblocked` static makes blocked @p card, controlled by @p playerId, assign its
+/// combat damage as though it weren't blocked (rule 510.1c).
+bool combatAssignsAsUnblocked(Server_Game *game,
+                              const rules::CardScriptLibrary &library,
+                              const Server_Card *card,
+                              int playerId);
+
 #endif
