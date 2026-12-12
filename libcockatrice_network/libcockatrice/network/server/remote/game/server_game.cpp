@@ -1981,15 +1981,26 @@ int Server_Game::eotPtSwitchesOf(int playerId, int cardId) const
     return count;
 }
 
-bool Server_Game::eotSetPtOf(int playerId, int cardId, int &power, int &toughness) const
+bool Server_Game::eotSetPtOf(int playerId, int cardId, int &power, int &toughness, bool *bothSides) const
 {
     bool found = false;
+    bool sawPower = false;
+    bool sawToughness = false;
     for (const EndOfTurnBuff &buff : eotBuffs) {
         if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            power = buff.setPower;
-            toughness = buff.setToughness;
+            if (buff.setsPower) {
+                power = buff.setPower;
+                sawPower = true;
+            }
+            if (buff.setsToughness) {
+                toughness = buff.setToughness;
+                sawToughness = true;
+            }
             found = true;
         }
+    }
+    if (bothSides) {
+        *bothSides = sawPower && sawToughness;
     }
     return found;
 }

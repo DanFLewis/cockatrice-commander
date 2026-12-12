@@ -1,4 +1,4 @@
-/** @file animate_test.cpp
+/** @file animate_half_pt_test.cpp
  *  @brief Tests for Animate until end of turn (ANIM-S1b): support check, set P/T, added types and keywords, turn-end
  *         expiry, undo, a self animation, unsupported refusals. Made-up cards.
  *  @ingroup Tests
@@ -96,13 +96,15 @@ const char *kScripts[][2] = {
     {"toughup", "Name:Test Toughup\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | Toughness$ 6\n"},
     {"landpow", "Name:Test Landpow\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Land | Power$ 3 | Types$ Creature\n"},
     {"meadow", "Name:Test Meadow\nTypes:Land\n"},
+    {"permtough", "Name:Test Permtough\nManaCost:1 G\nTypes:Instant\nA:SP$ Animate | ValidTgts$ Creature | Toughness$ 7 | Duration$ Permanent\n"},
+    {"star", "Name:Test Star\nManaCost:1 G\nTypes:Creature Bear\nPT:*/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Powup", "Test Toughup", "Test Landpow", "Test Bear", "Test Meadow"}) {
+    for (const char *name : {"Test Powup", "Test Toughup", "Test Landpow", "Test Permtough", "Test Star", "Test Bear", "Test Meadow"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -330,6 +332,47 @@ TEST_F(AnimateHalfPtTest, APermanentWithNoPrintedPtIsLeftToHand)
     resolve(players[0], spell, ges);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_TRUE(land->getPT().isEmpty());
+}
+
+TEST_F(AnimateHalfPtTest, TwoOneStatAnimationsStackOnEachSide)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    for (const char *name : {"Test Powup", "Test Toughup"}) {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        game->recomputeStatics(ges);
+    }
+    EXPECT_EQ(bear->getPT(), QString("5/6"));
+}
+
+TEST_F(AnimateHalfPtTest, PermanentSideSurvivesTheEndOfTurnTheTemporaryOneDoesNot)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    for (const char *name : {"Test Permtough", "Test Powup"}) {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+        GameEventStorage ges;
+        ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        game->recomputeStatics(ges);
+    }
+    EXPECT_EQ(bear->getPT(), QString("5/7"));
+    game->setActivePlayer(1);
+    EXPECT_EQ(bear->getPT(), QString("2/7"));
+}
+
+TEST_F(AnimateHalfPtTest, AStarPrintedSideIsLeftToHand)
+{
+    startGame();
+    Server_Card *star = put(players[0], "Test Star", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Toughup", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, star), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
 } // namespace

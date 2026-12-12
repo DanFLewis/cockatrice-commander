@@ -290,35 +290,21 @@ public:
             int power = spec.power;
             int toughness = spec.toughness;
             if (spec.hasPower != spec.hasToughness) {
-                // Only one stat is set: the other stays what it is (layer 7b sets just that one). The buff holds both,
-                // so the other is the one card's current base: an earlier animation's, else its printed number.
+                // Only one stat is set: the buff sets just that side (layer 7b), so the other stays whatever the printed
+                // number, a copy, a face-down 2/2, a static or another animation makes it. Refuse a permanent with no
+                // plain base to leave it to.
                 if (chosen.size() != 1 || !arriving.isEmpty() || spec.defineRemembered || spec.all || !ctx.library) {
                     return QStringLiteral("this Animate sets only one of power and toughness; apply it by hand");
                 }
                 Server_Card *card = chosen.first().second;
                 int basePower = 0;
                 int baseToughness = 0;
-                bool known = ctx.game->eotSetPtOf(chosen.first().first->getPlayerId(), card->getId(), basePower,
-                                                  baseToughness);
-                if (!known) {
-                    const rules::CardFace *face = serverrules::faceOf(*ctx.library, card);
-                    const QStringList parts = face ? face->pt.split(QLatin1Char('/')) : QStringList();
-                    bool okP = false;
-                    bool okT = false;
-                    if (parts.size() == 2) {
-                        basePower = parts[0].trimmed().toInt(&okP);
-                        baseToughness = parts[1].trimmed().toInt(&okT);
-                    }
-                    known = okP && okT;
-                }
-                if (!known) {
+                if (!card->getFaceDown() &&
+                    !ctx.game->eotSetPtOf(chosen.first().first->getPlayerId(), card->getId(), basePower,
+                                          baseToughness) &&
+                    !serverrules::basePtOf(*ctx.library, card, basePower, baseToughness)) {
                     return QStringLiteral("%1 has no plain printed power and toughness; animate it by hand")
                         .arg(nameOf(card));
-                }
-                if (!spec.hasPower) {
-                    power = basePower;
-                } else {
-                    toughness = baseToughness;
                 }
             }
             if ((spec.powerIsExpr && !effectsupport::evalAmount(link.param(QStringLiteral("Power")), ctx, &power)) ||
@@ -327,6 +313,8 @@ public:
                 return QStringLiteral("this animation's power or toughness can't be worked out; apply it by hand");
             }
             buff.setsPT = true;
+            buff.setsPower = spec.hasPower;
+            buff.setsToughness = spec.hasToughness;
             buff.setPower = power;
             buff.setToughness = toughness;
         }
