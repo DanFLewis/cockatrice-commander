@@ -366,6 +366,12 @@ bool parseExclusiveHalves(const ScriptAbility &ability, const QMap<QString, QStr
                                       }),
                        first.params.end());
     ManaAbility second = mana;
+    mana.condition = StaticCondition::parseParams(first);
+    if (!mana.condition.isSupported()) {
+        mana.unsupported += mana.condition.reasons;
+    } else if (mana.condition.conditional) {
+        mana.unsupported += mana.condition.unmeasurable(svars);
+    }
     parseProduced(first, svars, mana);
     parseProduced(sub, svars, second);
     mana.unsupported += second.unsupported;

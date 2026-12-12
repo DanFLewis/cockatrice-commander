@@ -170,6 +170,7 @@ void addStaticPermissions(Server_Game *game,
                         rules::CardFacts facts = factsOf(library, card, yours, card == source, false, source);
                         facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
                         facts.youOwn = yours;
+                        facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
                         if (spec.affected.matches(facts) != rules::Match::Yes) {
                             continue;
                         }
