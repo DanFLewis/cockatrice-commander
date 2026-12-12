@@ -2153,6 +2153,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // face with two copy lines reports etbcopy:several on each, as the server would refuse it.
             entry.recognised = true;
             prefixed(EtbCopySpec::parse(face).unsupported);
+        } else if (const EtbOtherCounter other = EtbOtherCounter::parse(line, face.svars); other.present) {
+            entry.recognised = true; // applied by server_etb_counters.cpp as another creature enters
+            prefixed(other.unsupported);
         } else if (const EtbChooseSpec choose = EtbChooseSpec::parseLine(line, face); choose.present) {
             entry.recognised = true;
             prefixed(choose.unsupported);

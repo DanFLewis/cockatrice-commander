@@ -1558,7 +1558,7 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
         if (rules::checkSupport(*face).etbVetoed) {
             continue; // an unsupported static or replacement that may affect ETB keeps the face manual
         }
-        applyEtbCounters(this, *library, controller, card, *face, ges); // ETB-COUNTERS
+        applyEtbCounters(this, *library, controller, card, *face, ges, enteringSet); // ETB-COUNTERS
         // EFFECT-REMEMBERED: an Effect that remembered this card grants it extra counters as it enters (the "boon"
         // idiom: `RememberObjects$` plus a `ReplacementEffects$` line putting counters on the remembered card).
         for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(this, *library)) {
