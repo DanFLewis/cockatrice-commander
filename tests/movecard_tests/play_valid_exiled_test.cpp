@@ -103,6 +103,14 @@ const char *const kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigPlay\n"
      "SVar:TrigPlay:DB$ Play | Valid$ Card.ExiledWithSource | ValidZone$ Exile | ValidSA$ Spell | "
      "WithoutManaCost$ True\n"},
+    {"keeper_perm",
+     "Name:Test Perm Keeper\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
+     "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | "
+     "ChangeType$ Sorcery.YouOwn | ChangeNum$ 2 | Mandatory$ True\n"
+     "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigPlay\n"
+     "SVar:TrigPlay:DB$ Play | Valid$ Permanent.ExiledWithSource | ValidZone$ Exile | ValidSA$ Spell | "
+     "WithoutManaCost$ True\n"},
     {"two_drop", "Name:Test Two Drop\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"three_drop", "Name:Test Three Drop\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"five_drop", "Name:Test Five Drop\nManaCost:4 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
@@ -121,7 +129,8 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Three Drop", "Test Five Drop", "Test Keeper", "Test Two Drop"}) {
+    for (const char *name :
+         {"Test Three Drop", "Test Five Drop", "Test Keeper", "Test Perm Keeper", "Test Two Drop"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -292,6 +301,23 @@ protected:
         return me->getZones().value(ZoneNames::TABLE)->getCards().last();
     }
 
+    void leaveBattlefield(Server_Card *keeper)
+    {
+        Server_Player *me = players[0];
+        GameCommand command;
+        auto *die = command.MutableExtension(Command_MoveCard::ext);
+        die->set_start_player_id(me->getPlayerId());
+        die->set_start_zone(ZoneNames::TABLE);
+        die->mutable_cards_to_move()->add_card()->set_card_id(keeper->getId());
+        die->set_target_player_id(me->getPlayerId());
+        die->set_target_zone(ZoneNames::GRAVE);
+        die->set_x(0);
+        die->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage dieGes;
+        ASSERT_EQ(me->processGameCommand(command, rc, dieGes), Response::RespOk);
+    }
+
     Server_Card *offeredTrigger() const
     {
         for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
@@ -331,6 +357,67 @@ TEST(PlayValidExiledSupport, ExiledWithSourcePoolIsAutomatedOnlyFromExile)
     EXPECT_FALSE(supported("Valid$ Card.ExiledWithSource | ValidZone$ Exile,Hand"));
     EXPECT_FALSE(supported("Valid$ Card.Bogus+ExiledWithSource | ValidZone$ Exile"));
     EXPECT_FALSE(supported("Valid$ Card.Colorless | ValidZone$ Exile"));
+    EXPECT_TRUE(supported("Valid$ Permanent.ExiledWithSource | ValidZone$ Exile"));
+    EXPECT_FALSE(supported("Valid$ Card.!ExiledWithSource | ValidZone$ Exile"));
+    EXPECT_FALSE(supported("Valid$ Card.YouOwn+!ExiledWithSource | ValidZone$ Exile"));
+    EXPECT_FALSE(supported("Valid$ Card.ExiledWithSource+YouOwn | ValidZone$ Hand"));
+    EXPECT_FALSE(supported("Valid$ Card.ExiledWithSource+YouOwn | ValidZone$ Graveyard"));
+}
+
+TEST_F(PlayValidExiledTest, PermanentSelectorDoesNotMatchSorceriesInExile)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    moveFromDeck(me, "Test Three Drop", ZoneNames::GRAVE);
+    moveFromDeck(me, "Test Five Drop", ZoneNames::GRAVE);
+    Server_Card *keeper = enter("Test Perm Keeper");
+    Server_Card *exileOffer = offeredTrigger();
+    ASSERT_NE(exileOffer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, exileOffer, ges), Response::RespOk);
+    ASSERT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
+    ASSERT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));
+    leaveBattlefield(keeper);
+    Server_Card *playOffer = offeredTrigger();
+    ASSERT_NE(playOffer, nullptr);
+    GameEventStorage playGes;
+    resolveCard(me, playOffer, playGes);
+    EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
+    EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Test Five Drop"));
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));
+}
+
+TEST_F(PlayValidExiledTest, UndoUnderRealCommandsKeepsTheExiledWithLink)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    moveFromDeck(me, "Test Three Drop", ZoneNames::GRAVE);
+    moveFromDeck(me, "Test Five Drop", ZoneNames::GRAVE);
+    Server_Card *keeper = enter("Test Keeper");
+    Server_Card *exileOffer = offeredTrigger();
+    ASSERT_NE(exileOffer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, exileOffer, ges), Response::RespOk);
+    leaveBattlefield(keeper);
+    Server_Card *playOffer = offeredTrigger();
+    ASSERT_NE(playOffer, nullptr);
+    resolveAndPick(playOffer);
+    GameEventStorage recomputeGes;
+    game->recomputeStatics(recomputeGes); // prunes the record of the card that left exile
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    game->recomputeStatics(recomputeGes);
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));
+    int links = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        links += entry.exiledWith ? 1 : 0;
+    }
+    EXPECT_EQ(links, 2);
+    // Still castable from exile.
+    Server_Card *again = offeredTrigger();
+    ASSERT_NE(again, nullptr);
+    resolveAndPick(again);
 }
 
 TEST_F(PlayValidExiledTest, CastsACardExiledWithTheSourceAndNoOther)

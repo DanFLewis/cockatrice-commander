@@ -13,6 +13,8 @@
 #include "../server_rules_support.h"
 
 #include <QPointer>
+#include <QRegularExpression>
+#include <QVariantMap>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -174,6 +176,22 @@ public:
         const int fromId = card->getId();
         const QString name = card->getName();
 
+        // EXILED-WITH: leaving exile makes pruneEffectStatics drop the record, so keep it to restore on undo.
+        QVariantMap exiledRecord;
+        if (Server_Game *game = caster->getGame()) {
+            for (const EffectStatic &entry : game->getEffectStatics()) {
+                if (entry.exiledWith && !entry.remembered.isEmpty() && entry.remembered.first().card == card) {
+                    exiledRecord.insert(QStringLiteral("controllerId"), entry.controllerId);
+                    exiledRecord.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
+                    exiledRecord.insert(QStringLiteral("sourceCardId"), entry.sourceCardId);
+                    exiledRecord.insert(QStringLiteral("sourceCard"),
+                                        qulonglong(reinterpret_cast<quintptr>(entry.sourceCard)));
+                    exiledRecord.insert(QStringLiteral("permanent"), entry.permanent);
+                    break;
+                }
+            }
+        }
+
         // A library is addressed by position, not by card id.
         CardToMove move;
         move.set_card_id(origin == QLatin1String(ZoneNames::DECK) ? slot : fromId);
@@ -199,6 +217,9 @@ public:
         undoStep.data.insert(QStringLiteral("zone"), QString::fromLatin1(ZoneNames::STACK));
         undoStep.data.insert(QStringLiteral("slot"), slot);
         undoStep.data.insert(QStringLiteral("name"), name);
+        if (!exiledRecord.isEmpty()) {
+            undoStep.data.insert(QStringLiteral("exiledRecord"), exiledRecord);
+        }
         undoSteps.append(undoStep);
     }
 
@@ -309,6 +330,12 @@ public:
                                  << QString::fromLatin1(ZoneNames::HAND);
                 }
             }
+        } else if (zonePool && link.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource")) &&
+                   (link.param(QStringLiteral("Valid")).contains(QLatin1Char('!')) ||
+                    !QRegularExpression(QStringLiteral("(^|[.+,])ExiledWithSource"))
+                         .match(link.param(QStringLiteral("Valid")))
+                         .hasMatch())) {
+            return QStringLiteral("this Play pool is not automated; resolve it by hand");
         } else if (zonePool && link.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource"))) {
             // PLAY-EXILED-WITH: the cards the source's exiled-with records name, while they are still in exile.
             if (allowedZones != QStringList{QString::fromLatin1(ZoneNames::EXILE)}) {
@@ -374,6 +401,9 @@ public:
             facts.rememberedKnown = stored ? ctx.remembered && ctx.remembered->produced : !zonePool;
             facts.isRemembered = stored ? facts.rememberedKnown && ctx.remembered->cards.contains(card) : !zonePool;
             facts.xValue = xValue;
+            // `Permanent` must not match an instant or sorcery sitting in exile, hand or a graveyard.
+            facts.offBattlefield = zone && zone->getName() != QLatin1String(ZoneNames::TABLE) &&
+                                   zone->getName() != QLatin1String(ZoneNames::STACK);
             if (exiledWithPool) {
                 facts.exiledWithSourceKnown = true;
                 facts.exiledWithSource = true;
@@ -578,6 +608,25 @@ public:
         const int slot = qMin(step.data.value(QStringLiteral("slot")).toInt(), int(origZone->getCards().size()));
         const Server_AbstractPlayer::CrossOwnerMoves cross(p);
         moveCards(ges, p, stack, {card}, origZone, slot);
+        const QVariantMap record = step.data.value(QStringLiteral("exiledRecord")).toMap();
+        if (!record.isEmpty() && origin == QLatin1String(ZoneNames::EXILE) && origZone->getCards().contains(card)) {
+            // Put back the exiled-with record the cast made pruneEffectStatics drop (unless it survived).
+            for (const EffectStatic &entry : game->getEffectStatics()) {
+                if (entry.exiledWith && !entry.remembered.isEmpty() && entry.remembered.first().card == card) {
+                    return;
+                }
+            }
+            EffectStatic entry;
+            entry.controllerId = record.value(QStringLiteral("controllerId")).toInt();
+            entry.sourcePlayerId = record.value(QStringLiteral("sourcePlayerId")).toInt();
+            entry.sourceCardId = record.value(QStringLiteral("sourceCardId")).toInt();
+            entry.sourceCard =
+                reinterpret_cast<const Server_Card *>(quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
+            entry.exiledWith = true;
+            entry.permanent = record.value(QStringLiteral("permanent")).toBool();
+            entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
+            game->addEffectStatic(entry);
+        }
     }
 };
 
