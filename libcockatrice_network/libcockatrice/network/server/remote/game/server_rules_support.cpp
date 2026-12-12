@@ -378,6 +378,10 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         facts.typesKnown = true;
         // CHOSEN-STATE: printed colours, for `ChosenColor`.
         facts.colorsKnown = rules::faceColors(face->colors, face->manaCost, facts.colors);
+        if (card->getCopyMods().setsColor) { // a copy's "except it's red" (CR 707.9b)
+            facts.colorsKnown = true;
+            facts.colors = card->getCopyMods().colors;
+        }
         if (rules::keywordsHaveDevoid(face->keywords)) {
             facts.colorsKnown = true; // KW-DEVOID: a characteristic-defining ability, colourless in every zone
             facts.colors.clear();
