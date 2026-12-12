@@ -1142,14 +1142,15 @@ void offerTriggers(Server_Game *game,
         // offer token gives its use back when it is declined or withdrawn by an undo
         // (Server_AbstractPlayer::onCardBeingMoved).
         const QString grantSvar = granted ? watcher.grantSvars.value(c.trigger) : QString();
-        const int limit = fromEffect ? 0
-                          : granted  ? watcher.effectPrep.specs.value(c.trigger).activationLimit
-                                     : prepare(watcher.name, watcher.activeFace).specs.value(c.trigger).activationLimit;
+        const int limit = (fromEffect || granted)
+                              ? watcher.effectPrep.specs.value(c.trigger).activationLimit
+                              : prepare(watcher.name, watcher.activeFace).specs.value(c.trigger).activationLimit;
         const int limitKey = granted ? grantedActivationKey(watcher.grantName, grantSvar)
                                      : rules::TriggerSpec::activationKey(c.trigger);
         const QString limitedKey =
-            QStringLiteral("%1/%2/%3").arg(controller->getPlayerId()).arg(watcher.name).arg(limitKey);
-        if (limit > 0 && (watcher.card ? watcher.card->getActivationCount(limitKey, turnEpoch)
+            QStringLiteral("%1/%2/%3").arg(controller->getPlayerId()).arg(fromEffect ? QStringLiteral("fx%1").arg(watcher.effectId) : watcher.name).arg(limitKey);
+        if (limit > 0 && (watcher.card  ? watcher.card->getActivationCount(limitKey, turnEpoch)
+                          : fromEffect ? game->effectOfferCount(limitedKey)
                                        : limitedOffers.value(limitedKey)) >= limit) {
             continue;
         }
@@ -1188,6 +1189,10 @@ void offerTriggers(Server_Game *game,
             if (watcher.card) {
                 watcher.card->addActivation(limitKey, turnEpoch);
                 offer->setActivationCounted(true, turnEpoch);
+            } else if (fromEffect) {
+                game->addEffectOffer(limitedKey);
+                offer->setActivationCounted(true, turnEpoch);
+                offer->setActivationCountedEffectKey(limitedKey);
             } else {
                 ++limitedOffers[limitedKey];
             }

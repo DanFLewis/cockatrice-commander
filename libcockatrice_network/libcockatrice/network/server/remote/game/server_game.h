@@ -177,6 +177,7 @@ private:
     /// The previous turn's history as it ended (undone casts already dropped), for the werewolf conditions. Empty
     /// before the first turn change.
     std::shared_ptr<const rules::TurnHistory> lastTurnHistory = std::make_shared<rules::TurnHistory>();
+    QHash<QString, QPair<int, int>> effectOffers; ///< turn epoch and offers made, per Effect trigger
     std::shared_ptr<const rules::TurnHistory> historyAtCommandStart = turnHistory;
     int turnHistoryEpoch = 0; ///< bumped when a turn begins; a record of an earlier turn can't restore the history
     rules::TurnHistory &editTurnHistory();
@@ -937,6 +938,24 @@ public:
     int getTurnEpoch() const
     {
         return turnHistoryEpoch;
+    }
+    /// ActivationLimit$ of an Effect's trigger (no permanent to count on): offers made this turn under @p key.
+    int effectOfferCount(const QString &key) const
+    {
+        const auto it = effectOffers.constFind(key);
+        return it != effectOffers.constEnd() && it->first == turnHistoryEpoch ? it->second : 0;
+    }
+    void addEffectOffer(const QString &key)
+    {
+        auto &entry = effectOffers[key];
+        entry = {turnHistoryEpoch, (entry.first == turnHistoryEpoch ? entry.second : 0) + 1};
+    }
+    void removeEffectOffer(const QString &key, int epoch)
+    {
+        auto it = effectOffers.find(key);
+        if (it != effectOffers.end() && it->first == epoch && it->second > 0) {
+            --it->second;
+        }
     }
     int getActivePhase() const
     {

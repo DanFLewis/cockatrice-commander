@@ -305,6 +305,7 @@ struct CardRulesState
     /// `resolving` is transient and never touched by a zone change; U: no, kept live (it belongs to the resolver running now, not to the card's history).
     int activationCountedEpoch = -1;
     bool activationCounted = false;
+    QString activationCountedEffectKey;
     bool resolving = false;
     /// PHASING: the permanent is phased out (treated as though it does not exist) and whether it phased out indirectly,
     /// with the permanent it is attached to. Z: any move off the battlefield; R: phased_out; U: no, kept live (an undo
@@ -737,6 +738,14 @@ public:
     {
         rules.activationCounted = value;
         rules.activationCountedEpoch = epoch;
+    }
+    const QString &getActivationCountedEffectKey() const
+    {
+        return rules.activationCountedEffectKey;
+    }
+    void setActivationCountedEffectKey(const QString &key)
+    {
+        rules.activationCountedEffectKey = key;
     }
     bool isResolving() const
     {
