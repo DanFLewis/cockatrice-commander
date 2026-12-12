@@ -182,6 +182,7 @@ void addStaticPermissions(Server_Game *game,
                         p.sourcePlayerId = host->getPlayerId();
                         p.sourceCardId = source->getId();
                         p.sourceZone = hostZoneName;
+                        p.withoutManaCost = spec.withoutManaCost;
                         if (group > 0) {
                             // LIVE-LIMIT: stored (ThisTurn, grouped) in the book itself, not appended here too: the
                             // caller (playPermissionsOf) already lists every stored grant of its own.
@@ -392,6 +393,88 @@ QList<PlayPermission> playPermissionsOf(Server_Game *game, const rules::CardScri
         result = result.mid(0, kMaxPermissionsPerPlayer);
     }
     return result;
+}
+
+bool castFreeThroughStatic(Server_Game *game,
+                           const rules::CardScriptLibrary &library,
+                           int casterId,
+                           const Server_Card *spell)
+{
+    if (!game->getAutomateCardEffects() || !spell) {
+        return false;
+    }
+    const QString from = spell->getCastFromZone();
+    if (from != ZoneNames::GRAVE && from != ZoneNames::EXILE && from != ZoneNames::DECK) {
+        return false;
+    }
+    const QList<Server_Player *> players = livePlayers(game);
+    Server_Player *host = nullptr;
+    for (Server_Player *p : players) {
+        if (p->getPlayerId() == casterId) {
+            host = p;
+        }
+    }
+    if (!host) {
+        return false;
+    }
+    if (from == ZoneNames::DECK) {
+        const Server_CardZone *fromDeck = host->getZones().value(ZoneNames::DECK, nullptr);
+        if (!fromDeck || !fromDeck->getAlwaysRevealTopCard()) {
+            return false;
+        }
+    }
+    for (const QString &hostZoneName :
+         {QString(ZoneNames::TABLE), QString(ZoneNames::GRAVE), QString(ZoneNames::EXILE), QString(ZoneNames::DECK)}) {
+        const Server_CardZone *hostZone = host->getZones().value(hostZoneName, nullptr);
+        if (!hostZone) {
+            continue;
+        }
+        QList<Server_Card *> hosts = hostZone->getCards();
+        if (hostZoneName == ZoneNames::DECK) {
+            if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
+                continue;
+            }
+            hosts = {hosts.first()};
+        }
+        for (const Server_Card *source : hosts) {
+            if (hostZoneName == ZoneNames::TABLE && !exists(source)) {
+                continue;
+            }
+            const rules::CardFace *face = source->getFaceDown() ? nullptr : faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
+                if (!spec.isSupported() || !spec.withoutManaCost || spec.costOnly || spec.limit > 0 ||
+                    !hostZoneMatches(spec.effectZone, hostZoneName) || zoneNameFor(spec.zone) != from) {
+                    continue;
+                }
+                const rules::BoardView board =
+                    buildBoard(players, library, host, source, anyTypeChangingStatic(players, library));
+                if (spec.affected.usesX()) {
+                    const rules::CountExpr expr = rules::CountExpr::parseAmount(QStringLiteral("X"), face->svars);
+                    const std::optional<int> x = expr.isSupported() ? expr.evaluate(board) : std::nullopt;
+                    if (!x) {
+                        continue;
+                    }
+                    spec.affected.bindX(*x);
+                }
+                if (spec.condition.conditional &&
+                    spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                    continue;
+                }
+                rules::CardFacts facts = factsOf(library, spell, true, spell == source, false, source);
+                facts.ownerKnown = true;
+                facts.youOwn = true;
+                facts.offBattlefield = true;
+                if (spec.affected.matches(facts) == rules::Match::Yes) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties &props)
