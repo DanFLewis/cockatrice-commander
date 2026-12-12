@@ -136,7 +136,7 @@ public:
         const QString num = link.param(QStringLiteral("CounterNum")).trimmed();
         return link.api == QLatin1String("MoveCounter") ||
                link.param(QStringLiteral("CounterType")).trimmed() == QLatin1String("Any") ||
-               num == QLatin1String("All") || num == QLatin1String("Any");
+               num == QLatin1String("All") || num == QLatin1String("Any") || link.has(QStringLiteral("RememberRemoved"));
     }
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
@@ -146,7 +146,10 @@ public:
         const bool anyNum = num == QLatin1String("Any");
         const bool allNum = !move && num == QLatin1String("All");
         const bool nonZero = move && link.param(QStringLiteral("NonZero")).trimmed() == QLatin1String("True");
-        const bool rememberPut = move && link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True");
+        // RememberPut$ on a move, RememberRemoved$ on a removal: the count taken off is remembered (Remembered$Amount).
+        const bool rememberPut =
+            move ? link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True")
+                 : link.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True");
         int count = 0;
         if (!anyNum && !allNum &&
             (!effectsupport::amountOf(link, QStringLiteral("CounterNum"), ctx, &count, QStringLiteral("1")) ||

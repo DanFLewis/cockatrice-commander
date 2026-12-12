@@ -34,7 +34,7 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
 {
     const bool move = ability.api == QLatin1String("MoveCounter");
     static const QSet<QString> removeAllowed = {"CounterType", "CounterNum", "Defined",
-                                                "ValidTgts",   "TargetMin",  "TargetMax"};
+                                                "ValidTgts",   "TargetMin",  "TargetMax", "RememberRemoved"};
     static const QSet<QString> moveAllowed = {"CounterType", "CounterNum", "Defined", "Source",     "ValidTgts",
                                               "TargetMin",   "TargetMax",  "NonZero", "RememberPut"};
     QStringList reasons = checkLinkParams(ability, move ? moveAllowed : removeAllowed, playerChosen, svars);
@@ -64,6 +64,17 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         const QString v = ability.param(QStringLiteral("RememberPut")).trimmed();
         if (v != QLatin1String("True") && v != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:MoveCounter.RememberPut"));
+        }
+    }
+    if (!move && ability.has(QStringLiteral("RememberRemoved"))) {
+        // The count of counters taken off is remembered (`Remembered$Amount`); a declined optional link would never
+        // become the producer.
+        const QString v = ability.param(QStringLiteral("RememberRemoved")).trimmed();
+        if (v != QLatin1String("True") && v != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:RemoveCounter.RememberRemoved"));
+        } else if (v == QLatin1String("True") &&
+                   ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:RemoveCounter.RememberRemoved-with-Optional"));
         }
     }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
@@ -105,7 +116,8 @@ void registerCounterPickChecks(EffectRegistry &registry)
     };
     check.checkWithSvars = checkCounterPick;
     check.applies = [](const ScriptAbility &ability) {
-        return ability.api == QLatin1String("MoveCounter") || isAnyKind(ability) || isWordNum(ability);
+        return ability.api == QLatin1String("MoveCounter") || isAnyKind(ability) || isWordNum(ability) ||
+               ability.has(QStringLiteral("RememberRemoved"));
     };
     registry.add(QStringLiteral("RemoveCounter"), check);
     registry.add(QStringLiteral("MoveCounter"), check);
