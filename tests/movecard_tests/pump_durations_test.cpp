@@ -100,13 +100,23 @@ const char *kScripts[][2] = {
              "Duration$ AsLongAsControl\n"},
     {"charge", "Name:Test Charge\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | Duration$ "
                "UntilEndOfCombat\n"},
+    {"hosteot", "Name:Test Host EOT\nManaCost:2\nTypes:Artifact\n"
+                "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ +2 | Duration$ UntilHostLeavesPlayOrEOT\n"},
+    {"upkeep", "Name:Test Upkeep\nManaCost:G\nTypes:Sorcery\n"
+               "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +2 | Duration$ UntilYourNextUpkeep\n"},
+    {"pumpalldouble", "Name:Test PumpAll Double\nManaCost:2 G\nTypes:Instant\n"
+                      "A:SP$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ Double | NumDef$ Double\n"},
+    {"pumpallkw", "Name:Test PumpAll KW\nManaCost:2 G\nTypes:Sorcery\n"
+                  "A:SP$ PumpAll | ValidCards$ Creature.YouCtrl | KWChoice$ Flying,Trample\n"},
+    {"beast", "Name:Test Beast\nManaCost:1 G\nTypes:Creature Beast\nPT:1/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Charm", "Test Seal", "Test Charge", "Test Bear", "Test Bear"}) {
+    for (const char *name : {"Test Charm", "Test Seal", "Test Charge", "Test Host EOT", "Test Host EOT", "Test Upkeep",
+                             "Test PumpAll Double", "Test PumpAll KW", "Test Beast", "Test Bear", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -191,11 +201,16 @@ protected:
         const QList<Server_Card *> cards = deck->getCards();
         for (int i = 0; i < cards.size(); ++i) {
             if (cards[i]->getName() == name) {
+                const QList<Server_Card *> before = to->getCards();
                 CardToMove move;
                 move.set_card_id(i); // the library addresses cards by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
-                return to->getCards().last();
+                for (Server_Card *moved : to->getCards()) {
+                    if (!before.contains(moved)) {
+                        return moved;
+                    }
+                }
             }
         }
         ADD_FAILURE() << "no " << name.toStdString();
@@ -301,7 +316,7 @@ TEST_F(PumpDurationsTest, SupportCheck)
         EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(line)).isEmpty()) << duration;
     }
     EXPECT_TRUE(rules::checkAbilityLink(
-                    rules::ScriptAbility::parse("DB$ Pump | Defined$ Self | NumAtt$ 1 | Duration$ UntilYourNextUpkeep"))
+                    rules::ScriptAbility::parse("DB$ Pump | Defined$ Self | NumAtt$ 1 | Duration$ UntilNextEndStep"))
                     .contains("param:Pump.Duration"));
 }
 
@@ -361,5 +376,98 @@ TEST_F(PumpDurationsTest, UntilEndOfCombatEndsWithCombat)
     game->setActivePhase(7);
     ASSERT_EQ(game->getEotBuffs().size(), 1);
     game->setActivePhase(9);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(PumpDurationsTest, UntilHostLeavesPlayOrEotEndsOnLeaveOrTurnEndAndUndoes)
+{
+    startGame();
+    Server_Card *host = put(players[0], "Test Host EOT", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    activateAt(host, bear);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+
+    activateAt(host, bear);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    CardToMove move;
+    move.set_card_id(host->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, players[0]->getZones().value(ZoneNames::TABLE), {&move},
+                                   players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
+              Response::RespOk);
+    game->recomputeStatics(ges);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+
+    Server_Card *host2 = put(players[0], "Test Host EOT", ZoneNames::TABLE);
+    activateAt(host2, bear);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    game->setActivePlayer(1);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(PumpDurationsTest, UntilYourNextUpkeepSurvivesOpponentTurnAndLapsesOnOwnNextTurn)
+{
+    startGame();
+    game->setActivePlayer(0);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Upkeep", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+
+    game->setActivePlayer(1);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    game->setActivePlayer(0);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(PumpDurationsTest, PumpAllDoubleAppliesPerCreatureAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *beast = put(players[0], "Test Beast", ZoneNames::TABLE);
+
+    Server_Card *dbl = put(players[0], "Test PumpAll Double", ZoneNames::STACK);
+    GameEventStorage dblGes;
+    ASSERT_EQ(resolve(players[0], dbl, dblGes), Response::RespOk) << refusalOf(dblGes).toStdString();
+    ASSERT_EQ(game->getEotBuffs().size(), 2);
+    for (const EndOfTurnBuff &b : game->getEotBuffs()) {
+        if (b.targetCardId == bear->getId()) {
+            EXPECT_EQ(b.addPower, 2);
+            EXPECT_EQ(b.addToughness, 2);
+        } else if (b.targetCardId == beast->getId()) {
+            EXPECT_EQ(b.addPower, 1);
+            EXPECT_EQ(b.addToughness, 3);
+        }
+    }
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(PumpDurationsTest, PumpAllKwChoiceAsksAppliesPerCreatureAndUndoes)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *beast = put(players[0], "Test Beast", ZoneNames::TABLE);
+
+    Server_Card *kw = put(players[0], "Test PumpAll KW", ZoneNames::STACK);
+    GameEventStorage kwGes;
+    ASSERT_EQ(resolve(players[0], kw, kwGes), Response::RespOk) << refusalOf(kwGes).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode);
+    {
+        Command_PromptResponse ans;
+        ans.set_prompt_id(game->getPendingResolve()->promptId);
+        ans.add_option(1);
+        ResponseContainer rc(0);
+        GameEventStorage pges;
+        ASSERT_EQ(players[0]->cmdPromptResponse(ans, rc, pges), Response::RespOk);
+    }
+    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).contains(QStringLiteral("Trample")));
+    EXPECT_TRUE(game->eotKeywordsOf(0, beast->getId()).contains(QStringLiteral("Trample")));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }

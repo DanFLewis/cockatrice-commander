@@ -91,7 +91,7 @@ const QHash<QString, QSet<QString>> &supportedApis()
         {"Pump",
          {"ValidTgts", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice", "AtEOT",
           "PumpZone"}},
-        {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone"}},
+        {"PumpAll", {"ValidCards", "NumAtt", "NumDef", "KW", "Duration", "AtEOT", "PumpZone", "KWChoice"}},
         // Clears Forge's remembered/imprinted bookkeeping, which the server does not keep.
         {"Cleanup", {}},
         // Prompts (docs/forge-rules.md, step 4): the caster picks modes or a player.
@@ -847,7 +847,8 @@ void checkParams(const ScriptAbility &ability,
             // PUMP-PARAMS: EOT, EndOfTurn and UntilEndOfTurn spell out the default (until end of turn).
             static const QSet<QString> runs = {"Permanent",      "UntilYourNextTurn", "EOT",         "EndOfTurn",
                                                "UntilEndOfTurn", "UntilEndOfCombat",  "UntilUntaps", "AsLongAsControl",
-                                               "AsLongAsInPlay", "Perpetual"};
+                                               "AsLongAsInPlay", "Perpetual", "UntilHostLeavesPlayOrEOT",
+                                               "UntilYourNextUpkeep"};
             if (!runs.contains(value.trimmed())) {
                 reasons.append(QStringLiteral("param:%1.Duration").arg(ability.api));
             }
@@ -964,7 +965,7 @@ void checkParams(const ScriptAbility &ability,
         } else if (!allowed.contains(key) && !commonParams().contains(key)) {
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
         } else if (numericParams().contains(key) && !isInteger(value) &&
-                   !(ability.api == QLatin1String("Pump") &&
+                   !((ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll")) &&
                      (key == QLatin1String("NumAtt") || key == QLatin1String("NumDef")) &&
                      value.trimmed() ==
                          QLatin1String("Double")) && // EXPR-COUNT-2: each subject's own power (toughness)
@@ -2152,6 +2153,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // face with two copy lines reports etbcopy:several on each, as the server would refuse it.
             entry.recognised = true;
             prefixed(EtbCopySpec::parse(face).unsupported);
+        } else if (const EtbOtherCounter other = EtbOtherCounter::parse(line, face.svars); other.present) {
+            entry.recognised = true; // applied by server_etb_counters.cpp as another creature enters
+            prefixed(other.unsupported);
         } else if (const EtbChooseSpec choose = EtbChooseSpec::parseLine(line, face); choose.present) {
             entry.recognised = true;
             prefixed(choose.unsupported);
