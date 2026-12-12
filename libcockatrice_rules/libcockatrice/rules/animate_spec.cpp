@@ -177,8 +177,9 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             refuse(spec, QStringLiteral("grants:Abilities.mana"));
             continue;
         }
+        const ActivationRestriction ar = ActivationRestriction::parse(line);
         if (line.has(QStringLiteral("ActivationZone")) || line.has(QStringLiteral("Planeswalker")) ||
-            ActivationRestriction::parse(line).limit != 0) {
+            ar.limit != 0 || !ar.reasons.isEmpty()) {
             refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }

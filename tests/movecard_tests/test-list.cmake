@@ -33,8 +33,10 @@ set(MOVECARD_STANDARD_TESTS
   aura_enchant_only_test
   auto_pass_test
   behold_exile_test
+  blessing_gates_server_test
   blocking_selector_test
   branch_test
+  cant_block_by_shapes_test
   cant_change_life_test
   cant_target_test
   card_effects_test
@@ -205,6 +207,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_effect_test
   mana_qw_test
   mana_sub_test
+  mana_subability_test
   mana_subcounter_test
   mana_test
   manifest_test
@@ -288,6 +291,7 @@ set(MOVECARD_STANDARD_TESTS
   set_pt_test
   set_state_gate_test
   set_state_test
+  shockland_fetch_test
   sick_state_test
   spell_cast_triggers_test
   spellcast_origins_test

@@ -151,6 +151,7 @@ struct ActivationRestriction
     int limit = 0; ///< 0 = no limit
     bool exhaust = false;
     bool powerUp = false;
+    bool blessing = false; ///< `Activation$ Blessing`: only while controller has the city's blessing
     QStringList reasons;
     static ActivationRestriction parse(const ScriptAbility &ability);
 };

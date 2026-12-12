@@ -143,11 +143,11 @@ public:
             foundId = cardId;
             foundNames.append(name);
             if (mode == SearchMode::Move && destination == QLatin1String(ZoneNames::TABLE)) {
-                game->applyEnterReplacements(ges);
-                Server_Card *entered = to->getCard(cardId);
+                const Server_Card *entered = to->getCard(cardId);
                 if (tapped && entered && !entered->getTapped()) {
                     mutators::setCardTapped(player, ges, cardId, true, false);
                 }
+                game->applyEnterReplacements(ges); // after `Tapped$`: no pay-life question for a tapped card
             }
         }
         const bool found = foundCount > 0;
