@@ -29,12 +29,19 @@ bool isWordNum(const ScriptAbility &ability)
     return num == QLatin1String("All") || num == QLatin1String("Any");
 }
 
+/// RemoveCounter | RememberRemoved$ True (the only form of RememberRemoved this family takes over).
+bool rememberRemovedTrue(const ScriptAbility &ability)
+{
+    return ability.api == QLatin1String("RemoveCounter") &&
+           ability.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True");
+}
+
 QStringList
 checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars = nullptr)
 {
     const bool move = ability.api == QLatin1String("MoveCounter");
     static const QSet<QString> removeAllowed = {"CounterType", "CounterNum", "Defined",
-                                                "ValidTgts",   "TargetMin",  "TargetMax"};
+                                                "ValidTgts",   "TargetMin",  "TargetMax", "RememberRemoved"};
     static const QSet<QString> moveAllowed = {"CounterType", "CounterNum", "Defined", "Source",     "ValidTgts",
                                               "TargetMin",   "TargetMax",  "NonZero", "RememberPut"};
     QStringList reasons = checkLinkParams(ability, move ? moveAllowed : removeAllowed, playerChosen, svars);
@@ -44,10 +51,11 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     const bool allNum = !move && num == QLatin1String("All");
     if (anyNum || allNum) {
         reasons.removeAll(QStringLiteral("expr:%1.CounterNum").arg(ability.api));
-        // One permanent at a time.
-        if (!move && ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() != QLatin1String("1")) {
-            reasons.append(QStringLiteral("param:RemoveCounter.TargetMax"));
-        }
+    }
+    // One permanent at a time: the word amounts, and a remembered removal (one remembered count).
+    if (!move && (anyNum || allNum || rememberRemovedTrue(ability)) &&
+        ability.param(QStringLiteral("TargetMax"), QStringLiteral("1")).trimmed() != QLatin1String("1")) {
+        reasons.append(QStringLiteral("param:RemoveCounter.TargetMax"));
     }
     if (!ability.has(QStringLiteral("CounterType")) || counterType.isEmpty() ||
         (counterType == QLatin1String("All") && !allNum) ||
@@ -64,6 +72,17 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         const QString v = ability.param(QStringLiteral("RememberPut")).trimmed();
         if (v != QLatin1String("True") && v != QLatin1String("False")) {
             reasons.append(QStringLiteral("param:MoveCounter.RememberPut"));
+        }
+    }
+    if (!move && ability.has(QStringLiteral("RememberRemoved"))) {
+        // The count of counters taken off is remembered (`Remembered$Amount`); a declined optional link would never
+        // become the producer.
+        const QString v = ability.param(QStringLiteral("RememberRemoved")).trimmed();
+        if (v != QLatin1String("True") && v != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:RemoveCounter.RememberRemoved"));
+        } else if (v == QLatin1String("True") &&
+                   ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:RemoveCounter.RememberRemoved-with-Optional"));
         }
     }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
@@ -105,7 +124,10 @@ void registerCounterPickChecks(EffectRegistry &registry)
     };
     check.checkWithSvars = checkCounterPick;
     check.applies = [](const ScriptAbility &ability) {
-        return ability.api == QLatin1String("MoveCounter") || isAnyKind(ability) || isWordNum(ability);
+        return ability.api == QLatin1String("MoveCounter") || isAnyKind(ability) || isWordNum(ability) ||
+               // True is ours; `False` stays with the built-in table; any other value is refused here with a reason.
+               (ability.has(QStringLiteral("RememberRemoved")) &&
+                ability.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("False"));
     };
     registry.add(QStringLiteral("RemoveCounter"), check);
     registry.add(QStringLiteral("MoveCounter"), check);

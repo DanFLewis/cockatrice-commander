@@ -253,6 +253,7 @@ set(MOVECARD_STANDARD_TESTS
   regenerate_test
   remember_tokens_test
   remembered_play_test
+  remove_counter_remember_test
   repeat_choose_card_test
   repeat_each_test
   repeat_starting_with_test
@@ -271,6 +272,7 @@ set(MOVECARD_STANDARD_TESTS
   sba_test
   search_each_test
   seek_make_card_test
+  seek_to_zone_test
   set_pt_test
   set_state_gate_test
   set_state_test
