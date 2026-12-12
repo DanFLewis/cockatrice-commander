@@ -81,6 +81,7 @@ set(MOVECARD_STANDARD_TESTS
   copy_controller_test
   copy_lki_test
   copy_permanent_test
+  copy_spell_controller_test
   copy_spell_test
   copy_triggeredcards_test
   cost_change_test
@@ -208,6 +209,7 @@ set(MOVECARD_STANDARD_TESTS
   phasing_test
   play_damage_dig_test
   play_exile_test
+  play_pay_cost_test
   play_permission_test
   player_forms_server_test
   player_order_test
