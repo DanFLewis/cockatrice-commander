@@ -81,8 +81,10 @@ struct Parser
         static const QSet<QString> permanent = {
             "NumCopies",    "TokenTapped", "TokenAttacking", "PumpKeywords", "AddTypes", "SetPower",  "SetToughness",
             "PumpDuration", "Populate",    "AddKeywords",    "NonLegendary", "AtEOT",    "Controller",   "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes"};
-        static const QSet<QString> clone = {"Choices",  "CloneTarget",  "Duration",   "AddTypes",
-                                            "SetPower", "SetToughness", "AddKeywords"};
+        static const QSet<QString> clone = {"Choices",         "CloneTarget",    "Duration",     "AddTypes",
+                                            "SetPower",        "SetToughness",   "AddKeywords",  "NonLegendary",
+                                            "SetColor",        "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
+                                            "IntoPlayTapped"};
         static const QSet<QString> spell = {"Amount", "MayChooseTarget", "TargetType"};
         if (common.contains(key)) {
             return true;
@@ -277,6 +279,8 @@ struct Parser
             }
         } else if (key == QLatin1String("NonLegendary")) {
             boolFlag(key, value, spec.nonLegendary);
+        } else if (key == QLatin1String("IntoPlayTapped")) {
+            boolFlag(key, value, spec.intoPlayTapped);
         } else if (key == QLatin1String("TokenTapped")) {
             boolFlag(key, value, spec.tapped);
         } else if (key == QLatin1String("TokenAttacking")) {
@@ -452,7 +456,9 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
     }
     static const QSet<QString> plain = {"Choices",          "Optional",    "SpellDescription",
                                         "StackDescription", "ChoiceTitle", "AddTypes",
-                                        "AddKeywords",      "SetPower",    "SetToughness"};
+                                        "AddKeywords",      "SetPower",    "SetToughness", "NonLegendary",
+                                        "SetColor",         "SetCreatureTypes", "RemoveCardTypes",
+                                        "RemoveSubTypes",   "IntoPlayTapped"};
     for (const auto &param : line.params) {
         if (!plain.contains(param.first) && !param.first.startsWith(QLatin1String("AI"))) {
             const QString reason = QStringLiteral("etbcopy:param:%1").arg(param.first);
