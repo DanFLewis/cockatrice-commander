@@ -31,6 +31,7 @@
 #include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_combat.pb.h>
+#include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/block_count_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -43,6 +44,17 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library, const Serv
         *unknown = false;
     }
     if (card->getFaceDown()) {
+        // KW-MORPH (CR 702.168a): a face-down Disguise permanent has ward {2}; nothing else of the face shows through.
+        const Server_CardZone *faceDownZone = card->getZone();
+        if (faceDownZone && faceDownZone->getName() == ZoneNames::TABLE) {
+            if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
+                for (const QString &line : chosen.script->faces[qMax(0, chosen.face)].keywords) {
+                    if (rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Disguise) {
+                        return {QStringLiteral("Ward:2")};
+                    }
+                }
+            }
+        }
         return {};
     }
     QStringList keywords;
