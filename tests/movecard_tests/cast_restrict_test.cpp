@@ -579,6 +579,33 @@ TEST_F(CastRestrictTest, HasTapCostRefusesTapManaAbilitiesButNotOthers)
     EXPECT_EQ(tapFor(lifeRock), Response::RespOk);
 }
 
+TEST_F(CastRestrictTest, HasTapCostAutoPayDoesNotTapARestrictedTapManaSource)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *rock = place(p, "Tap Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *bear1 = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    Server_Card *bear2 = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
+    ASSERT_NE(rock, nullptr);
+    ASSERT_NE(bear1, nullptr);
+    ASSERT_NE(bear2, nullptr);
+    auto payFor = [&](Server_Card *spell) {
+        EXPECT_EQ(play(p, ZoneNames::HAND, spell, ZoneNames::STACK), Response::RespOk);
+        Command_PayCost pay;
+        pay.set_card_id(spell->getId());
+        GameEventStorage ges;
+        return p->cmdPayCost(pay, rc, ges);
+    };
+    // Control: unrestricted, auto-pay taps the {T} mana source.
+    EXPECT_EQ(payFor(bear1), Response::RespOk);
+    EXPECT_TRUE(rock->getTapped());
+    rock->setTapped(false);
+    // Restricted: the auto-payer must not list or tap it.
+    ASSERT_NE(place(p, "Tap Curse", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    EXPECT_NE(payFor(bear2), Response::RespOk);
+    EXPECT_FALSE(rock->getTapped());
+}
+
 TEST_F(CastRestrictTest, CombinedModeHasTapCostRefusesOnlyTheTapAbility)
 {
     startGame();
