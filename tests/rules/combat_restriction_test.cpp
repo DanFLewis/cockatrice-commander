@@ -121,7 +121,7 @@ TEST(CombatRestriction, CantBlockWithNamedConditionIsSupported)
 
 TEST(CombatRestriction, UnknownConditionStaysUnsupported)
 {
-    const CombatRestriction r = parse("Mode$ CantBlock | ValidCard$ Card.Self | Condition$ Blessing");
+    const CombatRestriction r = parse("Mode$ CantBlock | ValidCard$ Card.Self | Condition$ TestNeverSupported");
     EXPECT_FALSE(r.isSupported());
     EXPECT_TRUE(r.reasons.contains("param:Condition"));
     EXPECT_FALSE(parse("Mode$ CantAttack | ValidCard$ Creature | IsPresent2$ Creature").isSupported());

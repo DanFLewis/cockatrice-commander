@@ -277,6 +277,9 @@ static rules::BoardView boardFor(const EffectPlanContext &ctx)
         }
     }
     serverrules::fillPlayerNumbers(board, ctx.players, ctx.caster);
+    if (ctx.plannedAscend) {
+        board.youHaveCitysBlessing = true;
+    }
     if (source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
         board.sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
     }

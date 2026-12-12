@@ -711,6 +711,7 @@ void Server_Game::doStartGameIfReady(bool forceStartGame)
     monarchId = -1;
     initiativeId = -1;
     pendingDesignations.clear();
+    citysBlessingHolders.clear();
     resolveHistory.clear();
     combat::discard(this);
     nextTurn();
@@ -898,6 +899,7 @@ void Server_Game::stopGameIfFinished()
     monarchId = -1;
     initiativeId = -1;
     pendingDesignations.clear();
+    citysBlessingHolders.clear();
     resolveHistory.clear();
     combat::discard(this);
 
@@ -2219,6 +2221,7 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
     }
     pruneEffectStatics();
     if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
+        serverrules::checkPermanentAscend(this, *library, ges);
         recomputePtStatics(this, *library, ges, &sbaState.ptUncertain);
         syncHasteStatics(this, *library, ges);
     }
@@ -3116,6 +3119,10 @@ void Server_Game::passDesignationsFrom(int playerId, GameEventStorage &ges)
 {
     QMutexLocker locker(&gameMutex);
 
+    if (citysBlessingHolders.contains(playerId)) {
+        setCitysBlessing(playerId, false, ges); // non-exclusive: leaves the game with the player
+    }
+
     for (int designation : {int(Command_SetDesignation::MONARCH), int(Command_SetDesignation::INITIATIVE)}) {
         if (getDesignationHolder(designation) != playerId) {
             continue;
@@ -3127,6 +3134,46 @@ void Server_Game::passDesignationsFrom(int playerId, GameEventStorage &ges)
             setDesignationHolder(designation, -1, ges);
             pendingDesignations.insert(designation);
         }
+    }
+}
+
+bool Server_Game::hasCitysBlessing(int playerId) const
+{
+    QMutexLocker locker(&gameMutex);
+    return citysBlessingHolders.contains(playerId);
+}
+
+QSet<int> Server_Game::getCitysBlessingHolders() const
+{
+    QMutexLocker locker(&gameMutex);
+    return citysBlessingHolders;
+}
+
+void Server_Game::setCitysBlessing(int playerId, bool has, GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    if (has == citysBlessingHolders.contains(playerId)) {
+        return;
+    }
+    if (has) {
+        citysBlessingHolders.insert(playerId);
+    } else {
+        citysBlessingHolders.remove(playerId);
+    }
+    if (!participants.contains(playerId)) {
+        return;
+    }
+    Event_PlayerPropertiesChanged event;
+    event.mutable_player_properties()->set_citys_blessing(has);
+    ges.enqueueGameEvent(event, playerId);
+}
+
+void Server_Game::clearAllCitysBlessing(GameEventStorage &ges)
+{
+    QMutexLocker locker(&gameMutex);
+    const QList<int> holders = citysBlessingHolders.values();
+    for (int id : holders) {
+        setCitysBlessing(id, false, ges);
     }
 }
 

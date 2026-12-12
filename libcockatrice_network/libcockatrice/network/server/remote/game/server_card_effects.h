@@ -330,6 +330,8 @@ struct ResolveRecord
     /// it belongs to; undo puts it back when that turn is still the current one.
     std::shared_ptr<const rules::TurnHistory> turnHistoryBefore;
     int turnHistoryEpoch = -1;
+    /// Players who gained the city's blessing during this resolve (spell Ascend or permanent Ascend); undo reverts.
+    QList<int> citysBlessingGrantedTo;
 };
 
 /**
