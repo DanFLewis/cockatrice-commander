@@ -181,6 +181,7 @@ set(MOVECARD_STANDARD_TESTS
   mana_effect_test
   mana_qw_test
   mana_sub_test
+  mana_subcounter_test
   mana_test
   manifest_test
   manual_token_trigger_test
