@@ -42,6 +42,7 @@ struct ControlSpec
         UntilEndOfTurn, ///< LoseControl contains EOT
         WhileSource,    ///< ends with the source leaving, losing control, untapping, or its static check failing
         NextTurn,       ///< ControlPlayer: the target player's next turn
+        UntilYourNextTurnEnd, ///< `LoseControl$ UntilTheEndOfYourNextTurn`: until the end of the caster's next turn
     };
 
     Api api = Api::None;
@@ -70,6 +71,7 @@ struct ControlSpec
     bool endOfTurn = false;          ///< `EOT`
     bool leavesPlay = false;         ///< `LeavesPlay`: the source leaves the battlefield
     bool loseControlCondition = false; ///< `LoseControl`: the source's controller changes
+    bool untilNextTurnEnd = false;   ///< `UntilTheEndOfYourNextTurn`
     bool untapCondition = false;     ///< `Untap`: the source untaps
     bool staticCommandCheck = false; ///< `StaticCommandCheck`: the static's condition stops holding
     Duration duration = Duration::Indefinite;

@@ -844,6 +844,16 @@ void offerTriggers(Server_Game *game,
                          !game->aPlayerCastTwoSpellsLastTurn())) {
                         continue; // a werewolf transforms only on its own condition
                     }
+                    if (spec.revolt) {
+                        // Revolt: a permanent its controller had left the battlefield this turn (CR 603.4).
+                        const auto left = game->getTurnHistory()->anyMove(
+                            QString(), QStringLiteral("table"),
+                            rules::ValidSelector::parse(QStringLiteral("Card.YouCtrl")),
+                            watcher.controller->getPlayerId());
+                        if (left && !*left) {
+                            continue;
+                        }
+                    }
                     const rules::Match gate = spec.gate.conditional
                                                   ? serverrules::phaseGateHolds(game, *library, spec, *prep.face,
                                                                                 watcher.controller, watcher.card.data())

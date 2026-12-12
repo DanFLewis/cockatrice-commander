@@ -142,6 +142,13 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     if (!spec.selfZone.isEmpty()) {
         removeUnsupported(spec, {QStringLiteral("IsPresent"), QStringLiteral("PresentZone")});
     }
+    // `Delirium$ True` on a Phase trigger is the Delirium condition; a trigger that already has a Condition$ keeps it
+    // manual (the gate holds one condition).
+    if (spec.event == TriggerSpec::Event::Phase && trigger.param(QStringLiteral("Delirium")).trimmed() == QLatin1String("True") &&
+        !trigger.has(QStringLiteral("Condition"))) {
+        copy.params.append({QStringLiteral("Condition"), QStringLiteral("Delirium")});
+        present.append(QStringLiteral("Delirium"));
+    }
     if (present.isEmpty()) {
         return;
     }
