@@ -100,6 +100,10 @@ struct TriggerEventRecord
     /// count at offer time. Z: n/a (on the offer token); R: no; U: yes (whole record).
     QPointer<Server_ArrowTarget> attacker;
     int attackerZoneChanges = -1;
+    /// TRIGGERED-SOURCE: the object that dealt a DamageDone trigger's damage, and its zone count then (Defined$
+    /// TriggeredSource*). Z: n/a (on the offer token); R: no; U: yes (whole record).
+    QPointer<Server_ArrowTarget> damageSource;
+    int damageSourceZoneChanges = -1;
 
     /// COPY-BATCH: a ChangesZoneAll trigger's own matching cards (Defined$ TriggeredCards), as they were when the
     /// event fired. Parallel to batchZoneChanges. Z: n/a (on the offer token); R: no; U: yes (whole record).
@@ -110,6 +114,7 @@ struct TriggerEventRecord
     [[nodiscard]] Server_Card *spellPtr() const;
     [[nodiscard]] Server_Card *newCardPtr() const;
     [[nodiscard]] Server_Card *attackerPtr() const;
+    [[nodiscard]] Server_Card *damageSourcePtr() const;
     [[nodiscard]] Server_Card *damagedCardPtr() const;
     /// batch, each still the same permanent it was when the event fired (unmoved since); fewer entries than batch
     /// means one of them left or changed zone and the whole Defined$ TriggeredCards effect stays manual.
@@ -1278,6 +1283,12 @@ inline Server_Card *TriggerEventRecord::attackerPtr() const
 {
     auto *seen = static_cast<Server_Card *>(attacker.data());
     return seen && attackerZoneChanges >= 0 && seen->getZoneChanges() == attackerZoneChanges ? seen : nullptr;
+}
+
+inline Server_Card *TriggerEventRecord::damageSourcePtr() const
+{
+    auto *seen = static_cast<Server_Card *>(damageSource.data());
+    return seen && damageSourceZoneChanges >= 0 && seen->getZoneChanges() == damageSourceZoneChanges ? seen : nullptr;
 }
 
 inline Server_Card *TriggerEventRecord::damagedCardPtr() const

@@ -373,6 +373,7 @@ TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
     // accepts nothing but players; DamageDealtOnce folds every thing one source hit into one offer.
     if (spec.event == TriggerSpec::Event::DamageDone) {
         const DamageParty &target = spec.damageDone.target;
+        scope.hasTriggeredSource = !spec.damageDone.once; // DamageDoneOnce folds several sources into one offer
         if (target.any || target.cards || spec.damageDone.dealtOnce) {
             scope.hasTriggeredTarget = false;
         }
@@ -691,6 +692,8 @@ void checkParams(const ScriptAbility &ability,
                                           triggerScope.hasTriggeredCard &&
                                           (value.trimmed() == QLatin1String("TriggeredCard") ||
                                            value.trimmed() == QLatin1String("TriggeredCardLKICopy"));
+        const bool triggeredSourceForm = ability.api == QLatin1String("PutCounter") && triggerScope.hasTriggeredSource &&
+                                         DefinedSpec::parse(value).kind == DefinedSpec::TriggeredSource;
         // PLAYER-COUNTERS: counters of a player kind (energy, experience, poison, ticket) go on the players Defined$
         // names.
         if (key == QLatin1String("Defined") && allowed.contains(key) && ability.api == QLatin1String("PutCounter") &&
@@ -702,7 +705,7 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("Defined") && allowed.contains(key) && takesDefinedCards(ability.api) &&
-            !triggeredCounterForm) {
+            !triggeredCounterForm && !triggeredSourceForm) {
             // DEFINED-S1: the subject is a card the server finds from the form (defined_spec.h).
             reasons.append(DefinedSpec::parse(value).reasons(ability.api, definedAllowsValid(ability.api)));
             if (ability.has(QStringLiteral("ValidTgts")) && ability.api != QLatin1String("Fight")) {
@@ -768,7 +771,7 @@ void checkParams(const ScriptAbility &ability,
             const bool triggeredCard =
                 (who == QLatin1String("TriggeredCard") || who == QLatin1String("TriggeredCardLKICopy")) &&
                 triggerScope.hasTriggeredCard && ability.api == QLatin1String("PutCounter");
-            if (who != QLatin1String("Self") && !triggeredCard) {
+            if (who != QLatin1String("Self") && !triggeredCard && !triggeredSourceForm) {
                 reasons.append(QStringLiteral("defined:%1.%2").arg(ability.api, value.trimmed()));
             }
             continue;
