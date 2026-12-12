@@ -675,13 +675,11 @@ TEST_F(ManaTest, ARemoveLandTypesStaticMakesNonbasicLandsTheNewTypeOnly)
     EXPECT_FALSE(rules::checkSupport(*blood).vetoed);
     Server_Card *tower = put(players[0], "Test Tower");
     Server_Card *forest = put(players[0], "Forest");
-    bool removes = false;
-    EXPECT_EQ(serverrules::grantedTypesOf(server.library, tower, &removes), QStringList{"Mountain"});
-    EXPECT_TRUE(removes);
+    EXPECT_EQ(serverrules::grantedTypesOf(server.library, tower), QStringList{"Mountain"});
+    ASSERT_EQ(serverrules::typeGrantsOf(server.library, tower).size(), 1);
+    EXPECT_TRUE(serverrules::typeGrantsOf(server.library, tower).first().removesLand);
     EXPECT_TRUE(serverrules::factsOf(server.library, tower, true).types.contains("Mountain"));
-    removes = true;
-    EXPECT_TRUE(serverrules::grantedTypesOf(server.library, forest, &removes).isEmpty());
-    EXPECT_FALSE(removes);
+    EXPECT_TRUE(serverrules::typeGrantsOf(server.library, forest).isEmpty());
     GameEventStorage bad;
     EXPECT_EQ(tap(players[0], tower, bad, 1).code, Response::RespContextError); // its own W/U ability is gone
     GameEventStorage g1;
@@ -696,6 +694,93 @@ TEST_F(ManaTest, ARemoveLandTypesStaticMakesNonbasicLandsTheNewTypeOnly)
     EXPECT_EQ(pool(players[0], "g"), 1);
 }
 
+// Printed basic subtypes of a dual land go with RemoveLandTypes$ (Blood Moon): Plains and Island leave Test Tundra.
+TEST_F(ManaTest, RemoveLandTypesStripsPrintedBasicSubtypesFromADualLand)
+{
+    startGame();
+    Server_Card *tundra = put(players[0], "Test Tundra");
+    EXPECT_TRUE(serverrules::factsOf(server.library, tundra, true).types.contains("Island"));
+    put(players[1], "Test Blood");
+    const QStringList types = serverrules::factsOf(server.library, tundra, true).types;
+    EXPECT_TRUE(types.contains("Mountain"));
+    EXPECT_TRUE(types.contains("Land"));
+    EXPECT_FALSE(types.contains("Plains"));
+    EXPECT_FALSE(types.contains("Island"));
+    GameEventStorage bad;
+    EXPECT_EQ(tap(players[0], tundra, bad, 1).code, Response::RespContextError); // only the Mountain ability is left
+    GameEventStorage ok;
+    EXPECT_EQ(tap(players[0], tundra, ok, 0).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_EQ(pool(players[0], "w") + pool(players[0], "u"), 0);
+}
+
+// CR 305.7: a land that became a basic type loses its printed tap trigger too, so the auto-payer may spend it.
+TEST_F(ManaTest, ABasicLandTypeDropsASelfTapTriggerFromTheAutoPayer)
+{
+    startGame();
+    Server_Card *brass = put(players[0], "Test Brass");
+    EXPECT_TRUE(ManaTapper(game, players[0], server.library).sources().isEmpty());
+    put(players[1], "Test Blood");
+    EXPECT_TRUE(serverrules::losesIntrinsicAbilities(server.library, brass));
+    const QList<ManaSource> sources = ManaTapper(game, players[0], server.library).sources();
+    ASSERT_EQ(sources.size(), 1);
+    EXPECT_EQ(sources.first().cardId, brass->getId());
+    GameEventStorage ok;
+    EXPECT_EQ(tap(players[0], brass, ok, 0).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+}
+
+// An aura's "enchanted land is a Swamp" (AffectedDefined$ Enchanted | RemoveLandTypes$ True) runs on attach and detach.
+TEST_F(ManaTest, AnAuraThatMakesTheEnchantedLandASwampTapsForBlackAndUndoesOnDetach)
+{
+    startGame();
+    Server_Card *tundra = put(players[0], "Test Tundra");
+    Server_Card *dune = put(players[0], "Test Dune");
+    dune->setParentCard(tundra);
+    EXPECT_EQ(serverrules::grantedTypesOf(server.library, tundra), QStringList{"Swamp"});
+    EXPECT_FALSE(serverrules::factsOf(server.library, tundra, true).types.contains("Plains"));
+    GameEventStorage g1;
+    EXPECT_EQ(tap(players[0], tundra, g1, 0).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 1);
+    GameEventStorage u1;
+    ASSERT_EQ(undoMana(players[0], u1), Response::RespOk);
+    EXPECT_FALSE(tundra->getTapped());
+    EXPECT_EQ(pool(players[0], "b"), 0);
+    dune->setParentCard(nullptr);
+    EXPECT_TRUE(serverrules::grantedTypesOf(server.library, tundra).isEmpty());
+    EXPECT_TRUE(serverrules::factsOf(server.library, tundra, true).types.contains("Plains"));
+    GameEventStorage g2;
+    EXPECT_EQ(tap(players[0], tundra, g2, 0).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "b"), 0);
+    EXPECT_EQ(pool(players[0], "w"), 1);
+}
+
+// Grants layer in battlefield order: an additive Swamp after Blood Moon stays, one before it is cleared.
+TEST_F(ManaTest, TypeGrantsLayerInOrderAndRemovalClearsEarlierLandTypes)
+{
+    startGame();
+    Server_Card *tundra = put(players[0], "Test Tundra");
+    put(players[1], "Test Blood");
+    put(players[1], "Test Fog"); // each land is a Swamp too, applied after Blood
+    QStringList after = serverrules::factsOf(server.library, tundra, true).types;
+    EXPECT_TRUE(after.contains("Mountain"));
+    EXPECT_TRUE(after.contains("Swamp"));
+    EXPECT_FALSE(after.contains("Island"));
+    EXPECT_EQ(serverrules::typeGrantsOf(server.library, tundra).size(), 2);
+}
+
+TEST_F(ManaTest, ALaterRemovingGrantClearsAnEarlierAdditiveLandType)
+{
+    startGame();
+    Server_Card *tundra = put(players[0], "Test Tundra");
+    put(players[1], "Test Fog");
+    put(players[1], "Test Blood"); // after Fog: the land is a Mountain only
+    const QStringList types = serverrules::factsOf(server.library, tundra, true).types;
+    EXPECT_TRUE(types.contains("Mountain"));
+    EXPECT_FALSE(types.contains("Swamp"));
+    EXPECT_FALSE(types.contains("Island"));
+}
+
 TEST(ManaAbilityTest, RemoveLandTypesSupportIsLimitedToPlainTypeGrants)
 {
     const auto vetoes = [](const char *text) { return rules::checkSupport(rules::CardScript::parse(text).faces[0]); };
@@ -708,6 +793,14 @@ TEST(ManaAbilityTest, RemoveLandTypesSupportIsLimitedToPlainTypeGrants)
     EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
                        "RemoveLandTypes$ True | RemoveCardTypes$ True\n").vetoed);
     EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | RemoveLandTypes$ True\n").vetoed);
+    EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
+                       "RemoveLandTypes$ True | AddAbility$ ABMana\nSVar:ABMana:AB$ Mana | Cost$ T | Produced$ C\n")
+                    .vetoReasons.contains("static-param:Continuous.RemoveLandTypes"));
+    EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
+                       "RemoveLandTypes$ True | AddPower$ 1 | AddToughness$ 1\n")
+                    .vetoReasons.contains("static-param:Continuous.RemoveLandTypes"));
+    EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
+                       "RemoveLandTypes$ True | RemoveCreatureTypes$ True\n").vetoed);
 }
 
 // CONT-GRANTS-4: an Animate that makes a land "a Swamp" (Types$ Swamp | RemoveLandTypes$ True) changes its intrinsic

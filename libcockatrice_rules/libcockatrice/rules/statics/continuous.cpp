@@ -95,8 +95,7 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     TypeGrant typeGrant = TypeGrant::parse(ability, face.svars);
     // CONT-GRANTS: `RemoveLandTypes$ True` beside AddType$ (Blood Moon, "enchanted land is an Island"): the server
     // drops the land subtypes (and the intrinsic mana abilities with them) before adding the grant's types.
-    const bool removesLandTypes = typeGrant.present &&
-                                  ability.param(QStringLiteral("RemoveLandTypes")).trimmed() == QLatin1String("True") &&
+    const bool removesLandTypes = typeGrant.present && TypeGrant::removesLandTypesOf(ability) &&
                                   typeGrant.unsupported.contains(QStringLiteral("param:RemoveLandTypes"));
     if (removesLandTypes) {
         typeGrant.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));

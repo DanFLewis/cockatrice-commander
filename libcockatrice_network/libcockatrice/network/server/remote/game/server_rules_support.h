@@ -71,9 +71,27 @@ std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScr
 /// Types that plain `AddType$` statics of face-up permanents give @p card (MANA-S7), e.g. a land type. Empty off the
 /// battlefield and for statics the server cannot read in full (those leave type tests unknown, see
 /// anyTypeChangingStatic).
-QStringList grantedTypesOf(const rules::CardScriptLibrary &library,
-                           const Server_Card *card,
-                           bool *removesLandTypes = nullptr);
+QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// One type grant that applies to a card: its types, and whether it first removes the land subtypes
+/// (`RemoveLandTypes$ True`, Blood Moon, "enchanted land is an Island").
+struct TypeGrantStep
+{
+    QStringList types;
+    bool removesLand = false;
+};
+
+/// The grants that apply to @p card, in layer order: the order of the sources on the battlefield (the server keeps no
+/// timestamps, so players in seat order, then each table in entry order). The flat list grantedTypesOf reads.
+QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+
+/// Layers @p steps over @p types in order: a removing step clears the land subtypes (also earlier grants') before
+/// adding its own, an additive one just adds. @p losesAbilities is set when a removing step sets a basic land type
+/// (CR 305.7): the land's own rules-text abilities go and the intrinsic ones of the new type stand.
+void applyTypeGrants(QStringList &types, const QList<TypeGrantStep> &steps, bool *losesAbilities = nullptr);
+
+/// True when a removing grant makes @p card a basic land type (it loses its printed abilities and triggers).
+bool losesIntrinsicAbilities(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// A plain type grant, reading `RemoveLandTypes$ True` beside `AddType$` (Blood Moon, Conversion, "enchanted land is
 /// an Island") as part of it: @p removesLandTypes says the land subtypes go before the grant's types are added.
