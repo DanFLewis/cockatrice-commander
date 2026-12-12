@@ -253,9 +253,6 @@ public:
                 movedTable.append(id);
             }
         }
-        if (!movedTable.isEmpty() && game) {
-            game->applyEnterReplacements(ges);
-        }
         if (result.withCountersAmount > 0 && !result.withCountersType.isEmpty() && tableZone) {
             for (int id : movedTable) {
                 if (Server_Card *card = tableZone->getCard(id)) {
@@ -268,6 +265,9 @@ public:
             for (int id : movedTable) {
                 mutators::setCardTapped(player, ges, id, true, false);
             }
+        }
+        if (!movedTable.isEmpty() && game) {
+            game->applyEnterReplacements(ges);
         }
         arrangeBottom(player, ges, result.bottom);
         arrangeTop(player, ges, result.top);

@@ -17,6 +17,7 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_self_state.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -261,6 +262,125 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     grantingTypes = false;
     return granted;
 }
+
+namespace
+{
+bool resolveStaticColors(const rules::ColorStatic &color, const Server_Card *source, QStringList &out)
+{
+    if (color.all) {
+        out = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"), QStringLiteral("Red"),
+               QStringLiteral("Green")};
+        return true;
+    }
+    if (color.chosen) {
+        const QString chosen = source->getChosenColor().trimmed();
+        if (chosen.isEmpty()) {
+            return false; // no colour chosen yet: nothing to set
+        }
+        out = {chosen.left(1).toUpper() + chosen.mid(1).toLower()};
+        return true;
+    }
+    out = color.colors;
+    return true;
+}
+
+/// SET-COLOR-STATIC: layer 5. The colours a `SetColor$` static (`Colorless`, `Blue & Red`, `All`, `ChosenColor`) gives
+/// @p card, each in order; false when none applies. Like typeGrantsOf, a selector and a gate see printed values only.
+bool applyColorStatics(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)
+{
+    const Server_CardZone *zone = card->getZone();
+    if (grantingTypes || card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer() ||
+        !zone->getPlayer()->getGame()) {
+        return false;
+    }
+    bool applied = false;
+    grantingTypes = true;
+    for (const Server_Player *player : livePlayers(zone->getPlayer()->getGame())) {
+        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
+        if (!table) {
+            continue;
+        }
+        for (const Server_Card *source : table->getCards()) {
+            const rules::CardFace *face =
+                (source->getFaceDown() || !exists(source)) ? nullptr : faceOf(library, source);
+            if (!face) {
+                continue;
+            }
+            for (const rules::ScriptAbility &ability : face->statics) {
+                if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
+                    continue;
+                }
+                const rules::ColorStatic color = rules::ColorStatic::parse(ability, face->svars);
+                if (!color.supported()) {
+                    continue;
+                }
+                rules::CardFacts printed = factsOf(library, card, zone->getPlayer() == player, source == card,
+                                                   source->getParentCard() == card, source);
+                if (color.affected.matches(printed) != rules::Match::Yes) {
+                    continue;
+                }
+                if (color.condition.conditional) {
+                    const QList<Server_Player *> players = livePlayers(zone->getPlayer()->getGame());
+                    const rules::BoardView board =
+                        buildBoard(players, library, player, source, anyTypeChangingStatic(players, library));
+                    if (color.condition.evaluate(color.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                        continue;
+                    }
+                }
+                if (resolveStaticColors(color, source, facts.colors)) {
+                    facts.colorsKnown = true;
+                    applied = true;
+                }
+            }
+        }
+    }
+    grantingTypes = false;
+    return applied;
+}
+
+/// SET-COLOR-STATIC: CR 604.3 characteristic-defining `SetColor$` ability applying in off-battlefield zones.
+void applySelfColorCdas(const rules::CardScriptLibrary &library,
+                        const Server_Card *card,
+                        QStringList &colors,
+                        bool &colorsKnown)
+{
+    const Server_CardZone *zone = card->getZone();
+    if (grantingTypes || card->getFaceDown() || (zone && zone->getName() == ZoneNames::TABLE)) {
+        return;
+    }
+    const rules::CardFace *face = faceOf(library, card);
+    if (!face) {
+        return;
+    }
+    grantingTypes = true;
+    for (const rules::ScriptAbility &ability : face->statics) {
+        if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
+            continue;
+        }
+        const rules::ColorStatic color = rules::ColorStatic::parse(ability, face->svars);
+        if (!color.supported() || !color.defining || color.cdaBattlefieldOnly) {
+            continue;
+        }
+        if (color.condition.conditional) {
+            Server_Player *player = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
+            Server_Game *game = player ? player->getGame() : nullptr;
+            if (!game) {
+                continue;
+            }
+            const QList<Server_Player *> players = livePlayers(game);
+            const rules::BoardView board =
+                buildBoard(players, library, player, card, anyTypeChangingStatic(players, library));
+            if (color.condition.evaluate(color.condition.measure(board, face->svars)) != rules::Match::Yes) {
+                continue;
+            }
+        }
+        if (resolveStaticColors(color, card, colors)) {
+            colorsKnown = true;
+        }
+    }
+    grantingTypes = false;
+}
+} // namespace
 
 rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          const Server_Card *card,
@@ -511,6 +631,12 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
         // CONT-GRANTS: each grant in order; a `RemoveLandTypes$ True` one (Blood Moon) drops the land subtypes first.
         applyTypeGrants(facts.types, typeGrantsOf(library, card));
     }
+    // SET-COLOR-STATIC: layer 5 statics first, then (later timestamp) the colours an Animate set.
+    if (!card->getFaceDown()) {
+        if (!applyColorStatics(library, card, facts)) {
+            applySelfColorCdas(library, card, facts.colors, facts.colorsKnown);
+        }
+    }
     // ANIM-S1b / ANIM-POLISH: types an Animate changed on the permanent (layer 4), then its colours (layer 5).
     if (const Server_CardZone *zone = card->getZone();
         zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
@@ -615,6 +741,7 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
             spell.colors.append(colorName(letter));
         }
     }
+    applySelfColorCdas(library, card, spell.colors, spell.colorsKnown);
     return spell;
 }
 

@@ -115,16 +115,16 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     static const QSet<QString> additiveKeys = {
         "Affected",       "AffectedDefined", "AddPower", "AddToughness", "AddKeyword", "AffectedZone", "AddType",
         "CanBlockAmount", "CanBlockAny",     "Station",  "AddAbility",   "AddTrigger", "AddSVar",
-        "EffectZone"};
+        "EffectZone",     "SetColor"}; // SetColor$: ColorStatic's
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
-                                               "SetToughness"};
+                                               "SetToughness",           "SetColor"};
     // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It
     // can't also add (AddPower$ belongs to 7c, a later sublayer of the same line) and may be gated by `Station$ N`.
     const bool sets =
         !result.defining && (ability.has(QStringLiteral("SetPower")) || ability.has(QStringLiteral("SetToughness")));
     static const QSet<QString> setKeys = {"Affected",   "AffectedDefined", "SetPower",   "SetToughness",
                                           "AddKeyword", "AffectedZone",    "AddType",    "Station",
-                                          "EffectZone", "AddAbility",      "AddTrigger", "AddSVar"};
+                                          "EffectZone", "AddAbility",      "AddTrigger", "AddSVar", "SetColor"};
     if (sets && (ability.has(QStringLiteral("AddPower")) || ability.has(QStringLiteral("AddToughness")))) {
         return result;
     }
@@ -207,6 +207,84 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
         return result;
     }
     result.kind = Additive;
+    return result;
+}
+
+ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString, QString> &svars)
+{
+    ColorStatic result;
+    if (!ability.isValid() || ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
+        return result;
+    }
+    // A static that works on cards in another zone does not change what is on the battlefield.
+    result.present = true;
+    if (ability.has(QStringLiteral("AffectedZone")) &&
+        ability.param(QStringLiteral("AffectedZone")).trimmed() != QLatin1String("Battlefield")) {
+        result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") +
+                                  ability.param(QStringLiteral("AffectedZone")).trimmed());
+        return result;
+    }
+    static const QSet<QString> known = {"White", "Blue", "Black", "Red", "Green"};
+    const QString text = ability.param(QStringLiteral("SetColor")).trimmed();
+    if (text == QLatin1String("All")) {
+        result.all = true;
+    } else if (text == QLatin1String("ChosenColor")) {
+        result.chosen = true;
+    } else if (text != QLatin1String("Colorless")) {
+        for (const QString &part : text.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+            const QString name = part.trimmed();
+            if (!known.contains(name)) {
+                result.unsupported.append(QStringLiteral("color:") + name);
+            } else if (!result.colors.contains(name)) {
+                result.colors.append(name);
+            }
+        }
+        if (result.colors.isEmpty() && result.unsupported.isEmpty()) {
+            result.unsupported.append(QStringLiteral("color:"));
+        }
+    }
+    result.defining = ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True");
+    if (result.defining) {
+        const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("All")).trimmed();
+        result.cdaBattlefieldOnly = (zone == QLatin1String("Battlefield"));
+        if (zone != QLatin1String("All") && zone != QLatin1String("Battlefield")) {
+            result.unsupported.append(QStringLiteral("cda:param.EffectZone"));
+        }
+        if (ability.has(QStringLiteral("AffectedDefined"))) {
+            result.unsupported.append(QStringLiteral("cda:param.AffectedDefined"));
+        } else if (ability.has(QStringLiteral("Affected")) &&
+                   ability.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.Self")) {
+            result.unsupported.append(QStringLiteral("cda:param.Affected"));
+        }
+        result.affected = ValidSelector::parse(QStringLiteral("Card.Self"));
+    } else {
+        if (ability.has(QStringLiteral("EffectZone")) &&
+            ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+            result.unsupported.append(QStringLiteral("zone:Continuous.EffectZone.") +
+                                      ability.param(QStringLiteral("EffectZone")).trimmed());
+        }
+        QStringList why;
+        const bool hasDefined = ability.has(QStringLiteral("AffectedDefined"));
+        if (hasDefined) {
+            result.affected = ValidSelector::parse(continuousAffectedSelector(ability, why));
+        } else if (ability.has(QStringLiteral("Affected"))) {
+            result.affected = ValidSelector::parse(ability.param(QStringLiteral("Affected")));
+        } else {
+            why.append(QStringLiteral("static:Continuous.no-Affected"));
+        }
+        result.unsupported.append(why);
+        for (const QString &part : result.affected.unsupported) {
+            result.unsupported.append(QStringLiteral("valid:") + part);
+        }
+    }
+    result.condition = StaticCondition::parse(ability);
+    if (result.condition.conditional) {
+        if (!result.condition.isSupported()) {
+            result.unsupported.append(result.condition.reasons);
+        } else {
+            result.unsupported.append(result.condition.unmeasurable(svars));
+        }
+    }
     return result;
 }
 
