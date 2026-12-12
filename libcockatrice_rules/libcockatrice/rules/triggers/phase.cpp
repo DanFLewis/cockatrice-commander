@@ -31,7 +31,9 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
                                              "Condition",
                                              "CheckDefinedPlayer",
                                              "WerewolfTransformCondition",
-                                             "WerewolfUntransformCondition"};
+                                             "WerewolfUntransformCondition",
+                                             "Revolt",
+                                             "Delirium"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
@@ -111,6 +113,17 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     } else if (trigger.param(QStringLiteral("WerewolfUntransformCondition")).trimmed() == QLatin1String("True")) {
         spec.werewolf = TriggerSpec::WerewolfCondition::TwoSpellsLastTurn;
     }
+    // Revolt$ True / Delirium$ True: "if a permanent you controlled left the battlefield this turn" / "if there are
+    // four or more card types in your graveyard". Only the True form is judged; Delirium is read by the shared gate.
+    for (const char *key : {"Revolt", "Delirium"}) {
+        const QString name = QString::fromLatin1(key);
+        if (trigger.has(name) && (trigger.param(name).trimmed() != QLatin1String("True") ||
+                                  (name == QLatin1String("Delirium") && trigger.has(QStringLiteral("Condition"))))) {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.") + name);
+            ready = false;
+        }
+    }
+    spec.revolt = trigger.param(QStringLiteral("Revolt")).trimmed() == QLatin1String("True");
     if (trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
         static const QHash<QString, TriggerSpec::DesignationCondition> designations = {
             {"You.isMonarch", TriggerSpec::DesignationCondition::YouAreMonarch},

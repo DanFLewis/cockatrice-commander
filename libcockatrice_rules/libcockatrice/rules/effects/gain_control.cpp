@@ -6,7 +6,7 @@
 // a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl, ControlPlayer
 // and control statics stay manual. GAINCONTROL-DURATION adds `LoseControl$ LeavesPlay / LoseControl / Untap` (until the
 // source leaves, changes controller or untaps) and a new controller named by an earlier link (`NewController$
-// ParentTarget`). GAINCONTROL-DIRECTION adds GainControlVariant's `AllValid$ | ChangeController$
+// ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$ UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds GainControlVariant's `AllValid$ | ChangeController$
 // NextPlayerInChosenDirection` and GAINCONTROL-OWNER its `ChangeController$ CardOwner` form.
 
 #include "../control_spec.h"
@@ -60,7 +60,7 @@ QStringList checkGainControl(const ScriptAbility &ability, bool, const QMap<QStr
     } else if (spec.duration == ControlSpec::Duration::NextTurn) {
         reasons.append(QStringLiteral("duration:GainControl"));
     }
-    if (spec.endOfTurn && spec.loseControl.size() > 1) {
+    if ((spec.endOfTurn || spec.untilNextTurnEnd) && spec.loseControl.size() > 1) {
         reasons.append(QStringLiteral("loseControl:combined"));
     }
     if (!spec.addKeywords.isEmpty() && !spec.endOfTurn) {
