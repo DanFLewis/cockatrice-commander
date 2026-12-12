@@ -6,6 +6,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <cmath>
+#include <limits>
 
 namespace rules
 {
@@ -815,7 +816,9 @@ std::optional<int> applyOp(const Node::Op &op, int value, const BoardView &board
             // `/DivideEvenlyDown.N`: whole division, rounding down; only non-negative values over a positive N.
             return (value < 0 || n <= 0) ? std::nullopt : std::optional<int>(value / n);
         case OpKind::DivideUp:
-            return (value < 0 || n <= 0) ? std::nullopt : std::optional<int>((value + n - 1) / n);
+            return (value < 0 || n <= 0)
+                       ? std::nullopt
+                       : std::optional<int>(static_cast<int>((static_cast<qint64>(value) + n - 1) / n));
         case OpKind::Mod:
             return (value < 0 || n <= 0) ? std::nullopt : std::optional<int>(value % n);
         case OpKind::Pow: {
@@ -833,6 +836,10 @@ std::optional<int> applyOp(const Node::Op &op, int value, const BoardView &board
             return static_cast<int>(result);
         }
         case OpKind::Abs:
+            // -INT_MIN is not representable: stay manual rather than overflow.
+            if (value == std::numeric_limits<int>::min()) {
+                return std::nullopt;
+            }
             return value < 0 ? -value : value;
     }
     return std::nullopt;

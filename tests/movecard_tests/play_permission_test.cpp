@@ -358,7 +358,7 @@ TEST(PlayPermissionParser, PriceWordsAndConditionsAreReadLimitsKeepTheirReasons)
     EXPECT_TRUE(
         reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 2")
             .contains(QStringLiteral("mayplay:limit")));
-    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | MayPlay$ True")
+    EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.nonLand | AffectedZone$ Hand | MayPlay$ True")
                     .contains(QStringLiteral("mayplay:zone.Hand")));
     // Not a MayPlay static at all: left to the other statics.
     EXPECT_FALSE(rules::PlayPermissionStatic::parse(

@@ -1,6 +1,7 @@
 // Count$ValidExile and the integer count-math modifiers DivideEvenlyDown/Up, Mod, Pow and Abs.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <limits>
 
 using rules::BoardView;
 using rules::CardFacts;
@@ -67,4 +68,31 @@ TEST(CountExprExileMath, MathModifiers)
     board.yourLife = -4;
     EXPECT_EQ(amount("Count$YourLifeTotal/Abs", {}, board), 4);
     EXPECT_FALSE(CountExpr::parseAmount("Count$YourLifeTotal/Abs.2", {}).isSupported());
+}
+
+TEST(CountExprExileMath, DivideUpAndAbsEdgeValuesDoNotOverflow)
+{
+    BoardView board;
+    board.yourLife = std::numeric_limits<int>::max();
+    EXPECT_EQ(amount("Count$YourLifeTotal/DivideEvenlyUp.2", {}, board), 1073741824);
+    EXPECT_EQ(amount("Count$YourLifeTotal/DivideEvenlyUp.1", {}, board), std::numeric_limits<int>::max());
+    board.yourLife = std::numeric_limits<int>::min();
+    EXPECT_EQ(amount("Count$YourLifeTotal/Abs", {}, board), std::nullopt); // -INT_MIN stays manual
+    board.yourLife = std::numeric_limits<int>::min() + 1;
+    EXPECT_EQ(amount("Count$YourLifeTotal/Abs", {}, board), std::numeric_limits<int>::max());
+}
+
+TEST(CountExprExileMath, FaceDownExileStaysUnknownForManaValueFilters)
+{
+    BoardView board;
+    board.exileKnown = true;
+    CardFacts faceDown = exiled(true);
+    faceDown.typesKnown = false;
+    faceDown.types.clear();
+    faceDown.cmcKnown = false;
+    faceDown.manaCostKnown = false;
+    faceDown.colorsKnown = false;
+    board.yourExile = {faceDown};
+    EXPECT_EQ(amount("Count$ValidExile Card.YouOwn+cmcEQ0", {}, board), std::nullopt);
+    EXPECT_EQ(amount("Count$ValidExile Card.YouOwn+Red", {}, board), std::nullopt);
 }
