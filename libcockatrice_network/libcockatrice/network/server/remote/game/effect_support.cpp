@@ -1042,7 +1042,8 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     // One replacement line held by @p holder (a permanent, or for an effect the card whose script made it) that
     // @p p controls. Returns true when the verdict is settled (a blocker was set).
     auto consider = [&](Server_Player *p, const Server_Card *holder, const rules::CardFace &face,
-                        const rules::ScriptAbility &r, bool fromEffect) {
+                        const rules::ScriptAbility &r, bool fromEffect,
+                        const QList<const Server_Card *> *remembered = nullptr) {
         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(face, r);
         if (spec.kind != rules::ReplacementSpec::GraveyardRedirect || !spec.matchesMove(origin, destination)) {
             return false;
@@ -1056,6 +1057,11 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             rules::CardFacts facts = serverrules::factsOf(library, affected, affectedController == p, false);
             facts.ownerKnown = affectedOwner != nullptr;
             facts.youOwn = affectedOwner == p;
+            if (fromEffect) {
+                // EFFECT-REMEMBERED: `ValidCard$ <Type>.IsRemembered` is judged against the effect's own set.
+                facts.rememberedKnown = true;
+                facts.isRemembered = remembered && remembered->contains(affected);
+            }
             const rules::Match match = spec.redirect.validCard.matches(facts);
             if (match == rules::Match::Unknown) {
                 verdict.blocker = holder; // can't tell whether it applies
@@ -1089,7 +1095,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         for (const serverrules::EffectReplacementSource &source :
              serverrules::effectReplacementSources(players.first()->getGame(), library)) {
             for (const rules::ScriptAbility &r : source.lines) {
-                if (consider(source.controller, source.card, *source.face, r, true)) {
+                if (consider(source.controller, source.card, *source.face, r, true, &source.remembered)) {
                     return verdict;
                 }
             }

@@ -82,6 +82,7 @@ struct EffectReplacementLine
     ScriptAbility line;
     bool sourceRemembered = false;
     bool targetRemembered = false;
+    bool cardRemembered = false; ///< `Event$ Moved`'s `ValidCard$` reads the remembered set as `IsRemembered`.
 };
 EffectReplacementLine effectReplacementLine(const QString &svarValue);
 
