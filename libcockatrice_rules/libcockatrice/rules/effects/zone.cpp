@@ -698,9 +698,18 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     const bool hasType = ability.has(QStringLiteral("WithCountersType"));
     bool amountOk = false;
     const int amount = ability.param(QStringLiteral("WithCountersAmount")).trimmed().toInt(&amountOk);
-    if (hasType != ability.has(QStringLiteral("WithCountersAmount")) || (hasType && (!amountOk || amount < 1)) ||
-        (hasType && ((origin != QLatin1String("Hand") && !transformed) ||
-                     ability.param(QStringLiteral("WithCountersType")).trimmed().isEmpty()))) {
+    if (origin == QLatin1String("Hand")) {
+        // ZONE-COUNTERS: Defined$ Self leaving the hand reads any destination that shape allows (Exile for suspend).
+        if (hasType != ability.has(QStringLiteral("WithCountersAmount")) || (hasType && (!amountOk || amount < 1)) ||
+            (hasType && ability.param(QStringLiteral("WithCountersType")).trimmed().isEmpty())) {
+            reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
+        }
+    } else if ((kind == DefinedSpec::Triggered || kind == DefinedSpec::TriggeredNew) &&
+               origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield")) {
+        // ZONE-COUNTERS (triggered return): "when this dies, return it to the battlefield with a counter on it"
+        // (Luminous Broodmoth, Kastral's finality counter), with or without Transformed$ (Ojer Axonil).
+        reasons.append(counterShapeReasons(ability, {QStringLiteral("Graveyard")}, QStringLiteral("Battlefield")));
+    } else if (hasType || ability.has(QStringLiteral("WithCountersAmount"))) {
         reasons.append(QStringLiteral("param:ChangeZone.WithCounters"));
     }
     const QString attacking = ability.param(QStringLiteral("Attacking"), QStringLiteral("False")).trimmed();
