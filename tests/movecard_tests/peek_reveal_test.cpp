@@ -309,7 +309,9 @@ TEST_F(PeekRevealTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealValid$ Card.sharesCreatureTypeWith"))
                      .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealOptional$ Maybe")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True")),
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True"))
+                     .isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True")),
               QStringList{});
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("PeekAndReveal")), nullptr);
 }

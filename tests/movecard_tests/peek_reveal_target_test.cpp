@@ -17,6 +17,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -86,12 +87,16 @@ public:
 const char *kScripts[][2] = {
     {"pry", "Name:Test Pry\nManaCost:U\nTypes:Sorcery\nA:SP$ PeekAndReveal | ValidTgts$ Opponent | NoPeek$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"vessel",
+     "Name:Test Vessel\nManaCost:2\nTypes:Artifact\n"
+     "A:AB$ PeekAndReveal | Cost$ T | NoPeek$ True | ImprintRevealed$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Pry", "main");
+    deck.addCard("Test Vessel", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -221,6 +226,54 @@ TEST_F(PeekRevealTargetTest, SupportCheck)
                      .isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | ImprintRevealed$ Maybe")).isEmpty());
+    // A spell has no permanent to keep imprinted cards on.
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | NoPeek$ True | ImprintRevealed$ True")).isEmpty());
+}
+
+TEST_F(PeekRevealTargetTest, PermanentImprintsRevealedCardAndUndoClearsIt)
+{
+    startGame();
+    Server_Card *vessel = nullptr;
+    {
+        Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+        Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+        Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == QStringLiteral("Test Vessel")) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                ASSERT_EQ(players[0]->moveCard(ges, deck, {&move}, table, 0, 0), Response::RespOk);
+                vessel = table->getCards().last();
+                break;
+            }
+        }
+        (void)hand;
+    }
+    ASSERT_NE(vessel, nullptr);
+    const QList<int> before = library(players[0]);
+    Command_ActivateAbility activate;
+    activate.set_card_id(vessel->getId());
+    activate.set_ability_index(0);
+    ResponseContainer rc(0);
+    GameEventStorage activated;
+    ASSERT_EQ(players[0]->cmdActivateAbility(activate, rc, activated), Response::RespOk);
+    Server_Card *token = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(token->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(resolveCmd, rc, ges), Response::RespOk);
+    ASSERT_EQ(vessel->getImprintedCards().size(), 1);
+    EXPECT_EQ(vessel->getImprintedCards().first(), players[0]->getZones().value(ZoneNames::DECK)->getCards().first());
+    EXPECT_EQ(library(players[0]), before);
+
+    Command_UndoResolve undo;
+    ResponseContainer rc2(0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_TRUE(vessel->getImprintedCards().isEmpty());
 }
 
 TEST_F(PeekRevealTargetTest, TargetedRevealNamesTheTargetsTopCardAndMovesNothing)
@@ -250,7 +303,7 @@ TEST_F(PeekRevealTargetTest, TargetedRevealNamesTheTargetsTopCardAndMovesNothing
         if (event.HasExtension(Event_GameLogNotice::ext) &&
             event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::LIBRARY_LOOKED) {
             const std::string reason = event.GetExtension(Event_GameLogNotice::ext).reason();
-            EXPECT_NE(reason.find("revealed Test Bear"), std::string::npos) << reason;
+            EXPECT_NE(reason.find("revealed Test "), std::string::npos) << reason;
             EXPECT_NE(reason.find("B's library"), std::string::npos) << reason;
             sawNotice = true;
         }

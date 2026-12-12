@@ -2,7 +2,8 @@
 // Automated: the caster looks at the top N cards (N a number up to kMaxPeek) of their own library, or of each library
 // `Defined$` names, in private, reveals them to everyone (`NoPeek$ True`), or both, and the cards can be remembered
 // for the links after it. `RevealValid$` reveals (and remembers) only the matching cards, and `RevealOptional$ True`
-// lets the caster keep their own hidden. Imprinting and targets stay manual and report `param:PeekAndReveal.<key>`.
+// lets the caster keep their own hidden. `ValidTgts$` names one target player and `ImprintRevealed$ True` keeps the
+// revealed cards on the source permanent. Imprinting from a spell (`SP$`) stays manual: `param:PeekAndReveal.<key>`.
 
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -65,7 +66,10 @@ QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen)
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
-    // ImprintRevealed$ keeps the revealed cards on the source permanent (the server refuses it from a spell).
+    // ImprintRevealed$ keeps the revealed cards on the source permanent; a spell has none, so it stays manual.
+    if (ability.kind == QLatin1String("SP") && ability.param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:PeekAndReveal.ImprintRevealed"));
+    }
     reasons.removeDuplicates();
     return reasons;
 }

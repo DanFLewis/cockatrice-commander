@@ -114,7 +114,9 @@ public:
         }
         // ImprintRevealed$ keeps the revealed cards on the source permanent; a spell has none, so that stays manual.
         const bool imprintRevealed = reveal && isTrue(link, QStringLiteral("ImprintRevealed"));
-        if (imprintRevealed && (!ctx.sourcePermanent || !ctx.remembered)) {
+        const bool sourceOnTable = ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
+                                   ctx.sourcePermanent->getZone()->getName() == ZoneNames::TABLE;
+        if (imprintRevealed && (!sourceOnTable || !ctx.remembered)) {
             return QStringLiteral("this imprints cards and has no permanent to keep them on; resolve it by hand");
         }
         // Kept back until every prompt is answered: an unanswered one stops planning with nothing recorded.
