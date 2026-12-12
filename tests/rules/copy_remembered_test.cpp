@@ -57,6 +57,6 @@ TEST(CopyRemembered, ChainWithProducerStands)
 
 TEST(CopyRemembered, UnsupportedModifiersStayManual)
 {
-    EXPECT_FALSE(parseLine("DB$ CopyPermanent | Defined$ Remembered | SetColor$ Black").isSupported());
+    EXPECT_FALSE(parseLine("DB$ CopyPermanent | Defined$ Remembered | SetColor$ ChosenColor").isSupported());
     EXPECT_FALSE(parseLine("DB$ CopyPermanent | Defined$ Remembered | RememberTokens$ True").isSupported());
 }
