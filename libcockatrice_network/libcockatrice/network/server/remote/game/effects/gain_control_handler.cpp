@@ -75,6 +75,12 @@ struct ReturnEntry
     int returnTo = -1; ///< whom it goes back to
     /// True: due back when the turn ends. False: due back when the source ends the effect (below).
     bool untilEndOfTurn = true;
+    /// GAINCONTROL-NEXTTURN, for untilEndOfTurn == true: the turn hook runs as a turn changes, with the incoming player
+    /// active. The entry is armed when this player's next turn begins (a turn number past `afterTurn`, so the turn the
+    /// effect began in does not count) and due back at the following change, the end of that turn. -1: any turn end.
+    int endTurnPlayer = -1;
+    int afterTurn = 0;
+    bool armed = false;
     // GAINCONTROL-DURATION, for untilEndOfTurn == false. The source is compared by address only (never dereferenced
     // unless a live battlefield lists that address) and told apart from a new object by its zone-change count.
     quintptr source = 0;
@@ -95,6 +101,9 @@ QVariantMap entryToMap(const ReturnEntry &e)
                        {QStringLiteral("card"), e.cardId},
                        {QStringLiteral("to"), e.returnTo},
                        {QStringLiteral("eot"), e.untilEndOfTurn},
+                       {QStringLiteral("etp"), e.endTurnPlayer},
+                       {QStringLiteral("aft"), e.afterTurn},
+                       {QStringLiteral("arm"), e.armed},
                        {QStringLiteral("src"), static_cast<qulonglong>(e.source)},
                        {QStringLiteral("srcZc"), e.sourceZoneChanges},
                        {QStringLiteral("srcCtl"), e.sourceController},
@@ -112,6 +121,9 @@ ReturnEntry mapToEntry(const QVariantMap &m)
     e.cardId = m.value(QStringLiteral("card")).toInt();
     e.returnTo = m.value(QStringLiteral("to")).toInt();
     e.untilEndOfTurn = m.value(QStringLiteral("eot"), true).toBool();
+    e.endTurnPlayer = m.value(QStringLiteral("etp"), -1).toInt();
+    e.afterTurn = m.value(QStringLiteral("aft")).toInt();
+    e.armed = m.value(QStringLiteral("arm")).toBool();
     e.source = static_cast<quintptr>(m.value(QStringLiteral("src")).toULongLong());
     e.sourceZoneChanges = m.value(QStringLiteral("srcZc")).toInt();
     e.sourceController = m.value(QStringLiteral("srcCtl"), -1).toInt();
@@ -164,10 +176,17 @@ int takeReturn(Server_Game *game, int holderId, int cardId)
 }
 
 /// Whether the card has an entry, and whether that entry is an until-source one.
-bool hasEntry(const Server_Game *game, int holderId, int cardId, bool *whileSource = nullptr)
+bool hasEntry(const Server_Game *game,
+              int holderId,
+              int cardId,
+              bool *whileSource = nullptr,
+              bool *turnBound = nullptr)
 {
     for (const ReturnEntry &e : loadReturns(game)) {
         if (e.holderId == holderId && e.cardId == cardId) {
+            if (turnBound) {
+                *turnBound = e.endTurnPlayer >= 0;
+            }
             if (whileSource) {
                 *whileSource = !e.untilEndOfTurn;
             }
@@ -367,7 +386,12 @@ public:
         }
         if (untilEndOfTurn) {
             if (moves) {
-                addReturn(game, {takerId, card->getId(), dueBack >= 0 ? dueBack : holderId});
+                ReturnEntry back{takerId, card->getId(), dueBack >= 0 ? dueBack : holderId};
+                if (endsAtPlayerTurn >= 0) {
+                    back.endTurnPlayer = endsAtPlayerTurn;
+                    back.afterTurn = game->getTurnNumber();
+                }
+                addReturn(game, back);
             }
             if (!keywords.isEmpty()) {
                 EndOfTurnBuff buff;
@@ -424,6 +448,11 @@ public:
     {
         reattached = true;
     }
+    /// GAINCONTROL-NEXTTURN: due back at the end of @p playerId's next turn rather than this turn.
+    void setEndsAtTurnOf(int playerId)
+    {
+        endsAtPlayerTurn = playerId;
+    }
     void setWhileSource(const WhileSource &value)
     {
         whileSource = value;
@@ -431,6 +460,7 @@ public:
 
 private:
     bool reattached = false;
+    int endsAtPlayerTurn = -1;
     std::optional<WhileSource> whileSource;
     Server_Game *game;
     Server_Player *taker;
@@ -641,7 +671,8 @@ public:
         if (!taker) {
             return why;
         }
-        const bool untilEndOfTurn = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn;
+        const bool untilNextTurnEnd = spec.duration == rules::ControlSpec::Duration::UntilYourNextTurnEnd;
+        const bool untilEndOfTurn = spec.duration == rules::ControlSpec::Duration::UntilEndOfTurn || untilNextTurnEnd;
         const bool whileSource = spec.duration == rules::ControlSpec::Duration::WhileSource;
         Server_Card *source = ctx.sourcePermanent;
         if (whileSource) {
@@ -691,9 +722,12 @@ public:
             // Until-source effects layer (CR 613.7, the newest live one decides); mixing one with a timed effect on the
             // same permanent stays manual.
             bool entryIsWhileSource = false;
+            bool entryTurnBound = false;
             if (subject.controller != taker && subject.controller &&
-                hasEntry(ctx.game, subject.controller->getPlayerId(), card->getId(), &entryIsWhileSource) &&
-                (whileSource ? !entryIsWhileSource : (untilEndOfTurn && entryIsWhileSource))) {
+                hasEntry(ctx.game, subject.controller->getPlayerId(), card->getId(), &entryIsWhileSource,
+                         &entryTurnBound) &&
+                (entryTurnBound || untilNextTurnEnd ||
+                 (whileSource ? !entryIsWhileSource : (untilEndOfTurn && entryIsWhileSource)))) {
                 return QStringLiteral("%1 is already under another change of control; take it by hand")
                     .arg(nameOf(card));
             }
@@ -703,6 +737,12 @@ public:
             auto effect = std::make_shared<GainControlEffect>(ctx.game, taker, subject.controller, card, spec.untap,
                                                               untilEndOfTurn, spec.addKeywords,
                                                               ctx.spell ? ctx.spell->getName() : QString());
+            if (untilNextTurnEnd) {
+                if (!ctx.caster) {
+                    return QStringLiteral("the player whose turn ends this is not known here; change control by hand");
+                }
+                effect->setEndsAtTurnOf(ctx.caster->getPlayerId());
+            }
             if (whileSource) {
                 GainControlEffect::WhileSource duration;
                 duration.source = source;
@@ -803,13 +843,18 @@ void effecthandlers::returnGainedControl(Server_Game &game)
 {
     QList<ReturnEntry> due;
     QList<ReturnEntry> kept; // until-source entries wait for their source, not the turn
-    for (const ReturnEntry &entry : loadReturns(&game)) {
-        (entry.untilEndOfTurn ? due : kept).append(entry);
+    for (ReturnEntry entry : loadReturns(&game)) {
+        bool turnDue = entry.untilEndOfTurn && (entry.endTurnPlayer < 0 || entry.armed);
+        if (entry.untilEndOfTurn && !turnDue && game.getActivePlayer() == entry.endTurnPlayer &&
+            game.getTurnNumber() > entry.afterTurn) {
+            entry.armed = true; // their next turn has begun: the end of it is the next change
+        }
+        (turnDue ? due : kept).append(entry);
     }
+    saveReturns(&game, kept); // also keeps entries armed above
     if (due.isEmpty()) {
         return;
     }
-    saveReturns(&game, kept);
     if (!game.getAutomateCardEffects()) {
         return;
     }
