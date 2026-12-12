@@ -116,6 +116,7 @@ set(MOVECARD_STANDARD_TESTS
   devour_test
   dice_coins_test
   dig_until_test
+  discard_any_number_test
   discard_defined_targeted_test
   discard_trigger_test
   discard_unless_type_test
