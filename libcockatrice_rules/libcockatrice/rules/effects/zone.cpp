@@ -39,12 +39,12 @@ QStringList imprintReasons(const ScriptAbility &ability)
 }
 
 /// CHANGEZONE-V2/W13-COUNTERS: `WithCountersType$` / `WithCountersAmount$` on a move onto the battlefield ("return it
-/// with a +1/+1 counter on it"), on a targeted or Defined$ move. One counter type (any Forge counter name — keyword,
-/// P1P1, FINALITY, TIME...); the amount is an integer (1 when left out, as in Forge). A comma list, an X amount and
-/// decayed/exalted counters stay manual. The hand shapes (ZONE-COUNTERS) are checked by checkChangeZoneDefined;
-/// untargeted graveyard picks stay manual. @p origins is the move's allowed origins for this shape; @p destination is
-/// the single destination the server grants the counters on (`Battlefield` for every caller but the self-exile
-/// shape, which grants them on the way to `Exile`).
+/// with a +1/+1 counter on it"), on a targeted, `Defined$`, or untargeted hand/graveyard pick move. One counter type
+/// (any Forge counter name — keyword, P1P1, FINALITY, TIME...); the amount is an integer (1 when left out) or an `X` /
+/// `Count$...` expression that doesn't depend on targets or trigger values. A comma list and decayed/exalted counters
+/// stay manual. The hand shapes (ZONE-COUNTERS) are checked by checkChangeZoneDefined. @p origins is the move's allowed
+/// origins for this shape; @p destination is the single destination the server grants the counters on (`Battlefield` for
+/// every caller but the self-exile shape, which grants them on the way to `Exile`).
 QStringList counterShapeReasons(const ScriptAbility &ability,
                                 const QSet<QString> &origins,
                                 const QString &destination,
@@ -69,8 +69,11 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
             // W13-COUNTERS-EXPR: `X` / `Count$...`, worked out when the move is planned; anything reading a target or a
             // trigger's values stays manual.
             const CountExpr expr = CountExpr::parseAmount(text, *svars);
-            computed = expr.isSupported() && !expr.usesTarget() && !expr.usesTriggerRememberedCmc() &&
-                       !expr.usesTriggerLifeAmount() && !expr.usesTriggerDamageAmount() && !expr.usesTriggerAmount() &&
+            computed = expr.isSupported() && !expr.usesTarget() && !expr.usesTriggeredCard() &&
+                       !expr.usesTriggeredAttacker() && !expr.usesTriggeredSpell() &&
+                       !expr.usesTriggeredDefendingPlayer() && !expr.usesTriggeredPlayer() &&
+                       !expr.usesTriggerRememberedCmc() && !expr.usesTriggerLifeAmount() &&
+                       !expr.usesTriggerDamageAmount() && !expr.usesTriggerAmount() &&
                        !expr.usesTriggerStormCount() && !expr.usesTriggerAttackerCount();
             ok = computed;
             amount = 1;

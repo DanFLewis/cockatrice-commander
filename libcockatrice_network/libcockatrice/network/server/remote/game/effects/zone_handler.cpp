@@ -1156,9 +1156,10 @@ public:
             spec.origins.first() != rules::ZoneMoveSpec::Zone::Any &&
             (origin == QLatin1String(ZoneNames::GRAVE) || origin == QLatin1String(ZoneNames::EXILE)) &&
             destination == QLatin1String(ZoneNames::TABLE);
-        // W13-COUNTERS-PICK: or for an untargeted pick from the caster's hand or a graveyard onto the battlefield.
+        // W13-COUNTERS-PICK: or for a pick from the caster's hand or a graveyard (including ValidTgts$ Player) onto the
+        // battlefield.
         const bool pickCounters =
-            picking && !ctx.targeted && spec.defined.isEmpty() && destination == QLatin1String(ZoneNames::TABLE) &&
+            picking && spec.defined.isEmpty() && destination == QLatin1String(ZoneNames::TABLE) &&
             (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE)) &&
             spec.origins.size() == 1;
         const bool hasCounters = spec.withCountersAmount > 0 || !spec.withCountersAmountExpr.isEmpty();
