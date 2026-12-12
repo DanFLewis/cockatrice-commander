@@ -180,10 +180,20 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
     const QString of = link.param(QStringLiteral("ChoiceController")).trimmed();
     spec.ofRememberedPlayer = isRememberedPlayer(of);
     spec.controllerId = rememberedPlayerId(of);
+    const QString controlledBy = link.param(QStringLiteral("ControlledByPlayer")).trimmed();
+    if (link.has(QStringLiteral("ControlledByPlayer"))) {
+        // "a permanent the chooser controls"; Left, Right, Remembered and several choosers stay by hand
+        const bool chooser = controlledBy == QLatin1String("Chooser");
+        const bool you = controlledBy == QLatin1String("You") && spec.chooserId < 0;
+        if ((!chooser && !you) || !of.isEmpty()) {
+            spec.reasons.append(QStringLiteral("choosecard:controlledby"));
+        }
+        spec.chooserCards = chooser || you;
+    }
     spec.greatest = link.param(QStringLiteral("ChoiceGreatest")).trimmed();
     const QString zone = link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed();
     spec.exile = zone == QLatin1String("Exile");
-    spec.graveyard = spec.ofRememberedPlayer && zone == QLatin1String("Graveyard");
+    spec.graveyard = (spec.ofRememberedPlayer || spec.chooserCards) && zone == QLatin1String("Graveyard");
     spec.hand = zone == QLatin1String("Hand");
     if (spec.hand && !of.isEmpty()) {
         // another player's hand is hidden from the chooser
@@ -254,7 +264,7 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
         "Reveal",           // every zone read here is public
         "ChoiceController", // written by RepeatEachPlan
         "ChoiceGreatest",   // written by RepeatEachPlan
-        "AILogic",          "ForgetOtherRemembered"};
+        "AILogic",          "ForgetOtherRemembered", "ControlledByPlayer"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
     const ChooseCardSpec spec = ChooseCardSpec::parse(ability);
     reasons.append(spec.reasons);
