@@ -104,7 +104,6 @@ struct CombatRestriction
     QList<DefenderTest> unlessDefender;
     QList<CardTest> cardTests;
     bool whileMonarch = false; ///< `Condition$ Monarch`: the static's controller is the monarch
-    bool optional = false;     ///< `Optional$ True` (AssignUnblocked): the controller "may" use it
     ZoneGate zoneGate;
     /// The creature that attacks (ValidAttacker$, ValidCard$ or ValidCreature$ by mode). Card when absent
     /// on CantBlockBy.

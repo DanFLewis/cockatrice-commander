@@ -115,6 +115,8 @@ const char *kScripts[][2] = {
               "S:Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self | Optional$ True\n"},
     {"slip", "Name:Test Slip\nManaCost:1 G\nTypes:Creature Elemental\nPT:2/2\n"
              "S:Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self\n"},
+    {"behemoth", "Name:Test Behemoth\nManaCost:5 G G\nTypes:Creature Beast\nPT:4/4\n"
+                 "S:Mode$ AssignCombatDamageAsUnblocked | IsPresent$ Card.Self+attacking | ValidCard$ Creature.YouCtrl\n"},
     {"gated", "Name:Test Gated\nManaCost:1 G\nTypes:Creature Elemental\nPT:2/2\n"
               "S:Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self | Condition$ Bogus\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
@@ -123,7 +125,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Spider", "Test Thorn", "Test Slip", "Test Gated"}) {
+    for (const char *name : {"Test Bear", "Test Spider", "Test Thorn", "Test Slip", "Test Behemoth", "Test Gated"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -233,8 +235,8 @@ protected:
                             static const QMap<QString, QString> pts = {
                                 {"Test Bear", "2/2"},    {"Test Ogre", "3/3"},     {"Test Striker", "2/2"},
                                 {"Test Duelist", "3/1"}, {"Test Vampire", "2/3"},  {"Test Plague Rat", "2/2"},
-                                {"Test Toxic", "1/1"},   {"Test Star", "*/2"},     {"Test Wall", "0/4"}, {"Test Thorn", "2/2"}, {"Test Slip", "2/2"}, {"Test Gated", "2/2"},
-                                {"Test Spider", "1/3"},  {"Test Trampler", "4/4"}, {"Test Assassin", "1/1"},
+                                {"Test Toxic", "1/1"},   {"Test Star", "*/2"},     {"Test Wall", "0/4"},     {"Test Thorn", "2/2"},
+                                {"Test Slip", "2/2"},    {"Test Behemoth", "4/4"}, {"Test Gated", "2/2"},    {"Test Spider", "1/3"},  {"Test Trampler", "4/4"}, {"Test Assassin", "1/1"},
                                 {"Test Golem", "3/3"}};
                             moved->setPT(pts.value(name));
                             return moved;
@@ -364,7 +366,7 @@ TEST_F(AssignUnblockedTest, OptionalStaticKeepsTheBlockedDefault)
     EXPECT_EQ(spider->getDamage(), 2);
 }
 
-TEST_F(AssignUnblockedTest, OptionalChoiceIsOfferedInThePlan)
+TEST_F(AssignUnblockedTest, OptionalStaticIsNotApplied)
 {
     startGame();
     Server_Card *thorn = put(players[0], "Test Thorn");
@@ -373,8 +375,26 @@ TEST_F(AssignUnblockedTest, OptionalChoiceIsOfferedInThePlan)
     GameEventStorage b;
     ASSERT_EQ(block(players[1], spider, 0, thorn->getId(), b), Response::RespOk);
     ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
-    EXPECT_TRUE(combatAssignsAsUnblocked(game, server.library, thorn, 0, true));
-    EXPECT_FALSE(combatAssignsAsUnblocked(game, server.library, thorn, 0, false));
+    EXPECT_FALSE(combatAssignsAsUnblocked(game, server.library, thorn, 0));
+    EXPECT_FALSE(combatAssignsAsUnblocked(game, server.library, thorn, 0));
+}
+
+TEST_F(AssignUnblockedTest, IsPresentAttackingConditionAppliesToAllOwnAttackers)
+{
+    startGame();
+    Server_Card *behemoth = put(players[0], "Test Behemoth");
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *spider = put(players[1], "Test Spider");
+    ASSERT_NE(behemoth, nullptr);
+    EXPECT_FALSE(combatAssignsAsUnblocked(game, server.library, bear, 0));
+    attackAndAdvance({behemoth, bear});
+    EXPECT_TRUE(combatAssignsAsUnblocked(game, server.library, bear, 0));
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], spider, 0, bear->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+    ASSERT_EQ(dealDamage(players[0]), Response::RespOk);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40 - 4 - 2);
+    EXPECT_EQ(spider->getDamage(), 0);
 }
 
 TEST_F(AssignUnblockedTest, UnsupportedConditionIsNotApplied)
@@ -394,5 +414,5 @@ TEST_F(AssignUnblockedTest, AutomationOffAppliesNothing)
 {
     startGame(false);
     Server_Card *slip = put(players[0], "Test Slip");
-    EXPECT_FALSE(combatAssignsAsUnblocked(game, server.library, slip, 0, false));
+    EXPECT_FALSE(combatAssignsAsUnblocked(game, server.library, slip, 0));
 }

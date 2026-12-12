@@ -1523,16 +1523,10 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         // A blocked attacker divides its damage among its blockers (rule 510.1c): by default lethal damage to
         // each in the order they blocked and the rest to the last one, or with trample to the player.
         int toDefender = qMax(0, power);
-        // AssignCombatDamageAsUnblocked: a mandatory static sends it all to the defender; an optional one ("you may")
-        // keeps the blocked default and offers the choice (send assignments to take it).
-        const bool asUnblocked = attack.blocked && power > 0 &&
-                                 combatAssignsAsUnblocked(game, library, card, pid, false);
-        if (attack.blocked && !asUnblocked && power > 0 && combatAssignsAsUnblocked(game, library, card, pid, true)) {
-            addIssue(out, Plan::Issue::INFO, pid, cid,
-                     QStringLiteral("%1 may assign its combat damage as though it weren't blocked; send an "
-                                    "assignment to the defender to use it")
-                         .arg(nameOf(card)));
-        }
+        // AssignCombatDamageAsUnblocked: a supported mandatory static sends all of the attacker's combat damage to the
+        // defender (while blockers still deal their combat damage to the attacker). `Optional$ True` stays manual.
+        const bool asUnblocked =
+            attack.blocked && power > 0 && combatAssignsAsUnblocked(game, library, card, pid);
         if (attack.blocked && !asUnblocked) {
             toDefender = 0;
             if (blockers.isEmpty()) {

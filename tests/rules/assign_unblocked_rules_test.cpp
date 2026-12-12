@@ -14,28 +14,36 @@ CombatRestriction parse(const char *line)
     return CombatRestriction::parse(ScriptAbility::parse(QString::fromLatin1(line)));
 }
 
-TEST(AssignUnblockedRules, OptionalSelfStaticIsSupported)
+TEST(AssignUnblockedRules, OptionalSelfStaticStaysManual)
 {
     const CombatRestriction r =
         parse("Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self | Optional$ True | Description$ x");
     EXPECT_EQ(r.kind, CombatRestriction::AssignUnblocked);
-    EXPECT_TRUE(r.isSupported());
-    EXPECT_TRUE(r.optional);
+    EXPECT_FALSE(r.isSupported());
+    EXPECT_TRUE(r.reasons.contains(QStringLiteral("param:Optional")));
 }
 
-TEST(AssignUnblockedRules, MandatoryStaticIsNotOptional)
+TEST(AssignUnblockedRules, MandatorySelfStaticIsSupported)
+{
+    const CombatRestriction r = parse("Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.Self | Description$ x");
+    EXPECT_EQ(r.kind, CombatRestriction::AssignUnblocked);
+    EXPECT_TRUE(r.isSupported());
+}
+
+TEST(AssignUnblockedRules, RememberedStaticIsSupported)
 {
     const CombatRestriction r = parse("Mode$ AssignCombatDamageAsUnblocked | ValidCard$ Card.IsRemembered");
     EXPECT_EQ(r.kind, CombatRestriction::AssignUnblocked);
-    EXPECT_FALSE(r.optional);
+    EXPECT_TRUE(r.isSupported());
 }
 
 TEST(AssignUnblockedRules, PresenceConditionIsParsed)
 {
-    const CombatRestriction r = parse("Mode$ AssignCombatDamageAsUnblocked | IsPresent$ Card.Self+attacking | "
-                                      "ValidCard$ Creature.YouCtrl | Optional$ True");
+    const CombatRestriction r =
+        parse("Mode$ AssignCombatDamageAsUnblocked | IsPresent$ Card.Self+attacking | ValidCard$ Creature.YouCtrl");
     EXPECT_EQ(r.kind, CombatRestriction::AssignUnblocked);
     EXPECT_TRUE(r.condition.conditional);
+    EXPECT_TRUE(r.isSupported());
 }
 
 TEST(AssignUnblockedRules, UnknownParamIsReported)
