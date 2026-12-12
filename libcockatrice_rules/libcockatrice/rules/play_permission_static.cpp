@@ -93,8 +93,11 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     if (result.zone == QLatin1String("Exile,Stack")) {
         result.zone = QStringLiteral("Exile");
     }
-    if (!result.costOnly && result.zone != QLatin1String("Graveyard") && result.zone != QLatin1String("Exile") &&
-        result.zone != QLatin1String("Library")) {
+    // A hand-only line over the player's own cards grants nothing: a card in your own hand is already castable, so
+    // only the price changes (paid by hand). It is judged against the selector below.
+    const bool ownHand = !result.costOnly && result.zone == QLatin1String("Hand");
+    if (!result.costOnly && !ownHand && result.zone != QLatin1String("Graveyard") &&
+        result.zone != QLatin1String("Exile") && result.zone != QLatin1String("Library")) {
         result.reasons.append(QStringLiteral("mayplay:zone.") +
                               (result.zone.isEmpty() ? QStringLiteral("none") : result.zone));
     }
@@ -112,6 +115,21 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     // TopLibrary is a position, not a type: every alternative must carry it for the permission to be top-only.
     int withTop = 0;
     QStringList alternatives = selector.split(QLatin1Char(','));
+    if (ownHand) {
+        // Only cards the player owns/controls are in a hand they may already cast from. A selector that can reach
+        // another player's hand (no owner word on some alternative) would be a real permission: stays manual.
+        bool allOwn = true;
+        for (const QString &alt : alternatives) {
+            if (!alt.contains(QLatin1String("YouOwn")) && !alt.contains(QLatin1String("YouCtrl"))) {
+                allOwn = false;
+            }
+        }
+        if (allOwn) {
+            result.costOnly = true;
+        } else {
+            result.reasons.append(QStringLiteral("mayplay:zone.Hand"));
+        }
+    }
     static const QRegularExpression afterDot(QStringLiteral("\\.TopLibrary\\+"));
     static const QRegularExpression plusTop(QStringLiteral("\\+TopLibrary"));
     static const QRegularExpression onlyTop(QStringLiteral("\\.TopLibrary$"));
