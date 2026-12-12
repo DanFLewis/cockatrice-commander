@@ -430,6 +430,21 @@ TEST_F(PhasingTest, AutomationOffNothingPhasesInAndManualToggleWorks)
     EXPECT_FALSE(bear->getPhasedOut());
 }
 
+TEST_F(PhasingTest, PhasingOutClearsArrowsToThePermanent)
+{
+    startGame(false);
+    const int active = game->getActivePlayer();
+    Server_Card *source = put(players[active], "Test Bear", ZoneNames::STACK);
+    Server_Card *bear = put(players[active], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(source, nullptr);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_EQ(arrow(players[active], source, bear), Response::RespOk);
+    ASSERT_EQ(players[active]->getArrows().size(), 1);
+    ASSERT_EQ(setAttr(players[active], bear->getId(), AttrPhasedOut, "1"), Response::RespOk);
+    EXPECT_TRUE(bear->getPhasedOut());
+    EXPECT_TRUE(players[active]->getArrows().isEmpty());
+}
+
 TEST_F(PhasingTest, UntapAllSkipsPhasedOutAndLeavingTheBattlefieldClearsIt)
 {
     startGame();
