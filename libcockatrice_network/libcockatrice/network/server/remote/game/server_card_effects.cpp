@@ -1644,16 +1644,17 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
                 for (const auto &entry : eachCard) {
                     rules::CardFacts cardFacts;
-                    bool wantsFacts = false;
                     bool wantsPower = false;
+                    bool wantsCmc = false;
                     for (const rules::RepeatEachPlan::Amount &amount : plan.amounts) {
-                        wantsFacts = wantsFacts || amount.card;
-                        wantsPower = wantsPower || (amount.card && amount.stat != QLatin1String("CardManaCost"));
+                        if (amount.card) {
+                            (amount.stat == QLatin1String("CardManaCost") ? wantsCmc : wantsPower) = true;
+                        }
                     }
-                    if (wantsFacts) {
+                    if (wantsPower || wantsCmc) {
                         // The amount reads this iteration's card (Remembered$CardPower and kin).
                         cardFacts = factsOf(library, entry.first, entry.second == caster, false);
-                        if (wantsPower ? !cardFacts.powerKnown : !cardFacts.typesKnown) {
+                        if ((wantsPower && !cardFacts.powerKnown) || (wantsCmc && !cardFacts.cmcKnown)) {
                             halted = true;
                             prompts.refusal = QStringLiteral("can't tell the power or mana value of %1; resolve it by hand")
                                                   .arg(nameOf(entry.first));
