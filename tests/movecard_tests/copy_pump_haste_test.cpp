@@ -198,6 +198,16 @@ protected:
         return nullptr;
     }
 
+    bool hasHasteBuff(const Server_Card *token) const
+    {
+        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            if (buff.targetCardId == token->getId() && buff.addKeywords.contains("Haste")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
     {
         Command_CreateArrow cmd;
@@ -257,9 +267,11 @@ TEST_F(CopyTest, HasteUntilEotIsAnExceptionAndUndoRemovesIt)
     ASSERT_EQ(table->getCards().size(), 2);
     const Server_Card *token = table->getCards().last();
     EXPECT_EQ(token->getCopyOf(), QString("Test Bear"));
-    EXPECT_TRUE(serverrules::factsOf(server.library, token, true).keywords.contains("Haste"));
+    EXPECT_FALSE(token->getCopyMods().addKeywords.contains("Haste")); // not a permanent copy exception
+    EXPECT_TRUE(hasHasteBuff(token));
     game->nextTurn(); // end of turn: the buff expires, the token stays
     ASSERT_EQ(table->getCards().size(), 2);
+    EXPECT_FALSE(hasHasteBuff(table->getCards().last()));
     EXPECT_FALSE(serverrules::factsOf(server.library, table->getCards().last(), true).keywords.contains("Haste"));
 }
 
@@ -275,6 +287,7 @@ TEST_F(CopyTest, UndoRemovesTokenAndHaste)
     ASSERT_EQ(table->getCards().size(), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(table->getCards().size(), 1);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
     game->nextTurn(); // nothing left to expire
     EXPECT_EQ(table->getCards().size(), 1);
 }
