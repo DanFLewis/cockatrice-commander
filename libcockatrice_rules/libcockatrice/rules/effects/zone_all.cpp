@@ -45,7 +45,7 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
 /// library, chosen by ChangeType$ at resolve. A library is entered shuffled (Shuffle$ True) or, from exile only, on
 /// the bottom in a random order (LibraryPosition$ -1 with RandomOrder$ True). A hand origin is the same, and
 /// `Origin$ Hand,Graveyard | UseAllOriginZones$ True` shuffles both into the library. Library origins, ordered
-/// library destinations, Tapped$, Defined$ and ChangeNum$ keep the link manual.
+/// library destinations, Defined$ and ChangeNum$ keep the link manual.
 /// STAPLES-1: `ValidTgts$ Player` / `Opponent` with a graveyard origin acts on the targeted player's graveyard only
 /// (Bojuka Bog); with a battlefield origin it acts on the permanents that player controls (River's Rebuke). Card
 /// targets, TargetMin$ / TargetMax$ and other origins keep the link manual.
@@ -54,7 +54,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     static const QSet<QString> allowed = {"ChangeType",      "Origin",          "Destination",
                                           "GainControl",     "ValidTgts",       "Shuffle",
                                           "RememberChanged", "LibraryPosition", "RandomOrder",
-                                          "UseAllOriginZones"};
+                                          "UseAllOriginZones", "Tapped"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const ZoneMoveSpec spec = ZoneMoveSpec::parse(ability);
     // RememberChanged$ True: the cards the link moves are remembered for the later links of the resolve. Any other
@@ -68,6 +68,13 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         if (!reason.startsWith(QLatin1String("zone-param:"))) {
             reasons.append(reason);
         }
+    }
+    // Tapped$ True: the cards enter the battlefield tapped, from a graveyard, exile or hand.
+    if (ability.has(QStringLiteral("Tapped")) &&
+        (ability.param(QStringLiteral("Tapped")).trimmed() != QLatin1String("True") || !spec.hasDestination ||
+         spec.destination != ZoneMoveSpec::Zone::Battlefield || spec.origins.size() != 1 ||
+         spec.origins.first() == ZoneMoveSpec::Zone::Battlefield)) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.Tapped"));
     }
     if (ability.has(QStringLiteral("GainControl"))) {
         const QString val = ability.param(QStringLiteral("GainControl")).trimmed();
