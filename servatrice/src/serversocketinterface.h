@@ -44,6 +44,10 @@ class ServerInfo_DeckStorage_Folder;
 class Command_AddToList;
 class Command_ListAccounts;
 class Command_GetAccountDetail;
+class Command_ResendAccountActivation;
+class Command_SetAccountEmail;
+class Command_SetAccountDisabled;
+class Command_GetAdminLog;
 class Command_DownloadAccountDeck;
 class Command_RemoveFromList;
 class Command_DeckList;
@@ -261,6 +265,13 @@ private:
     Response::ResponseCode cmdGetUserSessions(const Command_GetUserSessions &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdGetUserAlts(const Command_GetUserAlts &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdGetModeratorLastLogins(const Command_GetModeratorLastLogins &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdResendAccountActivation(const Command_ResendAccountActivation &cmd,
+                                                      ResponseContainer &rc);
+    Response::ResponseCode cmdSetAccountEmail(const Command_SetAccountEmail &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdSetAccountDisabled(const Command_SetAccountDisabled &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdGetAdminLog(const Command_GetAdminLog &cmd, ResponseContainer &rc);
+    /// Records the current admin's view of, or action on, an account (targetName empty for none).
+    void logAdminAction(const QString &action, const QString &targetName, const QString &details);
     Response::ResponseCode cmdGetAccountDetail(const Command_GetAccountDetail &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdDownloadAccountDeck(const Command_DownloadAccountDeck &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdListAccounts(const Command_ListAccounts &cmd, ResponseContainer &rc);

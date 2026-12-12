@@ -59,15 +59,17 @@ TEST(AccountListing, EachStatusFilterExcludesTheOthers)
 {
     Command_ListAccounts cmd;
     cmd.set_status(ServerInfo_Account::PENDING_ACTIVATION);
-    EXPECT_TRUE(pageQuery(cmd).sql.contains("u.active = 0 AND NOT EXISTS("));
+    EXPECT_TRUE(pageQuery(cmd).sql.contains("u.disabled = 0 AND u.active = 0 AND NOT EXISTS("));
     cmd.set_status(ServerInfo_Account::NO_EMAIL);
-    EXPECT_TRUE(pageQuery(cmd).sql.contains("u.active = 1 AND u.email = '' AND NOT EXISTS("));
+    EXPECT_TRUE(pageQuery(cmd).sql.contains("u.disabled = 0 AND u.active = 1 AND u.email = '' AND NOT EXISTS("));
     cmd.set_status(ServerInfo_Account::ACTIVE);
-    EXPECT_TRUE(pageQuery(cmd).sql.contains("u.active = 1 AND u.email <> '' AND NOT EXISTS("));
+    EXPECT_TRUE(pageQuery(cmd).sql.contains("u.disabled = 0 AND u.active = 1 AND u.email <> '' AND NOT EXISTS("));
     cmd.set_status(ServerInfo_Account::BANNED);
     const QString banned = countQuery(cmd).sql;
-    EXPECT_TRUE(banned.contains(" WHERE EXISTS(SELECT 1 FROM {prefix}_bans b"));
+    EXPECT_TRUE(banned.contains(" WHERE u.disabled = 0 AND EXISTS(SELECT 1 FROM {prefix}_bans b"));
     EXPECT_FALSE(banned.contains("NOT EXISTS"));
+    cmd.set_status(ServerInfo_Account::DISABLED);
+    EXPECT_TRUE(countQuery(cmd).sql.endsWith(" WHERE u.disabled = 1"));
 }
 
 TEST(AccountListing, SortsByTheChosenKeyOnly)
@@ -80,8 +82,10 @@ TEST(AccountListing, SortsByTheChosenKeyOnly)
     EXPECT_TRUE(pageQuery(cmd).sql.contains("ORDER BY u.name ASC LIMIT"));
 }
 
-TEST(AccountListing, ABanWinsThenActivationThenEmail)
+TEST(AccountListing, DisabledWinsThenABanThenActivationThenEmail)
 {
+    EXPECT_EQ(statusOf(true, "a@example.org", true, true), ServerInfo_Account::DISABLED);
+    EXPECT_EQ(statusOf(false, "", false, true), ServerInfo_Account::DISABLED);
     EXPECT_EQ(statusOf(true, "a@example.org", true), ServerInfo_Account::BANNED);
     EXPECT_EQ(statusOf(false, "a@example.org", true), ServerInfo_Account::BANNED);
     EXPECT_EQ(statusOf(false, "a@example.org", false), ServerInfo_Account::PENDING_ACTIVATION);
@@ -126,4 +130,44 @@ TEST(AccountListing, ClampsTheSessionLimit)
     EXPECT_EQ(clampedSessionLimit(cmd), 100);
     cmd.set_session_limit(0);
     EXPECT_EQ(clampedSessionLimit(cmd), 1);
+}
+
+TEST(AdminLog, RecordsWhoDidWhatToWhomAndCutsLongDetails)
+{
+    const accountlisting::Query q = adminlog::insertQuery("andrewb", "DISABLE_ACCOUNT", "spammer", QString(400, 'x'));
+    EXPECT_TRUE(
+        q.sql.contains("INSERT INTO {prefix}_admin_log (created_at, admin_name, action, target_name, details)"));
+    EXPECT_TRUE(q.sql.contains("VALUES (NOW(), "));
+    EXPECT_EQ(bound(q, ":admin_name").toString(), QString("andrewb"));
+    EXPECT_EQ(bound(q, ":action").toString(), QString("DISABLE_ACCOUNT"));
+    EXPECT_EQ(bound(q, ":target_name").toString(), QString("spammer"));
+    EXPECT_EQ(bound(q, ":details").toString().size(), adminlog::kMaxDetails);
+}
+
+TEST(AdminLog, PagesNewestFirstAndFiltersByAccount)
+{
+    Command_GetAdminLog cmd;
+    accountlisting::Query page = adminlog::pageQuery(cmd);
+    EXPECT_FALSE(page.sql.contains("WHERE"));
+    EXPECT_TRUE(page.sql.contains("ORDER BY id DESC LIMIT :limit OFFSET :offset"));
+    EXPECT_EQ(bound(page, ":limit").toInt(), 50);
+
+    cmd.set_target_name(" spammer ");
+    cmd.set_limit(9999);
+    cmd.set_offset(10);
+    page = adminlog::pageQuery(cmd);
+    EXPECT_TRUE(page.sql.contains(" WHERE target_name = :target_name ORDER BY"));
+    EXPECT_EQ(bound(page, ":target_name").toString(), QString("spammer"));
+    EXPECT_EQ(bound(page, ":limit").toInt(), accountlisting::kMaxLimit);
+    EXPECT_EQ(bound(page, ":offset").toULongLong(), 10u);
+    const accountlisting::Query count = adminlog::countQuery(cmd);
+    EXPECT_TRUE(count.sql.endsWith(" WHERE target_name = :target_name"));
+    EXPECT_FALSE(bound(count, ":limit").isValid());
+}
+
+TEST(AccountListing, ListRowsCarryTheDisabledFlagLast)
+{
+    const Command_ListAccounts cmd;
+    EXPECT_TRUE(pageQuery(cmd).sql.section(" FROM {prefix}_users u", 0, 0).endsWith(", u.disabled"));
+    EXPECT_TRUE(accountQuery("a").sql.contains(", u.disabled, u.id FROM"));
 }

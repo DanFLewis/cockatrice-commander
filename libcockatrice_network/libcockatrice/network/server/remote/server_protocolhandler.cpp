@@ -768,6 +768,8 @@ Response::ResponseCode Server_ProtocolHandler::cmdLogin(const Command_Login &cmd
         case UserIsInactive:
             server->recordFailedLogin(getAddress(), userName);
             return Response::RespAccountNotActivated;
+        case UserIsDisabled:
+            return Response::RespAccountDisabled;
         case PasswordChangeRequired:
             // The credentials were right, but the account must choose a new password first.
             // Keep the session authenticated just far enough for the client to do that:
