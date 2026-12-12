@@ -191,6 +191,8 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board);
 const QStringList &cardTypeWords();
 
 /// One value of a card, summed over a list the way Forge adds up `Remembered$CardPower` and its kin.
+int devotionSymbols(const QString &manaCost, const QString &colors);
+
 std::optional<int> listProp(const QList<CardFacts> &cards, const Node &node)
 {
     if (node.listProp == QLatin1String("Amount")) {
@@ -251,6 +253,18 @@ std::optional<int> listProp(const QList<CardFacts> &cards, const Node &node)
             } else {
                 total += card.counters.value(type, 0);
             }
+            continue;
+        }
+        if (node.listProp == QLatin1String("ChromaSource")) {
+            // `Count$ChromaSource.White`: the symbols of that colour in the card's own mana cost.
+            if (!card.manaCostKnown) {
+                return std::nullopt;
+            }
+            const int symbols = devotionSymbols(card.manaCost, node.devotionColors);
+            if (symbols < 0) {
+                return std::nullopt;
+            }
+            total += symbols;
             continue;
         }
         if (node.listProp == QLatin1String("CardNumColors")) {
@@ -905,6 +919,10 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
             } else if (node.listName == QLatin1String("TriggeredAttacker")) {
                 if (board.triggeredAttacker) {
                     value = listProp(QList<CardFacts>{*board.triggeredAttacker}, node);
+                }
+            } else if (node.listName == QLatin1String("Source")) {
+                if (board.sourceCard) {
+                    value = listProp(QList<CardFacts>{*board.sourceCard}, node);
                 }
             } else if (node.listName == QLatin1String("Enchanted") || node.listName == QLatin1String("Equipped")) {
                 if (board.attachedHostCard) {
@@ -2086,6 +2104,26 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         node->kind = Node::Devotion;
         node->selector = ValidSelector::parse(QStringLiteral("Permanent.YouCtrl"));
+        return node;
+    }
+    if (keyword == QLatin1String("CardNumColors") && arg.isEmpty()) {
+        node->kind = Node::ListProp;
+        node->listName = QStringLiteral("Source");
+        node->listProp = QStringLiteral("CardNumColors");
+        return node;
+    }
+    if (keyword.startsWith(QLatin1String("ChromaSource.")) && arg.isEmpty()) {
+        static const QMap<QString, QString> letters = {
+            {"White", "W"}, {"Blue", "U"}, {"Black", "B"}, {"Red", "R"}, {"Green", "G"}};
+        const QString letter = letters.value(keyword.mid(13));
+        if (letter.isEmpty()) {
+            reasons.append(QStringLiteral("count:") + keyword);
+            return nullptr;
+        }
+        node->kind = Node::ListProp;
+        node->listName = QStringLiteral("Source");
+        node->listProp = QStringLiteral("ChromaSource");
+        node->devotionColors = letter;
         return node;
     }
     if (keyword == QLatin1String("CardPower") && arg.isEmpty()) {
