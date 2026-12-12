@@ -796,8 +796,10 @@ void offerTriggers(Server_Game *game,
                     context.damageTarget.isSource = watcher.card && watcher.card.data() == event.damagedCard.data();
                     context.controllerIsTurnPlayer = watcherId == game->getActivePlayer();
                 }
-                context.sourceKnown = event.sourceControllerId >= 0;
-                context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
+                if (event.kind != rules::TriggerSpec::Event::CounterAddedOnce) {
+                    context.sourceKnown = event.sourceControllerId >= 0;
+                    context.sourceIsController = event.sourceControllerId == watcher.controller->getPlayerId();
+                }
                 if (rule->subjectIsAttacker) {
                     const int watcherId = watcher.controller->getPlayerId();
                     context.attackedKnown = !event.defenderIsBattle;

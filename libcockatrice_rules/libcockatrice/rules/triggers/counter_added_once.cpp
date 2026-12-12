@@ -1,8 +1,8 @@
 // Mode$ CounterAddedOnce: one or more counters of one kind were put on a permanent on a battlefield in one go (the
 // server sees each counter change as one event, so there is nothing to batch). ValidCard$ is judged against the
-// permanent, CounterType$ against the kind. Counters put on players (ValidPlayer$, energy), ValidSource$ (who put them
-// there), CounterAmount$ and PlayerTurn$ are not tracked and keep the trigger manual. Mode$ CounterAdded (one trigger
-// per counter) is a separate mode and stays manual.
+// permanent, CounterType$ against the kind, and ValidSource$ against who put the counters there. Counters put on
+// players (ValidPlayer$, energy), CounterAmount$ and PlayerTurn$ are not tracked and keep the trigger manual. Mode$
+// CounterAdded (one trigger per counter) is a separate mode and stays manual.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
