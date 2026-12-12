@@ -330,7 +330,7 @@ CostModifier CostModifier::fromAbilityParam(const ScriptAbility &ability, const 
         return mod;
     }
     const CountExpr expr = CountExpr::parseAmount(text, svars);
-    if (!svars.contains(text) || !expr.isSupported() || expr.usesTarget()) {
+    if ((!svars.contains(text) && !text.startsWith(QLatin1String("Count$"))) || !expr.isSupported() || expr.usesTarget()) {
         mod.reasons.append(QStringLiteral("param:ReduceCost"));
         return mod;
     }
