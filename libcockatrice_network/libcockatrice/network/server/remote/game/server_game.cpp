@@ -256,6 +256,16 @@ void Server_Game::pingClockTimeout()
     QMutexLocker locker(&gameMutex);
     ++secondsElapsed;
 
+    if (automateCardEffects && gapRecorderPtr && !gapRecorderPtr->empty()) {
+        if (gapFlushDeadline < 0) {
+            gapFlushDeadline = secondsElapsed + GAP_LIVE_FLUSH_DELAY_SECONDS;
+        } else if (secondsElapsed >= gapFlushDeadline) {
+            flushGaps(QStringLiteral("live"));
+        }
+    } else {
+        gapFlushDeadline = -1;
+    }
+
     GameEventStorage ges;
     ges.setGameEventContext(Context_PingChanged());
 
@@ -868,7 +878,8 @@ QByteArray Server_Game::gapSalt() const
 
 void Server_Game::flushGaps(const QString &reason)
 {
-    if (!automateCardEffects || !gapRecorderPtr || gapRecorderPtr->empty()) {
+    gapFlushDeadline = -1;
+    if (!automateCardEffects || !gapRecorderPtr) {
         return;
     }
     gapRecorderPtr->flush(room && room->getServer() ? room->getServer()->getGapSink() : nullptr, reason);

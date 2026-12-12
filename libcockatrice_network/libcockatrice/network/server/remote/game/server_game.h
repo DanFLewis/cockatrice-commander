@@ -113,6 +113,7 @@ class Server_Game : public QObject
     friend struct SimGameAccess; // tests/sim/sim_runner reads the reconnect snapshot
 private:
     mutable std::unique_ptr<gaplog::GapRecorder> gapRecorderPtr;
+    int gapFlushDeadline = -1;
     Server_Room *room;
     int nextPlayerId;
     std::atomic<qint64> nextArrowId = 1;
@@ -405,7 +406,9 @@ public:
         }
         return *gapRecorderPtr;
     }
-    /// Hands the aggregate to the server's gap sink, once. @p reason is `ended` or `shutdown`.
+    /// Debounce window (seconds) before newly recorded in-game gaps flush with `end_reason: "live"`.
+    static constexpr int GAP_LIVE_FLUSH_DELAY_SECONDS = 30;
+    /// Hands the aggregate to the server's gap sink. @p reason is `live`, `ended`, or `shutdown`.
     void flushGaps(const QString &reason);
     /// GAP-LOG: the per-server salt for pseudonymous player keys (empty when recording is off).
     QByteArray gapSalt() const;
