@@ -34,6 +34,7 @@ cockatrice_add_test(NAME zone_all_targeted_battlefield_test SOURCES zone_all_tar
 cockatrice_add_test(NAME zone_all_defined_player_test SOURCES zone_all_defined_player_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_attacking_test SOURCES zone_attacking_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_at_random_test SOURCES zone_at_random_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME zone_pick_shuffle_test SOURCES zone_pick_shuffle_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_stack_origin_test SOURCES zone_stack_origin_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_facedown_test SOURCES zone_facedown_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME move_counter_targets_test SOURCES move_counter_targets_test.cpp LIBS libcockatrice_rules)

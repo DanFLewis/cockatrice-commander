@@ -1140,7 +1140,11 @@ public:
         // CHANGEZONE-V4: `Shuffle$ True` shuffles each owner's library after a targeted or Defined$ move from the
         // battlefield or a graveyard into a library (the library searches read it themselves); any other shape stays
         // manual.
-        const bool shuffleAfter = spec.shuffle && origin != QLatin1String(ZoneNames::DECK);
+        // An untargeted hand or graveyard pick into a library shuffles it itself (planChosen).
+        const bool shufflePick = spec.shuffle && !ctx.targeted && spec.defined.isEmpty() && !spec.reorder &&
+                                 destination == QLatin1String(ZoneNames::DECK) &&
+                                 (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE));
+        const bool shuffleAfter = spec.shuffle && origin != QLatin1String(ZoneNames::DECK) && !shufflePick;
         if (shuffleAfter && (stackLink || destination != QLatin1String(ZoneNames::DECK) ||
                              (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE)) ||
                              (!ctx.targeted && (spec.defined.isEmpty() || spec.defined == QLatin1String("Remembered") ||
@@ -2193,6 +2197,7 @@ private:
         }
         forgetOthers(spec, ctx);
         int depth = int(chosen.size());
+        QList<Server_Player *> toShuffle;
         for (Server_Card *card : chosen) {
             --depth;
             if (spec.rememberChanged && ctx.remembered) {
@@ -2213,6 +2218,14 @@ private:
                 out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(
                     ctx.game, card, spec.gainControl ? ctx.caster : caster, attackDefenderPlayerId));
             }
+            Server_Player *owner = fromHand ? caster : holderOf(card);
+            if (spec.shuffle && destination == QLatin1String(ZoneNames::DECK) && owner && !toShuffle.contains(owner)) {
+                toShuffle.append(owner);
+            }
+        }
+        // `Shuffle$ True` into a library: each owner shuffles once, after every card has moved.
+        for (Server_Player *owner : toShuffle) {
+            out.effects.append(effecthandlers::makeShuffleEffect(owner));
         }
         return {};
     }

@@ -226,6 +226,7 @@ set(MOVECARD_STANDARD_TESTS
   phase_triggered_player_gate_test
   phase_triggers_test
   phasing_test
+  pick_shuffle_test
   play_damage_dig_test
   play_exile_test
   play_pay_cost_test
