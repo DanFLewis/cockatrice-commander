@@ -91,9 +91,9 @@ bool validPlaySA(const QString &text, const QMap<QString, QString> *svars)
 
 QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"WithoutManaCost", "Controller", "CopyCard", "Defined",     "Valid",
-                                          "ValidZone",       "ValidSA",    "Amount",   "SuspendCast", "ForgetPlayed",
-                                          "ReplaceGraveyard"};
+    static const QSet<QString> allowed = {"WithoutManaCost",  "Controller", "CopyCard", "Defined",     "Valid",
+                                          "ValidZone",        "ValidSA",    "Amount",   "SuspendCast", "ForgetPlayed",
+                                          "ReplaceGraveyard", "ValidTgts",  "TgtZone"};
     // KW-SUSPEND: the face's SVars let a ConditionCheckSVar$ gate (the suspend cast's "last counter removed") be read.
     // NOTED-PLAY: `Defined$ RememberedLKI | CopyCard$ True` copies the cards this chain remembered, or the card noted
     // on the source permanent, wherever the original is now (so ZoneRegardless$ says nothing more).
@@ -151,9 +151,31 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         }
     }
 
+    // PLAY-TARGETED: `ValidTgts$` + `TgtZone$ Graveyard|Exile` targets the card to cast in that zone. It stands in for
+    // Defined$ / Valid$; a copy, a player target, or a target count other than one stays manual.
+    const bool targetedPlay = ability.has(QStringLiteral("ValidTgts"));
+    if (targetedPlay) {
+        const QString zone = ability.param(QStringLiteral("TgtZone")).trimmed();
+        if (zone != QLatin1String("Graveyard") && zone != QLatin1String("Exile")) {
+            reasons.append(QStringLiteral("param:Play.TgtZone"));
+        }
+        if (ability.has(QStringLiteral("Defined")) || ability.has(QStringLiteral("Valid")) ||
+            ability.has(QStringLiteral("ValidZone")) ||
+            ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:Play.ValidTgts"));
+        }
+        if (!ValidSelector::parse(ability.param(QStringLiteral("ValidTgts")), true).isSupported()) {
+            reasons.append(QStringLiteral("param:Play.ValidTgts"));
+        }
+    } else if (ability.has(QStringLiteral("TgtZone"))) {
+        reasons.append(QStringLiteral("param:Play.TgtZone"));
+    }
+
     const bool hasDefined = ability.has(QStringLiteral("Defined"));
     const bool hasValid = ability.has(QStringLiteral("Valid"));
-    if (hasDefined && hasValid) {
+    if (targetedPlay) {
+        // the target is the source
+    } else if (hasDefined && hasValid) {
         reasons.append(QStringLiteral("param:Play.source"));
     } else if (hasDefined) {
         const QString defined = ability.param(QStringLiteral("Defined")).trimmed();

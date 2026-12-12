@@ -152,9 +152,10 @@ public:
                    Server_Card *_card,
                    QStringList _allowedZones,
                    bool _suspendCast = false,
-                   bool _replaceGraveyard = false)
+                   bool _replaceGraveyard = false,
+                   bool _allowOpponentGraveyard = false)
         : caster(_caster), card(_card), allowedZones(std::move(_allowedZones)), suspendCast(_suspendCast),
-          replaceGraveyard(_replaceGraveyard)
+          replaceGraveyard(_replaceGraveyard), allowOpponentGraveyard(_allowOpponentGraveyard)
     {
     }
 
@@ -168,9 +169,11 @@ public:
         if (!from || !stack || from == stack) {
             return;
         }
-        // CAST-OTHERS: another player's card can be cast only out of their exile.
+        // CAST-OTHERS: another player's card can be cast out of their exile (or their graveyard when targeted by Play).
         auto *holder = qobject_cast<Server_Player *>(from->getPlayer());
-        if (!holder || (holder != caster && from->getName() != QLatin1String(ZoneNames::EXILE))) {
+        const bool crossOwnerOk = from->getName() == QLatin1String(ZoneNames::EXILE) ||
+                                  (allowOpponentGraveyard && from->getName() == QLatin1String(ZoneNames::GRAVE));
+        if (!holder || (holder != caster && !crossOwnerOk)) {
             return;
         }
         if (!allowedZones.isEmpty() && !allowedZones.contains(from->getName())) {
@@ -240,6 +243,7 @@ private:
     QStringList allowedZones;
     bool suspendCast = false;
     bool replaceGraveyard = false;
+    bool allowOpponentGraveyard = false;
 };
 
 class PlayHandler : public EffectHandler
@@ -255,8 +259,33 @@ public:
         return {QStringLiteral("Play")};
     }
 
+    /// PLAY-TARGETED: `ValidTgts$` + `TgtZone$ Graveyard|Exile` arrows a card in that zone (any player's) instead
+    /// of a permanent.
+    QStringList targetZonesFor(const rules::ScriptAbility &link) const override
+    {
+        const QString zone = link.param(QStringLiteral("TgtZone")).trimmed();
+        if (zone == QLatin1String("Graveyard")) {
+            return {QString::fromLatin1(ZoneNames::GRAVE)};
+        }
+        if (zone == QLatin1String("Exile")) {
+            return {QString::fromLatin1(ZoneNames::EXILE)};
+        }
+        return targetZones();
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        // PLAY-TARGETED: the card is the link's target, read from the caster's arrow.
+        const bool targetedPlay = link.has(QStringLiteral("ValidTgts")) && link.has(QStringLiteral("TgtZone"));
+        if (targetedPlay) {
+            const QString tgtZone = link.param(QStringLiteral("TgtZone")).trimmed();
+            if (tgtZone != QLatin1String("Graveyard") && tgtZone != QLatin1String("Exile")) {
+                return QStringLiteral("this Play targets a zone that stays resolved by hand");
+            }
+            if (!ctx.targeted || ctx.targets.isEmpty()) {
+                return QStringLiteral("this Play needs a target card; resolve it by hand");
+            }
+        }
         // PLAY-SELF: `Defined$ Self` casts the source card itself (an exile ability or trigger), wherever it sits.
         const bool playSelf = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self");
         // REMEMBERED-PLAY: a Valid$ without IsRemembered picks from the caster's own ValidZone$ (Baral's Expertise:
@@ -272,7 +301,7 @@ public:
         if (defined == QLatin1String("RememberedLKI") && (!ctx.remembered || !ctx.remembered->produced)) {
             return planNoted(link, ctx, out);
         }
-        if (!playSelf && !zonePool && !stored && (!ctx.remembered || !ctx.remembered->produced)) {
+        if (!playSelf && !zonePool && !stored && !targetedPlay && (!ctx.remembered || !ctx.remembered->produced)) {
             return QStringLiteral("this Play effect reads a remembered card from another resolve; resolve it by hand");
         }
         const bool copyCard = link.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
@@ -340,6 +369,13 @@ public:
                 if (thisResolve || (ctx.remembered && !ctx.remembered->imprinted.isEmpty())) {
                     allowedZones << QString::fromLatin1(ZoneNames::DECK) << QString::fromLatin1(ZoneNames::GRAVE)
                                  << QString::fromLatin1(ZoneNames::HAND);
+                }
+            }
+        } else if (targetedPlay) {
+            allowedZones = targetZonesFor(link);
+            for (const EffectTarget &each : ctx.targets) {
+                if (each.card && each.card->getZone() && allowedZones.contains(each.card->getZone()->getName())) {
+                    sources.append(each.card);
                 }
             }
         } else if (zonePool && link.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource")) &&
@@ -410,8 +446,12 @@ public:
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine, false);
             facts.ownerKnown = true;
             facts.youOwn = mine;
-            facts.rememberedKnown = stored ? ctx.remembered && ctx.remembered->produced : !zonePool;
-            facts.isRemembered = stored ? facts.rememberedKnown && ctx.remembered->cards.contains(card) : !zonePool;
+            facts.rememberedKnown = targetedPlay ? true
+                                    : stored     ? ctx.remembered && ctx.remembered->produced
+                                                 : !zonePool;
+            facts.isRemembered = targetedPlay ? true
+                                 : stored     ? facts.rememberedKnown && ctx.remembered->cards.contains(card)
+                                              : !zonePool;
             facts.xValue = xValue;
             // `Permanent` must not match an instant or sorcery sitting in exile, hand or a graveyard.
             facts.offBattlefield = zone && zone->getName() != QLatin1String(ZoneNames::TABLE) &&
@@ -518,7 +558,8 @@ public:
             }
         }
         const bool suspendCast = link.param(QStringLiteral("SuspendCast")).trimmed() == QLatin1String("True");
-        const bool replaceGraveyard = link.param(QStringLiteral("ReplaceGraveyard")).trimmed() == QLatin1String("Exile");
+        const bool replaceGraveyard =
+            link.param(QStringLiteral("ReplaceGraveyard")).trimmed() == QLatin1String("Exile");
 
         if (copyCard && ctx.tokensPlanned) {
             if (*ctx.tokensPlanned + chosen.size() > effectsupport::MAX_TOKENS_PER_RESOLVE) {
@@ -531,11 +572,13 @@ public:
             if (cand.isLand) {
                 return QStringLiteral("playing a land (%1) through Play is resolved by hand").arg(nameOf(cand.card));
             }
-            // CAST-OTHERS: another player's card is cast only out of their exile; one still in their library is on its
-            // way there through an earlier link (execute() skips it otherwise).
+            // CAST-OTHERS: another player's card is cast out of their exile (or their graveyard when targeted by Play);
+            // one still in their library is on its way there through an earlier link (execute() skips it otherwise).
             const QString at = cand.card->getZone() ? cand.card->getZone()->getName() : QString();
-            if (!copyCard && cand.owner != ctx.caster &&
-                !(at == QLatin1String(ZoneNames::EXILE) || at == QLatin1String(ZoneNames::DECK))) {
+            const bool crossOwnerOk =
+                at == QLatin1String(ZoneNames::EXILE) || at == QLatin1String(ZoneNames::DECK) ||
+                (targetedPlay && at == QLatin1String(ZoneNames::GRAVE));
+            if (!copyCard && cand.owner != ctx.caster && !crossOwnerOk) {
                 return QStringLiteral("casting another player's card (%1) from there is resolved by hand")
                     .arg(nameOf(cand.card));
             }
@@ -543,7 +586,7 @@ public:
                 out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, cand.card, allowedZones));
             } else {
                 out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones, suspendCast,
-                                                                    replaceGraveyard));
+                                                                    replaceGraveyard, targetedPlay));
             }
             // FORGET-PLAYED: later links are planned after this one, so they no longer read the cast card as
             // remembered. A declined or uncastable card is never chosen and stays.
@@ -634,8 +677,8 @@ public:
             entry.controllerId = record.value(QStringLiteral("controllerId")).toInt();
             entry.sourcePlayerId = record.value(QStringLiteral("sourcePlayerId")).toInt();
             entry.sourceCardId = record.value(QStringLiteral("sourceCardId")).toInt();
-            entry.sourceCard =
-                reinterpret_cast<const Server_Card *>(quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
+            entry.sourceCard = reinterpret_cast<const Server_Card *>(
+                quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
             entry.exiledWith = true;
             entry.permanent = record.value(QStringLiteral("permanent")).toBool();
             entry.remembered.append({card, card->getId(), ZoneNames::EXILE});
