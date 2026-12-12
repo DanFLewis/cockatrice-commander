@@ -13,7 +13,7 @@
 // `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods. A CopyPermanent's exceptions (`NonLegendary$`,
 // `AddTypes$`, `AddKeywords$`, `SetPower$` with `SetToughness$`) are copy mods on the tokens. `AtEOT$
 // Exile|Sacrifice|Destroy` acts on the tokens at the next end step. `Controller$` (see CopySpec::controller) says who
-// creates the tokens. `PumpKeywords$`, attacking tokens, other
+// creates the tokens. `PumpKeywords$` with `AtEOT$` is applied as keywords on the tokens; without it, attacking tokens, other
 // durations), computed counts, `CloneTarget$` and CopySpellAbility stay manual. The handler also refuses, per resolve,
 // sources that are face down, tokens, copies or not on the battlefield.
 
@@ -35,7 +35,12 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     }
     QStringList reasons = spec.unsupported;
     const bool targeted = !spec.validTgts.isEmpty();
-    if (spec.duration != CopySpec::Duration::Permanent) {
+    // `PumpKeywords$` on tokens that leave at the next end step is applied as keywords on the token (a token made
+    // this turn only outlives the pump by an end step it doesn't survive); otherwise it stays manual.
+    const bool pumpAsKeywords = spec.api == CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
+                                spec.atEot != TokenEffect::EndStep::None && !spec.populate;
+    if (spec.duration != CopySpec::Duration::Permanent &&
+        !(pumpAsKeywords && spec.duration == CopySpec::Duration::EndOfTurn)) {
         reasons.append(QStringLiteral("duration:%1").arg(ability.api));
     }
     if (targeted && !spec.targetsController() && spec.defined != QLatin1String("Targeted") && !spec.defined.isEmpty()) {
@@ -58,11 +63,11 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (spec.attacking) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
         }
-        // PumpKeywords$ is not a copy exception; a lone SetPower$/SetToughness$ and a populate with exceptions are
+        // PumpKeywords$ without AtEOT$ is not a copy exception; a lone SetPower$/SetToughness$ and a populate with exceptions are
         // left manual too.
         const bool exceptions = spec.nonLegendary || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
                                 spec.setsPower || spec.setsToughness || spec.setsColor;
-        if (!spec.pumpKeywords.isEmpty() || spec.setsPower != spec.setsToughness || (spec.populate && exceptions)) {
+        if ((!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || spec.setsPower != spec.setsToughness || (spec.populate && exceptions)) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }
     } else {
