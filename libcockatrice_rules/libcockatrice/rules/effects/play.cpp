@@ -109,8 +109,16 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.removeAll(QStringLiteral("expr:Play.Amount"));
     }
 
-    if (ability.param(QStringLiteral("WithoutManaCost")).trimmed() != QLatin1String("True")) {
-        reasons.append(QStringLiteral("param:Play.WithoutManaCost"));
+    // PLAY-PAY: a cast that keeps its mana cost (WithoutManaCost$ absent or False) moves the card to the stack like a
+    // free one; the caster pays by hand. A copy is only ever made free, so it needs WithoutManaCost$ True.
+    {
+        const QString free = ability.param(QStringLiteral("WithoutManaCost")).trimmed();
+        const bool copy = ability.param(QStringLiteral("CopyCard")).trimmed() == QLatin1String("True");
+        const bool ok = free == QLatin1String("True") ||
+                        (!copy && (!ability.has(QStringLiteral("WithoutManaCost")) || free == QLatin1String("False")));
+        if (!ok) {
+            reasons.append(QStringLiteral("param:Play.WithoutManaCost"));
+        }
     }
     if (ability.has(QStringLiteral("Controller")) &&
         ability.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")) {

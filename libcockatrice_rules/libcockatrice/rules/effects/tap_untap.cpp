@@ -70,8 +70,15 @@ QStringList checkTapUntap(const ScriptAbility &ability, bool playerChosen, const
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
         return checkUntapRemembered(ability, playerChosen);
     }
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined"};
+    // TAP-REMEMBER-TAPPED: `RememberTapped$ True` on a Tap remembers the permanents this link tapped (not those that
+    // were already tapped). The pick-any-number form (`CardChoices$` / `AnyNumber$`) and TapAll stay manual.
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Defined", "RememberTapped"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
+    if (ability.has(QStringLiteral("RememberTapped")) &&
+        (ability.api != QLatin1String("Tap") ||
+         ability.param(QStringLiteral("RememberTapped")).trimmed() != QLatin1String("True"))) {
+        reasons.append(QStringLiteral("param:%1.RememberTapped").arg(ability.api));
+    }
     // A missing Defined$ is Self, which needs nothing more; a named one was read by checkLinkParams.
     if (ability.has(QStringLiteral("ValidTgts")) &&
         TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {

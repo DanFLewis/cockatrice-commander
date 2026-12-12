@@ -2166,13 +2166,13 @@ TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
     ASSERT_EQ(bareCmcX.faces.size(), 1);
     EXPECT_FALSE(checkSupport(bareCmcX.faces[0]).abilities[0].supported);
 
-    // Play without WithoutManaCost$ True or without prior remembered card is rejected.
+    // Play that keeps its mana cost (PLAY-PAY) is automated: the caster pays by hand.
     const CardScript playNoFree = CardScript::parse(
         "Name:Test Play Paid\nManaCost:U\nTypes:Sorcery\n"
         "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.YouOwn | RememberChanged$ True | SubAbility$ DBPlay\n"
         "SVar:DBPlay:DB$ Play | Defined$ Remembered | ValidZone$ Exile\n");
     ASSERT_EQ(playNoFree.faces.size(), 1);
-    EXPECT_FALSE(checkSupport(playNoFree.faces[0]).abilities[0].supported);
+    EXPECT_TRUE(checkSupport(playNoFree.faces[0]).abilities[0].supported);
 
     const CardScript playNoRem = CardScript::parse(
         "Name:Test Play NoRem\nManaCost:U\nTypes:Sorcery\n"
