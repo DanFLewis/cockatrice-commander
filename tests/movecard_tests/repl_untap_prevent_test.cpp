@@ -131,6 +131,8 @@ const char *kScripts[][2] = {
               "Creature.Bear | ValidStepTurnToController$ You | Layer$ CantHappen | IsPresent$ Ogre.YouCtrl\n"},
     {"tide", "Name:Test Tide\nManaCost:2\nTypes:Enchantment\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ "
              "Creature.ChosenType | ValidStepTurnToController$ You | Layer$ CantHappen\n"},
+    {"mire", "Name:Test Mire\nManaCost:2\nTypes:Enchantment\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ "
+             "Creature.Bear | Layer$ CantHappen\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -139,7 +141,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Ogre", "Test Shield", "Test Nomad", "Test Cond",
                              "Test Sanctuary", "Test Giant", "Test Armor", "Test Bind", "Test Netwall", "Test Thorn",
-                             "Test Dome", "Test Snare", "Test Tide"}) {
+                             "Test Dome", "Test Snare", "Test Tide", "Test Mire"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -462,6 +464,19 @@ TEST_F(CombatDamageTest, AnUntapLineHoldsTheAttachedPermanentThroughItsControlle
     EXPECT_FALSE(ogre->getDoesntUntap());
     game->setActivePhase(1);
     EXPECT_FALSE(bear->getDoesntUntap()); // the untap step is over: manual play is unrestricted again
+}
+
+TEST_F(CombatDamageTest, ABareCantHappenUntapLineAlsoHoldsThroughTheUntapStep)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    put(players[0], "Test Mire");
+    bear->setTapped(true);
+    ogre->setTapped(true);
+    game->setActivePlayer(1);
+    EXPECT_TRUE(bear->getDoesntUntap());
+    EXPECT_FALSE(ogre->getDoesntUntap());
 }
 
 TEST_F(CombatDamageTest, TheUntapHoldIsNotAppliedWithAutomationOff)

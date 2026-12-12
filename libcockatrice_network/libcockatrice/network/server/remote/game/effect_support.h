@@ -35,6 +35,12 @@ struct ScriptAbility;
 namespace effectsupport
 {
 
+/// True when a battlefield bare `Event$ Untap | Layer$ CantHappen` line holds @p card tapped against an untap effect.
+bool untapEffectBlocked(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
+                        const Server_Card *card,
+                        const Server_Player *cardController);
+
 /// Shows @p owner's @p hand (only @p cardIds when not empty) to the table, or privately to @p lookerId.
 void showHand(Server_AbstractPlayer *owner,
               Server_CardZone *hand,

@@ -18,6 +18,7 @@ set(MOVECARD_STANDARD_TESTS
   api_small_2_test
   api_small_3_test
   api_small_4_test
+  at_random_test
   attach_effect_test
   attach_nonspell_test
   attached_by_static_test
@@ -132,6 +133,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_static_combat_test
   effect_static_flash_test
   effect_static_remember_combat_test
+  effect_static_stackable_test
   effect_static_test
   enchanted_player_spec_test
   enters_tapped_counters_test
@@ -205,6 +207,7 @@ set(MOVECARD_STANDARD_TESTS
   origin_alternative_test
   peek_reveal_target_test
   peek_reveal_test
+  phase_count_test
   phase_enchanted_trigger_test
   phase_history_counts_test
   phase_present_gate_test
@@ -302,6 +305,7 @@ set(MOVECARD_STANDARD_TESTS
   wheels_test
   x_paid_test
   zone_all_exile_test
+  zone_all_hand_test
   zone_all_shuffle_test
   zone_all_test
   zone_effect_test
