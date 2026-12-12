@@ -8,6 +8,7 @@
 
 #include "effect_static.h"
 
+#include "../cast_restriction.h"
 #include "../combat_restriction.h"
 #include "../cost_modifier.h"
 #include "../effect_registry.h"
@@ -613,6 +614,16 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
         if (!CostModifier::castAffinityOf(ability).isEmpty()) {
             spec.castKeywords.append(name);
+            continue;
+        }
+        // CAST-FLASH-EFFECT: `Mode$ CastWithFlash` for spells, read by serverrules::castTimingRefusal.
+        if (ability.api == QLatin1String("CastWithFlash")) {
+            const CastRestrictionStatic flash = CastRestrictionStatic::parse(ability);
+            if (flash.isSupported() && !flash.everyZone && (flash.sa == CastRestrictionStatic::SaKind::Spell ||
+                                                           flash.sa == CastRestrictionStatic::SaKind::Any)) {
+                continue;
+            }
+            spec.reasons.append(QStringLiteral("static:flash"));
             continue;
         }
         bool usable = false;
