@@ -237,6 +237,29 @@ TEST(ReduceCostRelativeParse, OnlyReadableForASelfPricingStatic)
             .isSupported());
 }
 
+TEST(ReduceCostRelativeParse, CastTimeValuesStayManualInEveryShape)
+{
+    const char *line = "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ %1 | Relative$ True";
+    const auto refused = [&](const char *amount, const QMap<QString, QString> &svars) {
+        const auto mod = parse(QString::fromLatin1(line).arg(QString::fromLatin1(amount)).toLatin1().constData(), svars);
+        return !mod.isSupported();
+    };
+    // Announce$-filled placeholders (Explosive Singularity, March of ...).
+    EXPECT_TRUE(refused("Tapped", {{"Tapped", "Number$0"}}));
+    EXPECT_TRUE(refused("Y", {{"Y", "SVar$Exiled/Times.2"}, {"Exiled", "Number$0"}}));
+    // xPaid on the right of an operator, inside Compare, behind a minus, and as a bare SVar.
+    EXPECT_TRUE(refused("A", {{"A", "SVar$B/Plus.X"}, {"B", "Count$ValidGraveyard Creature.YouOwn"}, {"X", "Count$xPaid"}}));
+    EXPECT_TRUE(refused("A", {{"A", "Count$Compare X GE1.5.3"}, {"X", "Count$xPaid"}}));
+    EXPECT_TRUE(refused("-X", {{"X", "Count$xPaid"}}));
+    EXPECT_TRUE(refused("X", {{"X", "Count$xPaid"}}));
+    // Paid/targeted/checked while casting.
+    EXPECT_TRUE(refused("X", {{"X", "Count$CostPaid"}}));
+    EXPECT_TRUE(refused("X", {{"X", "Targeted$CardPower"}}));
+    EXPECT_TRUE(refused("X", {{"X", "Count$CheckTgt"}}));
+    // A board count still reads.
+    EXPECT_FALSE(refused("X", {{"X", "Count$ValidGraveyard Creature.YouOwn"}}));
+}
+
 TEST_F(ReduceCostRelativeTest, TwiceTheGraveyardCreaturesAndNeverBelowZero)
 {
     startGame();

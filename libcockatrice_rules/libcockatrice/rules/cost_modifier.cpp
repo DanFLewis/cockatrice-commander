@@ -290,15 +290,14 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
     // ...but only when the count is the board's, not something paid or chosen while casting this very spell.
     bool paidWhileCasting = false;
     if (relativeIsSelf && ability.has(key("Amount"))) {
-        QString text = ability.param(key("Amount")).trimmed();
-        for (int hops = 0; hops < 8 && !paidWhileCasting; ++hops) {
-            const QString body = svars.value(text, text);
-            paidWhileCasting = body.contains(QLatin1String("xPaid")) || body.contains(QLatin1String("CostPaid")) ||
-                               body.contains(QLatin1String("Targeted")) || body.contains(QLatin1String("CheckTgt"));
-            if (!body.startsWith(QLatin1String("SVar$"))) {
-                break;
-            }
-            text = body.mid(5).section(QLatin1Char('/'), 0, 0).trimmed();
+        const QString text = ability.param(key("Amount")).trimmed();
+        paidWhileCasting = mod.count.usesCastTimeValue();
+        // Text fallback for forms that never parse into a tree (CostPaid, Targeted, CheckTgt), SVar bodies included.
+        const QString body = svars.value(text, text);
+        for (const QString &probe : {text, body}) {
+            paidWhileCasting = paidWhileCasting || probe.contains(QLatin1String("xPaid")) ||
+                               probe.contains(QLatin1String("CostPaid")) || probe.contains(QLatin1String("Targeted")) ||
+                               probe.contains(QLatin1String("CheckTgt"));
         }
     }
     for (const auto &param : ability.params) {

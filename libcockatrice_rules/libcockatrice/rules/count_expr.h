@@ -216,6 +216,9 @@ public:
     static CountExpr parseAmount(const QString &text, const QMap<QString, QString> &svars);
     /// The expression reads the targeted card (`Targeted$CardPower`), so it needs the effect to have a target.
     [[nodiscard]] bool usesTarget() const;
+    /// The expression reads a value chosen or paid while casting (`xPaid`, or a `Number$0` placeholder that an
+    /// `Announce$` fills in), anywhere in the tree: referenced SVars, operands, Compare results, a negation.
+    [[nodiscard]] bool usesCastTimeValue() const;
     /// The expression reads the card an earlier targeted link chose (`ParentTargeted$CardPower`,
     /// `ParentTargeted$CardManaCost`); its own arrow does not count. Also reported by usesTarget().
     [[nodiscard]] bool usesParentTarget() const;

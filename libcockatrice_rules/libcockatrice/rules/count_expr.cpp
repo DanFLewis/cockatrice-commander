@@ -2747,6 +2747,14 @@ bool nodeUsesSacrificedThisTurn(const Node &root)
 }
 } // namespace
 
+bool CountExpr::usesCastTimeValue() const
+{
+    // XPaid: the X chosen while casting. Number$0: the placeholder an `Announce$` fills in while casting.
+    return root && anyNode(*root, [](const Node &node) {
+               return node.kind == Node::XPaid || (node.kind == Node::Number && node.number == 0);
+           });
+}
+
 bool CountExpr::usesTarget() const
 {
     return root && nodeUsesTarget(*root);
