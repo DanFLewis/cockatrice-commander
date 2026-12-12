@@ -83,6 +83,9 @@ struct ZoneMoveSpec
                               ///< with.
     int withCountersAmount =
         0; ///< `WithCountersAmount$` (an integer >= 1); 1 when only the type is given (Forge's default).
+    /// W13-COUNTERS-EXPR: a `WithCountersAmount$` that is an expression (`X`, `Count$...`) rather than an integer; the
+    /// server evaluates it when the move is planned. Empty when the amount is an integer or left out.
+    QString withCountersAmountExpr;
     /// CHANGEZONE-V2: `AlternativeDecider$ TargetedOwner | DestinationAlternative$ Library |
     /// LibraryPositionAlternative$ n`: the target's owner picks between the two library positions ("on the top or
     /// bottom of their library").

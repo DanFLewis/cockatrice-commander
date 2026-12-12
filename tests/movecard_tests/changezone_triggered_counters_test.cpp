@@ -18,9 +18,12 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -91,10 +94,21 @@ const char *kMoth =
     "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | "
     "Defined$ TriggeredNewCardLKICopy | WithCountersType$ Flying\n";
 
+const char *kXRise =
+    "Name:Test X Rise\nManaCost:1 B\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
+    "WithCountersType$ P1P1 | WithCountersAmount$ X\n"
+    "SVar:X:Count$ValidGraveyard Card.Land+YouOwn\n";
+
+const char *kHandPickCounters =
+    "Name:Test Hand Pick\nManaCost:1 G\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1 | "
+    "WithCountersType$ P1P1 | WithCountersAmount$ 2\n";
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Moth"}) {
+    for (const char *name : {"Test Moth", "Test Moth", "Test X Rise", "Test Hand Pick"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -118,6 +132,8 @@ protected:
     {
         rng = &testRng;
         server.library.addScript("moth", kMoth);
+        server.library.addScript("xrise", kXRise);
+        server.library.addScript("handpick", kHandPickCounters);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 1; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -283,6 +299,66 @@ TEST_F(ChangeZoneTriggeredCountersTest, DiesAndReturnsWithTheNamedCounterAndUndo
     Server_Card *entered = zone(players[0], ZoneNames::TABLE)->getCards().first();
     EXPECT_FALSE(entered->getCounters().isEmpty());
     EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().isEmpty());
+}
+
+TEST_F(ChangeZoneTriggeredCountersTest, ComputedXCounterAmountAndHandPickApplyAndUndo)
+{
+    startGame();
+    // Test X Rise: count lands in graveyard (2) -> targeted creature returns with 2 P1P1 counters.
+    Server_Card *moth = put(players[0], "Test Moth", ZoneNames::GRAVE);
+    put(players[0], "Forest", ZoneNames::GRAVE);
+    put(players[0], "Forest", ZoneNames::GRAVE);
+    Server_Card *xrise = put(players[0], "Test X Rise", ZoneNames::STACK);
+    ASSERT_NE(moth, nullptr);
+    ASSERT_NE(xrise, nullptr);
+    {
+        GameCommand arrowCmd;
+        auto *a = arrowCmd.MutableExtension(Command_CreateArrow::ext);
+        a->set_start_player_id(players[0]->getPlayerId());
+        a->set_start_zone(ZoneNames::STACK);
+        a->set_start_card_id(xrise->getId());
+        a->set_target_player_id(players[0]->getPlayerId());
+        a->set_target_zone(ZoneNames::GRAVE);
+        a->set_target_card_id(moth->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(arrowCmd, rc, ges), Response::RespOk);
+    }
+    ASSERT_EQ(resolve(players[0], xrise), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    Server_Card *returned = zone(players[0], ZoneNames::TABLE)->getCards().first();
+    ASSERT_FALSE(returned->getCounters().isEmpty());
+    EXPECT_EQ(returned->getCounters().cbegin().value(), 2);
+
+    // Undo X Rise: creature returns to graveyard and counters clear.
+    {
+        Command_UndoResolve undoCmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, ges), Response::RespOk);
+        EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+    }
+
+    // Test Hand Pick with WithCountersAmount$ 2 onto battlefield.
+    Server_Card *handMoth = put(players[0], "Test Moth", ZoneNames::HAND);
+    Server_Card *handPick = put(players[0], "Test Hand Pick", ZoneNames::STACK);
+    ASSERT_NE(handMoth, nullptr);
+    ASSERT_NE(handPick, nullptr);
+    ASSERT_EQ(resolve(players[0], handPick), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    {
+        Command_PromptResponse resp;
+        resp.set_prompt_id(game->getPendingResolve()->promptId);
+        resp.add_option(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdPromptResponse(resp, rc, ges), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    Server_Card *picked = zone(players[0], ZoneNames::TABLE)->getCards().first();
+    ASSERT_FALSE(picked->getCounters().isEmpty());
+    EXPECT_EQ(picked->getCounters().cbegin().value(), 2);
 }
 
 } // namespace

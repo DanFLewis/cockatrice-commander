@@ -271,6 +271,10 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             const int n = value.toInt(&ok);
             if (ok && n >= 1) {
                 spec.withCountersAmount = n;
+            } else if (!ok && !value.trimmed().isEmpty()) {
+                // W13-COUNTERS-EXPR: `X` / `Count$...`; the server works it out when the move is planned (the support
+                // check only lets a computable one through).
+                spec.withCountersAmountExpr = value.trimmed();
             } else {
                 refuse(QStringLiteral("expr:ChangeZone.WithCountersAmount"));
             }
@@ -329,7 +333,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     if (spec.noShuffle && !fromLibrary) {
         refuse(QStringLiteral("zone-param:NoShuffle"));
     }
-    if (!spec.withCountersType.isEmpty() && !ability.has(QStringLiteral("WithCountersAmount"))) {
+    if (!spec.withCountersType.isEmpty() && !ability.has(QStringLiteral("WithCountersAmount")) &&
+        spec.withCountersAmountExpr.isEmpty()) {
         spec.withCountersAmount = 1; // Forge's default amount
     }
     if (spec.hasAlternative != !spec.alternativeDecider.isEmpty()) {
