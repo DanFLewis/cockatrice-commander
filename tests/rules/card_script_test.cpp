@@ -267,7 +267,8 @@ TEST(ScriptSupport, PicksThatFollowAChangeStayManual)
 TEST(ScriptSupport, ExileCardnameFromTheStackIsASelfExileLink)
 {
     EXPECT_TRUE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile").isSpellSelfExile());
-    EXPECT_FALSE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile | Defined$ Self").isSpellSelfExile());
+    EXPECT_TRUE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile | Defined$ Self").isSpellSelfExile());
+    EXPECT_FALSE(ScriptAbility::parse("DB$ ChangeZone | Origin$ Stack | Destination$ Exile | Defined$ Parent").isSpellSelfExile());
     CardFace face;
     face.abilities.append(ScriptAbility::parse("SP$ Draw | NumCards$ 1 | SubAbility$ DBX"));
     face.svars.insert("DBX", "DB$ ChangeZone | Origin$ Stack | Destination$ Exile");
