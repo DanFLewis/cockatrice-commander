@@ -116,6 +116,9 @@ const char *kScripts[][2] = {
     {"tappedcopy", "Name:Test Tapped Copy\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
                    "K:ETBReplacement:Copy:DBCopy:Optional\n"
                    "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | IntoPlayTapped$ True\n"},
+    {"gravecopy", "Name:Test Grave Copy\nManaCost:3 B\nTypes:Creature Shapeshifter\nPT:0/0\n"
+                  "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                  "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | ChoiceZone$ Graveyard\n"},
     {"tapwatcher", "Name:Test Tap Watcher\nManaCost:2\nTypes:Artifact\n"
                    "T:Mode$ Taps | ValidCard$ Creature | Execute$ TrigDraw\n"
                    "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
@@ -130,7 +133,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Clone", "Test Clone", "Test Mandatory", "Test Fancy",
-                             "Test Mods", "Test Typed", "Test Tapped Copy", "Test Tapped Copy", "Test Tap Watcher",
+                             "Test Mods", "Test Typed", "Test Tapped Copy", "Test Tapped Copy", "Test Grave Copy", "Test Tap Watcher",
                              "Test Legend Bear", "Test Legend Bear", "Test Exceptions Copy"}) {
         deck.addCard(name, "main");
     }
@@ -429,6 +432,26 @@ TEST_F(EtbCopyTest, EntersAsACopyTakesTheCopiedPTAndUndoesAsOneUnit)
     ASSERT_EQ(send(players[1], undo), Response::RespOk);
     EXPECT_TRUE(clone->getCopyOf().isEmpty());
     EXPECT_FALSE(game->hasResolveHistory()); // one record, one undo
+}
+
+TEST_F(EtbCopyTest, ChoiceZoneGraveyardCopiesACardInAGraveyardNotTheBattlefield)
+{
+    Server_Card *onTable = put(players[0], "Test Legend Bear");
+    ASSERT_NE(onTable, nullptr);
+    Server_Card *dead = put(players[0], "Test Bear");
+    ASSERT_NE(dead, nullptr);
+    ASSERT_NE(move(players[0], dead, ZoneNames::GRAVE), nullptr);
+    Server_Card *clone = put(players[1], "Test Grave Copy");
+    ASSERT_NE(clone, nullptr);
+    const PendingResolve *pending = game->getPendingResolve();
+    ASSERT_NE(pending, nullptr);
+    ASSERT_EQ(pending->spec.options.size(), 1); // the graveyard card only
+    EXPECT_EQ(pending->spec.options[0].label, QString("Test Bear"));
+    EXPECT_EQ(pending->spec.options[0].zoneName, QString(ZoneNames::GRAVE));
+    ASSERT_EQ(answer(players[1], {0}), Response::RespOk);
+    EXPECT_EQ(clone->getCopyOf(), QString("Test Bear"));
+    EXPECT_EQ(clone->getPT(), QString("2/2"));
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1); // the original stays in the graveyard
 }
 
 TEST_F(EtbCopyTest, DecliningLeavesThePrintedCardAndItDiesAsZeroZero)

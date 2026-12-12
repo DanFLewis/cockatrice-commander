@@ -161,8 +161,10 @@ TEST(CloneSpec, TargetedAndOtherCloneTargets)
     EXPECT_EQ(longer.unsupported, (QStringList{"duration:UntilHostLeavesPlay"}));
     const CopySpec zone = parseLine("DB$ Clone | Choices$ Creature | ChoiceZone$ Graveyard | AddKeywords$ Flying | "
                                     "GainThisAbility$ True | NonLegendary$ True");
-    EXPECT_EQ(zone.unsupported, (QStringList{"param:Clone.ChoiceZone",
-                                             "param:Clone.GainThisAbility", "param:Clone.NonLegendary"}));
+    EXPECT_EQ(zone.unsupported, (QStringList{"param:Clone.GainThisAbility"}));
+    EXPECT_EQ(zone.choiceZone, QString("Graveyard"));
+    const CopySpec exile = parseLine("DB$ Clone | Choices$ Creature | ChoiceZone$ Exile");
+    EXPECT_EQ(exile.unsupported, (QStringList{"value:Clone.ChoiceZone"}));
     // Token-only flags are not Clone parameters.
     const CopySpec tokenFlag = parseLine("DB$ Clone | Choices$ Creature | TokenTapped$ True");
     EXPECT_EQ(tokenFlag.unsupported, (QStringList{"param:Clone.TokenTapped"}));
@@ -343,8 +345,8 @@ TEST(EtbReplacementCopyKeyword, RealCards)
     }
     CardScriptLibrary library;
     ASSERT_GT(library.index(folder), 0);
-    // Clone: plain Choices$ copy, readable. Activated Sleeper: copies from a graveyard with AddTypes$, not readable.
-    for (const auto &[name, parsed] : {std::pair{"Clone", true}, std::pair{"Activated Sleeper", false}}) {
+    // Clone: plain Choices$ copy, readable. Activated Sleeper: copies from a graveyard (ChoiceZone$ Graveyard) with AddTypes$, readable.
+    for (const auto &[name, parsed] : {std::pair{"Clone", true}, std::pair{"Activated Sleeper", true}}) {
         const auto found = library.find(QString::fromUtf8(name));
         ASSERT_TRUE(found) << name;
         const FaceSupport support = checkSupport(found.script->faces[0]);
