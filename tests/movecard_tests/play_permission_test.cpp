@@ -136,12 +136,16 @@ const char *kScripts[][2] = {
     {"costpass", "Name:Cost Pass\nManaCost:2\nTypes:Enchantment\n"
                  "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | AffectedZone$ Hand,Graveyard,Exile | "
                  "MayPlay$ True | MayPlayWithoutManaCost$ True | MayPlayDontGrantZonePermissions$ True\n"},
+    {"sorcery", "Name:Test Sorcery\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
+    {"permpass", "Name:Perm Pass\nManaCost:3\nTypes:Planeswalker\n"
+                 "S:Mode$ Continuous | Affected$ Card.Permanent+YouOwn | AffectedZone$ Graveyard | MayPlay$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Yard Pass", "Free Pass", "Gate Pass", "Alt Pass", "Cost Pass"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Yard Pass", "Free Pass", "Gate Pass", "Alt Pass", "Cost Pass",
+                             "Test Sorcery", "Perm Pass"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -553,6 +557,34 @@ TEST_F(PlayPermissionTest, StoredGrantsExpireByDuration)
     // A card that leaves its zone loses its grant.
     place(p, "Test Bear", ZoneNames::EXILE, ZoneNames::GRAVE);
     EXPECT_LE(permissions(id).size(), 2);
+}
+
+TEST_F(PlayPermissionTest, StaticMayPlayPermanentMatchesPermanentsAndRejectsSorceries)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    const int id = p->getPlayerId();
+    Server_Card *bear = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
+    Server_Card *forest = place(p, "Forest", ZoneNames::DECK, ZoneNames::GRAVE);
+    Server_Card *sorcery = place(p, "Test Sorcery", ZoneNames::DECK, ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(forest, nullptr);
+    ASSERT_NE(sorcery, nullptr);
+
+    place(p, "Perm Pass", ZoneNames::DECK, ZoneNames::TABLE);
+    const auto perms = permissions(id);
+    ASSERT_EQ(perms.size(), 2);
+    QList<int> ids;
+    for (const auto &perm : perms) {
+        ids.append(perm.cardId);
+    }
+    EXPECT_TRUE(ids.contains(bear->getId()));
+    EXPECT_TRUE(ids.contains(forest->getId()));
+    EXPECT_FALSE(ids.contains(sorcery->getId()));
+
+    EXPECT_EQ(play(p, ZoneNames::GRAVE, bear), Response::RespOk);
+    EXPECT_EQ(permissions(id).size(), 1);
+    EXPECT_EQ(permissions(id).first().cardId, forest->getId());
 }
 
 } // namespace

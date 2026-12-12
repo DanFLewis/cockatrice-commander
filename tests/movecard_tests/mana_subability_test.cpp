@@ -109,12 +109,17 @@ const char *kScripts[][2] = {
              "SVar:Later:DB$ DelayedTrigger | NextTurn$ True | Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player | "
              "Execute$ Cantrip\n"
              "SVar:Cantrip:DB$ Draw | Defined$ You\n"},
+    {"chosen_halves", "Name:Test Chosen Halves\nTypes:Land\n"
+                      "A:AB$ Mana | Cost$ T | Produced$ C | ConditionCheckSVar$ N | ConditionSVarCompare$ EQ0 | "
+                      "SubAbility$ DBMana\n"
+                      "SVar:DBMana:DB$ Mana | Produced$ Chosen | ConditionCheckSVar$ N | ConditionSVarCompare$ GE1\n"
+                      "SVar:N:Count$CardCounters.LUCK\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mine", "Test Caverns", "Test Lens"}) {
+    for (const char *name : {"Test Mine", "Test Caverns", "Test Lens", "Test Chosen Halves"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -344,6 +349,10 @@ TEST(ManaSubAbilityParseTest, OtherShapesStayManual)
     QString caverns = scriptOf("caverns");
     caverns.replace(QStringLiteral("GE1"), QStringLiteral("GE0"));
     EXPECT_FALSE(parsed(caverns).isSupported());
+    // Extra conditions on an exclusive-halves ability are checked rather than dropped.
+    QString gated = scriptOf("caverns");
+    gated.replace(QStringLiteral("Produced$ C"), QStringLiteral("Produced$ C | IsPresent$ Card.unknownProp"));
+    EXPECT_FALSE(parsed(gated).isSupported());
 }
 
 TEST_F(ManaTest, DepletionLandIsSacrificedWithItsLastCounterAndUndoBringsItBack)
@@ -388,6 +397,14 @@ TEST_F(ManaTest, TheBoardPicksWhichHalfProduces)
     EXPECT_EQ(tap(players[0], caverns, lucky, 0, {"U"}).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "u"), 1);
     EXPECT_EQ(pool(players[0], "x"), 1);
+
+    // Upgraded half flags beyond fixed/choose/options/amount (such as Chosen) are preserved when applied.
+    Server_Card *chosen = put(players[0], "Test Chosen Halves");
+    chosen->setCounterByType(QStringLiteral("LUCK"), 1, nullptr);
+    chosen->setChosenColor(QStringLiteral("Red"));
+    GameEventStorage red;
+    EXPECT_EQ(tap(players[0], chosen, red, 0, {"R"}).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
 }
 
 TEST_F(ManaTest, DelayedTriggerRiderIsSetUpAndUndoRemovesIt)

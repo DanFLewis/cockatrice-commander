@@ -332,6 +332,10 @@ TEST_F(ShocklandFetchTest, FetchedShocklandAsksForLifeAndPaying)
     ASSERT_EQ(answer(players[0], pendingId(), {0}, paid), Response::RespOk);
     EXPECT_FALSE(table->getCards().first()->getTapped());
     EXPECT_EQ(players[0]->getLifeTotal(), 38);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_FALSE(table->getCards().first()->getTapped());
 }
 
 TEST_F(ShocklandFetchTest, DecliningEntersTapped)

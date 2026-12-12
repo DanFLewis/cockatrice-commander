@@ -70,6 +70,12 @@ void applyUpgrades(Server_Game *game,
             ability.choose = half->choose;
             ability.options = half->options;
             ability.amount = half->amount;
+            ability.commanderIdentity = half->commanderIdentity;
+            ability.chosenColor = half->chosenColor;
+            ability.counted = half->counted;
+            ability.count = half->count;
+            ability.eachColor = half->eachColor;
+            ability.eachColorValid = half->eachColorValid;
         }
     }
 }
