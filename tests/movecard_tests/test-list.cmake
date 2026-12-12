@@ -21,6 +21,7 @@ set(MOVECARD_STANDARD_TESTS
   at_random_test
   attach_effect_test
   attach_nonspell_test
+  attach_remember_test
   attached_by_static_test
   attached_by_trigger_test
   attached_damage_source_test
