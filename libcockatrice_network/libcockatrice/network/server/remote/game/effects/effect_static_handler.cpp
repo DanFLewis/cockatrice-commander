@@ -102,6 +102,12 @@ public:
     }
 
     /// CAST-AFFINITY: the keywords a spell cast through one of those permissions has.
+    /// `Stackable$ False`: no second identical entry is added.
+    void setStackable(bool _stackable)
+    {
+        stackable = _stackable;
+    }
+
     void setCastKeywords(const QStringList &_castKeywords)
     {
         castKeywords = _castKeywords;
@@ -129,8 +135,26 @@ public:
                 }
             }
         }
+        bool deduped = false;
         if (!entry.statics.isEmpty() || !entry.triggers.isEmpty() || !entry.replacements.isEmpty()) {
-            entry.id = game->addEffectStatic(entry);
+            if (!stackable) {
+                // The same effect is the same script from a card of the same name, held by the same controller.
+                const Server_Card *self = serverrules::findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
+                for (const EffectStatic &existing : game->getEffectStatics()) {
+                    const Server_Card *other = serverrules::effectSourceCard(game, existing);
+                    EffectStatic probe = existing;
+                    probe.id = entry.id;
+                    probe.sourcePlayerId = entry.sourcePlayerId;
+                    probe.sourceCardId = entry.sourceCardId;
+                    if (self && other && other->getName() == self->getName() && probe == entry) {
+                        deduped = true; // Stackable$ False: the same effect is already active
+                        break;
+                    }
+                }
+            }
+            if (!deduped) {
+                entry.id = game->addEffectStatic(entry);
+            }
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -140,7 +164,8 @@ public:
         undoStep.data.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
         undoStep.data.insert(QStringLiteral("svar"), entry.statics.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("replacements"), entry.replacements.join(QLatin1Char(',')));
-        undoStep.data.insert(QStringLiteral("effectId"), entry.id);
+        undoStep.data.insert(QStringLiteral("effectId"), deduped ? -1 : entry.id);
+        undoStep.data.insert(QStringLiteral("deduped"), deduped);
         undoStep.data.insert(QStringLiteral("triggers"), entry.triggers.join(QLatin1Char(',')));
         undoStep.data.insert(QStringLiteral("permanent"), entry.permanent);
         undoStep.data.insert(QStringLiteral("untilNextTurn"), entry.untilNextTurn);
@@ -212,6 +237,7 @@ private:
     const rules::CardScriptLibrary *library = nullptr;
     QList<MayPlayGrant> mayPlay;
     QStringList castKeywords;
+    bool stackable = true;
 };
 
 class EffectStaticHandler : public EffectHandler
@@ -323,7 +349,9 @@ public:
         entry.untilEndOfCombat = spec.untilEndOfCombat;
         entry.oneOff = spec.oneOff;
         if (spec.rememberObjects.isEmpty()) {
-            out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry));
+            auto plain = std::make_shared<EffectStaticEffect>(ctx.game, entry);
+            plain->setStackable(spec.stackable);
+            out.effects.append(plain);
             return {};
         }
         if (spec.remembersPlayer) {
@@ -397,7 +425,9 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        game->removeEffectStatic(entryOf(step));
+        if (!step.data.value(QStringLiteral("deduped")).toBool()) {
+            game->removeEffectStatic(entryOf(step)); // a deduplicated resolve added nothing to take back
+        }
         const QStringList grants =
             step.data.value(QStringLiteral("grants")).toString().split(QLatin1Char(';'), Qt::SkipEmptyParts);
         for (const QString &key : grants) {

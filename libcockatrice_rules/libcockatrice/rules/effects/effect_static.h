@@ -96,6 +96,9 @@ bool effectTriggerOneOff(const QString &svarValue);
 /// combat, end of turn or (with triggers, `Duration$ Permanent`: an emblem) for the rest of the game.
 struct EffectStaticSpec
 {
+    /// `Stackable$` (default True). False: resolving the effect again while an identical one from the same source and
+    /// controller is still active makes no second copy.
+    bool stackable = true;
     bool ownedByTarget = false; ///< `EffectOwner$ Targeted`: the targeted player controls the effect
     QStringList
         statics; ///< the SVars `StaticAbilities$` names (one or several), empty for an effect with only triggers
