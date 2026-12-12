@@ -75,6 +75,8 @@ struct CopySpec
     bool nonLegendary = false; ///< CopyPermanent `NonLegendary$ True`: "except it isn't legendary"
     /// CopyPermanent `AtEOT$`: what the next end step does to the new tokens (`SacrificeCtrl` reads as Sacrifice).
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
+    bool setsColor = false;    ///< CopyPermanent `SetColor$ Red[ & Blue]`: "except it's red" (CR 707.9b)
+    QStringList setColors;     ///< the colour names, in order; valid when setsColor (`Colorless` reads as empty)
     bool setsPower = false;
     bool setsToughness = false;
     int setPower = 0;     ///< `SetPower$`, valid when setsPower

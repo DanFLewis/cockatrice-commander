@@ -337,7 +337,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                     "AbilityCast",
                                     "Clashed",
                                     "Exploited",
-                                    "Always"}));
+                                    "Always",
+                                    "CounterPlayerAddedAll"}));
     EXPECT_EQ(apis, (QSet<QString>{"ChangesZone",
                                    "Phase",
                                    "Attacks",
@@ -378,7 +379,8 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
                                    "AbilityCast",
                                    "Clashed",
                                    "Exploited",
-                                   "Always"}));
+                                   "Always",
+                                   "CounterPlayerAddedAll"}));
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Clashed), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Entered), nullptr);
     EXPECT_NE(TriggerModeRegistry::instance().ruleFor(TriggerSpec::Event::Dies), nullptr);

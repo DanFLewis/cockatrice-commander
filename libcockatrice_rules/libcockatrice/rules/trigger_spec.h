@@ -86,6 +86,7 @@ struct TriggerSpec
                     ///< Main2 9, End 10)
     int secondPhase = -1; ///< Phase triggers: Main2 when `Phase$ Main` names both main phases (`phase` is Main1)
     PlayerFilter player = PlayerFilter::Any; ///< Phase triggers: `ValidPlayer$`, whose phase it is
+    int phaseCount = 0; ///< Phase triggers: `PhaseCount$ N`, only the Nth such phase of the turn; 0 for every one
     /// Phase triggers: every parameter is one the server can judge (the Execute$ chain is checked separately).
     bool phaseReady = false;
     int drawNumber = 0; ///< Drawn triggers: only the Nth card its drawer drew this turn (`Number$ N`); 0 for every draw

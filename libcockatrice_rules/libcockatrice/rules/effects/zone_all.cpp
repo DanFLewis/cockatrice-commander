@@ -43,7 +43,8 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
 
 /// ChangeZoneAll from the battlefield, one graveyard or exile to the battlefield, a graveyard, exile, hand or
 /// library, chosen by ChangeType$ at resolve. A library is entered shuffled (Shuffle$ True) or, from exile only, on
-/// the bottom in a random order (LibraryPosition$ -1 with RandomOrder$ True). Hand and library origins, ordered
+/// the bottom in a random order (LibraryPosition$ -1 with RandomOrder$ True). A hand origin is the same, and
+/// `Origin$ Hand,Graveyard | UseAllOriginZones$ True` shuffles both into the library. Library origins, ordered
 /// library destinations, Tapped$, Defined$ and ChangeNum$ keep the link manual.
 /// STAPLES-1: `ValidTgts$ Player` / `Opponent` with a graveyard origin acts on the targeted player's graveyard only
 /// (Bojuka Bog); with a battlefield origin it acts on the permanents that player controls (River's Rebuke). Card
@@ -52,7 +53,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
 {
     static const QSet<QString> allowed = {"ChangeType",      "Origin",          "Destination",
                                           "GainControl",     "ValidTgts",       "Shuffle",
-                                          "RememberChanged", "LibraryPosition", "RandomOrder"};
+                                          "RememberChanged", "LibraryPosition", "RandomOrder",
+                                          "UseAllOriginZones"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const ZoneMoveSpec spec = ZoneMoveSpec::parse(ability);
     // RememberChanged$ True: the cards the link moves are remembered for the later links of the resolve. Any other
@@ -82,9 +84,24 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
-    if (spec.origins.size() != 1 ||
-        (spec.origins.first() != ZoneMoveSpec::Zone::Battlefield &&
-         spec.origins.first() != ZoneMoveSpec::Zone::Graveyard && spec.origins.first() != ZoneMoveSpec::Zone::Exile)) {
+    // UseAllOriginZones$ True: every listed origin zone is moved, not one chosen. Only the hand + graveyard shuffled into
+    // the library ("each player shuffles their hand and graveyard into their library") is resolved.
+    const bool useAll = ability.param(QStringLiteral("UseAllOriginZones")).trimmed() == QLatin1String("True");
+    if (ability.has(QStringLiteral("UseAllOriginZones")) && !useAll) {
+        reasons.append(QStringLiteral("param:ChangeZoneAll.UseAllOriginZones"));
+    }
+    const bool handAndGrave = spec.origins.size() == 2 && spec.origins.contains(ZoneMoveSpec::Zone::Hand) &&
+                              spec.origins.contains(ZoneMoveSpec::Zone::Graveyard);
+    const bool multiOrigin = useAll && handAndGrave && spec.hasDestination &&
+                             spec.destination == ZoneMoveSpec::Zone::Library &&
+                             ability.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
+    if (multiOrigin) {
+        // checked below: Shuffle$ True into the library, no LibraryPosition / RandomOrder
+    } else if (spec.origins.size() != 1 ||
+               (spec.origins.first() != ZoneMoveSpec::Zone::Battlefield &&
+                spec.origins.first() != ZoneMoveSpec::Zone::Graveyard &&
+                spec.origins.first() != ZoneMoveSpec::Zone::Exile &&
+                spec.origins.first() != ZoneMoveSpec::Zone::Hand)) {
         reasons.append(QStringLiteral("zone:ChangeZoneAll.Origin.") +
                        ability.param(QStringLiteral("Origin"), QStringLiteral("(none)")).trimmed());
     } else if (spec.hasDestination) {
@@ -122,7 +139,8 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         // A battlefield origin acts on the permanents the targeted player controls.
         const bool fromTargetable =
             spec.origins.size() == 1 && (spec.origins.first() == ZoneMoveSpec::Zone::Graveyard ||
-                                         spec.origins.first() == ZoneMoveSpec::Zone::Battlefield);
+                                         spec.origins.first() == ZoneMoveSpec::Zone::Battlefield ||
+                                         spec.origins.first() == ZoneMoveSpec::Zone::Hand);
         if (!playerOnly || !fromTargetable || ability.has(QStringLiteral("TargetMin")) ||
             ability.has(QStringLiteral("TargetMax"))) {
             reasons.append(QStringLiteral("targets:ChangeZoneAll"));

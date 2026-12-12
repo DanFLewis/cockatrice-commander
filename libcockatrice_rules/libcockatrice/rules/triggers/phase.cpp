@@ -22,6 +22,7 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
                                              "Execute",
                                              "TriggerZones",
                                              "OptionalDecider",
+                                             "PhaseCount",
                                              "CheckSVar",
                                              "SVarCompare",
                                              "IsPresent",
@@ -58,6 +59,17 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     if (spec.phase < 0) {
         spec.unsupported.append(QStringLiteral("trigger-param:Phase.Phase"));
         ready = false;
+    }
+    if (trigger.has(QStringLiteral("PhaseCount"))) {
+        // A literal count only: "the first combat phase of the turn". Anything computed stays manual.
+        bool ok = false;
+        const int count = trigger.param(QStringLiteral("PhaseCount")).trimmed().toInt(&ok);
+        if (ok && count >= 1 && count <= 9) {
+            spec.phaseCount = count;
+        } else {
+            spec.unsupported.append(QStringLiteral("trigger-param:Phase.PhaseCount"));
+            ready = false;
+        }
     }
     const QString who = trigger.param(QStringLiteral("ValidPlayer")).trimmed();
     if (who.isEmpty() || who == QLatin1String("Player")) {
@@ -120,6 +132,13 @@ bool phaseMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
     if (context.phase < 0 || (spec.phase != context.phase && spec.secondPhase != context.phase)) {
         return false;
+    }
+    if (spec.phaseCount > 0) {
+        // Both mains count as one kind when the trigger names them together; an unknown count never matches.
+        const int seen = spec.secondPhase >= 0 ? context.mainPhaseCount : context.phaseCount;
+        if (seen != spec.phaseCount) {
+            return false;
+        }
     }
     switch (spec.player) {
         case TriggerSpec::PlayerFilter::Any:
