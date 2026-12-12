@@ -292,8 +292,14 @@ ControlSpec parseStatic(const ScriptAbility &line)
     s.kind = line.kind;
     s.duration = ControlSpec::Duration::WhileSource;
     flagUnknownParams(line,
-                      {QStringLiteral("GainControl"), QStringLiteral("Affected"), QStringLiteral("AffectedDefined")},
+                      {QStringLiteral("GainControl"), QStringLiteral("Affected"), QStringLiteral("AffectedDefined"),
+                       QStringLiteral("EffectZone")},
                       s);
+    // EffectZone$ Battlefield is the default zone; another zone stays manual.
+    if (line.has(QStringLiteral("EffectZone")) &&
+        line.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        addReason(s, QStringLiteral("param:EffectZone"));
+    }
     s.newController = line.param(QStringLiteral("GainControl")).trimmed();
     if (!isPlayerRef(s.newController)) {
         addReason(s, QStringLiteral("newController:") + s.newController);
