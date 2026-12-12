@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QList>
 #include <QPair>
+#include <QSet>
 #include <QString>
 #include <optional>
 
@@ -103,6 +104,10 @@ struct TurnHistory
     /// DAMAGED-BY: for each creature damaged this turn, the sources that damaged it (`Creature.DamagedBy`). Both are
     /// keyed by card identity and zone-change count, so a card that left and came back is a new object.
     QHash<QPair<quintptr, int>, QList<QPair<quintptr, int>>> damagedBy;
+    /// ATTACKED-BY-SOURCE: the players each attacking source (keyed by identity and zone-change count, as above) has
+    /// declared an attack against this turn (`Player.attackedBySourceThisTurn`), whether the attack targeted the
+    /// player directly or a planeswalker/battle of theirs.
+    QHash<QPair<quintptr, int>, QSet<int>> attackedPlayersBySource;
     bool movesTruncated = false;
     bool castsTruncated = false;
     bool sacrificesTruncated = false;
