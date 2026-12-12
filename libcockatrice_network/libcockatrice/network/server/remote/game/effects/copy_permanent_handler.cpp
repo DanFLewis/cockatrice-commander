@@ -21,6 +21,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "resolve_arms.h"
 #include "token_replace.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
@@ -117,7 +118,8 @@ CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
     CardRulesState::CopyMods mods;
     mods.addTypes = spec.addTypes;
     mods.addKeywords = spec.addKeywords;
-    if (pumpIsKeywords(spec)) {
+    // Haste until end of turn is a real end-of-turn buff on the tokens (CopyTokensEffect), not a copy exception.
+    if (pumpIsKeywords(spec) && !spec.pumpIsHasteUntilEot()) {
         for (const QString &keyword : spec.pumpKeywords) {
             if (!mods.addKeywords.contains(keyword)) {
                 mods.addKeywords.append(keyword);
@@ -255,6 +257,13 @@ public:
         endStepSource = _source;
     }
 
+    /// `PumpKeywords$ Haste` + `PumpDuration$ EOT`: each new token gets a non-permanent end-of-turn Haste buff.
+    void armHaste(Server_Game *_game, const QString &_source)
+    {
+        game = _game;
+        hasteSource = _source;
+    }
+
     /// `TokenAttacking$ True`: the new tokens join the combat attacking this defender (rule 508.4).
     void armAttack(Server_Game *_game, int _defenderPlayerId, int _defenderCardId)
     {
@@ -298,6 +307,19 @@ public:
             }
         }
         undoSteps.append(undoStep);
+        if (game && !hasteSource.isNull() && !undoStep.createdTokenIds.isEmpty()) {
+            resolvearms::Step grant{resolvearms::Step::Pump, {}, 0};
+            for (int tokenId : undoStep.createdTokenIds) {
+                EndOfTurnBuff buff;
+                buff.addKeywords = {QStringLiteral("Haste")};
+                buff.permanent = false;
+                buff.sourceName = hasteSource;
+                buff.targetPlayerId = caster->getPlayerId();
+                buff.targetCardId = tokenId;
+                grant.buffs.append(buff);
+            }
+            resolvearms::executePumpStep(game, grant, undoSteps, ges);
+        }
     }
 
 private:
@@ -318,6 +340,7 @@ private:
     int attackCardId = -1;
     rules::TokenEffect::EndStep endStep = rules::TokenEffect::EndStep::None;
     QString endStepSource;
+    QString hasteSource; ///< non-null: grant the new tokens Haste until end of turn
 };
 
 class CloneEffect : public PlannedEffect
@@ -433,7 +456,11 @@ void appendTokens(const rules::CopySpec &spec,
                   EffectPlan &out,
                   const std::shared_ptr<CopyTokensEffect> &effect)
 {
-    effect->armEndStep(ctx.game, spec.atEot, ctx.spell ? ctx.spell->getName() : QString());
+    const QString source = ctx.spell ? ctx.spell->getName() : QString();
+    effect->armEndStep(ctx.game, spec.atEot, source);
+    if (spec.pumpIsHasteUntilEot()) {
+        effect->armHaste(ctx.game, source.isNull() ? QStringLiteral("") : source);
+    }
     out.effects.append(effect);
 }
 

@@ -1,6 +1,6 @@
-/** @file copy_permanent_test.cpp
- *  @brief CopyPermanent `PumpKeywords$ Haste` + `PumpDuration$ EOT` read as a copy exception: the token has Haste;
- *         other keywords and durations stay manual. Made-up cards.
+/** @file copy_pump_haste_test.cpp
+ *  @brief CopyPermanent `PumpKeywords$ Haste` + `PumpDuration$ EOT` gives the token an end-of-turn Haste buff (gone
+ *         at end of turn, the token stays); other keywords and durations stay manual. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -93,15 +93,13 @@ const char *kScripts[][2] = {
     {"duplicate", "Name:Test Duplicate\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste | PumpDuration$ EOT\n"},
     {"fancy", "Name:Test Fancy\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Flying | PumpDuration$ EOT\n"},
     {"mirror", "Name:Test Mirror\nManaCost:1 U\nTypes:Instant\nA:SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste | PumpDuration$ UntilYourNextTurn\n"},
-    {"king", "Name:Test King\nManaCost:2 W\nTypes:Legendary Creature Human\nPT:3/3\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"shell", "Name:Test Shell\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Duplicate", "Test Duplicate", "Test Fancy", "Test Shell", "Test Mirror", "Test King"}) {
+    for (const char *name : {"Test Duplicate", "Test Duplicate", "Test Fancy", "Test Mirror"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -200,11 +198,6 @@ protected:
         return nullptr;
     }
 
-    static int life(Server_Player *player)
-    {
-        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
-    }
-
     static Response::ResponseCode arrow(Server_Player *player, const Server_Card *spell, Server_ArrowTarget *target)
     {
         Command_CreateArrow cmd;
@@ -221,15 +214,6 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdCreateArrow(cmd, rc, ges);
-    }
-
-    static int count(Server_Player *player, const char *zone, const QString &name)
-    {
-        int n = 0;
-        for (const Server_Card *card : player->getZones().value(zone)->getCards()) {
-            n += card->getName() == name ? 1 : 0;
-        }
-        return n;
     }
 
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
@@ -273,9 +257,25 @@ TEST_F(CopyTest, HasteUntilEotIsAnExceptionAndUndoRemovesIt)
     ASSERT_EQ(table->getCards().size(), 2);
     const Server_Card *token = table->getCards().last();
     EXPECT_EQ(token->getCopyOf(), QString("Test Bear"));
-    EXPECT_TRUE(token->getCopyMods().addKeywords.contains("Haste"));
     EXPECT_TRUE(serverrules::factsOf(server.library, token, true).keywords.contains("Haste"));
+    game->nextTurn(); // end of turn: the buff expires, the token stays
+    ASSERT_EQ(table->getCards().size(), 2);
+    EXPECT_FALSE(serverrules::factsOf(server.library, table->getCards().last(), true).keywords.contains("Haste"));
+}
+
+TEST_F(CopyTest, UndoRemovesTokenAndHaste)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Duplicate", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
+    ASSERT_EQ(table->getCards().size(), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(table->getCards().size(), 1);
+    game->nextTurn(); // nothing left to expire
     EXPECT_EQ(table->getCards().size(), 1);
 }
 
