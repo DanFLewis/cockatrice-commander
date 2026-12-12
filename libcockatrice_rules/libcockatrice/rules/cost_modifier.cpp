@@ -121,6 +121,8 @@ bool parseTally(const QString &text, CostModifier &mod)
         mod.tally = CostModifier::Tally::CommanderCasts;
     } else if (head == QLatin1String("Count$TotalCommanderCastFromCommandZone")) {
         mod.tally = CostModifier::Tally::TotalCommanderCasts;
+    } else if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisTurn")) {
+        mod.tally = CostModifier::Tally::OpponentsAttacked;
     } else {
         const int space = head.indexOf(QLatin1Char(' '));
         if (!head.startsWith(QLatin1String("Count$Valid")) || space < 0) {
