@@ -246,6 +246,8 @@ bool readsExiledWith(const rules::CardFace *face)
     }
     const auto reads = [](const rules::ScriptAbility &line) {
         return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
+               (line.api == QLatin1String("Play") &&
+                line.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource"))) ||
                (line.api == QLatin1String("ChangeZoneAll") &&
                 line.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
     };
@@ -1087,9 +1089,8 @@ public:
             spec.origins.first() != rules::ZoneMoveSpec::Zone::Any &&
             (origin == QLatin1String(ZoneNames::GRAVE) || origin == QLatin1String(ZoneNames::EXILE)) &&
             destination == QLatin1String(ZoneNames::TABLE);
-        if (spec.withCountersAmount > 0 &&
-            (!(handSelf || graveCounters || definedCounters || triggeredGraveCounters) ||
-             spec.withCountersType.isEmpty())) {
+        if (spec.withCountersAmount > 0 && (!(handSelf || graveCounters || definedCounters || triggeredGraveCounters) ||
+                                            spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }

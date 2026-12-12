@@ -21,6 +21,7 @@ set(MOVECARD_STANDARD_TESTS
   at_random_test
   attach_effect_test
   attach_nonspell_test
+  attach_remember_test
   attached_by_static_test
   attached_by_trigger_test
   attached_damage_source_test
@@ -217,6 +218,7 @@ set(MOVECARD_STANDARD_TESTS
   play_exile_test
   play_pay_cost_test
   play_permission_test
+  play_valid_exiled_test
   player_forms_server_test
   player_order_test
   player_protection_test
