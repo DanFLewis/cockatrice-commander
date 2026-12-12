@@ -1245,6 +1245,29 @@ void Server_Game::noteDiscard(QObject *card, int playerId)
         event.facts = serverrules::factsOf(*library, c, false, false);
     }
     noteTriggerEvent(event);
+
+    // DiscardedAll: the cards one player discards in one command are one batch.
+    ZoneBatchCard entry;
+    entry.card = card;
+    entry.name = event.name;
+    entry.activeFace = event.activeFace;
+    entry.providerId = event.providerId;
+    entry.facts = event.facts;
+    entry.controllerId = playerId;
+    entry.ownerId = playerId;
+    for (TriggerEvent &pending : pendingTriggerEvents) {
+        if (pending.kind == rules::TriggerSpec::Event::DiscardedAll && pending.controllerId == playerId) {
+            pending.batch.append(entry);
+            return;
+        }
+    }
+    TriggerEvent all;
+    all.kind = rules::TriggerSpec::Event::DiscardedAll;
+    all.controllerId = playerId;
+    all.ownerId = playerId;
+    all.turnPlayerId = activePlayer;
+    all.batch.append(entry);
+    noteTriggerEvent(all);
 }
 
 void Server_Game::noteSacrificed(QObject *card, int controllerId)
@@ -1854,7 +1877,8 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             // DESTROYALL-DIES: a permanent an effect (a mass destroy or sacrifice, a destroy, a paid sacrifice) put
             // into a graveyard dies exactly as a hand-made move does; the move hook notes the same event for both.
             event.kind == rules::TriggerSpec::Event::Dies || event.kind == rules::TriggerSpec::Event::Cycled ||
-            event.kind == rules::TriggerSpec::Event::Discarded || event.kind == rules::TriggerSpec::Event::Sacrificed ||
+            event.kind == rules::TriggerSpec::Event::Discarded || event.kind == rules::TriggerSpec::Event::DiscardedAll ||
+            event.kind == rules::TriggerSpec::Event::Sacrificed ||
             event.kind == rules::TriggerSpec::Event::Exploited ||
             event.kind == rules::TriggerSpec::Event::TapsForMana || event.kind == rules::TriggerSpec::Event::LifeLost ||
             event.kind == rules::TriggerSpec::Event::Drawn || // a Draw effect's cards
