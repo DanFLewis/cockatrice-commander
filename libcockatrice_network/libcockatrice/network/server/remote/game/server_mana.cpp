@@ -44,15 +44,35 @@ QList<rules::ManaAbility> manaAbilitiesOf(Server_Game *game,
                                           const Server_Card *card,
                                           const rules::CardFace &face)
 {
-    const QStringList granted = serverrules::grantedTypesOf(library, card);
-    QList<rules::ManaAbility> result = rules::manaAbilities(face, granted, grantedManaOf(game, library, card).lines);
+    bool removesLand = false;
+    const QStringList granted = serverrules::grantedTypesOf(library, card, &removesLand);
+    QStringList printed = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    rules::CardFace shown = face;
+    if (removesLand) {
+        // `RemoveLandTypes$ True` (Blood Moon): the intrinsic abilities of the land types it removes go, and, when it
+        // makes the land a basic type (CR 305.7), the land's own mana abilities go with them.
+        static const QStringList basicTypes = {QStringLiteral("Plains"), QStringLiteral("Island"),
+                                               QStringLiteral("Swamp"), QStringLiteral("Mountain"),
+                                               QStringLiteral("Forest")};
+        bool setsBasic = false;
+        for (const QString &type : granted) {
+            setsBasic = setsBasic || basicTypes.contains(type);
+        }
+        rules::applyTypeChange(printed, false, false, false, granted, true);
+        shown.types = printed.join(QLatin1Char(' '));
+        if (setsBasic) {
+            shown.abilities.clear();
+        }
+    }
+    QList<rules::ManaAbility> result = rules::manaAbilities(
+        shown, removesLand ? QStringList() : granted, grantedManaOf(game, library, card).lines);
     // CONT-GRANTS-4: an Animate's type change (layer 4) decides the intrinsic land abilities too (CR 305.6/305.7): a
     // basic land type it removes takes its ability away, one it adds gives it.
     const Server_CardZone *zone = card->getZone();
     if (card->getFaceDown() || !zone || !zone->getPlayer() || zone->getName() != ZoneNames::TABLE) {
         return result;
     }
-    QStringList types = face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts) + granted;
+    QStringList types = removesLand ? printed : printed + granted;
     if (!game->eotApplyTypes(zone->getPlayer()->getPlayerId(), card->getId(), types)) {
         return result;
     }
@@ -133,7 +153,7 @@ QString manaChangingPermanent(Server_Game *game, const rules::CardScriptLibrary 
                 bool changes = s.api == QLatin1String("ManaConvert");
                 // MANA-S7: a plain AddType$ is read (grantedTypesOf), so it no longer vetoes.
                 const bool plainGrant = s.api == QLatin1String("Continuous") && s.has(QStringLiteral("AddType")) &&
-                                        rules::TypeGrant::parse(s, face->svars).supported() &&
+                                        serverrules::typeGrantOf(s, face->svars).supported() &&
                                         !s.has(QStringLiteral("AddAbility")) &&
                                         !s.has(QStringLiteral("RemoveAllAbilities"));
                 if (!plainGrant && s.api == QLatin1String("Continuous") &&

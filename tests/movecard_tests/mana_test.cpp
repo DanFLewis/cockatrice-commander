@@ -36,7 +36,9 @@
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include "game/server_rules_support.h"
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -138,6 +140,10 @@ const char *kScripts[][2] = {
     {"leader", "Name:Test Leader\nManaCost:1 W U\nTypes:Legendary Creature Human\nPT:2/2\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain\n"},
+    {"blood", "Name:Test Blood\nManaCost:2 R\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Land.nonBasic | AddType$ Mountain | RemoveLandTypes$ True\n"},
+    {"dune", "Name:Test Dune\nManaCost:2\nTypes:Enchantment Aura\n"
+             "S:Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Swamp | RemoveLandTypes$ True\n"},
     {"fog", "Name:Test Fog\nManaCost:2 B\nTypes:Enchantment\n"
             "S:Mode$ Continuous | Affected$ Land | AddType$ Swamp | Description$ Each land is a Swamp too.\n"},
     {"reflector",
@@ -167,7 +173,7 @@ std::string makeDeck()
     for (const char *name :
          {"Test Tundra", "Test Tower", "Test Twins",  "Test Ring",     "Test Prism", "Test Dual",  "Test Elf",
           "Test Cabal",  "Test Vault", "Test Pain",   "Test Drawland", "Test Verge", "Test Brass", "Test Furnace",
-          "Test Altar",  "Test Gate",  "Test Leader", "Test Moon",     "Test Urn",   "Test Fog",   "Test Reflector",
+          "Test Altar",  "Test Gate",  "Test Leader", "Test Moon",     "Test Urn",   "Test Fog",   "Test Reflector", "Test Blood", "Test Dune",
           "Test Cradle", "Test Crypt", "Test Marsh",  "Test Scorch",   "Test Brand", "Test Fount", "Test Bauble",
           "Test Mill",   "Test Heart", "Test Banner", "Test Ashnod", "Test PTower", "Test PAltar",
           "Test Prospector"}) {
@@ -657,6 +663,51 @@ TEST_F(ManaTest, ALandTypeStaticGivesTheLandTheIntrinsicAbility)
     EXPECT_EQ(tap(players[0], forest, g2, 0).code, Response::RespOk); // Swamp sorts before Forest
     EXPECT_EQ(pool(players[0], "b"), 2);
     EXPECT_TRUE(forest->getTapped());
+}
+
+// CONT-GRANTS: `AddType$ Mountain | RemoveLandTypes$ True` on nonbasic lands (Blood Moon shape) is a supported static:
+// the land is a Mountain only, taps for R through the intrinsic ability, and a basic land is left alone.
+TEST_F(ManaTest, ARemoveLandTypesStaticMakesNonbasicLandsTheNewTypeOnly)
+{
+    startGame();
+    const rules::CardFace *blood = serverrules::faceOf(server.library, put(players[1], "Test Blood"));
+    ASSERT_NE(blood, nullptr);
+    EXPECT_FALSE(rules::checkSupport(*blood).vetoed);
+    Server_Card *tower = put(players[0], "Test Tower");
+    Server_Card *forest = put(players[0], "Forest");
+    bool removes = false;
+    EXPECT_EQ(serverrules::grantedTypesOf(server.library, tower, &removes), QStringList{"Mountain"});
+    EXPECT_TRUE(removes);
+    EXPECT_TRUE(serverrules::factsOf(server.library, tower, true).types.contains("Mountain"));
+    removes = true;
+    EXPECT_TRUE(serverrules::grantedTypesOf(server.library, forest, &removes).isEmpty());
+    EXPECT_FALSE(removes);
+    GameEventStorage bad;
+    EXPECT_EQ(tap(players[0], tower, bad, 1).code, Response::RespContextError); // its own W/U ability is gone
+    GameEventStorage g1;
+    EXPECT_EQ(tap(players[0], tower, g1, 0).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "r"), 1);
+    EXPECT_EQ(pool(players[0], "w"), 0);
+    GameEventStorage u1;
+    ASSERT_EQ(undoMana(players[0], u1), Response::RespOk);
+    EXPECT_FALSE(tower->getTapped());
+    GameEventStorage g2;
+    EXPECT_EQ(tap(players[0], forest, g2, 0).code, Response::RespOk);
+    EXPECT_EQ(pool(players[0], "g"), 1);
+}
+
+TEST(ManaAbilityTest, RemoveLandTypesSupportIsLimitedToPlainTypeGrants)
+{
+    const auto vetoes = [](const char *text) { return rules::checkSupport(rules::CardScript::parse(text).faces[0]); };
+    // An aura's "enchanted land is a Swamp" and the nonbasic form are plain grants.
+    EXPECT_FALSE(vetoes("Name:D\nTypes:Enchantment Aura\nS:Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ "
+                        "Swamp | RemoveLandTypes$ True\n").vetoReasons.contains("static-param:Continuous.RemoveLandTypes"));
+    // Losing abilities, other Remove keys, or a non-True value stay manual.
+    EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
+                       "RemoveLandTypes$ True | RemoveAllAbilities$ True\n").vetoed);
+    EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | AddType$ Swamp | "
+                       "RemoveLandTypes$ True | RemoveCardTypes$ True\n").vetoed);
+    EXPECT_TRUE(vetoes("Name:X\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Land | RemoveLandTypes$ True\n").vetoed);
 }
 
 // CONT-GRANTS-4: an Animate that makes a land "a Swamp" (Types$ Swamp | RemoveLandTypes$ True) changes its intrinsic

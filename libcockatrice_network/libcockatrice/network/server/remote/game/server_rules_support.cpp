@@ -1,5 +1,7 @@
 #include "server_rules_support.h"
 
+#include <libcockatrice/rules/animate_spec.h>
+
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
@@ -128,9 +130,30 @@ namespace
 thread_local bool grantingTypes = false; ///< a grant's own selector is being matched: it sees printed types only
 }
 
-QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+rules::TypeGrant typeGrantOf(const rules::ScriptAbility &ability,
+                             const QMap<QString, QString> &svars,
+                             bool *removesLandTypes)
+{
+    rules::TypeGrant grant = rules::TypeGrant::parse(ability, svars);
+    bool remove = false;
+    if (grant.present && ability.has(QStringLiteral("RemoveLandTypes")) &&
+        ability.param(QStringLiteral("RemoveLandTypes")).trimmed() == QLatin1String("True") &&
+        grant.unsupported.contains(QStringLiteral("param:RemoveLandTypes"))) {
+        grant.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));
+        remove = true;
+    }
+    if (removesLandTypes) {
+        *removesLandTypes = remove && grant.supported();
+    }
+    return grant;
+}
+
+QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server_Card *card, bool *removesLandTypes)
 {
     QStringList granted;
+    if (removesLandTypes) {
+        *removesLandTypes = false;
+    }
     const Server_CardZone *zone = card->getZone();
     if (grantingTypes || card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE || !zone->getPlayer() ||
         !zone->getPlayer()->getGame()) {
@@ -152,7 +175,8 @@ QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server
                 if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("AddType"))) {
                     continue;
                 }
-                const rules::TypeGrant grant = rules::TypeGrant::parse(ability, face->svars);
+                bool removesLand = false;
+                const rules::TypeGrant grant = typeGrantOf(ability, face->svars, &removesLand);
                 if (!grant.supported()) {
                     continue;
                 }
@@ -175,6 +199,9 @@ QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server
                     if (grant.condition.evaluate(grant.condition.measure(board, face->svars)) != rules::Match::Yes) {
                         continue;
                     }
+                }
+                if (removesLand && removesLandTypes) {
+                    *removesLandTypes = true;
                 }
                 QStringList types = grant.types;
                 // CHOSEN-TYPE: only a subtype is added; a chosen card type would change what the card-type tests see.
@@ -451,9 +478,16 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
     }
     // MANA-S7: types a plain AddType$ static gives (a land type, "snow"), for the permanents it affects.
     if (facts.typesKnown && !card->getFaceDown()) {
-        for (const QString &type : grantedTypesOf(library, card)) {
-            if (!facts.types.contains(type)) {
-                facts.types.append(type);
+        bool removesLand = false;
+        const QStringList granted = grantedTypesOf(library, card, &removesLand);
+        if (removesLand) {
+            // CONT-GRANTS: `RemoveLandTypes$ True` (Blood Moon): the land subtypes go, then the grant's are added.
+            rules::applyTypeChange(facts.types, false, false, false, granted, true);
+        } else {
+            for (const QString &type : granted) {
+                if (!facts.types.contains(type)) {
+                    facts.types.append(type);
+                }
             }
         }
     }
@@ -794,7 +828,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 // factsOf, so it leaves card-type tests (Creature, Land ...) answerable. A card type, or anything else,
                 // does not.
                 if (rules::changesTypes(ability)) {
-                    const rules::TypeGrant grant = rules::TypeGrant::parse(ability, face->svars);
+                    const rules::TypeGrant grant = typeGrantOf(ability, face->svars);
                     static const QStringList cardTypes = {"Artifact", "Battle",  "Creature", "Enchantment",
                                                           "Instant",  "Kindred", "Land",     "Planeswalker",
                                                           "Sorcery",  "Tribal"};

@@ -2,9 +2,11 @@
 #define SERVER_RULES_SUPPORT_H
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/trigger_spellcast.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -69,7 +71,16 @@ std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScr
 /// Types that plain `AddType$` statics of face-up permanents give @p card (MANA-S7), e.g. a land type. Empty off the
 /// battlefield and for statics the server cannot read in full (those leave type tests unknown, see
 /// anyTypeChangingStatic).
-QStringList grantedTypesOf(const rules::CardScriptLibrary &library, const Server_Card *card);
+QStringList grantedTypesOf(const rules::CardScriptLibrary &library,
+                           const Server_Card *card,
+                           bool *removesLandTypes = nullptr);
+
+/// A plain type grant, reading `RemoveLandTypes$ True` beside `AddType$` (Blood Moon, Conversion, "enchanted land is
+/// an Island") as part of it: @p removesLandTypes says the land subtypes go before the grant's types are added.
+/// Other Remove keys (RemoveCardTypes, RemoveAllAbilities ...) still leave the grant unsupported.
+rules::TypeGrant typeGrantOf(const rules::ScriptAbility &ability,
+                             const QMap<QString, QString> &svars,
+                             bool *removesLandTypes = nullptr);
 
 /// What selectors need to know about @p card. @p isSource marks the card whose effect is being
 /// evaluated and @p sourceAttachedTo that the source is attached to @p card. With @p source, the type and colour
