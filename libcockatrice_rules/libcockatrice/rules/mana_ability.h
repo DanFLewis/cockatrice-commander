@@ -51,6 +51,10 @@ struct ManaAbility
     /// Command_TapForMana::choice: one letter takes every counter; X letters (any mix of the options) take X; a leading
     /// number (`2`, or `2` then a letter) names X.
     QString xCounter;
+    /// `SubCounter<N/TYPE>` with a fixed N >= 1 in the cost: the permanent needs N TYPE counters and loses them when
+    /// it is tapped for mana. Empty `counterCostType` when the cost has none.
+    QString counterCostType;
+    int counterCostAmount = 0;
     bool hasManaCost = false;       ///< the cost has a mana part (`1 T`): paid from the pool when it is used
     Cost manaCost;                  ///< that mana part alone (no `T`, no parts), for planPayment
     QStringList unsupported;        ///< why the server cannot run it (`produced:Chosen`, `amount:X`, ...)

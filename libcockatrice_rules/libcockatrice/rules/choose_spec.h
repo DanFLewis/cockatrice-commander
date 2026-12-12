@@ -58,6 +58,7 @@ struct ChooseCardSpec
     QString greatest;               ///< `Power` or `CMC`: only the candidates with the most of it
     bool graveyard = false;         ///< `ChoiceZone$ Graveyard`
     bool exile = false; ///< `ChoiceZone$ Exile`
+    bool hand = false;  ///< `ChoiceZone$ Hand`: the chooser's own hand
     bool fromRemembered =
         false;                 ///< an exile choice among the cards this resolve remembered (every alternative says so)
     bool forgetOthers = false; ///< `ForgetOtherRemembered$`: only the chosen cards stay remembered
