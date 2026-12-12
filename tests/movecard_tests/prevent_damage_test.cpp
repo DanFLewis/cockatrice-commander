@@ -101,6 +101,7 @@ const char *kScripts[][2] = {
     {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/4\nK:Defender\n"},
     {"anybolt", "Name:Test Any Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     {"anyward", "Name:Test Any Ward\nManaCost:W\nTypes:Instant\nA:SP$ PreventDamage | ValidTgts$ Any | Amount$ 2\n"},
+    {"youward", "Name:Test You Ward\nManaCost:W\nTypes:Instant\nA:SP$ PreventDamage | Defined$ You | Amount$ 2\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -116,6 +117,7 @@ std::string makeDeck()
         deck.addCard("Test Wall", "main");
         deck.addCard("Test Any Bolt", "main");
         deck.addCard("Test Any Ward", "main");
+        deck.addCard("Test You Ward", "main");
         deck.addCard("Hold at Bay", "main");
         deck.addCard("Mending Hands", "main");
     }
@@ -424,6 +426,25 @@ TEST_F(PreventDamageTest, ShieldReducesCombatDamageAndLifelinkAndUndoRestores)
     EXPECT_EQ(wall->getDamage(), 0);
     EXPECT_EQ(life(players[0]), 40);
     EXPECT_EQ(game->preventShieldOf(1, wall->getId()), 1);
+}
+
+TEST_F(PreventDamageTest, DefinedYouShieldsTheCaster)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | Defined$ You | Amount$ 2")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | Defined$ Enchanted | Amount$ 2")),
+              QStringList{});
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ You | Amount$ 1 | CombatDamage$ True"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ Remembered | Amount$ 1")).isEmpty());
+    startGame();
+    Server_Card *ward = put(players[0], "Test You Ward", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], ward, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(game->preventShieldOf(0, -1), 2);
+    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
 }
 
 TEST_F(PreventDamageTest, PlayerShieldStopsPartOfABoltThenIsGoneAndUndoRestores)
