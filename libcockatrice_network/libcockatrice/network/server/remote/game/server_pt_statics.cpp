@@ -200,11 +200,27 @@ void recomputePtStatics(Server_Game *game,
                     bool unknown = false;
                     std::optional<rules::BoardView> board;
                     for (const rules::PtStatic &cda : cdas) {
-                        if (!board && usesCount(cda)) {
+                        // CDA-CONDITION: a gated line (`Condition$ PlayerTurn | SetPower$ X ...`) sets nothing
+                        // while its gate fails, so two mutually exclusive lines don't look like a double-set.
+                        if (!board && (usesCount(cda) || cda.condition.conditional)) {
                             board = serverrules::buildBoard(players, library, player, card, typesMutable);
+                            if (const Server_Counter *life =
+                                    player->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
+                                board->yourLife = life->getCount();
+                            }
                         }
                         const rules::BoardView empty;
                         const rules::BoardView &view = board ? *board : empty;
+                        if (cda.condition.conditional) {
+                            const rules::Match gate = cda.condition.evaluate(cda.condition.measure(view, face->svars));
+                            if (gate == rules::Match::No) {
+                                continue; // this line's gate failed: it sets nothing
+                            }
+                            if (gate == rules::Match::Unknown) {
+                                unknown = true;
+                                continue;
+                            }
+                        }
                         if (cda.setsPower) {
                             manualCda = manualCda || setsPower; // the same side set twice
                             setsPower = true;
