@@ -92,7 +92,14 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
     bool genericAffectedDefined = false;
     bool genericAddKeyword = false;
     bool genericAddType = false;
-    const TypeGrant typeGrant = TypeGrant::parse(ability, face.svars);
+    TypeGrant typeGrant = TypeGrant::parse(ability, face.svars);
+    // CONT-GRANTS: `RemoveLandTypes$ True` beside AddType$ (Blood Moon, "enchanted land is an Island"): the server
+    // drops the land subtypes (and the intrinsic mana abilities with them) before adding the grant's types.
+    const bool removesLandTypes = typeGrant.present && TypeGrant::removesLandTypesOf(ability) &&
+                                  typeGrant.unsupported.contains(QStringLiteral("param:RemoveLandTypes"));
+    if (removesLandTypes) {
+        typeGrant.unsupported.removeAll(QStringLiteral("param:RemoveLandTypes"));
+    }
     static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
     for (const auto &[key, value] : ability.params) {
         if (isIgnoredParam(key)) {
@@ -183,6 +190,9 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                      (grantOk || abilityGrantRuns || (ptOnOthers && pt.condition.isSupported()) ||
                       (typeGrant.supported() && pt.kind == PtStatic::None))))) {
             continue; // the server measures this gate from the board (StaticCondition)
+        } else if (key == QLatin1String("RemoveLandTypes") && removesLandTypes && typeGrant.supported() &&
+                   !pt.defining) {
+            continue; // TypeGrant has read it with AddType$ (grantedTypesOf)
         } else if (key == QLatin1String("EffectZone") && value.trimmed() == QLatin1String("Battlefield")) {
             continue; // the default zone: the server already evaluates a Continuous static on the battlefield
         } else if (!allowed.contains(key)) {
