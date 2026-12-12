@@ -13,6 +13,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_effect_statics.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -520,6 +521,20 @@ TEST_F(ApiSmall1Test, FogPreventsCombatDamageThisTurnOnlyAndUndoes)
     ASSERT_EQ(undo(), Response::RespOk); // the combat damage deal
     ASSERT_EQ(undo(), Response::RespOk); // the Fog
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}
+
+TEST_F(ApiSmall1Test, FogIsListedAmongTheEffectsASnapshotCarries)
+{
+    startGame();
+    game->setActivePhase(kDeclareAttackers);
+    Server_Card *mist = place(players[0], "Test Mist", ZoneNames::STACK);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(mist->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    const QStringList lines = serverrules::effectDescriptions(game, server.library);
+    ASSERT_EQ(lines.size(), 1);
+    EXPECT_TRUE(lines.first().contains(QLatin1String("combat damage")));
 }
 
 TEST_F(ApiSmall1Test, FogEndsWithTheTurn)
