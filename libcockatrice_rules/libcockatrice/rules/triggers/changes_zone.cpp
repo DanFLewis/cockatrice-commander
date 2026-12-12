@@ -5,8 +5,8 @@
 #include "../trigger_mode.h"
 #include "event_params.h"
 
-#include <QRegularExpression>
 #include <QHash>
+#include <QRegularExpression>
 #include <QSet>
 
 namespace rules
@@ -106,9 +106,15 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     // OptionalDecider$ TriggeredCardController: the controller of the card that moved decides. That is the watcher's
     // controller when the card is the watcher itself or one its controller owns the control of (`YouCtrl`).
+    // Every comma-separated alternative must be YouCtrl-constrained, or an opponent's card could match another one.
+    bool youCtrlOnly = !valid.isEmpty();
+    for (const QString &alt : valid.split(QLatin1Char(','))) {
+        const QStringList tokens = alt.trimmed().split(QRegularExpression(QStringLiteral("[.+]")));
+        youCtrlOnly = youCtrlOnly && tokens.contains(QStringLiteral("YouCtrl"));
+    }
     const QString decider = trigger.param(QStringLiteral("OptionalDecider")).trimmed();
     const bool controllerDecides = decider == QLatin1String("TriggeredCardController") &&
-                                   (spec.selfOnly || valid.contains(QLatin1String("YouCtrl")));
+                                   (spec.selfOnly || youCtrlOnly);
     if (trigger.has(QStringLiteral("OptionalDecider")) && decider != QLatin1String("You") && !controllerDecides) {
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.OptionalDecider"));
     }
@@ -116,7 +122,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     // Same cases as above: the watcher itself, or a card the watcher's controller controls. Other values stay manual.
     if (trigger.has(QStringLiteral("TriggerController"))) {
         const bool ok = trigger.param(QStringLiteral("TriggerController")).trimmed() == QLatin1String("TriggeredCardController") &&
-                        (spec.selfOnly || valid.contains(QLatin1String("YouCtrl")));
+                        (spec.selfOnly || youCtrlOnly);
         if (!ok) {
             spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.TriggerController"));
         }

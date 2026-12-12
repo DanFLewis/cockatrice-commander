@@ -106,17 +106,17 @@ protected:
     LowestRng testRng;
     ScriptedServer server;
     Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[1];
-    QuietUserInterface *uis[1] = {};
+    ServerInfo_User users[2];
+    QuietUserInterface *uis[2] = {};
     Server_Game *game = nullptr;
-    Server_Player *players[1] = {};
+    Server_Player *players[2] = {};
 
     void SetUp() override
     {
         rng = &testRng;
         server.library.addScript("moth", kMoth);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
-        for (int i = 0; i < 1; ++i) {
+        for (int i = 0; i < 2; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
             uis[i] = new QuietUserInterface(&server, users[i]);
@@ -138,7 +138,7 @@ protected:
                           .gameId = 1,
                           .description = QString(),
                           .password = QString(),
-                          .maxPlayers = 1,
+                          .maxPlayers = 2,
                           .gameTypes = QList<int>(),
                           .onlyBuddies = false,
                           .onlyRegistered = false,
@@ -157,7 +157,7 @@ protected:
             game->addPlayer(ui, rc, GameRoleInfo{}, false);
         }
         const auto all = game->getPlayers();
-        for (int i = 0; i < 1; ++i) {
+        for (int i = 0; i < 2; ++i) {
             players[i] = qobject_cast<Server_Player *>(all.value(i));
             ASSERT_NE(players[i], nullptr);
             Command_DeckSelect cmd;
@@ -200,30 +200,30 @@ protected:
     }
 
     /// Puts @p name onto the battlefield, has it die and returns the offered dies trigger.
-    Server_Card *die(const QString &name)
+    Server_Card *die(const QString &name, int who = 0)
     {
-        Server_Card *card = put(players[0], name, ZoneNames::TABLE);
+        Server_Player *const owner = players[who];
+        Server_Card *card = put(owner, name, ZoneNames::TABLE);
         if (!card) {
             return nullptr;
         }
         CommandContainer container;
         container.set_game_id(1);
         Command_MoveCard *cmd = container.add_game_command()->MutableExtension(Command_MoveCard::ext);
-        cmd->set_start_player_id(players[0]->getPlayerId());
+        cmd->set_start_player_id(owner->getPlayerId());
         cmd->set_start_zone(ZoneNames::TABLE);
         cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
-        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_player_id(owner->getPlayerId());
         cmd->set_target_zone(ZoneNames::GRAVE);
         ResponseContainer rc(0);
         GameEventStorage ges;
-        EXPECT_EQ(players[0]->processGameCommand(container.game_command(0), rc, ges), Response::RespOk);
+        EXPECT_EQ(owner->processGameCommand(container.game_command(0), rc, ges), Response::RespOk);
         ges.sendToGame(game);
-        for (Server_Card *offer : zone(players[0], ZoneNames::STACK)->getCards()) {
+        for (Server_Card *offer : zone(owner, ZoneNames::STACK)->getCards()) {
             if (offer->isOfferedTrigger()) {
                 return offer;
             }
         }
-        ADD_FAILURE() << "no dies trigger offered";
         return nullptr;
     }
 
@@ -248,16 +248,55 @@ TEST_F(ChangeZoneTriggerControllerTest, ParsesTriggeredCardControllerOnlyForTheS
     EXPECT_FALSE(parse("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
                        "TriggerController$ You | Execute$ X")
                      .unsupported.isEmpty());
+    for (const char *valid : {"Creature.YouCtrl", "Creature.Other+YouCtrl", "Creature.YouCtrl,Card.Self"}) {
+        EXPECT_EQ(parse(QString("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ %1 | "
+                                "TriggerController$ TriggeredCardController | Execute$ X")
+                            .arg(valid)
+                            .toUtf8()
+                            .constData())
+                      .unsupported.isEmpty(),
+                  true)
+            << valid;
+    }
+    for (const char *valid : {"Creature.YouCtrl,Creature.OppCtrl", "Creature.YouCtrl,Creature", "Creature.OppCtrl"}) {
+        EXPECT_FALSE(parse(QString("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ %1 | "
+                                   "TriggerController$ TriggeredCardController | Execute$ X")
+                               .arg(valid)
+                               .toUtf8()
+                               .constData())
+                         .unsupported.isEmpty())
+            << valid;
+    }
     EXPECT_FALSE(parse("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Other | "
                        "TriggerController$ TriggeredCardController | Execute$ X")
                      .unsupported.isEmpty());
+}
+
+TEST_F(ChangeZoneTriggerControllerTest, OpponentsMothOffersToItsOwnerOnlyThenUndoes)
+{
+    startGame();
+    Server_Card *offer = die("Test Moth", 1);
+    ASSERT_NE(offer, nullptr) << "no dies trigger offered to the opponent";
+    for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
+        EXPECT_FALSE(c->isOfferedTrigger());
+    }
+    ASSERT_EQ(resolve(players[1], offer), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+
+    Command_UndoResolve undo;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_TRUE(zone(players[1], ZoneNames::TABLE)->getCards().isEmpty());
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
 }
 
 TEST_F(ChangeZoneTriggerControllerTest, DiesAndReturnsTappedThenUndoes)
 {
     startGame();
     Server_Card *offer = die("Test Moth");
-    ASSERT_NE(offer, nullptr);
+    ASSERT_NE(offer, nullptr) << "no dies trigger offered";
     ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
     ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().first()->getTapped());
