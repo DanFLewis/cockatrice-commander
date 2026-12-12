@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -112,6 +113,10 @@ const char *kScripts[][2] = {
                "| RevealedDestination$ Library\n"},
     {"digtapped", "Name:Test Dig Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Land | FoundDestination$ "
                   "Battlefield | Tapped$ True | RevealedDestination$ Library | RevealRandomOrder$ True\n"},
+    {"digtgt", "Name:Test Dig Tgt\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | ValidTgts$ Player | Valid$ Card.Land | "
+               "FoundDestination$ Hand | RevealedDestination$ Graveyard\n"},
+    {"digshuf", "Name:Test Dig Shuffle\nManaCost:G\nTypes:Sorcery\nA:SP$ DigUntil | Valid$ Card.Land | FoundDestination$ "
+                "Hand | RevealedDestination$ Library | RevealedLibraryPosition$ -1 | Shuffle$ True\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -123,7 +128,7 @@ std::string makeDeck(int unscripted = 0)
         deck.addCard("Test Unscripted Oddity", "main"); // LIB-UNKNOWN: no script under this name
     }
     for (const char *name : {"Test Dig Hand", "Test Dig Field", "Test Dig Random", "Test Dig None", "Test Dig Remember",
-                             "Test Dig Land", "Test Dig Each", "Test Dig Opp", "Test Dig Tapped"}) {
+                             "Test Dig Land", "Test Dig Each", "Test Dig Opp", "Test Dig Tapped", "Test Dig Tgt", "Test Dig Shuffle"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -366,6 +371,64 @@ TEST_F(DigUntilTest, SupportCheck)
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Land | Tapped$ True"))
                     .contains(QStringLiteral("param:DigUntil.Tapped")));
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("DigUntil")), nullptr);
+    // DIG-VALIDTGTS / DIG-SHUFFLE
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | ValidTgts$ Player | Valid$ Card.Land")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | ValidTgts$ Opponent | Valid$ Card.Land")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | ValidTgts$ Creature | Valid$ Card.Land"))
+                    .contains(QStringLiteral("param:DigUntil.ValidTgts")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ DigUntil | ValidTgts$ Player | Defined$ You | Valid$ Card.Land"))
+                    .contains(QStringLiteral("param:DigUntil.ValidTgts")));
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Shuffle$ True")).isEmpty());
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ DigUntil | Valid$ Card.Land | Shuffle$ X"))
+                    .contains(QStringLiteral("param:DigUntil.Shuffle")));
+}
+
+TEST_F(DigUntilTest, TargetedPlayerDigsTheirOwnLibraryAndUndoRestoresIt)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Tgt");
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    }
+    forestAt(players[1], 2);
+    const QList<int> before = library(players[1]);
+    const QList<int> casterBefore = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_NE(players[1]->getZones().value(ZoneNames::HAND)->getCard(before[2]), nullptr);
+    EXPECT_NE(players[1]->getZones().value(ZoneNames::GRAVE)->getCard(before[0]), nullptr);
+    EXPECT_EQ(library(players[1]), before.mid(3));
+    EXPECT_EQ(library(players[0]), casterBefore);
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[1]), before);
+}
+
+TEST_F(DigUntilTest, AShuffleDigKeepsEveryCardAsksNoOrderAndCannotBeUndone)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Shuffle");
+    forestAt(players[0], 3);
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(pendingId(), 0u); // the library is shuffled anyway, so no bottom order is asked
+    EXPECT_NE(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[3]), nullptr);
+    QList<int> after = library(players[0]);
+    QList<int> expected = before;
+    expected.removeAll(before[3]);
+    ASSERT_EQ(after.size(), expected.size());
+    std::sort(after.begin(), after.end());
+    std::sort(expected.begin(), expected.end());
+    EXPECT_EQ(after, expected);
+    EXPECT_NE(undoResolve(players[0]), Response::RespOk); // the old order is not kept
+    EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[3]) != nullptr, true);
 }
 
 TEST_F(DigUntilTest, FoundCardToHandAndTheRestOrderedOnTheBottom)

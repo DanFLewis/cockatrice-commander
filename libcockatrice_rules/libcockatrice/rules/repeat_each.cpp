@@ -66,6 +66,21 @@ bool parseAmount(const QString &text, RepeatEachPlan::Amount &out)
     return true;
 }
 
+/// `Remembered$CardPower | CardToughness | CardManaCost` (optionally `Count$` first): the card a RepeatEach over cards is
+/// on, read when its iteration is planned.
+bool parseCardAmount(const QString &text, RepeatEachPlan::Amount &out)
+{
+    static const QRegularExpression shape(
+        QStringLiteral("^(?:Count\\$)?Remembered\\$(CardPower|CardToughness|CardManaCost)$"));
+    const QRegularExpressionMatch m = shape.match(text.trimmed());
+    if (!m.hasMatch()) {
+        return false;
+    }
+    out.stat = m.captured(1);
+    out.card = true;
+    return true;
+}
+
 /// `ChooseCard | Choices$` picking among the iteration player's cards: every alternative says whose
 /// (`RememberedPlayerCtrl`, `ControlledBy Remembered`, or a `greatest...ControlledByRemembered` form, or `cmcEQX` with X
 /// the greatest mana value among those same cards). Those words leave @p choices; @p greatest is `Power`, `CMC` or
@@ -252,7 +267,16 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 } else if (value.contains(QLatin1String("Remembered"))) {
                     r << QStringLiteral("repeat:%1.%2").arg(sub.api, key);
                 } else if (svars.contains(value.trimmed()) && svars.value(value.trimmed()).contains(QLatin1String("Remembered"))) {
-                    r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                    Amount amount;
+                    const bool amountKey = (sub.api == QLatin1String("LoseLife") && key == QLatin1String("LifeAmount")) ||
+                                           (sub.api == QLatin1String("DealDamage") && key == QLatin1String("NumDmg"));
+                    if (!amountKey || !parseCardAmount(svars.value(value.trimmed()), amount)) {
+                        r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
+                    } else {
+                        amount.link = linkIndex;
+                        amount.key = key;
+                        plan.amounts.append(amount);
+                    }
                 }
             } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("ControlledByPlayer") &&
                        isRememberedForm(value)) {
@@ -308,7 +332,8 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
     return plan;
 }
 
-QList<ScriptAbility> RepeatEachPlan::instantiateCard(int controllerId) const
+QList<ScriptAbility> RepeatEachPlan::instantiateCard(int controllerId,
+                                                     const std::function<int(const QString &)> &cardStat) const
 {
     QList<ScriptAbility> out = chain;
     for (ScriptAbility &sub : out) {
@@ -316,6 +341,17 @@ QList<ScriptAbility> RepeatEachPlan::instantiateCard(int controllerId) const
             if (pair.first == QLatin1String("Defined") && pair.second == QLatin1String(kRememberedController)) {
                 pair.second = controllerId >= 0 ? QStringLiteral("%1:%2").arg(QLatin1String(kRememberedPlayer)).arg(controllerId)
                                                 : QString::fromLatin1(kRememberedPlayer);
+            }
+        }
+    }
+    for (const Amount &amount : amounts) {
+        if (!amount.card) {
+            continue;
+        }
+        const int value = qMax(0, cardStat ? cardStat(amount.stat) : 1); // -1 (the support check) reads as 1
+        for (auto &pair : out[amount.link].params) {
+            if (pair.first == amount.key) {
+                pair.second = QString::number(value);
             }
         }
     }
@@ -340,6 +376,9 @@ QList<ScriptAbility> RepeatEachPlan::instantiate(int playerId, const std::functi
         }
     }
     for (const Amount &amount : amounts) {
+        if (amount.card) {
+            continue;
+        }
         ScriptAbility &sub = out[amount.link];
         for (auto &pair : sub.params) {
             if (pair.first == amount.key) {
