@@ -64,13 +64,18 @@ QList<Server_Card *> candidatesFor(Server_Game *game,
     QList<Server_Card *> candidates;
     blocked = false;
     for (Server_Player *player : serverrules::livePlayers(game)) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
+        const Server_CardZone *table = player->getZones().value(grave ? ZoneNames::GRAVE : ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
             const rules::CardFacts facts = serverrules::factsOf(library, card, player == controller, card == entering);
             if (spec.clone.choicesSelector.matches(facts) != rules::Match::Yes) {
                 continue;
             }
-            if (effecthandlers::copyBlockReason(library, card).isEmpty()) {
+            // A card in a graveyard is always its plain printed self; it only needs a script to be copied.
+            const rules::CardFace *graveFace = grave ? serverrules::faceOf(library, card) : nullptr;
+            const bool copyable = grave ? (graveFace && graveFace->copyFaceFrom.isEmpty() && card->getTokenScript().isEmpty())
+                                        : effecthandlers::copyBlockReason(library, card).isEmpty();
+            if (copyable) {
                 candidates.append(card);
             } else {
                 blocked = true;
@@ -430,7 +435,7 @@ void offerEnterCopies(Server_Game *game, GameEventStorage &ges)
             o.key = keyOf(candidate);
             o.label = candidate->getName();
             o.playerId = candidate->getZone()->getPlayer()->getPlayerId();
-            o.zoneName = ZoneNames::TABLE;
+            o.zoneName = candidate->getZone()->getName();
             o.cardId = candidate->getId();
             pending.spec.options.append(o);
         }
