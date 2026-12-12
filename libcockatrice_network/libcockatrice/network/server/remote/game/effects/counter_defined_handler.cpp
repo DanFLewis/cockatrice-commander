@@ -214,6 +214,7 @@ public:
         return putsOnPlayers(link) || link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
                link.has(QStringLiteral("Bolster")) || link.has(QStringLiteral("Choices")) ||
                link.has(QStringLiteral("CounterTypes")) || link.has(QStringLiteral("EachFromSource")) ||
+               link.has(QStringLiteral("RememberCards")) || link.has(QStringLiteral("RememberPut")) ||
                link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
 
@@ -292,7 +293,7 @@ public:
 
     /// BOLSTER (CR 701.39): the creature the caster controls with the least toughness, chosen at resolution. Ties are
     /// asked of the caster. A creature whose toughness can't be read refuses, since it might be the least.
-    static QString planBolster(const EffectPlanContext &ctx, QList<Subject> &subjects)
+    static QString planBolster(const EffectPlanContext &ctx, QList<Subject> &subjects, bool &asked)
     {
         const rules::ValidSelector creature = rules::ValidSelector::parse(QStringLiteral("Creature.YouCtrl"));
         Server_CardZone *table = ctx.library ? ctx.caster->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -346,6 +347,7 @@ public:
         }
         QStringList keys;
         if (!ctx.ask || !ctx.ask(prompt, keys)) {
+            asked = true;
             return {}; // asked: the resolver reports the question
         }
         for (int i = 0; i < least.size(); ++i) {
@@ -407,8 +409,17 @@ public:
         if (!effectsupport::amountOf(link, amountKey, ctx, &count, QStringLiteral("1"))) {
             return QStringLiteral("this effect has no counter amount the server can read");
         }
+        // A producer that puts nothing still produces an (empty) remembered list for a later Defined$ Remembered.
+        const auto markProduced = [&]() {
+            const bool wantsRemember = link.param(QStringLiteral("RememberCards")).trimmed() == QLatin1String("True") ||
+                                       link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True");
+            if (wantsRemember && ctx.remembered) {
+                ctx.remembered->produced = true;
+            }
+        };
         if (count <= 0) {
             if (bolster) {
+                markProduced();
                 return {}; // bolster 0 (an X that is 0): nothing to put on
             }
             return QStringLiteral("this effect has no counter amount the server can read");
@@ -417,7 +428,11 @@ public:
         // The subject: a picked permanent, the arrows' permanents, or Defined$ (Self when absent).
         QList<Subject> subjects;
         if (bolster) {
-            if (const QString reason = planBolster(ctx, subjects); !reason.isEmpty() || subjects.isEmpty()) {
+            bool asked = false;
+            if (const QString reason = planBolster(ctx, subjects, asked); !reason.isEmpty() || subjects.isEmpty()) {
+                if (reason.isEmpty() && !asked) {
+                    markProduced();
+                }
                 return reason; // a refusal, a question asked, or no creature to bolster
             }
         } else if (link.has(QStringLiteral("Choices"))) {
@@ -521,6 +536,7 @@ public:
                 if (kinds.size() == 1) {
                     type = kinds.first();
                 } else if (subjects.isEmpty()) {
+                    markProduced();
                     return {}; // nothing to put them on, so nothing to ask
                 } else {
                     PromptSpec prompt;
@@ -544,7 +560,12 @@ public:
             }
             placed.insert(type, count);
         }
+        const bool rememberAll = link.param(QStringLiteral("RememberCards")).trimmed() == QLatin1String("True");
+        const bool rememberPut = link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True");
         if (subjects.isEmpty() || placed.isEmpty()) {
+            if ((rememberAll || rememberPut) && ctx.remembered) {
+                ctx.remembered->produced = true; // it remembers nothing, but it is the producer
+            }
             return {};
         }
         for (const Subject &subject : subjects) {
@@ -570,6 +591,18 @@ public:
                                             : it.value();
             }
             out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, it.key(), adapt, monstrosity, count));
+            // RememberCards$ remembers every subject; RememberPut$ those this kind of counter lands on (a counter
+            // prevention can cut it to none). Planning-time bookkeeping, undone with the resolve's plan.
+            if (ctx.remembered && (rememberAll || rememberPut)) {
+                for (const Subject &subject : subjects) {
+                    if ((rememberAll || subject.count > 0) && !ctx.remembered->cards.contains(subject.card)) {
+                        ctx.remembered->cards.append(subject.card);
+                    }
+                }
+            }
+        }
+        if (ctx.remembered && (rememberAll || rememberPut)) {
+            ctx.remembered->produced = true;
         }
         return {};
     }
