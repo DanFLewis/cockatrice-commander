@@ -202,6 +202,7 @@ private:
                     serverrules::factsOf(*library, card, owner == entry.controllerId, false, false, source);
                 facts.ownerKnown = true; // in these zones "YouCtrl" and "YouOwn" both mean the owner
                 facts.youOwn = owner == entry.controllerId;
+                facts.offBattlefield = true; // Permanent must match permanent types, not instants/sorceries
                 facts.rememberedKnown = true;
                 facts.isRemembered = true;
                 // ExiledWithSource: this effect is tracking the card because it (or an earlier link of the same
