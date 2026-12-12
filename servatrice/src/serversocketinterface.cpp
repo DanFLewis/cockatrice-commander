@@ -20,6 +20,7 @@
 
 #include "serversocketinterface.h"
 
+#include "account_listing.h"
 #include "deck_tag_serialization.h"
 #include "email_parser.h"
 #include "forwarded_address.h"
@@ -135,6 +136,7 @@
 #include <libcockatrice/protocol/pb/event_replay_added.pb.h>
 #include <libcockatrice/protocol/pb/event_server_identification.pb.h>
 #include <libcockatrice/protocol/pb/event_user_message.pb.h>
+#include <libcockatrice/protocol/pb/response_account_detail.pb.h>
 #include <libcockatrice/protocol/pb/response_ack_submissions.pb.h>
 #include <libcockatrice/protocol/pb/response_ban_history.pb.h>
 #include <libcockatrice/protocol/pb/response_card_art_rule_entry.pb.h>
@@ -551,6 +553,10 @@ AbstractServerSocketInterface::processExtendedAdminCommand(int cmdType, const Ad
             return cmdResetUserPassword(cmd.GetExtension(Command_ResetUserPassword::ext), rc);
         case AdminCommand::LIST_ACCOUNTS:
             return cmdListAccounts(cmd.GetExtension(Command_ListAccounts::ext), rc);
+        case AdminCommand::GET_ACCOUNT_DETAIL:
+            return cmdGetAccountDetail(cmd.GetExtension(Command_GetAccountDetail::ext), rc);
+        case AdminCommand::DOWNLOAD_ACCOUNT_DECK:
+            return cmdDownloadAccountDeck(cmd.GetExtension(Command_DownloadAccountDeck::ext), rc);
         default:
             return Response::RespFunctionNotAllowed;
     }
@@ -2767,6 +2773,62 @@ Response::ResponseCode AbstractServerSocketInterface::cmdListAccounts(const Comm
         re->add_accounts()->CopyFrom(account);
     }
     re->set_total(total);
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+// Admin only: processAdminCommandContainer checks the level before dispatching here.
+Response::ResponseCode AbstractServerSocketInterface::cmdGetAccountDetail(const Command_GetAccountDetail &cmd,
+                                                                          ResponseContainer &rc)
+{
+    const QString userName = nameFromStdString(cmd.user_name()).simplified();
+    if (userName.isEmpty()) {
+        return Response::RespContextError;
+    }
+
+    auto *re = new Response_AccountDetail;
+    if (!databaseInterface->getAccountDetail(userName, *re)) {
+        delete re;
+        return Response::RespNameNotFound;
+    }
+    for (const ServerInfo_UserSession &session :
+         databaseInterface->getUserSessions(userName, accountlisting::clampedSessionLimit(cmd))) {
+        re->add_sessions()->CopyFrom(session);
+    }
+    for (const ServerInfo_Ban &ban : databaseInterface->getUserBanHistory(userName)) {
+        re->add_bans()->CopyFrom(ban);
+    }
+    for (const ServerInfo_Warning &warning : databaseInterface->getUserWarnHistory(userName)) {
+        re->add_warnings()->CopyFrom(warning);
+    }
+    rc.setResponseExtension(re);
+    return Response::RespOk;
+}
+
+// Admin only. Read-only: the admin gets the deck's text, nothing on the account changes.
+Response::ResponseCode AbstractServerSocketInterface::cmdDownloadAccountDeck(const Command_DownloadAccountDeck &cmd,
+                                                                             ResponseContainer &rc)
+{
+    const QString userName = nameFromStdString(cmd.user_name()).simplified();
+    if (userName.isEmpty()) {
+        return Response::RespContextError;
+    }
+    const int userId = databaseInterface->getUserId(userName);
+    if (userId < 0) {
+        return Response::RespNameNotFound;
+    }
+
+    DeckList *deck;
+    try {
+        deck = databaseInterface->getDeckFromDatabase(static_cast<int>(cmd.deck_id()), userId);
+    } catch (Response::ResponseCode &r) {
+        return r;
+    }
+    const QString deckNative = deck->writeToString_Native();
+    delete deck;
+
+    auto *re = new Response_DeckDownload;
+    re->set_deck(deckNative.toStdString());
     rc.setResponseExtension(re);
     return Response::RespOk;
 }

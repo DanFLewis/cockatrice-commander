@@ -37,6 +37,18 @@ Query pageQuery(const Command_ListAccounts &cmd);
 /// How many accounts match the command's search and status, ignoring paging.
 Query countQuery(const Command_ListAccounts &cmd);
 
+/// One account by exact name, with the same columns as pageQuery, plus the user id last.
+Query accountQuery(const QString &userName);
+
+/// An account's decks, newest first. Columns: id, name, upload time (unix secs), is_public.
+Query decksQuery(int userId);
+
+/// How many replays an account can open.
+Query replayCountQuery(int userId);
+
+/// The detail command's session limit, clamped to 1..100.
+int clampedSessionLimit(const Command_GetAccountDetail &cmd);
+
 /// An account's state, from its row. A ban wins over everything else.
 ServerInfo_Account::Status statusOf(bool active, const QString &email, bool banned);
 

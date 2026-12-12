@@ -8,6 +8,8 @@ message AdminCommand {
         ADJUST_MOD = 1003;
         RESET_USER_PASSWORD = 1016;
         LIST_ACCOUNTS = 1017;
+        GET_ACCOUNT_DETAIL = 1018;
+        DOWNLOAD_ACCOUNT_DECK = 1019;
     }
     extensions 100 to max;
 }
@@ -65,4 +67,24 @@ message Command_ListAccounts {
     optional uint32 limit = 4 [default = 50]; // at most 200
     optional SortKey sort = 5 [default = REGISTRATION_DATE];
     optional bool descending = 6 [default = true];
+}
+
+// Admin only: one account's details and data, for the admin user page.
+// Answered with Response_AccountDetail.
+message Command_GetAccountDetail {
+    extend AdminCommand {
+        optional Command_GetAccountDetail ext = 1018;
+    }
+    optional string user_name = 1;
+    optional uint32 session_limit = 2 [default = 20]; // at most 100
+}
+
+// Admin only: download one of an account's decks, read-only.
+// Answered with Response_DeckDownload (deck only).
+message Command_DownloadAccountDeck {
+    extend AdminCommand {
+        optional Command_DownloadAccountDeck ext = 1019;
+    }
+    optional string user_name = 1;
+    optional uint32 deck_id = 2;
 }

@@ -97,3 +97,33 @@ TEST(AccountListing, AdminFlagsBecomeUserLevels)
     EXPECT_EQ(userLevelOf(2), base | ServerInfo_User::IsModerator);
     EXPECT_EQ(userLevelOf(4 | 8), base | ServerInfo_User::IsJudge | ServerInfo_User::IsDeveloper);
 }
+
+TEST(AccountListing, OneAccountUsesTheListColumnsPlusItsId)
+{
+    const Query q = accountQuery("Alice");
+    const Command_ListAccounts list;
+    // Same columns as the list (so one row reader serves both), then the id.
+    EXPECT_TRUE(q.sql.startsWith(pageQuery(list).sql.section(" FROM {prefix}_users u", 0, 0) + ", u.id FROM"));
+    EXPECT_TRUE(q.sql.endsWith(" WHERE u.name = :name"));
+    EXPECT_EQ(bound(q, ":name").toString(), QString("Alice"));
+}
+
+TEST(AccountListing, DecksAndReplaysAreScopedToTheAccount)
+{
+    const Query decks = decksQuery(42);
+    EXPECT_TRUE(decks.sql.contains("WHERE id_user = :id_user ORDER BY upload_time DESC, id DESC"));
+    EXPECT_EQ(bound(decks, ":id_user").toInt(), 42);
+    const Query replays = replayCountQuery(42);
+    EXPECT_TRUE(replays.sql.contains("FROM {prefix}_replays_access WHERE id_player = :id_player"));
+    EXPECT_EQ(bound(replays, ":id_player").toInt(), 42);
+}
+
+TEST(AccountListing, ClampsTheSessionLimit)
+{
+    Command_GetAccountDetail cmd;
+    EXPECT_EQ(clampedSessionLimit(cmd), 20);
+    cmd.set_session_limit(5000);
+    EXPECT_EQ(clampedSessionLimit(cmd), 100);
+    cmd.set_session_limit(0);
+    EXPECT_EQ(clampedSessionLimit(cmd), 1);
+}
