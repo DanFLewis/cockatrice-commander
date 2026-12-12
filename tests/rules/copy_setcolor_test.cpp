@@ -41,9 +41,23 @@ TEST(CopySetColor, ComputedColourStaysManual)
     EXPECT_FALSE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | SetColor$ Purple").isSupported());
 }
 
+TEST(CopySetColor, CloneAndEtbCloneReadLiteralColour)
+{
+    const CopySpec clone = parseLine("DB$ Clone | Choices$ Creature.Other | SetColor$ Black");
+    EXPECT_TRUE(clone.isSupported()) << clone.unsupported.join(",").toStdString();
+    EXPECT_EQ(clone.setColors, QStringList{"Black"});
+    EXPECT_FALSE(parseLine("DB$ Clone | Choices$ Creature | SetColor$ ChosenColor").isSupported());
+
+    CardFace face;
+    face.keywords << "ETBReplacement:Copy:DBCopy:Optional";
+    face.svars.insert("DBCopy", "DB$ Clone | Choices$ Creature.Other | SetColor$ Black | Optional$ True");
+    const EtbCopySpec etb = EtbCopySpec::parse(face);
+    EXPECT_TRUE(etb.isReadable()) << etb.unsupported.join(",").toStdString();
+    EXPECT_TRUE(etb.clone.setsColor);
+}
+
 TEST(CopySetColor, CloneAndOtherParamsStayRefused)
 {
-    EXPECT_FALSE(parseLine("DB$ Clone | Choices$ Creature | SetColor$ Red").isSupported());
     EXPECT_FALSE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | SetCreatureTypes$ ChosenType").isSupported());
     EXPECT_FALSE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True").isSupported());
 }
