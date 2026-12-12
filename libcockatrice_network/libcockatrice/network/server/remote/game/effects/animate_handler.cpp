@@ -160,7 +160,7 @@ public:
         static const QMap<QString, QString> none;
         const rules::AnimateSpec spec = rules::AnimateSpec::parse(link, svars ? *svars : none);
         if (!spec.isSupported() || spec.duration == rules::AnimateSpec::UntilHostLeavesPlay ||
-            spec.targetPtUnavailable() || spec.hasPower != spec.hasToughness) {
+            spec.targetPtUnavailable()) {
             return QStringLiteral("this Animate is applied by hand");
         }
         // The permanents to animate: (controller, card).
@@ -285,16 +285,38 @@ public:
             buff.addAbilities = spec.abilities; // CONT-GRANTS-5: grantedAbilitiesOf derives them from the buff
             buff.grantProviderId = ctx.spell->getProviderId();
         }
-        if (spec.hasPower) {
+        if (spec.hasPower || spec.hasToughness) {
             // Worked out once, as the effect resolves (CR 608.2h), from the board and the link's target.
             int power = spec.power;
             int toughness = spec.toughness;
+            if (spec.hasPower != spec.hasToughness) {
+                // Only one stat is set: the buff sets just that side (layer 7b), so the other stays whatever the printed
+                // number, a copy, a face-down 2/2, a static or another animation makes it. Refuse a permanent with no
+                // plain base to leave it to.
+                if (chosen.size() != 1 || !arriving.isEmpty() || spec.defineRemembered || spec.all || !ctx.library) {
+                    return QStringLiteral("this Animate sets only one of power and toughness; apply it by hand");
+                }
+                Server_Card *card = chosen.first().second;
+                int basePower = 0;
+                int baseToughness = 0;
+                bool bothSides = false;
+                const bool eotBase = ctx.game->eotSetPtOf(chosen.first().first->getPlayerId(), card->getId(),
+                                                          basePower, baseToughness, &bothSides) &&
+                                     bothSides;
+                if (!card->getFaceDown() && !eotBase &&
+                    !serverrules::basePtOf(*ctx.library, card, basePower, baseToughness)) {
+                    return QStringLiteral("%1 has no plain printed power and toughness; animate it by hand")
+                        .arg(nameOf(card));
+                }
+            }
             if ((spec.powerIsExpr && !effectsupport::evalAmount(link.param(QStringLiteral("Power")), ctx, &power)) ||
                 (spec.toughnessIsExpr &&
                  !effectsupport::evalAmount(link.param(QStringLiteral("Toughness")), ctx, &toughness))) {
                 return QStringLiteral("this animation's power or toughness can't be worked out; apply it by hand");
             }
             buff.setsPT = true;
+            buff.setsPower = spec.hasPower;
+            buff.setsToughness = spec.hasToughness;
             buff.setPower = power;
             buff.setToughness = toughness;
         }

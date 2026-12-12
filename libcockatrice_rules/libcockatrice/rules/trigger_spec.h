@@ -68,6 +68,7 @@ struct TriggerSpec
         ExhaustActivated, ///< a player activated an exhaust ability (Mode$ AbilityCast; triggers/ability_cast.cpp)
         Clashed,          ///< a player clashed and the outcome is known (CR 701.30; triggers/clashed.cpp)
         Exploited,        ///< a creature was sacrificed to an exploit ability (CR 702.110; triggers/exploited.cpp)
+        RolledDie,        ///< a player rolled a die (Mode$ RolledDie; triggers/rolled_die.cpp)
         State,            ///< a state trigger's condition may hold (CR 603.8; triggers/always.cpp)
     };
     enum class PlayerFilter
@@ -213,6 +214,21 @@ struct TriggerSpec
         Lost
     };
     WonFilter won = WonFilter::Any;
+    /// RolledDie: one `ValidResult$` test ("4", "GE4", "LE3", ...); the roll passes when any listed test holds.
+    struct RollTest
+    {
+        enum class Op
+        {
+            Eq,
+            Ge,
+            Le,
+            Gt,
+            Lt
+        };
+        Op op = Op::Eq;
+        int value = 0;
+    };
+    QList<RollTest> rolledResults; ///< empty: any result
 
     [[nodiscard]] bool supported() const
     {

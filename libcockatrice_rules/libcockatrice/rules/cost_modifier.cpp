@@ -283,7 +283,27 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
                                                 "CheckSecondSVar", "ConditionDescription",
                                                 "ManaColor", "CostFor", "ValidActivator", "OnlyFirst", "FirstOnly",
                                                 "IsOnly"};
+    // `Relative$ True` makes the amount be read against the spell being priced instead of the static's host. For a
+    // static that only prices its own spell (`ValidCard$ Card.Self`) the two are the same card, so it is a no-op there.
+    const bool relativeIsSelf = ability.param(key("Relative")).trimmed() == QLatin1String("True") &&
+                                mod.validCardText == QLatin1String("Card.Self");
+    // ...but only when the count is the board's, not something paid or chosen while casting this very spell.
+    bool paidWhileCasting = false;
+    if (relativeIsSelf && ability.has(key("Amount"))) {
+        const QString text = ability.param(key("Amount")).trimmed();
+        paidWhileCasting = mod.count.usesCastTimeValue();
+        // Text fallback for forms that never parse into a tree (CostPaid, Targeted, CheckTgt), SVar bodies included.
+        const QString body = svars.value(text, text);
+        for (const QString &probe : {text, body}) {
+            paidWhileCasting = paidWhileCasting || probe.contains(QLatin1String("xPaid")) ||
+                               probe.contains(QLatin1String("CostPaid")) || probe.contains(QLatin1String("Targeted")) ||
+                               probe.contains(QLatin1String("CheckTgt"));
+        }
+    }
     for (const auto &param : ability.params) {
+        if (relativeIsSelf && !paidWhileCasting && param.first == QLatin1String("Relative")) {
+            continue;
+        }
         if (conditionKeys.contains(param.first)) {
             mod.reasons.append(QStringLiteral("cond:") + param.first);
         }

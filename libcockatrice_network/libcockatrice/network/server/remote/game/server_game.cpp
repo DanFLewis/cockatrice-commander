@@ -1854,7 +1854,7 @@ void Server_Game::offerZoneBatches(GameEventStorage &ges, QList<QPair<int, int>>
             event.kind == rules::TriggerSpec::Event::RingTemptsPlayer ||
             event.kind == rules::TriggerSpec::Event::ExhaustActivated ||
             // CLASHED-TRIGGER: Clash resolves across one or more prompt-answer commands, not a manual move.
-            event.kind == rules::TriggerSpec::Event::Clashed ||
+            event.kind == rules::TriggerSpec::Event::Clashed || event.kind == rules::TriggerSpec::Event::RolledDie ||
             // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
             event.kind == rules::TriggerSpec::Event::Entered) {
             events.append(event);
@@ -1981,15 +1981,26 @@ int Server_Game::eotPtSwitchesOf(int playerId, int cardId) const
     return count;
 }
 
-bool Server_Game::eotSetPtOf(int playerId, int cardId, int &power, int &toughness) const
+bool Server_Game::eotSetPtOf(int playerId, int cardId, int &power, int &toughness, bool *bothSides) const
 {
     bool found = false;
+    bool sawPower = false;
+    bool sawToughness = false;
     for (const EndOfTurnBuff &buff : eotBuffs) {
         if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            power = buff.setPower;
-            toughness = buff.setToughness;
+            if (buff.setsPower) {
+                power = buff.setPower;
+                sawPower = true;
+            }
+            if (buff.setsToughness) {
+                toughness = buff.setToughness;
+                sawToughness = true;
+            }
             found = true;
         }
+    }
+    if (bothSides) {
+        *bothSides = sawPower && sawToughness;
     }
     return found;
 }
@@ -2025,7 +2036,21 @@ QString Server_Game::eotSummaryOf(int playerId, int cardId) const
     int setPower = 0;
     int setToughness = 0;
     if (eotSetPtOf(playerId, cardId, setPower, setToughness)) {
-        parts.append(QStringLiteral("becomes %1/%2").arg(setPower).arg(setToughness));
+        bool setsPower = false;
+        bool setsToughness = false;
+        for (const EndOfTurnBuff &buff : eotBuffs) {
+            if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
+                setsPower = setsPower || buff.setsPower;
+                setsToughness = setsToughness || buff.setsToughness;
+            }
+        }
+        if (setsPower && setsToughness) {
+            parts.append(QStringLiteral("becomes %1/%2").arg(setPower).arg(setToughness));
+        } else if (setsPower) {
+            parts.append(QStringLiteral("power becomes %1").arg(setPower));
+        } else if (setsToughness) {
+            parts.append(QStringLiteral("toughness becomes %1").arg(setToughness));
+        }
     }
     const QStringList types = eotTypesOf(playerId, cardId);
     bool removesCardTypes = false;

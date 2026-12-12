@@ -266,6 +266,8 @@ bool effectPreventsDamage(Server_Game *game,
 /// was stopped and @p preventedBy the name of a preventing card. Nothing is changed on the board, so there is no undo
 /// step; manual damage never calls this. Callers that don't apply it must pass `appliesDamageAmount = false` to
 /// blockingReplacer so the line still refuses automation. Call after effectPreventsDamage said no.
+/// A victim's own "put that many counters on it instead" line (ToCounters) is read only when @p counters is given: all
+/// the damage then counts as prevented, and @p counters / @p counterType say what to put on @p victimCard.
 int replacedDamageAmount(Server_Game *game,
                          const rules::CardScriptLibrary &library,
                          const Server_Card *source,
@@ -275,7 +277,9 @@ int replacedDamageAmount(Server_Game *game,
                          int amount,
                          bool combat,
                          int *prevented = nullptr,
-                         QString *preventedBy = nullptr);
+                         QString *preventedBy = nullptr,
+                         int *counters = nullptr,
+                         QString *counterType = nullptr);
 
 /// REPL-UNTAP: the tapped permanents (player id, card id) of @p activePlayerId that a face-up permanent's supported
 /// `Event$ Untap | Layer$ CantHappen` line (rules::ReplacementSpec::UntapPrevention) keeps from untapping in that

@@ -873,7 +873,8 @@ public:
     /// PUMP-HIDDEN-KW: how many "power and toughness switched" buffs sit on the permanent (odd: switched, layer 7d).
     int eotPtSwitchesOf(int playerId, int cardId) const;
     /// ANIM-S1b: the base power and toughness the latest Animate buff on the card sets; false when none does.
-    bool eotSetPtOf(int playerId, int cardId, int &power, int &toughness) const;
+    /// Only the sides a buff sets are written; @p bothSides (if given) tells whether power and toughness were both set.
+    bool eotSetPtOf(int playerId, int cardId, int &power, int &toughness, bool *bothSides = nullptr) const;
     /// ANIM-S1b: the types Animate buffs add to the card.
     QStringList eotTypesOf(int playerId, int cardId) const;
     /// "+3/+3, Trample" for the card, or an empty string when no buff applies (ServerInfo_Card.eot_buffs).
