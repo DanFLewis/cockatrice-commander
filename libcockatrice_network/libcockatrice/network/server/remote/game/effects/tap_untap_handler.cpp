@@ -22,6 +22,7 @@
 
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
+using effectsupport::untapEffectBlocked;
 
 namespace
 {
@@ -36,6 +37,11 @@ bool untapBound(const QString &op, int value, int n)
            : op == QLatin1String("GT") ? value > n
                                        : value == n;
 }
+
+} // namespace
+
+namespace effectsupport
+{
 
 /// True when a battlefield `Event$ Untap | Layer$ CantHappen` line without `ValidStepTurnToController$` holds @p card
 /// tapped: it can't become untapped from an untap effect (the untap step is handled by untapRestrictedCards).
@@ -52,6 +58,9 @@ bool untapEffectBlocked(Server_Game *game,
         Server_CardZone *table =
             (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
         for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
+            if (!serverrules::exists(holder)) {
+                continue; // PHASING: a phased-out holder's lines do nothing
+            }
             const rules::CardFace *face =
                 (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : serverrules::faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
@@ -66,7 +75,7 @@ bool untapEffectBlocked(Server_Game *game,
                         Server_CardZone *zone =
                             (player && !player->getConceded()) ? player->getZones().value(ZoneNames::TABLE) : nullptr;
                         for (const Server_Card *c : zone ? zone->getCards() : QList<Server_Card *>()) {
-                            if (c->getFaceDown() || c->isOfferedTrigger()) {
+                            if (c->getFaceDown() || c->isOfferedTrigger() || !serverrules::exists(c)) {
                                 continue;
                             }
                             const rules::CardFacts facts =
@@ -91,12 +100,20 @@ bool untapEffectBlocked(Server_Game *game,
     return false;
 }
 
+} // namespace effectsupport
+
+namespace
+{
+
 /// Taps or untaps one permanent. Undo records its state before, and is refused once it has changed again.
 class TapEffect : public PlannedEffect
 {
 public:
-    TapEffect(Server_Card *_card, Server_Player *_controller, bool _tap)
-        : card(_card), controller(_controller), tap(_tap)
+    TapEffect(Server_Card *_card,
+              Server_Player *_controller,
+              bool _tap,
+              const rules::CardScriptLibrary *_library = nullptr)
+        : card(_card), controller(_controller), tap(_tap), library(_library)
     {
     }
 
@@ -104,6 +121,9 @@ public:
     {
         if (card->getTapped() == tap) {
             return; // already as asked: nothing to change or undo
+        }
+        if (!tap && library && untapEffectBlocked(controller->getGame(), *library, card, controller)) {
+            return; // tapped earlier in this resolve: "can't become untapped" still holds
         }
         ResolveUndoStep undoStep;
         undoStep.kind = ResolveUndoStep::Handler;
@@ -123,6 +143,7 @@ private:
     Server_Card *card;
     Server_Player *controller;
     bool tap;
+    const rules::CardScriptLibrary *library;
 };
 
 /// KW-SADDLE (CR 702.171): the Mount becomes saddled until end of turn (Server_Card::saddledEpoch). Undo puts the
@@ -520,7 +541,7 @@ public:
                 untapEffectBlocked(ctx.caster ? ctx.caster->getGame() : nullptr, *ctx.library, card, controller)) {
                 return; // "can't become untapped": it stays tapped
             }
-            out.effects.append(std::make_shared<TapEffect>(card, controller, tapIt));
+            out.effects.append(std::make_shared<TapEffect>(card, controller, tapIt, ctx.library));
         };
         QString refusal;
         if (!link.has(QStringLiteral("ValidTgts"))) {
