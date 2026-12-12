@@ -20,15 +20,14 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
 {
     static const QSet<QString> allowed = {"Produced", "RestrictValid", "PersistentMana", "Defined"};
     ScriptAbility rest = ability;
-    rest.params.removeIf([](const QPair<QString, QString> &pair) {
-        return pair.first == QLatin1String("Amount");
-    });
+    rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Amount"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     if (ability.has(QStringLiteral("PersistentMana")) &&
         ability.param(QStringLiteral("PersistentMana")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:Mana.PersistentMana"));
     }
-    const QStringList tokens = ability.param(QStringLiteral("Produced")).trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const QStringList tokens =
+        ability.param(QStringLiteral("Produced")).trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
     // `Produced$ Any`: the player picks one colour and all of the mana is that colour.
     // `Produced$ Combo Any` / `Combo B G`: the player splits the amount among those colours (W10-STAPLES-MANA-AMOUNT).
     const bool combo = tokens.size() >= 2 && tokens.first() == QLatin1String("Combo");
@@ -67,7 +66,9 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
 void registerManaChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) { return checkMana(ability, playerChosen, nullptr); };
+    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+        return checkMana(ability, playerChosen, nullptr);
+    };
     check.checkWithSvars = checkMana;
     registry.add(QStringLiteral("Mana"), check);
 }
