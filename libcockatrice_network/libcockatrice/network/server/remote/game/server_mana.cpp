@@ -4,6 +4,7 @@
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_counter.h"
 #include "server_game.h"
@@ -706,6 +707,14 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &choice
     if (ability.taps && card->getTapped()) {
         return refused(QStringLiteral("it is already tapped"));
     }
+    if (ability.taps) {
+        // CAST-RESTRICT: a `{T}` ability is refused (before any prompt) while a HasTapCost restriction is active.
+        if (const QString forbidden =
+                serverrules::activationRefusal(game, library, player->getPlayerId(), card, nullptr, true);
+            !forbidden.isEmpty()) {
+            return refused(forbidden);
+        }
+    }
     if (ability.sacrificesSelf) {
         // Sacrificing it is a move to the graveyard: refuse when a replacement the server can't apply, or one that
         // sends it elsewhere, is about (the player sacrifices it by hand and taps it for mana first).
@@ -1273,6 +1282,9 @@ QList<ManaSource> ManaTapper::sources() const
             }
             if (conditionHolds(ability, face, card, player, game, library) != rules::Match::Yes) {
                 continue;
+            }
+            if (!serverrules::activationRefusal(game, library, player->getPlayerId(), card, nullptr, true).isEmpty()) {
+                continue; // CAST-RESTRICT: a `{T}` ability the auto-payer may not activate
             }
             ManaSource source;
             source.cardId = card->getId();

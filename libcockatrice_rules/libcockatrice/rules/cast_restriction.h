@@ -36,6 +36,7 @@ struct CastRestrictionStatic
         ActivatedNoMana, ///< `Activated.!ManaAbility`
         Equip,
         Loyalty,
+        ActivatedTapCost, ///< `Activated.hasTapCost` (CantBeActivated): only abilities with {T} in the cost
     };
 
     Kind kind = None;
