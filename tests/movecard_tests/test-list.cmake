@@ -131,6 +131,7 @@ set(MOVECARD_STANDARD_TESTS
   effect_static_combat_test
   effect_static_flash_test
   effect_static_remember_combat_test
+  effect_static_stackable_test
   effect_static_test
   enchanted_player_spec_test
   enters_tapped_counters_test

@@ -336,12 +336,25 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     static const QSet<QString> allowed = {
         "StaticAbilities", "Triggers",  "ReplacementEffects", "IsCurse",      "Duration",      "Name",
         "Defined",         "Image",     "RememberObjects",    "ExileOnMoved", "ForgetOnMoved", "ValidTgts",
-        "TargetMin",       "TargetMax", "EffectOwner"};
+        "TargetMin",       "TargetMax", "EffectOwner",   "Stackable"};
     spec.reasons = checkLinkParams(link, allowed, false);
     if (link.has(QStringLiteral("Defined")) &&
         link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
         spec.reasons.append(QStringLiteral("param:Effect.Defined"));
     }
+
+    // `Stackable$ False`: a second identical effect from the same source is not made. `True` is the default.
+    if (link.has(QStringLiteral("Stackable"))) {
+        const QString value = link.param(QStringLiteral("Stackable")).trimmed();
+        if (value == QLatin1String("False")) {
+            spec.stackable = false;
+        } else if (value != QLatin1String("True")) {
+            spec.reasons.append(QStringLiteral("param:Effect.Stackable.") + value);
+        }
+    }
+    // `EffectOwner$ You` is the default owner: the effect's controller is whoever resolved it.
+    const bool ownerYou = link.param(QStringLiteral("EffectOwner")).trimmed() == QLatin1String("You") &&
+                          !link.has(QStringLiteral("ValidTgts"));
 
     // FX-S4: the cards the effect remembers, and what happens when one of them moves.
     spec.rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
@@ -376,7 +389,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     }
     // `EffectOwner$ Targeted`: the one targeted player is the effect's "you". Only durations that mean the same for
     // either player are run: "until your next turn" would have to pick between the activator and the owner.
-    if (link.has(QStringLiteral("EffectOwner"))) {
+    if (link.has(QStringLiteral("EffectOwner")) && !ownerYou) {
         const QString length = link.param(QStringLiteral("Duration")).trimmed();
         const TargetSpec target = TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
         spec.ownedByTarget = link.param(QStringLiteral("EffectOwner")).trimmed() == QLatin1String("Targeted") &&
@@ -388,6 +401,10 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         if (!spec.ownedByTarget) {
             spec.reasons.append(QStringLiteral("param:Effect.EffectOwner"));
         }
+    }
+    // A remembered set differs per resolve, so "the same effect" is not decidable: stay manual.
+    if (!spec.stackable && link.has(QStringLiteral("RememberObjects"))) {
+        spec.reasons.append(QStringLiteral("param:Effect.Stackable.False.remembers"));
     }
     for (const auto &[key, zone] : {std::pair<QString, QString>{QStringLiteral("ExileOnMoved"), spec.exileOnMoved},
                                     std::pair<QString, QString>{QStringLiteral("ForgetOnMoved"), spec.forgetOnMoved}}) {
