@@ -407,7 +407,7 @@ TEST_F(EffectStaticTest, RememberObjectsSupportCheck)
     EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Battlefield | StaticAbilities$ Big").supported());
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ RememberedCard | ForgetOnMoved$ Exile | StaticAbilities$ Big").supported());
     // Forms the server can't read name themselves.
-    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ TriggeredCard | StaticAbilities$ Big").reasons.contains("param:Effect.RememberObjects.TriggeredCard"));
+    EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ TriggeredCardLKICopy | StaticAbilities$ Big").reasons.contains("param:Effect.RememberObjects.TriggeredCardLKICopy"));
     EXPECT_TRUE(parse("AB$ Effect | RememberObjects$ Self | ExileOnMoved$ Stack | StaticAbilities$ Big").reasons.contains("param:Effect.ExileOnMoved.Stack"));
     EXPECT_TRUE(parse("SP$ Effect | RememberObjects$ Targeted | StaticAbilities$ Big").reasons.contains("targets:none"));
     EXPECT_TRUE(parse("SP$ Effect | StaticAbilities$ Big").reasons.contains("static:remembered"));
