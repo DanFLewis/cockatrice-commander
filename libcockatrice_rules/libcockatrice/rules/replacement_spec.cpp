@@ -562,7 +562,7 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
     QStringList &reasons = out.reasons;
     QStringList &perm = out.permanentReasons;
     static const QSet<QString> keys = {"Event",       "Prevent",     "IsCombat",  "ActiveZones", "ValidSource",
-                                       "ValidTarget", "Description", "Secondary", "PlayerTurn",  "DamageAmount"};
+                                       "ValidTarget", "Description", "Secondary", "PlayerTurn",  "DamageAmount", "Hellbent"};
     for (const auto &[key, value] : r.params) {
         if (!keys.contains(key) && !(amountForm && (key == QLatin1String("ReplaceWith") || key == QLatin1String("PreventionEffect")))) {
             reasons.append(QStringLiteral("prevent:") + key);
@@ -598,6 +598,15 @@ static ReplacementSpec::Prevention parsePrevention(const ScriptAbility &r, bool 
             perm.append(QStringLiteral("prevent:PlayerTurn"));
         }
         reasons.append(QStringLiteral("prevent:PlayerTurn"));
+    }
+    // `Hellbent$ True` reads the holder's controller's hand, so only a permanent's own line applies it.
+    if (r.has(QStringLiteral("Hellbent"))) {
+        if (r.param(QStringLiteral("Hellbent")).trimmed() == QLatin1String("True")) {
+            out.hellbent = true;
+        } else {
+            perm.append(QStringLiteral("prevent:Hellbent"));
+        }
+        reasons.append(QStringLiteral("prevent:Hellbent"));
     }
     if (r.has(QStringLiteral("DamageAmount"))) {
         static const QRegularExpression amountShape(QStringLiteral("^(LE|LT|GE|GT|EQ)(\\d+)$"));
