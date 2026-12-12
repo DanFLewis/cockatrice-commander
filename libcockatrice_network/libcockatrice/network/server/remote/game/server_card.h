@@ -55,6 +55,9 @@ struct TriggerEventRecord
     int owner = -1;
     /// Numeric magnitude of the event (life gained or lost: TriggerCount$LifeAmount).
     int amount = -1;
+    /// AttackersDeclared: the distinct players (or planeswalker controllers) the trigger's controller attacked in this
+    /// declaration (PlayerCountPropertyYou$OpponentsAttackedThisCombat); -1 outside that event.
+    int opponentsAttacked = -1;
     /// The permanent that entered (Defined$ TriggeredCard), or the spell a Ward offer is about. A Server_Card.
     QPointer<Server_ArrowTarget> card;
     /// The spell a SpellCast trigger is about (Defined$ TriggeredSpellAbility), while it is on a stack. A Server_Card.
@@ -1101,6 +1104,10 @@ public:
     void setOfferedEventAmount(int amount)
     {
         offeredEvent.amount = amount;
+    }
+    int getOfferedEventOpponentsAttacked() const
+    {
+        return offeredEvent.opponentsAttacked;
     }
     Server_Card *getOfferedEventCard() const
     {

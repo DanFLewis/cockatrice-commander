@@ -348,6 +348,10 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
                 result.defenderMask |= ControllerPlayer;
                 continue;
             }
+            if (part == QLatin1String("Player.attackedBySourceThisTurn")) {
+                result.targetAttackedBySourceThisTurn = true;
+                continue;
+            }
             // A permanent/planeswalker/battle selector (ValidCard$ syntax): `Planeswalker.YouCtrl`,
             // `Jace.YouCtrl`, `Card.Self`, `Permanent.OppCtrl`, matched against the attacked card's facts.
             const ValidSelector selector = ValidSelector::parse(part);

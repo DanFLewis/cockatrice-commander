@@ -59,6 +59,7 @@ struct CountExpr::Node
         TriggerAmount,        ///< TriggerCount$Amount
         ResolvedThisTurn,     ///< Count$ResolvedThisTurn
         TriggerAttackerCount, ///< TriggerObjectsAttackers$Amount
+        TriggerOpponentsAttackedCount, ///< PlayerCountPropertyYou$OpponentsAttackedThisCombat
         Compare,
         ListProp,
         SourceCounters,
@@ -1324,6 +1325,9 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
         case Node::TriggerAttackerCount:
             value = board.triggerAttackerCount;
             break;
+        case Node::TriggerOpponentsAttackedCount:
+            value = board.triggerOpponentsAttackedCount;
+            break;
         case Node::Compare: {
             const std::optional<int> tested = evaluateNode(*node.ref, board);
             if (!tested) {
@@ -1736,6 +1740,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (head == QLatin1String("PlayerCountPropertyYou$HasPropertyActive")) {
         node->kind = Node::YouActive;
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountPropertyYou$OpponentsAttackedThisCombat")) {
+        node->kind = Node::TriggerOpponentsAttackedCount;
         return node;
     }
     {
@@ -2702,6 +2710,10 @@ bool nodeUsesTriggerAttackerCount(const Node &root)
 {
     return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerAttackerCount; });
 }
+bool nodeUsesTriggerOpponentsAttackedCount(const Node &root)
+{
+    return anyNode(root, [](const Node &node) { return node.kind == Node::TriggerOpponentsAttackedCount; });
+}
 bool nodeUsesTriggeredCard(const Node &root)
 {
     return anyNode(root, [](const Node &node) {
@@ -2762,6 +2774,11 @@ bool CountExpr::usesTriggerStormCount() const
 bool CountExpr::usesTriggerAttackerCount() const
 {
     return root && nodeUsesTriggerAttackerCount(*root);
+}
+
+bool CountExpr::usesTriggerOpponentsAttackedCount() const
+{
+    return root && nodeUsesTriggerOpponentsAttackedCount(*root);
 }
 
 bool CountExpr::usesTriggeredCard() const
