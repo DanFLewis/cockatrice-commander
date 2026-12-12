@@ -613,6 +613,8 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
                     : rules::TriggerSpec::activationKey(card->getOfferedTrigger());
             if (source && source->getActivationCount(key, card->getActivationCountedEpoch()) > 0) {
                 source->addActivation(key, card->getActivationCountedEpoch(), -1);
+            } else if (!source && !card->getActivationCountedEffectKey().isEmpty()) {
+                game->removeEffectOffer(card->getActivationCountedEffectKey(), card->getActivationCountedEpoch());
             }
             // The token's own flag is cleared with the rest of the zone-change state (Server_Card::resetOnZoneChange).
         }

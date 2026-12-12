@@ -188,6 +188,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     if (activationCounted && !resolving && fromZone == ZoneNames::STACK && !toStack) {
         activationCounted = false;
         activationCountedEpoch = -1;
+        activationCountedEffectKey.clear();
     }
     if (!resolving && fromZone == ZoneNames::STACK && !toStack) {
         exhaustKey.clear();
