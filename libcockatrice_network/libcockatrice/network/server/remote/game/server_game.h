@@ -853,7 +853,7 @@ public:
     void markEffectStaticFired(int id)
     {
         for (EffectStatic &entry : effectStatics) {
-            if (entry.id == id && entry.delayed) {
+            if (entry.id == id && (entry.delayed || entry.oneOff)) {
                 entry.fired = true;
             }
         }
