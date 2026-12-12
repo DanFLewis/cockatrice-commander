@@ -41,9 +41,9 @@ TEST(ZoneCounters, TargetedGraveyardAmountExpression)
                                 "Creature.YouOwn | WithCountersType$ P1P1 | WithCountersAmount$ Nonsense"));
 }
 
-TEST(ZoneCounters, ACommaListOfCounterTypesStaysManual)
+TEST(ZoneCounters, ACommaListOfCounterTypesIsSupported)
 {
-    EXPECT_FALSE(spellSupported("SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ "
+    EXPECT_TRUE(spellSupported("SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ "
                                 "Permanent.YouOwn | WithCountersType$ P1P1,CHARGE | WithCountersAmount$ 2"));
 }
 

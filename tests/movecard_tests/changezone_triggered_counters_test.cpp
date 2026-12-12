@@ -281,12 +281,12 @@ TEST_F(ChangeZoneTriggeredCountersTest, SupportCheckAllowsTheTriggeredReturnWith
                               false, nullptr, cardScope);
         EXPECT_EQ(reasons, QStringList{});
     }
-    // A comma list of counter types stays manual, as elsewhere.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield "
+    // A comma list of counter types is supported, as elsewhere.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield "
                                                         "| Defined$ TriggeredNewCardLKICopy | WithCountersType$ "
                                                         "P1P1,FLYING"),
                                   false, nullptr, newCardScope)
-                     .isEmpty());
+                    .isEmpty());
 }
 
 TEST_F(ChangeZoneTriggeredCountersTest, DiesAndReturnsWithTheNamedCounterAndUndoes)
