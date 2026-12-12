@@ -199,6 +199,30 @@ void offerTriggers(Server_Game *game,
     gaplog::GapScope gapScope(game, QString(), QStringLiteral("trigger-offers")); // GAP-LOG
     // The state check runs after every command, so it records no gaps of its own.
     const bool stateCheck = events.first().kind == rules::TriggerSpec::Event::State;
+    // PhaseCount$: how many times each phase (and the mains together) has begun this turn. The tally lives on the game
+    // so it dies with it, and restarts when the turn number moves on.
+    QList<QPair<int, int>> phaseCounts(events.size(), {-1, -1}); // {this phase, either main}
+    for (int e = 0; e < events.size(); ++e) {
+        if (events[e].kind != rules::TriggerSpec::Event::Phase || events[e].phase < 0 || events[e].phase > 15) {
+            continue;
+        }
+        static const char *turnKey = "phaseTallyTurn";
+        static const char *countsKey = "phaseTallyCounts";
+        const int turn = game->getTurnNumber();
+        QVariantList tally = game->property(countsKey).toList();
+        if (game->property(turnKey).toInt() != turn || tally.size() != 16) {
+            tally.clear();
+            for (int i = 0; i < 16; ++i) {
+                tally.append(0);
+            }
+            game->setProperty(turnKey, turn);
+        }
+        const int phase = events[e].phase;
+        tally[phase] = tally[phase].toInt() + 1;
+        game->setProperty(countsKey, tally);
+        const bool isMain = phase == 3 || phase == 9;
+        phaseCounts[e] = {tally[phase].toInt(), isMain ? tally[3].toInt() + tally[9].toInt() : -1};
+    }
     // DAMAGED-BY: damage to a permanent is remembered before state-based actions see it die.
     for (const TriggerEvent &event : events) {
         if (event.kind == rules::TriggerSpec::Event::DamageDone && !event.combatDamage && event.eventAmount > 0) {
@@ -578,6 +602,8 @@ void offerTriggers(Server_Game *game,
         }
         rules::TriggerContext context;
         context.phase = event.phase;
+        context.phaseCount = phaseCounts[e].first;
+        context.mainPhaseCount = phaseCounts[e].second;
         context.produced = event.produced;
         context.counterType = event.counterType;
         context.counterTotal = event.kind == rules::TriggerSpec::Event::CounterAdded ? event.eventAmount : 0;
