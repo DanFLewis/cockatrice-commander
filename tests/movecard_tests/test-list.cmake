@@ -35,6 +35,7 @@ set(MOVECARD_STANDARD_TESTS
   behold_exile_test
   blocking_selector_test
   branch_test
+  cant_block_by_shapes_test
   cant_change_life_test
   cant_target_test
   card_effects_test
