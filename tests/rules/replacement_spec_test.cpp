@@ -602,3 +602,36 @@ TEST(ReplacementEnterTapped, LiteralEntryCounters)
     f.svars.insert("Put", "DB$ PutCounter | ETB$ True | Defined$ Self | CounterType$ CHARGE | CounterNum$ X");
     expectStillManual(parse(f));
 }
+
+namespace
+{
+ReplacementSpec doubler(const QString &line)
+{
+    CardFace f;
+    f.replacements.append(ScriptAbility::parse(line + " | ReplaceWith$ DmgTwice"));
+    f.svars.insert("DmgTwice", "DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X");
+    f.svars.insert("X", "ReplaceCount$DamageAmount/Twice");
+    return parse(f);
+}
+} // namespace
+
+TEST(ReplacementDamageDoublers, HellbentDoublerIsAPermanentLine)
+{
+    const ReplacementSpec anthem = doubler("Event$ DamageDone | ActiveZones$ Battlefield | "
+                                           "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Permanent,Player | "
+                                           "Hellbent$ True");
+    EXPECT_EQ(anthem.kind, ReplacementSpec::DamageAmountLine);
+    EXPECT_TRUE(anthem.damageAmount.filter.hellbent);
+    EXPECT_EQ(anthem.damageAmount.mode, ReplacementSpec::DamageAmount::Double);
+    const ReplacementSpec bad = doubler("Event$ DamageDone | ActiveZones$ Battlefield | Hellbent$ False");
+    EXPECT_NE(bad.kind, ReplacementSpec::DamageAmountLine);
+}
+
+TEST(ReplacementDamageDoublers, ChosenPlayerAndEnchantedPlayerLinesStayManual)
+{
+    EXPECT_NE(doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.EnchantedBy").kind,
+              ReplacementSpec::DamageAmountLine);
+    EXPECT_NE(doubler("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen")
+                  .kind,
+              ReplacementSpec::DamageAmountLine);
+}
