@@ -200,6 +200,7 @@ set(MOVECARD_STANDARD_TESTS
   optional_attack_cost_test
   pay_cost_test
   origin_alternative_test
+  peek_reveal_target_test
   peek_reveal_test
   phase_enchanted_trigger_test
   phase_history_counts_test
