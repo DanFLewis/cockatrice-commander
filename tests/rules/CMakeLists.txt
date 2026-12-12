@@ -93,6 +93,7 @@ cockatrice_add_test(NAME deck_audit_driver SOURCES deck_audit_driver.cpp LIBS li
 cockatrice_add_test(NAME player_spec_test SOURCES player_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME player_target_forms_test SOURCES player_target_forms_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME dig_targeted_owner_test SOURCES dig_targeted_owner_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME dig_choser_test SOURCES dig_choser_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME count_player_stats_test SOURCES count_player_stats_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME repeat_each_card_amount_test SOURCES repeat_each_card_amount_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME repeat_each_choose_controlledby_test SOURCES repeat_each_choose_controlledby_test.cpp LIBS libcockatrice_rules)

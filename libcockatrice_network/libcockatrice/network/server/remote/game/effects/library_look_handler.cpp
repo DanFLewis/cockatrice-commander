@@ -448,7 +448,9 @@ public:
             if (!deck) {
                 return QStringLiteral("%1's library is unavailable").arg(p->getPlayerName());
             }
-            Server_Player *chooser = ctx.targeted ? ctx.caster : p;
+            // Choser$ Targeted: the targeted player picks from their own library.
+            const bool targetChooses = ctx.targeted && link.param(QStringLiteral("Choser")).trimmed() == QLatin1String("Targeted");
+            Server_Player *chooser = (ctx.targeted && !targetChooses) ? ctx.caster : p;
             if (chooser != p &&
                 (pickedZone == QLatin1String(ZoneNames::HAND) || pickedZone == QLatin1String(ZoneNames::TABLE) ||
                  restZone == QLatin1String(ZoneNames::HAND))) {
