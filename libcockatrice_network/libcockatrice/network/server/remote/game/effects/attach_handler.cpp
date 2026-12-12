@@ -703,12 +703,13 @@ public:
         }
         if (pickAttacher) {
             out.effects.append(std::make_shared<EquipEffect>(chosen.controller, chosen.card, fixed, fixedController));
-            if (remembersAttached(link, ctx)) {
+            if (remembersAttached(link, ctx) && chosen.card->getParentCard() != fixed) {
                 rememberAttached(ctx, chosen.card);
             }
         } else {
             out.effects.append(std::make_shared<EquipEffect>(fixedController, fixed, chosen.card, chosen.controller));
-            if (remembersAttached(link, ctx)) {
+            if (remembersAttached(link, ctx) && fixed->getParentCard() != chosen.card &&
+                !(ctx.isLeaving && ctx.isLeaving(fixed))) {
                 rememberAttached(ctx, fixed);
             }
         }
@@ -819,7 +820,9 @@ public:
                 return rule;
             }
             out.effects.append(std::make_shared<EquipEffect>(object.controller, card, host, hostController));
-            if (remembersAttached(link, ctx)) {
+            // Only a real attach is remembered: an already-attached or leaving card is a no-op.
+            if (remembersAttached(link, ctx) && card->getParentCard() != host &&
+                !(ctx.isLeaving && (ctx.isLeaving(card) || ctx.isLeaving(host)))) {
                 rememberAttached(ctx, card);
             }
         }

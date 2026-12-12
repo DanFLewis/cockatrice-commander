@@ -349,4 +349,21 @@ TEST_F(AttachRememberTest, TheAttachedEquipmentIsRememberedForTheNextLink)
     EXPECT_FALSE(coat->getTapped()); // Untap | Defined$ Remembered reached the attached Equipment, not the host
 }
 
+TEST_F(AttachRememberTest, AnAlreadyAttachedCardIsNotRemembered)
+{
+    startGame();
+    Server_Card *isamaru = put(players[0], "Isamaru, Hound of Konda", ZoneNames::TABLE);
+    Server_Card *coat = enter(players[0], "Remember Coat");
+    ASSERT_NE(coat, nullptr);
+    coat->setParentCard(isamaru); // already on the only legal host: the attach is a no-op
+    isamaru->addAttachedCard(coat);
+    coat->setTapped(true);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk);
+    EXPECT_EQ(coat->getParentCard(), isamaru);
+    EXPECT_TRUE(coat->getTapped()); // nothing was attached, so Defined$ Remembered found nothing to untap
+}
+
 } // namespace
