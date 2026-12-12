@@ -252,6 +252,7 @@ set(MOVECARD_STANDARD_TESTS
   regenerate_test
   remember_tokens_test
   remembered_play_test
+  remove_counter_remember_test
   repeat_choose_card_test
   repeat_each_test
   repeat_starting_with_test
