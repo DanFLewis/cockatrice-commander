@@ -5,6 +5,8 @@
 // trigger's event card (`TriggeredCard[LKICopy]`; script_support.cpp checks the trigger supplies it), or of each card
 // in a `Mode$ ChangesZoneAll` trigger's own batch (`Defined$ TriggeredCards`: one token copy per matching card,
 // controlled by the caster; `Controller$` is not supported with it), making a
+// `Defined$ Remembered` (one token copy of each card an earlier link of the chain remembered, from the battlefield, a
+// graveyard or exile; `Controller$` only `You`; the chain must have a remembering link), making a
 // plain integer number of token copies (optionally tapped), or populating (`Populate$ True`: a copy of a creature token
 // the caster controls); `Clone` that makes the ability's own permanent a copy of
 // one permanent, targeted or picked from `Choices$`. A Clone with exceptions (`AddTypes$`, `AddKeywords$`,
@@ -46,7 +48,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         if (spec.populate && (targeted || !spec.defined.isEmpty())) {
             reasons.append(QStringLiteral("param:CopyPermanent.Populate"));
         } else if ((!targeted || spec.targetsController()) && spec.defined != QLatin1String("Self") && !spec.populate &&
-                   !spec.defined.startsWith(QLatin1String("TriggeredCard"))) {
+                   !spec.defined.startsWith(QLatin1String("TriggeredCard")) &&
+                   spec.defined != QLatin1String("Remembered")) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
         }
         if (spec.numCopiesIsExpr || spec.numCopies > 20) {

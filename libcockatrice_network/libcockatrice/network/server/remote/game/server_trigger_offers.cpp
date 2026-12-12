@@ -385,7 +385,7 @@ void offerTriggers(Server_Game *game,
         watcher.effectSvars = source.triggers;
         watcher.effectPrep.face = source.face;
         for (const QString &name : source.triggers) {
-            const rules::ScriptAbility line = rules::effectTriggerLine(source.face->svars.value(name));
+            const rules::ScriptAbility line = rules::effectTriggerLine(source.face->svars.value(name), true);
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
             if (!rules::checkTriggerLine(*source.face, line, rules::effectTriggerRemembers(source.face->svars.value(name))).isEmpty()) {
                 spec.unsupported.append(QStringLiteral("chain")); // never matches
@@ -1111,7 +1111,7 @@ void offerTriggers(Server_Game *game,
             }
         }
         const rules::ScriptAbility line =
-            fromEffect ? rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)))
+            fromEffect ? rules::effectTriggerLine(face->svars.value(watcher.effectSvars.value(c.trigger)), true)
             : granted  ? rules::effectTriggerLine(face->svars.value(grantSvar))
                        : face->triggers[c.trigger];
         Server_Card *offer = controller->createTokenCard(stack,
