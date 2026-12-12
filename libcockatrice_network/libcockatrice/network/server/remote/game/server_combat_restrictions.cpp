@@ -513,7 +513,7 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
     std::optional<bool> typesMutable;
     for (Server_Player *controller : livePlayers) {
         for (const Server_Card *source : serverrules::permanentsOf(controller)) {
-            const rules::CardFace *face = serverrules::faceOf(library, source);
+            const rules::CardFace *face = source->getFaceDown() ? nullptr : serverrules::faceOf(library, source);
             if (face) {
                 holders.append({controller, source, face->statics, false});
             }

@@ -349,13 +349,17 @@ TEST(AttackRestrictParseTest, ParsesAndChecksSupportReasons)
     EXPECT_TRUE(badParamSupport.vetoed);
 }
 
-TEST_F(RestrictionTest, PhasedOutSourceDoesNotRestrictAttacks)
+TEST_F(RestrictionTest, PhasedOutAndFaceDownSourcesDoNotRestrictAttacks)
 {
     startGame();
     Server_Card *a = put(players[0], "Test Bear");
     Server_Card *b = put(players[0], "Test Bear");
     Server_Card *arbiter = put(players[2], "Test Arbiter");
     arbiter->setAttribute(AttrPhasedOut, "1");
+    EXPECT_TRUE(issues({attack(a, 0, 1), attack(b, 0, 2)}).isEmpty());
+
+    arbiter->setAttribute(AttrPhasedOut, "");
+    arbiter->setFaceDown(true);
     EXPECT_TRUE(issues({attack(a, 0, 1), attack(b, 0, 2)}).isEmpty());
 }
 
