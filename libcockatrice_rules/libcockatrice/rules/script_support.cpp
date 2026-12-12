@@ -1410,6 +1410,10 @@ void checkChain(const CardFace &face,
         !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
     }
+    if (ability.api == QLatin1String("CopyPermanent") && !flow.remembers &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
+        reasons.append(QStringLiteral("defined:CopyPermanent.Remembered-without-producer"));
+    }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         // DEFINED-S1: `Targeted` needs an earlier link with an arrow; `Remembered` an earlier link that remembers.
         const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
