@@ -1148,8 +1148,9 @@ void offerTriggers(Server_Game *game,
         const int limitKey = granted ? grantedActivationKey(watcher.grantName, grantSvar)
                                      : rules::TriggerSpec::activationKey(c.trigger);
         const QString limitedKey =
-            QStringLiteral("%1/%2/%3").arg(controller->getPlayerId()).arg(watcher.name).arg(limitKey);
-        if (limit > 0 && (watcher.card ? watcher.card->getActivationCount(limitKey, turnEpoch)
+            QStringLiteral("%1/%2/%3").arg(controller->getPlayerId()).arg(fromEffect ? QStringLiteral("fx%1").arg(watcher.effectId) : watcher.name).arg(limitKey);
+        if (limit > 0 && (watcher.card  ? watcher.card->getActivationCount(limitKey, turnEpoch)
+                          : fromEffect ? game->effectOfferCount(limitedKey)
                                        : limitedOffers.value(limitedKey)) >= limit) {
             continue;
         }
@@ -1188,6 +1189,8 @@ void offerTriggers(Server_Game *game,
             if (watcher.card) {
                 watcher.card->addActivation(limitKey, turnEpoch);
                 offer->setActivationCounted(true, turnEpoch);
+            } else if (fromEffect) {
+                game->addEffectOffer(limitedKey);
             } else {
                 ++limitedOffers[limitedKey];
             }
