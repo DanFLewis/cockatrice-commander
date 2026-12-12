@@ -344,9 +344,9 @@ void recomputePtStatics(Server_Game *game,
             }
             const QString base = QStringLiteral("%1/%2").arg(power).arg(toughness);
             bool manual = setManual;
-            // A per-affected-card amount reads this card's own counters, colours and mana symbols, and "You" / "Other"
-            // from it: the board is built with this card as the source and its controller as "you".
-            std::optional<rules::BoardView> affectedBoard;
+            // A per-affected-card amount reads this card's own counters, colours and mana symbols, and "Other" / "Self"
+            // from it, while "You" / "YouCtrl" / "OppCtrl" still mean the static holder's controller (CR 109.5).
+            QHash<const Server_Player *, rules::BoardView> affectedBoards;
             for (const Source &source : sources) {
                 const rules::CardFacts facts = factsFor(source);
                 for (const Resolved &resolved : source.statics) {
@@ -362,24 +362,30 @@ void recomputePtStatics(Server_Game *game,
                         int addPower = resolved.power;
                         int addToughness = resolved.toughness;
                         if (usesAffectedCount(resolved.ptStatic)) {
-                            if (!affectedBoard) {
-                                affectedBoard = serverrules::buildBoard(players, library, player, card, typesMutable);
-                                if (!faceDown) {
-                                    const rules::CardFacts own = serverrules::factsOf(library, card, true, true);
-                                    affectedBoard->sourceCard = own;
-                                    if (own.countersKnown) {
-                                        affectedBoard->sourceCounters = own.counters;
-                                    }
+                            if (faceDown) {
+                                manual = true; // a face-down card's counters/colours/mana cost can't be counted
+                                continue;
+                            }
+                            auto boardIt = affectedBoards.find(source.controller);
+                            if (boardIt == affectedBoards.end()) {
+                                rules::BoardView board =
+                                    serverrules::buildBoard(players, library, source.controller, card, typesMutable);
+                                const rules::CardFacts own =
+                                    serverrules::factsOf(library, card, source.controller == player, true);
+                                board.sourceCard = own;
+                                if (own.countersKnown) {
+                                    board.sourceCounters = own.counters;
                                 }
+                                boardIt = affectedBoards.insert(source.controller, std::move(board));
                             }
                             const std::optional<int> perPower = resolved.ptStatic.power.perAffected
-                                                                    ? resolved.ptStatic.power.evaluate(*affectedBoard)
+                                                                    ? resolved.ptStatic.power.evaluate(*boardIt)
                                                                     : std::optional<int>(addPower);
                             const std::optional<int> perToughness =
                                 resolved.ptStatic.toughness.perAffected
-                                    ? resolved.ptStatic.toughness.evaluate(*affectedBoard)
+                                    ? resolved.ptStatic.toughness.evaluate(*boardIt)
                                     : std::optional<int>(addToughness);
-                            if (!perPower || !perToughness || faceDown) {
+                            if (!perPower || !perToughness) {
                                 manual = true; // this card's own count can't be known
                                 continue;
                             }

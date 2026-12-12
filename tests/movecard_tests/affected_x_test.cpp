@@ -97,12 +97,23 @@ const char *kPodium = "Name:Test Podium\nManaCost:3\nTypes:Artifact\n"
                       "S:Mode$ Continuous | Affected$ Creature.Legendary+YouCtrl | AddPower$ AffectedX | "
                       "AddToughness$ AffectedX\nSVar:AffectedX:Count$Valid Creature.Legendary+Other+YouCtrl\n";
 const char *kLegend = "Name:Test Legend\nManaCost:1 G\nTypes:Legendary Creature Bear\nPT:2/2\n";
+const char *kChromaLord = "Name:Test Chroma Lord\nManaCost:3 W\nTypes:Enchantment\n"
+                          "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ AffectedX | AddToughness$ AffectedX\n"
+                          "SVar:AffectedX:Count$ChromaSource.White\n";
+const char *kWhiteHybrid = "Name:Test Hybrid\nManaCost:W W/U\nTypes:Creature Knight\nPT:1/1\n";
+const char *kToxrill = "Name:Test Toxrill\nManaCost:5 B B\nTypes:Legendary Creature Slug\nPT:7/7\n"
+                       "S:Mode$ Continuous | Affected$ Creature.YouDontCtrl | AddPower$ -AffectedX | "
+                       "AddToughness$ -AffectedX\nSVar:AffectedX:Count$CardCounters.SLIME\n";
+const char *kGlobalYou = "Name:Test Global You\nManaCost:2 W\nTypes:Enchantment\n"
+                         "S:Mode$ Continuous | Affected$ Creature | AddPower$ AffectedX\n"
+                         "SVar:AffectedX:Count$Valid Creature.Other+YouCtrl\n";
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Counter Lord", "Test Color Lord", "Test Podium", "Test Legend", "Test Legend",
-                             "Test Bear", "Test Bear"}) {
+                             "Test Chroma Lord", "Test Hybrid", "Test Toxrill", "Test Global You", "Test Bear",
+                             "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -129,6 +140,10 @@ protected:
         server.library.addScript("color", kColorLord);
         server.library.addScript("podium", kPodium);
         server.library.addScript("legend", kLegend);
+        server.library.addScript("chroma", kChromaLord);
+        server.library.addScript("hybrid", kWhiteHybrid);
+        server.library.addScript("toxrill", kToxrill);
+        server.library.addScript("globalyou", kGlobalYou);
         server.library.addScript("bear", kBear);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 2; ++i) {
@@ -275,6 +290,36 @@ TEST_F(AffectedXTest, ValidCountsSeenFromEachAffectedCard)
     EXPECT_EQ(b->getPT(), "3/3");
     EXPECT_EQ(theirs->getPT(), "2/2");
     EXPECT_FALSE(uncertain(a));
+}
+
+TEST_F(AffectedXTest, ChromaSourceCountsWhiteManaSymbolsPerCreature)
+{
+    startGame();
+    Server_Card *chroma = put(players[0], "Test Chroma Lord", ZoneNames::TABLE);
+    Server_Card *hybrid = put(players[0], "Test Hybrid", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(chroma && hybrid && bear);
+    recompute();
+    EXPECT_EQ(hybrid->getPT(), "3/3"); // {W} and {W/U} both count as white
+    EXPECT_EQ(bear->getPT(), "2/2");   // {1}{G}: zero white symbols
+    EXPECT_FALSE(uncertain(hybrid));
+}
+
+TEST_F(AffectedXTest, NegatedAffectedXAndGlobalYouCtrlController)
+{
+    startGame();
+    Server_Card *toxrill = put(players[0], "Test Toxrill", ZoneNames::TABLE);
+    Server_Card *globalYou = put(players[0], "Test Global You", ZoneNames::TABLE);
+    Server_Card *ownBear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *oppBear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(toxrill && globalYou && ownBear && oppBear);
+    setCounter(oppBear, "SLIME", 1);
+    recompute();
+    // P0 controls toxrill and ownBear (2 P0 creatures): globalYou counts P0 creatures ("YouCtrl" = P0).
+    // ownBear gets +1 from toxrill (Other+YouCtrl = 1); oppBear gets +2 from globalYou and -1/-1 from SLIME = 3/1.
+    EXPECT_EQ(ownBear->getPT(), "3/2");
+    EXPECT_EQ(oppBear->getPT(), "3/1");
+    EXPECT_FALSE(uncertain(oppBear));
 }
 
 TEST_F(AffectedXTest, AutomationOffAddsNothing)
