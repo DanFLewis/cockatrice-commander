@@ -270,6 +270,7 @@ set(MOVECARD_STANDARD_TESTS
   sba_test
   search_each_test
   seek_make_card_test
+  seek_to_zone_test
   set_pt_test
   set_state_gate_test
   set_state_test
