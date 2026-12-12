@@ -279,7 +279,10 @@ DelayedTriggerSpec DelayedTriggerSpec::parse(const ScriptAbility &link, const QM
             !link.param(QStringLiteral("ValidCard")).trimmed().startsWith(QLatin1String("Card.IsTriggerRemembered"))) {
             r << QStringLiteral("delayed:ChangesZone.ValidCard");
         }
-        if (link.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Battlefield")) {
+        // The remembered cards are matched against the zone they were in when remembered, so any single named zone
+        // the server tracks works (`Origin$ Any` has no zone to compare and stays manual).
+        static const QSet<QString> origins = {"Battlefield", "Graveyard", "Exile", "Hand"};
+        if (!origins.contains(link.param(QStringLiteral("Origin")).trimmed())) {
             r << QStringLiteral("delayed:ChangesZone.Origin");
         }
     } else if (mode != QLatin1String("Phase")) {
