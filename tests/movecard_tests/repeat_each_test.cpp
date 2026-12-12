@@ -534,7 +534,7 @@ TEST_F(RepeatEachTest, CardStateShapesStayManual)
 {
     startGame();
     put(players[0], "Test Bear");
-    for (const char *name : {"Test Recall", "Test Nest", "Test Power"}) {
+    for (const char *name : {"Test Recall", "Test Nest"}) {
         Server_Card *spell = put(players[0], name, ZoneNames::STACK);
         ASSERT_NE(spell, nullptr);
         GameEventStorage ges;
@@ -542,6 +542,23 @@ TEST_F(RepeatEachTest, CardStateShapesStayManual)
         EXPECT_EQ(players[0]->getLifeTotal(), 40) << name;
         EXPECT_EQ(players[1]->getLifeTotal(), 40) << name;
     }
+}
+
+TEST_F(RepeatEachTest, DamageReadsThePowerOfEachCard)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[1], "Test Bear");
+    put(players[1], "Test Bear");
+    CAST(spell, "Test Power", players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 38) << "a 2/2 deals its power to its controller";
+    EXPECT_EQ(players[1]->getLifeTotal(), 36) << "once per creature";
+    GameEventStorage undoEvents;
+    ASSERT_EQ(undoResolve(players[0], undoEvents), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), 40);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
 } // namespace
