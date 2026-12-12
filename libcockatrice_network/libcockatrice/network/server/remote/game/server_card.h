@@ -215,6 +215,11 @@ struct CardRulesState
     /// cleared on any zone change except stack -> battlefield; R: no (server-only; grantedKeywordsOf recomputes haste
     /// for the client from the board); U: yes (whole-struct snapshot; the Play undo moves the card back, which clears it).
     int suspendCastBy = -1;
+    /// PLAY-REPLACE-GRAVEYARD, server-only: a Play with `ReplaceGraveyard$ Exile` cast this card, so it is exiled instead
+    /// of going to the graveyard when it leaves the stack. Set once the card is on the stack. Z: cleared on any zone
+    /// change (the resolve reads it before moving); R: no (server-only); U: yes (whole-struct snapshot; the Play undo
+    /// moves the card back, which clears it).
+    bool exileInsteadOfGrave = false;
     /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after
     /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
     /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
@@ -607,6 +612,14 @@ public:
     int getSuspendCastBy() const
     {
         return rules.suspendCastBy;
+    }
+    bool getExileInsteadOfGrave() const
+    {
+        return rules.exileInsteadOfGrave;
+    }
+    void setExileInsteadOfGrave(bool value)
+    {
+        rules.exileInsteadOfGrave = value;
     }
     void setSuspendCastBy(int playerId)
     {
