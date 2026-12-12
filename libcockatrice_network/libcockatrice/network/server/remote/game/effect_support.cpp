@@ -1306,6 +1306,13 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
     if (p.playerTurn && (!holder || activePlayerId != holderId)) {
         return false;
     }
+    if (p.hellbent) {
+        const auto *owner = holder && holder->getZone() ? holder->getZone()->getPlayer() : nullptr;
+        const Server_CardZone *hand = owner ? owner->getZones().value(ZoneNames::HAND) : nullptr;
+        if (!hand || !hand->getCards().isEmpty()) {
+            return false;
+        }
+    }
     if (!p.amountOp.isEmpty() && !inBound(p.amountOp, amount, p.amountN)) {
         return false;
     }

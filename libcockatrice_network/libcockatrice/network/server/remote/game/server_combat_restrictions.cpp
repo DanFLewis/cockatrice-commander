@@ -423,7 +423,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                 }
                 // CombatDamageToughness restricts no declaration: the damage plan reads it.
                 if (!restriction.isSupported() || restriction.kind == rules::CombatRestriction::ToughnessDamage ||
-                    restriction.kind == rules::CombatRestriction::NoCombatDamage) {
+                    restriction.kind == rules::CombatRestriction::NoCombatDamage ||
+                    restriction.kind == rules::CombatRestriction::AssignUnblocked) {
                     continue;
                 }
                 if (!extraGatesHold(ctx, restriction, controller)) {
@@ -862,4 +863,12 @@ bool combatAssignsNone(Server_Game *game,
                        int playerId)
 {
     return staticAppliesTo(game, library, rules::CombatRestriction::NoCombatDamage, card, playerId);
+}
+
+bool combatAssignsAsUnblocked(Server_Game *game,
+                              const rules::CardScriptLibrary &library,
+                              const Server_Card *card,
+                              int playerId)
+{
+    return staticAppliesTo(game, library, rules::CombatRestriction::AssignUnblocked, card, playerId);
 }
