@@ -95,13 +95,24 @@ const char *kScripts[][2] = {
               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
               "Execute$ TrigToken | TriggerDescription$ Give it.\n"
               "SVar:TrigToken:DB$ CopyPermanent | DefinedName$ Test Bear | Controller$ Opponent\n"},
+    {"missing", "Name:Test Missing Copy\nManaCost:2\nTypes:Sorcery\n"
+                "A:SP$ CopyPermanent | DefinedName$ No Such Script Card\n"},
+    {"targetplayer", "Name:Test Target Giver\nManaCost:2\nTypes:Sorcery\n"
+                     "A:SP$ CopyPermanent | DefinedName$ Test Bear | ValidTgts$ Player | Controller$ TargetedPlayer\n"},
+    {"doubler", "Name:Test Creature Doubler\nManaCost:4\nTypes:Enchantment\n"
+                "R:Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Creature.YouCtrl | ReplaceWith$ Twice\n"
+                "SVar:Twice:DB$ ReplaceToken | Type$ Amount | Amount$ Twice\n"},
+    {"artdoubler", "Name:Test Artifact Doubler\nManaCost:4\nTypes:Enchantment\n"
+                   "R:Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Artifact.YouCtrl | ReplaceWith$ Twice\n"
+                   "SVar:Twice:DB$ ReplaceToken | Type$ Amount | Amount$ Twice\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Maker", "Test Giver", "Test Bear"}) {
+    for (const char *name : {"Test Maker", "Test Giver", "Test Missing Copy", "Test Target Giver",
+                             "Test Creature Doubler", "Test Artifact Doubler", "Test Bear"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -320,6 +331,33 @@ TEST_F(NamedCopyTest, AnOpponentGetsTheToken)
     ASSERT_EQ(resolve(players[0], trigger, ges), Response::RespOk) << refusalOf(ges).toStdString();
     expectOneToken(players[1], "Test Bear", "2/2");
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 0);
+}
+
+TEST_F(NamedCopyTest, TargetedPlayerMissingScriptAndTokenCountReplacement)
+{
+    startGame();
+    // Missing script refuses resolve cleanly.
+    Server_Card *missing = put(players[0], "Test Missing Copy", ZoneNames::STACK);
+    GameEventStorage bad;
+    EXPECT_NE(resolve(players[0], missing, bad), Response::RespOk);
+    EXPECT_FALSE(refusalOf(bad).isEmpty());
+
+    // Controller$ TargetedPlayer gives the token to the targeted opponent.
+    Server_Card *targetGiver = put(players[0], "Test Target Giver", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], targetGiver, players[1]), Response::RespOk);
+    GameEventStorage targeted;
+    ASSERT_EQ(resolve(players[0], targetGiver, targeted), Response::RespOk) << refusalOf(targeted).toStdString();
+    expectOneToken(players[1], "Test Bear", "2/2");
+
+    // Token-count replacement checking Creature/Artifact uses facts.typesKnown (non-matching doesn't refuse; matching doubles).
+    put(players[0], "Test Artifact Doubler", ZoneNames::TABLE);
+    put(players[0], "Test Creature Doubler", ZoneNames::TABLE);
+    put(players[0], "Test Maker", ZoneNames::TABLE);
+    Server_Card *trigger = onStack(players[0]);
+    ASSERT_NE(trigger, nullptr);
+    GameEventStorage doubled;
+    ASSERT_EQ(resolve(players[0], trigger, doubled), Response::RespOk) << refusalOf(doubled).toStdString();
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 4);
 }
 
 } // namespace

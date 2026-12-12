@@ -29,16 +29,16 @@ QStringList reasonsOf(const QString &copyLine)
 
 TEST(CopyDefinedName, LiteralNameParses)
 {
-    const CopySpec s = parseLine("AB$ CopyPermanent | Cost$ T | DefinedName$ Black Lotus | TokenTapped$ True");
-    EXPECT_EQ(s.definedName, "Black Lotus");
+    const CopySpec s = parseLine("AB$ CopyPermanent | Cost$ T | DefinedName$ Test Artifact | TokenTapped$ True");
+    EXPECT_EQ(s.definedName, "Test Artifact");
     EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();
     EXPECT_TRUE(s.tapped);
 }
 
 TEST(CopyDefinedName, SupportedWithCountAndController)
 {
-    EXPECT_TRUE(reasonsOf("AB$ CopyPermanent | Cost$ T | DefinedName$ Scryb Sprites | NumCopies$ 10").isEmpty());
-    EXPECT_TRUE(reasonsOf("AB$ CopyPermanent | Cost$ T | DefinedName$ Forest | Controller$ Opponent").isEmpty());
+    EXPECT_TRUE(reasonsOf("AB$ CopyPermanent | Cost$ T | DefinedName$ Test Sprite | NumCopies$ 10").isEmpty());
+    EXPECT_TRUE(reasonsOf("AB$ CopyPermanent | Cost$ T | DefinedName$ Test Land | Controller$ Opponent").isEmpty());
 }
 
 TEST(CopyDefinedName, DefinedWordsStayManual)
@@ -52,8 +52,11 @@ TEST(CopyDefinedName, DefinedWordsStayManual)
 
 TEST(CopyDefinedName, ExceptionsAttackingAndDefinedStayManual)
 {
-    EXPECT_FALSE(reasonsOf("AB$ CopyPermanent | Cost$ T | DefinedName$ Forest | AddTypes$ Creature").isEmpty());
-    EXPECT_FALSE(reasonsOf("AB$ CopyPermanent | Cost$ T | DefinedName$ Forest | TokenAttacking$ True").isEmpty());
-    EXPECT_FALSE(parseLine("AB$ CopyPermanent | Cost$ T | DefinedName$ Forest | Defined$ Self").isSupported());
-    EXPECT_FALSE(parseLine("AB$ CopyPermanent | Cost$ T | DefinedName$ Forest | ValidTgts$ Creature").isSupported());
+    EXPECT_FALSE(reasonsOf("AB$ CopyPermanent | Cost$ T | DefinedName$ Test Land | AddTypes$ Creature").isEmpty());
+    EXPECT_FALSE(reasonsOf("AB$ CopyPermanent | Cost$ T | DefinedName$ Test Land | TokenAttacking$ True").isEmpty());
+    EXPECT_FALSE(
+        reasonsOf("AB$ CopyPermanent | Cost$ T | DefinedName$ Test Land | PumpKeywords$ Haste | PumpDuration$ EOT")
+            .isEmpty());
+    EXPECT_FALSE(parseLine("AB$ CopyPermanent | Cost$ T | DefinedName$ Test Land | Defined$ Self").isSupported());
+    EXPECT_FALSE(parseLine("AB$ CopyPermanent | Cost$ T | DefinedName$ Test Land | ValidTgts$ Creature").isSupported());
 }
