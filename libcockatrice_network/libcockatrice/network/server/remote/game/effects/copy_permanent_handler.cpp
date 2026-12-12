@@ -103,12 +103,26 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
     return mods;
 }
 
+/// `PumpKeywords$` on tokens that leave at the next end step: applied as keywords on the tokens.
+bool pumpIsKeywords(const rules::CopySpec &spec)
+{
+    return spec.api == rules::CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
+           spec.atEot != rules::TokenEffect::EndStep::None && !spec.populate;
+}
+
 /// The copy exceptions @p spec asks for.
 CardRulesState::CopyMods modsOf(const rules::CopySpec &spec)
 {
     CardRulesState::CopyMods mods;
     mods.addTypes = spec.addTypes;
     mods.addKeywords = spec.addKeywords;
+    if (pumpIsKeywords(spec)) {
+        for (const QString &keyword : spec.pumpKeywords) {
+            if (!mods.addKeywords.contains(keyword)) {
+                mods.addKeywords.append(keyword);
+            }
+        }
+    }
     mods.nonLegendary = spec.nonLegendary;
     mods.setsColor = spec.setsColor;
     mods.colors = spec.setColors;
@@ -606,8 +620,10 @@ public:
         rules::CopySpec spec;
         if (!rules::CopySpec::parse(link, svars ? *svars : none, spec) || !spec.isSupported() ||
             spec.api == rules::CopySpec::Api::CopySpellAbility ||
-            spec.duration != rules::CopySpec::Duration::Permanent || spec.numCopiesIsExpr ||
-            !spec.cloneTarget.isEmpty() || !spec.pumpKeywords.isEmpty() || spec.attacking ||
+            (spec.duration != rules::CopySpec::Duration::Permanent &&
+             !(pumpIsKeywords(spec) && spec.duration == rules::CopySpec::Duration::EndOfTurn)) ||
+            spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() || (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
+            spec.attacking ||
             (spec.api == rules::CopySpec::Api::CopyPermanent &&
              (spec.setsPower != spec.setsToughness || (spec.populate && !modsOf(spec).isEmpty())))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);

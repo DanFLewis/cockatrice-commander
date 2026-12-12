@@ -183,6 +183,8 @@ void checkContinuous(const CardFace &face, const ScriptAbility &ability, QString
                      (grantOk || abilityGrantRuns || (ptOnOthers && pt.condition.isSupported()) ||
                       (typeGrant.supported() && pt.kind == PtStatic::None))))) {
             continue; // the server measures this gate from the board (StaticCondition)
+        } else if (key == QLatin1String("EffectZone") && value.trimmed() == QLatin1String("Battlefield")) {
+            continue; // the default zone: the server already evaluates a Continuous static on the battlefield
         } else if (!allowed.contains(key)) {
             reasons.append(pt.defining ? QStringLiteral("cda:param.") + key
                                        : QStringLiteral("static-param:Continuous.") + key);

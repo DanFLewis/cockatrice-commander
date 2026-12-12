@@ -91,7 +91,8 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     // CanBlock*, AddType, Add{Ability,Trigger}: other readers. Gate keys are StaticCondition's.
     static const QSet<QString> additiveKeys = {
         "Affected",       "AffectedDefined", "AddPower", "AddToughness", "AddKeyword", "AffectedZone", "AddType",
-        "CanBlockAmount", "CanBlockAny",     "Station",  "AddAbility",   "AddTrigger", "AddSVar"};
+        "CanBlockAmount", "CanBlockAny",     "Station",  "AddAbility",   "AddTrigger", "AddSVar",
+        "EffectZone"};
     static const QSet<QString> definingKeys = {"CharacteristicDefining", "EffectZone", "Affected", "SetPower",
                                                "SetToughness"};
     // SET-PT-STATION: a non-defining SetPower$/SetToughness$ sets the base P/T of the cards it affects (layer 7b). It
@@ -161,11 +162,12 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
             return result;
         }
     }
+    // EffectZone$ Battlefield is the default zone; any other zone is not evaluated here.
+    if (ability.has(QStringLiteral("EffectZone")) &&
+        ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
+        return result;
+    }
     if (sets) {
-        if (ability.has(QStringLiteral("EffectZone")) &&
-            ability.param(QStringLiteral("EffectZone")).trimmed() != QLatin1String("Battlefield")) {
-            return result;
-        }
         result.setsPower = ability.has(QStringLiteral("SetPower"));
         result.setsToughness = ability.has(QStringLiteral("SetToughness"));
         if (!result.affected.isSupported() ||
