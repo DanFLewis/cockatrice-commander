@@ -1878,8 +1878,23 @@ QString CombatResolver::deal(Server_Player *dealer,
             // DAMAGE-AMOUNT: face-up permanents' doubling and "prevent N" lines change the amount before shields.
             int stoppedByLines = 0;
             QString linesBy;
+            int countersOwed = 0;
+            QString counterKind;
             amount = effectsupport::replacedDamageAmount(game, library, source, controller->getPlayerId(), victim,
-                                                         victimCard, a.amount(), true, &stoppedByLines, &linesBy);
+                                                         victimCard, a.amount(), true, &stoppedByLines, &linesBy,
+                                                         &countersOwed, &counterKind);
+            if (countersOwed > 0 && victimCard) {
+                // "Put that many counters on it instead": the damage is prevented, the victim gets the counters.
+                Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
+                ResolveUndoStep counterStep;
+                counterStep.kind = ResolveUndoStep::CardCounter;
+                counterStep.playerId = victim->getPlayerId();
+                const int before = victimCard->getCounter(victimCard->counterIdForType(counterKind));
+                if (victimTable && mutators::setCardCounterByType(ges, victim->getPlayerId(), victimTable, victimCard,
+                                                                  counterKind, before + countersOwed, &counterStep)) {
+                    record.steps.append(counterStep);
+                }
+            }
             if (stoppedByLines > 0) {
                 effectsupport::noticeEffectPrevented(ges, game->getActivePlayer(), victimCard, stoppedByLines, linesBy);
                 preventedTotal += stoppedByLines;

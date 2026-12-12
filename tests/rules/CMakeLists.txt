@@ -42,6 +42,7 @@ cockatrice_add_test(NAME replacement_remembered_counters_test SOURCES replacemen
                     LIBS libcockatrice_rules)
 cockatrice_add_test(NAME damage_color_source_test SOURCES damage_color_source_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME damage_plus_test SOURCES damage_plus_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME damage_to_counters_spec_test SOURCES damage_to_counters_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME draw_lose_defined_test SOURCES draw_lose_defined_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME draw_triggered_player_test SOURCES draw_triggered_player_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME untap_controlledby_triggeredplayer_test SOURCES untap_controlledby_triggeredplayer_test.cpp LIBS libcockatrice_rules)

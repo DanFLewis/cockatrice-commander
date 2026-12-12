@@ -2817,12 +2817,22 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // part gets its notice like an Effect's prevention; the doubling needs none (the Step carries the final amount).
     auto replacedByPermanents = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
         int stopped = 0;
+        int counters = 0;
         QString by;
+        QString counterType;
         const int result =
             effectsupport::replacedDamageAmount(game, library, effectDamageSource, effectDamageSourceController, victim,
-                                                victimCard, amount, false, &stopped, &by);
+                                                victimCard, amount, false, &stopped, &by, &counters, &counterType);
         if (stopped > 0) {
             effectPrevented.append({victimCard, stopped, by});
+        }
+        if (counters > 0 && victimCard) {
+            // "Put that many counters on it instead": the victim's own line turns the damage into counters.
+            Step put{Step::NamedCounter, {}, counters};
+            put.card = victimCard;
+            put.controller = victim;
+            put.counterType = counterType == QLatin1String("+1/+1") ? QStringLiteral("P1P1") : QStringLiteral("M1M1");
+            steps.append(put);
         }
         return result;
     };
