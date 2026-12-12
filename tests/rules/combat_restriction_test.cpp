@@ -366,7 +366,8 @@ TEST(CombatRestriction, CantBlockByPowerLessThanVariableIsSupportedWhenItReadsOw
     EXPECT_TRUE(r.isSupported());
     EXPECT_TRUE(r.blocker.usesX());
     EXPECT_TRUE(r.unreadableX({{"X", "Count$CardPower"}}).isEmpty());
-    EXPECT_FALSE(r.unreadableX({{"X", "Count$Valid Island.YouCtrl"}}).isEmpty());
+    EXPECT_TRUE(r.unreadableX({{"X", "Count$Valid Island.YouCtrl"}}).isEmpty());
+    EXPECT_FALSE(r.unreadableX({{"X", "Count$xPaid"}}).isEmpty());
     EXPECT_FALSE(r.unreadableX({}).isEmpty());
 }
 
