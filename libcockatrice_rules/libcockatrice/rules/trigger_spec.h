@@ -144,6 +144,9 @@ struct TriggerSpec
         YouHaveInitiative
     };
     DesignationCondition designation = DesignationCondition::None;
+    /// Phase: `Revolt$ True`, an intervening "if" that a permanent you controlled left the battlefield this turn;
+    /// the server judges it from the turn history when the phase begins. (`Delirium$ True` rides the central gate.)
+    bool revolt = false;
     /// Every mode: `IsPresent$ Card.Self` / `Card.StrictlySelf` with `PresentZone$ Command` or `Exile`, as the server's
     /// zone name ("command", "rfg"): the source must be in that zone, when offered and again when it resolves.
     QString selfZone;

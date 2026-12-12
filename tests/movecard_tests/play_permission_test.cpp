@@ -133,12 +133,15 @@ const char *kScripts[][2] = {
      "Name:Alt Pass\nManaCost:2\nTypes:Enchantment\n"
      "S:Mode$ Continuous | Affected$ Land.YouOwn | AffectedZone$ Graveyard | MayPlay$ True | "
      "MayPlayAltManaCost$ PayLife<ConvertedManaCost> | MayPlayIgnoreType$ True | MayPlayIgnoreColor$ True\n"},
+    {"costpass", "Name:Cost Pass\nManaCost:2\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | AffectedZone$ Hand,Graveyard,Exile | "
+                 "MayPlay$ True | MayPlayWithoutManaCost$ True | MayPlayDontGrantZonePermissions$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Yard Pass", "Free Pass", "Gate Pass", "Alt Pass"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Yard Pass", "Free Pass", "Gate Pass", "Alt Pass", "Cost Pass"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -475,6 +478,17 @@ TEST_F(PlayPermissionTest, PriceVariantsStillListThePermissionAndPayIsByHand)
     perms = permissions(p->getPlayerId());
     ASSERT_EQ(perms.size(), 2);
     EXPECT_EQ(perms[1].cardId, grave->getId());
+}
+
+TEST_F(PlayPermissionTest, CostOnlyStaticGrantsNoZonePermission)
+{
+    // MayPlayDontGrantZonePermissions$ True: a price-only line lists nothing; the cards stay as they were.
+    startGame();
+    Server_Player *p = activePlayer();
+    place(p, "Forest", ZoneNames::DECK, ZoneNames::GRAVE);
+    place(p, "Test Bear", ZoneNames::DECK, ZoneNames::EXILE);
+    place(p, "Cost Pass", ZoneNames::DECK, ZoneNames::TABLE);
+    EXPECT_TRUE(permissions(p->getPlayerId()).isEmpty());
 }
 
 TEST_F(PlayPermissionTest, ConditionGatesTheStaticAndLiftsWithTheBoard)
