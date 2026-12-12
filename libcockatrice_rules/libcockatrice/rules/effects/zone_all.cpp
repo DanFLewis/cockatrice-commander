@@ -46,7 +46,8 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
 /// the bottom in a random order (LibraryPosition$ -1 with RandomOrder$ True). Hand and library origins, ordered
 /// library destinations, Tapped$, Defined$ and ChangeNum$ keep the link manual.
 /// STAPLES-1: `ValidTgts$ Player` / `Opponent` with a graveyard origin acts on the targeted player's graveyard only
-/// (Bojuka Bog). Card targets, TargetMin$ / TargetMax$ and other origins keep the link manual.
+/// (Bojuka Bog); with a battlefield origin it acts on the permanents that player controls (River's Rebuke). Card
+/// targets, TargetMin$ / TargetMax$ and other origins keep the link manual.
 QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
     static const QSet<QString> allowed = {"ChangeType",      "Origin",          "Destination",
@@ -118,8 +119,11 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         const bool playerOnly = target.players != TargetSpec::None && !target.hasCards && target.isSupported();
-        const bool fromGraveyard = spec.origins.size() == 1 && spec.origins.first() == ZoneMoveSpec::Zone::Graveyard;
-        if (!playerOnly || !fromGraveyard || ability.has(QStringLiteral("TargetMin")) ||
+        // A battlefield origin acts on the permanents the targeted player controls.
+        const bool fromTargetable =
+            spec.origins.size() == 1 && (spec.origins.first() == ZoneMoveSpec::Zone::Graveyard ||
+                                         spec.origins.first() == ZoneMoveSpec::Zone::Battlefield);
+        if (!playerOnly || !fromTargetable || ability.has(QStringLiteral("TargetMin")) ||
             ability.has(QStringLiteral("TargetMax"))) {
             reasons.append(QStringLiteral("targets:ChangeZoneAll"));
         }
