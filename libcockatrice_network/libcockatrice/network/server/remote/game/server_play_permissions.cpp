@@ -417,6 +417,12 @@ bool castFreeThroughStatic(Server_Game *game,
     if (!host) {
         return false;
     }
+    if (from == ZoneNames::DECK) {
+        const Server_CardZone *fromDeck = host->getZones().value(ZoneNames::DECK, nullptr);
+        if (!fromDeck || !fromDeck->getAlwaysRevealTopCard()) {
+            return false;
+        }
+    }
     for (const QString &hostZoneName :
          {QString(ZoneNames::TABLE), QString(ZoneNames::GRAVE), QString(ZoneNames::EXILE), QString(ZoneNames::DECK)}) {
         const Server_CardZone *hostZone = host->getZones().value(hostZoneName, nullptr);
@@ -431,6 +437,9 @@ bool castFreeThroughStatic(Server_Game *game,
             hosts = {hosts.first()};
         }
         for (const Server_Card *source : hosts) {
+            if (hostZoneName == ZoneNames::TABLE && !exists(source)) {
+                continue;
+            }
             const rules::CardFace *face = source->getFaceDown() ? nullptr : faceOf(library, source);
             if (!face) {
                 continue;

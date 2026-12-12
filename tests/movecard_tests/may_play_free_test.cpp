@@ -108,13 +108,22 @@ public:
 };
 
 const char *kScripts[][2] = {
-    {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
+    {"filler", "Name:Test Filler\nManaCost:0\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:2 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"lifebolt", "Name:Test Life Bolt\nManaCost:1 R\nTypes:Sorcery\n"
+                 "A:SP$ LoseLife | Cost$ 1 R PayLife<2> | Defined$ Opponent | LifeAmount$ 1\n"},
     {"freecaster",
      "Name:Test Free Caster\nManaCost:1\nTypes:Creature Wizard\nPT:1/1\n"
      "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | MayPlayWithoutManaCost$ True | "
      "EffectZone$ Battlefield | AffectedZone$ Graveyard\n"},
+    {"condcaster",
+     "Name:Test Cond Free Caster\nManaCost:1\nTypes:Creature Wizard\nPT:1/1\n"
+     "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | MayPlayWithoutManaCost$ True | "
+     "EffectZone$ Battlefield | AffectedZone$ Graveyard | IsPresent$ Artifact.YouCtrl\n"},
+    {"libcaster",
+     "Name:Test Lib Free Caster\nManaCost:1\nTypes:Creature Wizard\nPT:1/1\n"
+     "S:Mode$ Continuous | Affected$ Card.TopLibrary+nonLand+YouOwn | MayPlay$ True | MayPlayWithoutManaCost$ True | "
+     "EffectZone$ Battlefield | AffectedZone$ Library\n"},
     {"paidcaster", "Name:Test Paid Caster\nManaCost:1\nTypes:Creature Wizard\nPT:1/1\n"
                    "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | EffectZone$ Battlefield | "
                    "AffectedZone$ Exile\n"},
@@ -123,11 +132,12 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Free Caster", "Test Paid Caster"}) {
+    for (const char *name : {"Test Bear", "Test Life Bolt", "Test Free Caster", "Test Cond Free Caster",
+                             "Test Lib Free Caster", "Test Paid Caster"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
-        deck.addCard("Mountain", "main");
+        deck.addCard("Test Filler", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -313,18 +323,28 @@ protected:
 class MayPlayFreeTest : public ActivateAbilityTest
 {
 protected:
+    static int life(Server_Player *player)
+    {
+        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    }
+
     Server_Card *placeCard(const QString &name, const char *to)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
             const QList<Server_Card *> cards = zone(players[0], from)->getCards();
             for (int i = 0; i < cards.size(); ++i) {
                 if (cards[i]->getName() == name) {
+                    const QList<Server_Card *> before = zone(players[0], to)->getCards();
                     CardToMove m;
                     m.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                     GameEventStorage ges;
                     EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], from), {&m}, zone(players[0], to), 0, 0),
                               Response::RespOk);
-                    return zone(players[0], to)->getCards().last();
+                    for (Server_Card *moved : zone(players[0], to)->getCards()) {
+                        if (!before.contains(moved)) {
+                            return moved;
+                        }
+                    }
                 }
             }
         }
@@ -332,26 +352,45 @@ protected:
         return nullptr;
     }
 
-    Server_Card *toStack(Server_Card *card, const char *from)
+    Server_Card *toZone(Server_Card *card, const char *from, const char *to)
     {
+        const QList<Server_Card *> before = zone(players[0], to)->getCards();
         CardToMove m;
         m.set_card_id(card->getId());
         GameEventStorage ges;
-        EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], from), {&m}, zone(players[0], ZoneNames::STACK), 0, 0),
+        EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], from), {&m}, zone(players[0], to), 0, 0),
                   Response::RespOk);
-        return zone(players[0], ZoneNames::STACK)->getCards().last();
+        for (Server_Card *moved : zone(players[0], to)->getCards()) {
+            if (!before.contains(moved)) {
+                return moved;
+            }
+        }
+        return nullptr;
     }
 
-    Response_PayCost preview(Server_Card *spell)
+    Server_Card *toStack(Server_Card *card, const char *from)
     {
+        return toZone(card, from, ZoneNames::STACK);
+    }
+
+    Response_PayCost paySpell(Server_Card *spell, bool isPreview)
+    {
+        if (!isPreview) {
+            game->setActivePhase(3); // first main phase: non-preview PayCost checks sorcery timing
+        }
         Command_PayCost pay;
         pay.set_card_id(spell->getId());
-        pay.set_preview(true);
+        pay.set_preview(isPreview);
         ResponseContainer rc(0);
         GameEventStorage ges;
         EXPECT_EQ(players[0]->cmdPayCost(pay, rc, ges), Response::RespOk);
         auto *re = dynamic_cast<Response_PayCost *>(rc.getResponseExtension());
         return re ? *re : Response_PayCost();
+    }
+
+    Response_PayCost preview(Server_Card *spell)
+    {
+        return paySpell(spell, true);
     }
 
     static bool hasIssue(const Response_PayCost &re, const char *text)
@@ -368,13 +407,66 @@ protected:
 TEST_F(MayPlayFreeTest, GraveyardCastThroughAFreeStaticIsNotCharged)
 {
     startGame();
-    placeCard(QStringLiteral("Test Free Caster"), ZoneNames::TABLE);
+    Server_Card *caster = placeCard(QStringLiteral("Test Free Caster"), ZoneNames::TABLE);
     Server_Card *bear = placeCard(QStringLiteral("Test Bear"), ZoneNames::GRAVE);
     ASSERT_NE(bear, nullptr);
     Server_Card *spell = toStack(bear, ZoneNames::GRAVE);
-    const Response_PayCost re = preview(spell);
-    EXPECT_TRUE(hasIssue(re, "without paying its mana cost"));
-    EXPECT_NE(re.cost(), "2 G");
+    const Response_PayCost rePreview = preview(spell);
+    EXPECT_TRUE(hasIssue(rePreview, "without paying its mana cost"));
+    EXPECT_EQ(rePreview.cost(), "0");
+
+    // Paying with an empty mana pool succeeds and undo restores cleanly.
+    const Response_PayCost rePaid = paySpell(spell, false);
+    EXPECT_TRUE(rePaid.paid());
+    EXPECT_EQ(rePaid.cost(), "0");
+    GameEventStorage undoGes;
+    EXPECT_EQ(undoMana(players[0], undoGes), Response::RespOk);
+
+    // Phased-out static host no longer waives mana cost.
+    caster->setPhasedOut(true);
+    EXPECT_EQ(preview(spell).cost(), "2 G");
+    caster->setPhasedOut(false);
+    EXPECT_EQ(preview(spell).cost(), "0");
+
+    // Static host leaving the battlefield removes the free cast.
+    toZone(caster, ZoneNames::TABLE, ZoneNames::GRAVE);
+    EXPECT_EQ(preview(spell).cost(), "2 G");
+}
+
+TEST_F(MayPlayFreeTest, FreeCastKeepsNonManaAdditionalCosts)
+{
+    startGame();
+    placeCard(QStringLiteral("Test Free Caster"), ZoneNames::TABLE);
+    Server_Card *bolt = placeCard(QStringLiteral("Test Life Bolt"), ZoneNames::GRAVE);
+    ASSERT_NE(bolt, nullptr);
+    Server_Card *spell = toStack(bolt, ZoneNames::GRAVE);
+    const Response_PayCost rePreview = preview(spell);
+    EXPECT_TRUE(hasIssue(rePreview, "without paying its mana cost"));
+    EXPECT_NE(rePreview.cost(), "0");
+    EXPECT_EQ(rePreview.cost(), "PayLife<2>");
+    const int lifeBefore = life(players[0]);
+    const Response_PayCost rePaid = paySpell(spell, false);
+    EXPECT_TRUE(rePaid.paid());
+    EXPECT_EQ(life(players[0]), lifeBefore - 2);
+}
+
+TEST_F(MayPlayFreeTest, ConditionalAndLibraryRevealRequirementsAreEnforced)
+{
+    startGame();
+    placeCard(QStringLiteral("Test Cond Free Caster"), ZoneNames::TABLE);
+    Server_Card *bear = placeCard(QStringLiteral("Test Bear"), ZoneNames::GRAVE);
+    ASSERT_NE(bear, nullptr);
+    Server_Card *spell = toStack(bear, ZoneNames::GRAVE);
+    EXPECT_EQ(preview(spell).cost(), "2 G") << "IsPresent$ Artifact.YouCtrl not met yet";
+    placeCard(QStringLiteral("Test Filler"), ZoneNames::TABLE);
+    EXPECT_EQ(preview(spell).cost(), "0");
+
+    placeCard(QStringLiteral("Test Lib Free Caster"), ZoneNames::TABLE);
+    Server_Card *fromLib = placeCard(QStringLiteral("Test Life Bolt"), ZoneNames::STACK);
+    ASSERT_NE(fromLib, nullptr);
+    EXPECT_EQ(preview(fromLib).cost(), "1 R PayLife<2>") << "unrevealed library top cannot cast free";
+    zone(players[0], ZoneNames::DECK)->setAlwaysRevealTopCard(true);
+    EXPECT_EQ(preview(fromLib).cost(), "PayLife<2>");
 }
 
 TEST_F(MayPlayFreeTest, AStaticWithoutTheWaiverStillCharges)

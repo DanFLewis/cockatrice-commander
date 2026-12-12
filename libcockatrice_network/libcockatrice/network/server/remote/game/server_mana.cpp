@@ -2511,9 +2511,19 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                 }
                 cost = rules::Cost::forSpell(*spellFace, spellLine);
+                // MAYPLAY-FREE: cast through a `MayPlayWithoutManaCost$ True` static from a zone: the mana cost is
+                // waived (CR 118.9); non-mana costs and cost increases (commander tax, RaiseCost statics) still apply.
+                const bool freeThroughStatic =
+                    !request.altCost &&
+                    serverrules::castFreeThroughStatic(game, *library, player->getPlayerId(), spell);
+                if (freeThroughStatic) {
+                    cost.mana = rules::ManaCost{};
+                    cost.empty = cost.parts.isEmpty() && !cost.tap && !cost.untap;
+                    result.issues << QStringLiteral("cast without paying its mana cost");
+                }
                 // ALT-S2: a card cast from its owner's graveyard is offered its Flashback (or Escape) cost; a payment
                 // sent explicitly is only checked against it, so casting it another way still works.
-                if (spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
+                if (!freeThroughStatic && spell->getCastFromZone() == QLatin1String(ZoneNames::GRAVE)) {
                     rules::AltCastSpec alt =
                         rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Flashback);
                     if (alt.kind == rules::AltCastSpec::None) {
@@ -2534,7 +2544,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                 }
                 // KW-MADNESS: a card cast from exile after being discarded is cast for its madness cost (CR 702.35).
-                if (spell->getMadness() == Server_Card::MadnessCast &&
+                if (!freeThroughStatic && spell->getMadness() == Server_Card::MadnessCast &&
                     spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE)) {
                     const rules::AltCastSpec madness =
                         rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Madness);
@@ -2545,7 +2555,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 }
                 // KW-FORETELL: a foretold card cast from exile is priced with its foretell cost, but not in the turn it
                 // was foretold (CR 702.143a). A payment sent explicitly is only checked against it.
-                if (spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE) && spell->getForetoldEpoch() >= 0) {
+                if (!freeThroughStatic && spell->getCastFromZone() == QLatin1String(ZoneNames::EXILE) &&
+                    spell->getForetoldEpoch() >= 0) {
                     const rules::AltCastSpec foretell =
                         rules::AltCastSpec::firstSupported(*spellFace, rules::AltCastSpec::Foretell);
                     if (foretell.kind != rules::AltCastSpec::None) {
@@ -2556,13 +2567,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         cost = foretell.cost;
                         result.issues << QStringLiteral("priced with its Foretell cost");
                     }
-                }
-                // MAYPLAY-FREE: cast through a `MayPlayWithoutManaCost$ True` static from a zone: the mana cost is
-                // waived (CR 118.9); cost increases (commander tax, RaiseCost statics) still apply to what is left.
-                if (!request.altCost && !escapePick &&
-                    serverrules::castFreeThroughStatic(game, *library, player->getPlayerId(), spell)) {
-                    cost = rules::Cost::parse(QStringLiteral("0"));
-                    result.issues << QStringLiteral("cast without paying its mana cost");
                 }
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback);
                 if (!changes.vetoer.isEmpty()) {
