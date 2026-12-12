@@ -152,9 +152,10 @@ public:
                    Server_Card *_card,
                    QStringList _allowedZones,
                    bool _suspendCast = false,
-                   bool _replaceGraveyard = false)
+                   bool _replaceGraveyard = false,
+                   bool _allowOpponentGraveyard = false)
         : caster(_caster), card(_card), allowedZones(std::move(_allowedZones)), suspendCast(_suspendCast),
-          replaceGraveyard(_replaceGraveyard)
+          replaceGraveyard(_replaceGraveyard), allowOpponentGraveyard(_allowOpponentGraveyard)
     {
     }
 
@@ -168,9 +169,11 @@ public:
         if (!from || !stack || from == stack) {
             return;
         }
-        // CAST-OTHERS: another player's card can be cast only out of their exile.
+        // CAST-OTHERS: another player's card can be cast out of their exile (or their graveyard when targeted by Play).
         auto *holder = qobject_cast<Server_Player *>(from->getPlayer());
-        if (!holder || (holder != caster && from->getName() != QLatin1String(ZoneNames::EXILE))) {
+        const bool crossOwnerOk = from->getName() == QLatin1String(ZoneNames::EXILE) ||
+                                  (allowOpponentGraveyard && from->getName() == QLatin1String(ZoneNames::GRAVE));
+        if (!holder || (holder != caster && !crossOwnerOk)) {
             return;
         }
         if (!allowedZones.isEmpty() && !allowedZones.contains(from->getName())) {
@@ -240,6 +243,7 @@ private:
     QStringList allowedZones;
     bool suspendCast = false;
     bool replaceGraveyard = false;
+    bool allowOpponentGraveyard = false;
 };
 
 class PlayHandler : public EffectHandler
@@ -255,7 +259,7 @@ public:
         return {QStringLiteral("Play")};
     }
 
-    /// PLAY-TARGETED: `ValidTgts$` + `TgtZone$ Graveyard|Exile|Hand` arrows a card in that zone (any player's) instead
+    /// PLAY-TARGETED: `ValidTgts$` + `TgtZone$ Graveyard|Exile` arrows a card in that zone (any player's) instead
     /// of a permanent.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
@@ -266,9 +270,6 @@ public:
         if (zone == QLatin1String("Exile")) {
             return {QString::fromLatin1(ZoneNames::EXILE)};
         }
-        if (zone == QLatin1String("Hand")) {
-            return {QString::fromLatin1(ZoneNames::HAND)};
-        }
         return targetZones();
     }
 
@@ -276,8 +277,14 @@ public:
     {
         // PLAY-TARGETED: the card is the link's target, read from the caster's arrow.
         const bool targetedPlay = link.has(QStringLiteral("ValidTgts")) && link.has(QStringLiteral("TgtZone"));
-        if (targetedPlay && (!ctx.targeted || ctx.targets.isEmpty())) {
-            return QStringLiteral("this Play needs a target card; resolve it by hand");
+        if (targetedPlay) {
+            const QString tgtZone = link.param(QStringLiteral("TgtZone")).trimmed();
+            if (tgtZone != QLatin1String("Graveyard") && tgtZone != QLatin1String("Exile")) {
+                return QStringLiteral("this Play targets a zone that stays resolved by hand");
+            }
+            if (!ctx.targeted || ctx.targets.isEmpty()) {
+                return QStringLiteral("this Play needs a target card; resolve it by hand");
+            }
         }
         // PLAY-SELF: `Defined$ Self` casts the source card itself (an exile ability or trigger), wherever it sits.
         const bool playSelf = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self");
@@ -365,8 +372,9 @@ public:
                 }
             }
         } else if (targetedPlay) {
+            allowedZones = targetZonesFor(link);
             for (const EffectTarget &each : ctx.targets) {
-                if (each.card && each.card->getZone() && each.card->getZone()->getName() == ctx.targetZone) {
+                if (each.card && each.card->getZone() && allowedZones.contains(each.card->getZone()->getName())) {
                     sources.append(each.card);
                 }
             }
@@ -564,11 +572,13 @@ public:
             if (cand.isLand) {
                 return QStringLiteral("playing a land (%1) through Play is resolved by hand").arg(nameOf(cand.card));
             }
-            // CAST-OTHERS: another player's card is cast only out of their exile; one still in their library is on its
-            // way there through an earlier link (execute() skips it otherwise).
+            // CAST-OTHERS: another player's card is cast out of their exile (or their graveyard when targeted by Play);
+            // one still in their library is on its way there through an earlier link (execute() skips it otherwise).
             const QString at = cand.card->getZone() ? cand.card->getZone()->getName() : QString();
-            if (!copyCard && cand.owner != ctx.caster &&
-                !(at == QLatin1String(ZoneNames::EXILE) || at == QLatin1String(ZoneNames::DECK))) {
+            const bool crossOwnerOk =
+                at == QLatin1String(ZoneNames::EXILE) || at == QLatin1String(ZoneNames::DECK) ||
+                (targetedPlay && at == QLatin1String(ZoneNames::GRAVE));
+            if (!copyCard && cand.owner != ctx.caster && !crossOwnerOk) {
                 return QStringLiteral("casting another player's card (%1) from there is resolved by hand")
                     .arg(nameOf(cand.card));
             }
@@ -576,7 +586,7 @@ public:
                 out.effects.append(std::make_shared<PlayCopyEffect>(ctx.caster, cand.card, allowedZones));
             } else {
                 out.effects.append(std::make_shared<PlayCardEffect>(ctx.caster, cand.card, allowedZones, suspendCast,
-                                                                    replaceGraveyard));
+                                                                    replaceGraveyard, targetedPlay));
             }
             // FORGET-PLAYED: later links are planned after this one, so they no longer read the cast card as
             // remembered. A declined or uncastable card is never chosen and stays.

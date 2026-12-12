@@ -102,6 +102,10 @@ const char *kScripts[][2] = {
     {"gy_replay", "Name:Test Replay\nManaCost:U\nTypes:Sorcery\n"
                   "A:SP$ Play | TgtZone$ Graveyard | WithoutManaCost$ True | ValidTgts$ Instant,Sorcery | "
                   "ValidSA$ Spell | Optional$ True | ReplaceGraveyard$ Exile\n"},
+    {"exile_replay", "Name:Test Exile Replay\nManaCost:U\nTypes:Sorcery\n"
+                     "A:SP$ Play | TgtZone$ Exile | ValidTgts$ Card | ValidSA$ Spell | Optional$ True\n"},
+    {"hand_replay", "Name:Test Hand Replay\nManaCost:U\nTypes:Sorcery\n"
+                    "A:SP$ Play | TgtZone$ Hand | ValidTgts$ Card | ValidSA$ Spell\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
@@ -123,7 +127,8 @@ QString readScript(const char *rel)
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Baral's Expertise", "Test Replay", "Test Three Drop", "Test Five Drop", "Test Bear"}) {
+    for (const char *name : {"Baral's Expertise", "Test Replay", "Test Replay", "Test Exile Replay", "Test Hand Replay",
+                             "Test Three Drop", "Test Three Drop", "Test Five Drop", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -389,26 +394,26 @@ TEST_F(RememberedPlayTest, BaralsExpertiseCastsTheCheapSpellFromHandAndUndoes)
 
 TEST(RememberedPlaySupport, TargetedPlayZones)
 {
-    const auto reasonsOf = [](const char *tail) {
-        const rules::CardScript script =
-            rules::CardScript::parse(QStringLiteral("Name:Test T\nManaCost:U\nTypes:Sorcery\nA:SP$ Play | ") +
-                                     QString::fromLatin1(tail) + QStringLiteral("\n"));
-        return rules::checkSupport(script.faces.first()).abilities.first().reasons;
+    const auto linkReasons = [](const char *tail) {
+        return rules::checkAbilityLink(
+            rules::ScriptAbility::parse(QStringLiteral("SP$ Play | ") + QString::fromLatin1(tail)));
     };
-    const auto blocked = [](const QStringList &reasons) {
-        return reasons.contains(QStringLiteral("param:Play.ValidTgts")) ||
-               reasons.contains(QStringLiteral("param:Play.TgtZone"));
-    };
-    EXPECT_FALSE(blocked(reasonsOf("TgtZone$ Graveyard | ValidTgts$ Instant.YouOwn,Sorcery.YouOwn | ValidSA$ Spell | "
-                                   "WithoutManaCost$ True | Optional$ True | ReplaceGraveyard$ Exile")));
-    EXPECT_FALSE(blocked(reasonsOf("TgtZone$ Exile | ValidTgts$ Card.YouOwn | ValidSA$ Spell | Optional$ True")));
-    EXPECT_TRUE(blocked(reasonsOf("TgtZone$ Library | ValidTgts$ Card.YouOwn | ValidSA$ Spell")));
-    EXPECT_TRUE(blocked(reasonsOf("ValidTgts$ Card.YouOwn | ValidSA$ Spell")));
-    EXPECT_TRUE(blocked(reasonsOf("TgtZone$ Graveyard | ValidTgts$ Card.YouOwn | CopyCard$ True | "
-                                  "WithoutManaCost$ True")));
+    EXPECT_TRUE(linkReasons("TgtZone$ Graveyard | ValidTgts$ Instant.YouOwn,Sorcery.YouOwn | ValidSA$ Spell | "
+                            "WithoutManaCost$ True | Optional$ True | ReplaceGraveyard$ Exile")
+                    .isEmpty());
+    EXPECT_TRUE(linkReasons("TgtZone$ Graveyard | ValidTgts$ Instant,Sorcery | ValidSA$ Spell").isEmpty());
+    EXPECT_TRUE(linkReasons("TgtZone$ Exile | ValidTgts$ Card | ValidSA$ Spell | Optional$ True").isEmpty());
+
+    EXPECT_TRUE(linkReasons("TgtZone$ Hand | ValidTgts$ Card | ValidSA$ Spell")
+                    .contains(QStringLiteral("param:Play.TgtZone")));
+    EXPECT_TRUE(linkReasons("TgtZone$ Library | ValidTgts$ Card.YouOwn | ValidSA$ Spell")
+                    .contains(QStringLiteral("param:Play.TgtZone")));
+    EXPECT_TRUE(linkReasons("ValidTgts$ Card.YouOwn | ValidSA$ Spell").contains(QStringLiteral("param:Play.TgtZone")));
+    EXPECT_TRUE(linkReasons("TgtZone$ Graveyard | ValidTgts$ Card.YouOwn | CopyCard$ True | WithoutManaCost$ True")
+                    .contains(QStringLiteral("param:Play.ValidTgts")));
 }
 
-TEST_F(RememberedPlayTest, TargetedGraveyardCastAndUndo)
+TEST_F(RememberedPlayTest, TargetedGraveyardCastAndUndoAndReplaceExile)
 {
     startGame(true);
     Server_Player *me = players[0];
@@ -430,6 +435,82 @@ TEST_F(RememberedPlayTest, TargetedGraveyardCastAndUndo)
     ASSERT_EQ(undoResolve(me), Response::RespOk);
     EXPECT_TRUE(inZone(me, ZoneNames::GRAVE, "Test Three Drop"));
     EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
+
+    // Cast again and resolve the cast spell: ReplaceGraveyard$ Exile sends it to exile instead of graveyard.
+    Server_Card *replay2 = moveFromDeck(me, "Test Replay", ZoneNames::STACK);
+    ASSERT_NE(replay2, nullptr);
+    drawArrow(me, replay2, me, victim, ZoneNames::GRAVE);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolveCard(me, replay2, ges2), Response::RespOk);
+    const Event_PromptRequest req2 = promptRequestOf(ges2);
+    ASSERT_TRUE(req2.has_prompt());
+    GameEventStorage answerGes2;
+    ASSERT_EQ(answerPrompt(me, req2.prompt().prompt_id(), 0, answerGes2), Response::RespOk);
+    ASSERT_TRUE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
+    GameEventStorage castGes;
+    ASSERT_EQ(resolveCard(me, victim, castGes), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
+    EXPECT_FALSE(inZone(me, ZoneNames::GRAVE, "Test Three Drop"));
+}
+
+TEST_F(RememberedPlayTest, TargetedOpponentGraveyardExileAndHandRefusal)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    Server_Player *opponent = players[1];
+
+    // Cast from opponent's graveyard and undo back into opponent's graveyard.
+    Server_Card *replay = moveFromDeck(me, "Test Replay", ZoneNames::STACK);
+    Server_Card *oppSpell = moveFromDeck(opponent, "Test Three Drop", ZoneNames::GRAVE);
+    ASSERT_NE(replay, nullptr);
+    ASSERT_NE(oppSpell, nullptr);
+    drawArrow(me, replay, opponent, oppSpell, ZoneNames::GRAVE);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, replay, ges), Response::RespOk);
+    const Event_PromptRequest req = promptRequestOf(ges);
+    ASSERT_TRUE(req.has_prompt());
+    GameEventStorage answerGes;
+    ASSERT_EQ(answerPrompt(me, req.prompt().prompt_id(), 0, answerGes), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
+    EXPECT_FALSE(inZone(opponent, ZoneNames::GRAVE, "Test Three Drop"));
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(opponent, ZoneNames::GRAVE, "Test Three Drop"));
+    EXPECT_FALSE(inZone(me, ZoneNames::STACK, "Test Three Drop"));
+
+    // Cast from opponent's exile and undo back into opponent's exile.
+    Server_Card *exileReplay = moveFromDeck(me, "Test Exile Replay", ZoneNames::STACK);
+    Server_Card *oppExiled = moveFromDeck(opponent, "Test Five Drop", ZoneNames::EXILE);
+    ASSERT_NE(exileReplay, nullptr);
+    ASSERT_NE(oppExiled, nullptr);
+    drawArrow(me, exileReplay, opponent, oppExiled, ZoneNames::EXILE);
+    GameEventStorage gesExile;
+    ASSERT_EQ(resolveCard(me, exileReplay, gesExile), Response::RespOk);
+    const Event_PromptRequest reqExile = promptRequestOf(gesExile);
+    ASSERT_TRUE(reqExile.has_prompt());
+    GameEventStorage answerExile;
+    ASSERT_EQ(answerPrompt(me, reqExile.prompt().prompt_id(), 0, answerExile), Response::RespOk);
+    EXPECT_TRUE(inZone(me, ZoneNames::STACK, "Test Five Drop"));
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(inZone(opponent, ZoneNames::EXILE, "Test Five Drop"));
+
+    // TgtZone$ Hand stays manual: arrow legality rejects targeting hand, and nothing moves.
+    Server_Card *handReplay = moveFromDeck(me, "Test Hand Replay", ZoneNames::STACK);
+    Server_Card *bear = moveFromDeck(me, "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(handReplay, nullptr);
+    ASSERT_NE(bear, nullptr);
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(me->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(handReplay->getId());
+        cmd.set_target_player_id(me->getPlayerId());
+        cmd.set_target_zone(ZoneNames::HAND);
+        cmd.set_target_card_id(bear->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_NE(me->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    }
+    EXPECT_TRUE(inZone(me, ZoneNames::HAND, "Test Bear"));
 }
 
 TEST_F(RememberedPlayTest, AutomationOffCastsNothing)
