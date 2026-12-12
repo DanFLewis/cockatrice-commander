@@ -208,6 +208,7 @@ set(MOVECARD_STANDARD_TESTS
   phasing_test
   play_damage_dig_test
   play_exile_test
+  play_pay_cost_test
   play_permission_test
   player_forms_server_test
   player_order_test
