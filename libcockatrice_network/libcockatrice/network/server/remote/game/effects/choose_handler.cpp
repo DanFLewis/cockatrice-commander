@@ -253,8 +253,8 @@ QList<Server_Card *> cardsOf(Server_Game *game, const QStringList &refs)
 class CardStateEffect : public PlannedEffect
 {
 public:
-    CardStateEffect(Server_Card *_source, bool _imprint, QList<Server_Card *> _cards)
-        : source(_source), imprint(_imprint), cards(std::move(_cards))
+    CardStateEffect(Server_Card *_source, bool _imprint, QList<Server_Card *> _cards, bool _skipUnmoved = false)
+        : source(_source), imprint(_imprint), cards(std::move(_cards)), skipUnmoved(_skipUnmoved)
     {
     }
 
@@ -267,10 +267,19 @@ public:
         }
         const QList<Server_Card *> before = imprint ? source->getImprintedCards() : source->getChosenCards();
         QList<Server_Card *> after = imprint ? before : QList<Server_Card *>();
+        bool added = false;
         for (Server_Card *card : cards) {
+            // a card still in a library did not move (the look that was to move it was skipped): imprint nothing
+            if (skipUnmoved && (!card->getZone() || card->getZone()->getName() == QLatin1String(ZoneNames::DECK))) {
+                continue;
+            }
             if (!after.contains(card)) {
                 after.append(card);
+                added = true;
             }
+        }
+        if (skipUnmoved && !added) {
+            return;
         }
         if (imprint) {
             source->setImprintedCards(after);
@@ -291,6 +300,7 @@ private:
     Server_Card *source;
     bool imprint;
     QList<Server_Card *> cards;
+    bool skipUnmoved = false;
 };
 
 /// CHOSEN-STATE: ChooseCard of permanents (rules::ChooseCardSpec). The caster picks among the battlefield permanents
@@ -615,7 +625,9 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeChooseDirectionHandler(
     return std::make_shared<ChooseDirectionHandler>();
 }
 
-std::shared_ptr<PlannedEffect> effecthandlers::makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards)
+std::shared_ptr<PlannedEffect> effecthandlers::makeImprintEffect(Server_Card *source,
+                                                                 const QList<Server_Card *> &cards,
+                                                                 bool skipUnmoved)
 {
-    return std::make_shared<CardStateEffect>(source, true, cards);
+    return std::make_shared<CardStateEffect>(source, true, cards, skipUnmoved);
 }

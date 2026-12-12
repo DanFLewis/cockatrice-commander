@@ -62,7 +62,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
     static const QSet<QString> allowed = {
         "DigNum",          "ChangeNum",        "NoReveal", "ChangeValid",     "DestinationZone", "DestinationZone2",
         "LibraryPosition", "LibraryPosition2", "Reveal",   "RememberChanged", "RestRandomOrder", "SkipReorder",
-        "Defined",         "ValidTgts",        "Tapped",   "ExileFaceDown",   "WithCounters",    "WithCountersAmount", "WithMayLook"};
+        "Defined",         "ValidTgts",        "Tapped",   "ExileFaceDown",   "WithCounters",    "WithCountersAmount", "WithMayLook",
+        "Imprint"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // DIG-PARAMS: a targeted Dig looks at one target player's library (`ValidTgts$ Player` or `Opponent`); the caster
     // still chooses, as in Forge without Choser$. Card targets stay manual.
@@ -149,6 +150,8 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             reasons.append(QStringLiteral("param:Dig.") + key);
         }
     };
+    // CHOSEN-STATE: only `Imprint$ True`, and only on a non-spell ability (a spell has no permanent to imprint onto)
+    flag(QStringLiteral("Imprint"), ability.kind != QLatin1String("SP"));
     flag(QStringLiteral("Tapped"), destination == QLatin1String("Battlefield"));
     const bool toExile = destination == QLatin1String("Exile") || destination2 == QLatin1String("Exile");
     flag(QStringLiteral("ExileFaceDown"), toExile);
