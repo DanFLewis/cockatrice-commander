@@ -472,8 +472,105 @@ public:
         return {};
     }
 
+    /// W23-TAP-ANYNUMBER: "tap any number of untapped creatures you control" (`CardChoices$`, `AnyNumber$ True`). The
+    /// caster picks none up to all of the untapped permanents the selector matches (on any battlefield; the selector
+    /// names who controls them); `RememberTapped$` remembers the ones picked.
+    QString planTapAnyNumber(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
+    {
+        if (!ctx.caster || !ctx.library || !ctx.caster->getGame()) {
+            return QStringLiteral("Tap needs the card scripts; tap by hand");
+        }
+        const bool rememberTapped = link.param(QStringLiteral("RememberTapped")).trimmed() == QLatin1String("True");
+        if (link.has(QStringLiteral("RememberTapped")) && (!rememberTapped || !ctx.remembered)) {
+            return QStringLiteral("Tap RememberTapped is not resolved by the server yet");
+        }
+        const rules::ValidSelector selector = rules::ValidSelector::parse(link.param(QStringLiteral("CardChoices")));
+        if (!selector.isSupported()) {
+            return QStringLiteral("this tap's permanent type isn't one the server reads; tap by hand");
+        }
+        QList<EffectTarget> candidates;
+        for (Server_AbstractParticipant *participant : ctx.caster->getGame()->getPlayers().values()) {
+            Server_Player *owner = qobject_cast<Server_Player *>(participant);
+            Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+            if (!table) {
+                continue;
+            }
+            for (Server_Card *c : table->getCards()) {
+                if (c->getTapped() || (ctx.isLeaving && ctx.isLeaving(c)) || !serverrules::exists(c)) {
+                    continue;
+                }
+                rules::CardFacts facts =
+                    serverrules::factsOf(*ctx.library, c, owner == ctx.caster, c == ctx.sourcePermanent);
+                effectsupport::applyTriggeredTargetFacts(facts, ctx.spell, owner->getPlayerId());
+                const rules::Match m = selector.matches(facts);
+                if (m == rules::Match::Unknown) {
+                    return QStringLiteral("can't tell whether %1 can be tapped by this; tap by hand").arg(nameOf(c));
+                }
+                if (m == rules::Match::Yes) {
+                    EffectTarget candidate;
+                    candidate.card = c;
+                    candidate.controller = owner;
+                    candidates.append(candidate);
+                }
+            }
+        }
+        if (rememberTapped) {
+            ctx.remembered->produced = true;
+        }
+        if (candidates.isEmpty()) {
+            return {};
+        }
+        if (candidates.size() > 100) {
+            return QStringLiteral("too many permanents to list; tap by hand");
+        }
+        int most = candidates.size();
+        if (link.has(QStringLiteral("ChoiceAmount"))) {
+            bool numeric = false;
+            const int n = link.param(QStringLiteral("ChoiceAmount")).trimmed().toInt(&numeric);
+            if (numeric) {
+                most = qMin(most, qMax(0, n));
+            }
+        }
+        const auto keyOf = [](const EffectTarget &each) {
+            return QStringLiteral("p%1c%2").arg(each.controller->getPlayerId()).arg(each.card->getId());
+        };
+        PromptSpec prompt;
+        prompt.kind = PromptSpec::PickCards;
+        prompt.responderId = ctx.caster->getPlayerId();
+        prompt.min = 0;
+        prompt.max = most;
+        prompt.text = link.has(QStringLiteral("ChoicePrompt")) ? link.param(QStringLiteral("ChoicePrompt"))
+                                                               : QStringLiteral("Tap any number of permanents");
+        for (const EffectTarget &each : candidates) {
+            PromptOption o;
+            o.key = keyOf(each);
+            o.label = nameOf(each.card);
+            o.playerId = each.controller->getPlayerId();
+            o.zoneName = ZoneNames::TABLE;
+            o.cardId = each.card->getId();
+            prompt.options.append(o);
+        }
+        QStringList keys;
+        if (!ctx.ask(prompt, keys)) {
+            return {}; // the resolver reports the question, or why the stored answer no longer fits
+        }
+        for (const EffectTarget &each : candidates) {
+            if (keys.contains(keyOf(each))) {
+                if (rememberTapped && !ctx.remembered->cards.contains(each.card)) {
+                    ctx.remembered->cards.append(each.card);
+                }
+                out.effects.append(std::make_shared<TapEffect>(each.card, each.controller, true, ctx.library));
+            }
+        }
+        return {};
+    }
+
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (link.api == QLatin1String("Tap") && !link.has(QStringLiteral("ValidTgts")) &&
+            link.has(QStringLiteral("CardChoices"))) {
+            return planTapAnyNumber(link, ctx, out);
+        }
         if (link.api == QLatin1String("Saddle")) {
             return planSaddle(ctx, out);
         }
