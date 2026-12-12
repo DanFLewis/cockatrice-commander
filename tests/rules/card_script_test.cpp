@@ -1556,7 +1556,8 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("Count$CardCounters.TEST").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$CardCounters.").contains("count:CardCounters"));
     EXPECT_TRUE(reasonsFor("Count$ChromaInGrave.Black").contains("count:ChromaInGrave"));
-    EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").contains("count:ValidExile"));
+    EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").isEmpty());
+    EXPECT_TRUE(reasonsFor("Count$ValidExile Card.ExiledWithSource$CardPower").contains("valid:$CardPower"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.Paired").contains("valid:Paired"));
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardManaCost").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardLoyalty").contains("valid:$GreatestCardLoyalty"));

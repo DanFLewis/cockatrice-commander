@@ -213,6 +213,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.attacking);
         } else if (key == QLatin1String("GainControl")) {
             isTrue(key, value, spec.gainControl);
+        } else if (key == QLatin1String("AttachedTo") && !spec.all && !value.isEmpty()) {
+            spec.attachedTo = value;
         } else if (key == QLatin1String("Transformed") && !spec.all) {
             isTrue(key, value, spec.transformed);
         } else if (key == QLatin1String("FaceDown") && !spec.all) {

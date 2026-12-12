@@ -1441,10 +1441,15 @@ int replacedDamageAmount(Server_Game *game,
                          int amount,
                          bool combat,
                          int *prevented,
-                         QString *preventedBy)
+                         QString *preventedBy,
+                         int *counters,
+                         QString *counterType)
 {
     if (prevented) {
         *prevented = 0;
+    }
+    if (counters) {
+        *counters = 0;
     }
     if (amount <= 0 || !victim || !game->getAutomateCardEffects()) {
         return amount;
@@ -1454,6 +1459,8 @@ int replacedDamageAmount(Server_Game *game,
     int plus = 0;
     QList<int> floors; // the powers of the "less than its power becomes its power" lines
     QString by;
+    QString toCounters;
+    QString countersBy;
     for (Server_AbstractPlayer *each : game->getPlayers()) {
         auto *holderPlayer = qobject_cast<Server_Player *>(each);
         Server_CardZone *table =
@@ -1463,6 +1470,11 @@ int replacedDamageAmount(Server_Game *game,
                 (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
+                if (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
+                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
+                    (!counters || holder != victimCard)) {
+                    continue; // only the victim's own line, and only for a caller that puts the counters
+                }
                 if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
                     !damageLineHits(library, spec.damageAmount.filter, holder, holderPlayer->getPlayerId(), source,
                                     sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
@@ -1479,6 +1491,12 @@ int replacedDamageAmount(Server_Game *game,
                         break;
                     case rules::ReplacementSpec::DamageAmount::Plus:
                         plus += spec.damageAmount.amount;
+                        break;
+                    case rules::ReplacementSpec::DamageAmount::ToCounters:
+                        if (toCounters.isEmpty()) {
+                            toCounters = spec.damageAmount.counterType;
+                            countersBy = holder->getName();
+                        }
                         break;
                     case rules::ReplacementSpec::DamageAmount::RaiseToPower: {
                         const rules::CardFacts facts = serverrules::factsOf(library, holder, true, true, false, holder);
@@ -1525,6 +1543,18 @@ int replacedDamageAmount(Server_Game *game,
         if (raised < result) {
             result = raised;
             stopped = stoppedRaised;
+        }
+    }
+    if (!toCounters.isEmpty() && result > 0) {
+        // The victim takes none of it: what would have been dealt (after the other lines) becomes counters.
+        *counters = result;
+        if (counterType) {
+            *counterType = toCounters;
+        }
+        stopped += result;
+        result = 0;
+        if (by.isEmpty()) {
+            by = countersBy;
         }
     }
     if (prevented) {

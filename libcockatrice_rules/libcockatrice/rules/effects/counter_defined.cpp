@@ -11,6 +11,8 @@
 //  - `CounterType$ EachFromSource | EachFromSource$ <card>`: as many counters of each kind as that card has (its last
 //    known counters once it has left).
 //  - `ChoiceTitle$`: the text of the Choices$ question.
+//  - `RememberCards$ True | RememberPut$ True`: the permanents the counters go on are remembered for the later links of
+//    the resolve (`Defined$ Remembered`); RememberPut$ only those that actually got counters.
 // The subject otherwise comes from an arrow or from Defined$ (Self when absent), as for the built-in effect.
 // Anything else says why it stays manual.
 
@@ -34,7 +36,8 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
 {
     static const QSet<QString> allowed = {"CounterType",  "CounterNum",     "Defined",     "ValidTgts", "TargetMin",
                                           "TargetMax",    "Adapt",          "Monstrosity", "Choices",   "Bolster",
-                                          "CounterTypes", "EachFromSource", "ChoiceTitle"};
+                                          "CounterTypes", "EachFromSource", "ChoiceTitle", "RememberCards",
+                                          "RememberPut"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const bool adapt = ability.has(QStringLiteral("Adapt"));
     const bool monstrosity = ability.has(QStringLiteral("Monstrosity"));
@@ -104,6 +107,20 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
     if (onPlayers && (adapt || monstrosity || bolster || ability.has(QStringLiteral("Choices")))) {
         reasons.append(QStringLiteral("param:PutCounter.player-counter-with-permanent-form"));
     }
+    for (const QString &key : {QStringLiteral("RememberCards"), QStringLiteral("RememberPut")}) {
+        if (!ability.has(key)) {
+            continue;
+        }
+        if (ability.param(key).trimmed() != QLatin1String("True")) {
+            reasons.append(QStringLiteral("param:PutCounter.%1").arg(key));
+        } else if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+            // A declined optional link is skipped, so it would never become the remembered list's producer.
+            reasons.append(QStringLiteral("param:PutCounter.%1-with-Optional").arg(key));
+        } else if (onPlayers || adapt || monstrosity) {
+            // The remembered list holds permanents; Adapt/Monstrosity may skip a permanent when they resolve.
+            reasons.append(QStringLiteral("param:PutCounter.%1-with-form").arg(key));
+        }
+    }
     const bool targeted = ability.has(QStringLiteral("ValidTgts"));
     if (targeted && TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).players != TargetSpec::None) {
         reasons.append(QStringLiteral("valid:Player"));
@@ -132,6 +149,7 @@ void registerCounterDefinedChecks(EffectRegistry &registry)
         return ability.has(QStringLiteral("Adapt")) || ability.has(QStringLiteral("Monstrosity")) ||
                ability.has(QStringLiteral("Bolster")) || ability.has(QStringLiteral("Choices")) ||
                ability.has(QStringLiteral("CounterTypes")) || ability.has(QStringLiteral("EachFromSource")) ||
+               ability.has(QStringLiteral("RememberCards")) || ability.has(QStringLiteral("RememberPut")) ||
                isListOfKinds(ability);
     };
     registry.add(QStringLiteral("PutCounter"), check);

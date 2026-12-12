@@ -10,6 +10,7 @@
 // links planned after it (`LifeAmount$ Result`, `NumAtt$ +X`, `SVar$Result/Minus.1`) read the number rolled.
 
 #include "../effect_handler.h"
+#include "../server_game.h"
 #include "../server_player.h"
 
 #include "server_response_containers.h"
@@ -24,7 +25,8 @@ namespace
 class RollEffect : public PlannedEffect
 {
 public:
-    RollEffect(Server_Player *_roller, int _sides, int _value) : roller(_roller), sides(_sides), value(_value)
+    RollEffect(Server_Player *_roller, int _sides, int _value, bool _isDie)
+        : roller(_roller), sides(_sides), value(_value), isDie(_isDie)
     {
     }
 
@@ -35,12 +37,17 @@ public:
         event.set_value(static_cast<uint32_t>(value));
         event.add_values(static_cast<uint32_t>(value));
         ges.enqueueGameEvent(event, roller->getPlayerId());
+        // Mode$ RolledDie: a die was rolled (a coin flip is not one). The result rides as the event amount.
+        if (isDie && roller->getGame()) {
+            roller->getGame()->notePlayerEvent(rules::TriggerSpec::Event::RolledDie, roller->getPlayerId(), value);
+        }
     }
 
 private:
     Server_Player *roller;
     int sides;
     int value;
+    bool isDie;
 };
 
 class DiceHandler : public EffectHandler
@@ -69,7 +76,7 @@ public:
             ctx.svars = svars.get();
             ctx.rolledSvars = svars;
         }
-        out.effects.append(std::make_shared<RollEffect>(ctx.caster, dice.sides, value));
+        out.effects.append(std::make_shared<RollEffect>(ctx.caster, dice.sides, value, link.api == QLatin1String("RollDice")));
         return {};
     }
 

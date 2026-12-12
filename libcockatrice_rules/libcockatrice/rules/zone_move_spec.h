@@ -43,6 +43,9 @@ struct ZoneMoveSpec
     bool reorder = false;   ///< `Reorder$ True`: the chooser orders the cards put into the library.
     bool shuffle = false;   ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
     bool gainControl = false; ///< `GainControl$ True`: the caster controls it on the battlefield.
+    /// `AttachedTo$ <host>` (ChangeZone only): the Aura or Equipment enters the battlefield attached to this permanent;
+    /// unparsed (`ParentTarget`, `TriggeredCardLKICopy`...). Empty when not given.
+    QString attachedTo;
     QString changeType;       ///< `ChangeType$` selector, unparsed (see valid_selector.h).
     QString chooser;          ///< W13 `Chooser$` (ChangeZone only): who picks; empty is the zone's own player.
     int changeNum = 1;        ///< `ChangeNum$` when an integer, else 1.

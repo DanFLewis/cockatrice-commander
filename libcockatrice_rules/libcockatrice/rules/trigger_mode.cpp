@@ -42,6 +42,7 @@ TriggerModeRegistry::TriggerModeRegistry()
     registerTransformedTrigger(*this);
     registerCounterAddedTrigger(*this);
     registerClashedTrigger(*this);
+    registerRolledDieTrigger(*this);
     registerExploitedTrigger(*this);
 }
 
