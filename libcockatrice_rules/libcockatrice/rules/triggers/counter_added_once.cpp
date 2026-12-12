@@ -60,8 +60,15 @@ void parseCounterPlayerAddedAll(const ScriptAbility &trigger, TriggerSpec &spec)
         if (alt.isEmpty() || alt == QLatin1String("Player") || alt.startsWith(QLatin1String("Player."))) {
             continue;
         }
-        alt.remove(QStringLiteral(".inRealZoneBattlefield"));
-        alt.remove(QStringLiteral("+inRealZoneBattlefield"));
+        const int dot = alt.indexOf(QLatin1Char('.'));
+        if (dot >= 0) {
+            QStringList quals = alt.mid(dot + 1).split(QLatin1Char('+'));
+            quals.removeAll(QStringLiteral("inRealZoneBattlefield"));
+            alt = alt.left(dot);
+            if (!quals.isEmpty()) {
+                alt += QLatin1Char('.') + quals.join(QLatin1Char('+'));
+            }
+        }
         kept.append(alt);
     }
     if (kept.isEmpty()) {

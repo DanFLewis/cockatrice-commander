@@ -54,6 +54,17 @@ TEST(CounterPlayerAddedAll, SelfOnlyAndCounterType)
     EXPECT_FALSE(offered(spec, true, true, true, "loyalty", true));
 }
 
+TEST(CounterPlayerAddedAll, BattlefieldQualifierBesideOtherQualifiers)
+{
+    for (const char *valid : {"Permanent.inRealZoneBattlefield+YouCtrl", "Permanent.YouCtrl+inRealZoneBattlefield"}) {
+        const QByteArray line = QByteArray("Mode$ CounterPlayerAddedAll | ValidObject$ ") + valid +
+                                " | ValidSource$ You | TriggerZones$ Battlefield | Execute$ Go";
+        const TriggerSpec spec = parseTrigger(line.constData());
+        EXPECT_TRUE(spec.supported()) << valid << ": " << spec.unsupported.join(", ").toStdString();
+        EXPECT_TRUE(spec.matches(TriggerSpec::Event::CounterAddedOnce));
+    }
+}
+
 TEST(CounterPlayerAddedAll, OpponentSourceFilter)
 {
     const TriggerSpec spec = parseTrigger(
