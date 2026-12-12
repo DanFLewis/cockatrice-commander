@@ -458,7 +458,7 @@ TEST_F(ZoneAllExileTest, BattlefieldBottomMoveOfHostAndAttachmentTogetherRestore
 {
     startGame();
     Server_Card *host = put(players[1], "Test Bear", ZoneNames::TABLE);
-    Server_Card *gear = put(players[1], "Test Rock", ZoneNames::TABLE);
+    Server_Card *gear = put(players[1], "Test Bear", ZoneNames::TABLE);
     ASSERT_NE(host, nullptr);
     ASSERT_NE(gear, nullptr);
     gear->setParentCard(host);
