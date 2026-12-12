@@ -118,6 +118,10 @@ struct TypeGrant
     int station = 0; ///< SET-PT-STATION: `Station$ N`, the grant holds only while the source has N+ charge counters
     QStringList unsupported;
 
+    /// `RemoveLandTypes$ True` the server runs beside a plain AddType$: not with AddAbility/AddPower/AddToughness,
+    /// whose combination with a type change is not applied end-to-end (those stay manual).
+    [[nodiscard]] static bool removesLandTypesOf(const ScriptAbility &ability);
+
     [[nodiscard]] bool supported() const
     {
         return present && unsupported.isEmpty() && (!types.isEmpty() || chosenType);
