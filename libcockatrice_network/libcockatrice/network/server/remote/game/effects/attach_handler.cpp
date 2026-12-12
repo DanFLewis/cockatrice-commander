@@ -555,6 +555,19 @@ public:
         return cantAttachRefusal(ctx.game, *ctx.library, attacher, host, &unsure);
     }
 
+    /// ATTACH-REMEMBER: `RememberAttached$ True` remembers the attached permanent for the later links of this resolve.
+    static bool remembersAttached(const rules::ScriptAbility &link, const EffectPlanContext &ctx)
+    {
+        return ctx.remembered && link.param(QStringLiteral("RememberAttached")).trimmed() == QLatin1String("True");
+    }
+
+    static void rememberAttached(const EffectPlanContext &ctx, Server_Card *attached)
+    {
+        if (!ctx.remembered->cards.contains(attached)) {
+            ctx.remembered->cards.append(attached);
+        }
+    }
+
     /// ATTACH-CHOICES: `Choices$` makes the caster pick a card from a valid selector (PickCards; `Optional$ True` is
     /// the resolver's yes/no question before it). With `Object$` (default Self) the choice is the host; with only
     /// `Defined$` the host is fixed and the choice is the Aura or Equipment. `Move$ True` skips the object's current
@@ -690,8 +703,14 @@ public:
         }
         if (pickAttacher) {
             out.effects.append(std::make_shared<EquipEffect>(chosen.controller, chosen.card, fixed, fixedController));
+            if (remembersAttached(link, ctx)) {
+                rememberAttached(ctx, chosen.card);
+            }
         } else {
             out.effects.append(std::make_shared<EquipEffect>(fixedController, fixed, chosen.card, chosen.controller));
+            if (remembersAttached(link, ctx)) {
+                rememberAttached(ctx, fixed);
+            }
         }
         return {};
     }
@@ -699,6 +718,12 @@ public:
     /// ATTACH-NONSPELL: a `DB$ Attach` step. Plans one attach per object; changes nothing.
     QString planStep(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
+        if (remembersAttached(link, ctx)) {
+            ctx.remembered->produced = true; // even when nothing ends up attached, the remembering is known (empty)
+            if (!ctx.remembered->pendingTokenGroups.isEmpty()) {
+                return QStringLiteral("this remembers an attach while tokens are pending; attach by hand");
+            }
+        }
         // TOKEN-TAIL: attaches the token an earlier `RememberTokens$` Token link of this resolve makes.
         const bool tokenIsHost = link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered");
         const bool tokenIsObject = link.param(QStringLiteral("Object")).trimmed() == QLatin1String("Remembered");
@@ -794,6 +819,9 @@ public:
                 return rule;
             }
             out.effects.append(std::make_shared<EquipEffect>(object.controller, card, host, hostController));
+            if (remembersAttached(link, ctx)) {
+                rememberAttached(ctx, card);
+            }
         }
         return {};
     }
