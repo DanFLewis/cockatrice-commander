@@ -75,6 +75,9 @@ struct Candidate
     /// Defined$ TriggeredCards: indices into the batch event's event.batch this trigger's own ValidCards$ matched
     /// (watcher-relative, computed once alongside the match). Empty for every trigger but a ChangesZoneAll one.
     QList<int> matchedBatch;
+    /// AttackersDeclared: the distinct players this watcher's controller attacked (PlayerCountPropertyYou$
+    /// OpponentsAttackedThisCombat); -1 outside that event.
+    int opponentsAttacked = -1;
 };
 
 QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, rules::TriggerSpec::Event kind)
@@ -92,13 +95,14 @@ QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, 
 
 /// TRIG-CTX: the record an ordinary trigger offer carries about @p event (see TriggerEventRecord). @p matchedBatch
 /// is this trigger's own ValidCards$ matches within event.batch (ChangesZoneAll only; see Candidate::matchedBatch).
-TriggerEventRecord eventRecordFor(const TriggerEvent &event, const QList<int> &matchedBatch = {})
+TriggerEventRecord eventRecordFor(const TriggerEvent &event, const QList<int> &matchedBatch = {}, int opponentsAttacked = -1)
 {
     TriggerEventRecord record;
     record.player = event.controllerId;
     record.cmc = event.eventCmc;
     record.owner = event.ownerId;
     record.amount = event.eventAmount;
+    record.opponentsAttacked = opponentsAttacked;
     // PLAYER-SUBJECTS S2: each Triggered* player name reads its own field, filled only where the mode supplies it
     // (the rules-side TriggerScope says where; see rules::triggerScopeFor).
     const rules::TriggerScope scope = rules::triggerScopeFor(event.kind);
@@ -533,6 +537,7 @@ void offerTriggers(Server_Game *game,
 
     QList<Candidate> candidates;
     QHash<QString, int> dealtOnceCandidate; // DamageDealtOnce: the candidate of a watcher, trigger, batch and source
+    QHash<QString, int> onceCandidate; // DamageDoneOnce: the candidate of a watcher, trigger, batch and damaged thing
     QSet<QString> offeredOnce; // DamageDoneOnce: one offer per watcher, trigger, damage batch and damaged thing
     for (int e = 0; e < events.size(); ++e) {
         const TriggerEvent &event = events[e];
@@ -789,16 +794,21 @@ void offerTriggers(Server_Game *game,
                     int dealtAmount = -1; // the offer's own event amount, when it is not the event's
                     QString dealtKey;
                     if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.once) {
+                        // DamageDoneOnce: one offer per watcher, trigger, batch and damaged thing, however many
+                        // sources hit it at once; DamageAmount is the total it was dealt in the batch.
                         const QString key = QStringLiteral("%1/%2/%3/%4/%5")
                                                 .arg(w)
                                                 .arg(i)
                                                 .arg(event.damageBatch)
                                                 .arg(event.damageToPlayer ? event.damagedPlayerId : -1)
                                                 .arg(quintptr(event.damagedCard.data()));
-                        if (offeredOnce.contains(key)) {
+                        const auto seen = onceCandidate.constFind(key);
+                        if (seen != onceCandidate.constEnd()) {
+                            candidates[*seen].amount += event.eventAmount;
                             continue;
                         }
-                        offeredOnce.insert(key);
+                        dealtKey = key; // recorded into onceCandidate once the candidate is appended below
+                        dealtAmount = event.eventAmount;
                     } else if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.dealtOnce) {
                         // DamageDealtOnce: one offer per watcher, trigger, damage batch and source, however many
                         // things it hit; DamageAmount is what it dealt in all (only the damage the trigger matches).
@@ -817,6 +827,7 @@ void offerTriggers(Server_Game *game,
                     }
                     // TriggerObjectsAttackers$Amount: the declaration's attackers this trigger's ValidAttackers$
                     // matches.
+                    int opponentsAttacked = -1;
                     if (event.kind == rules::TriggerSpec::Event::AttackersDeclared ||
                         event.kind == rules::TriggerSpec::Event::AttackersDeclaredOneTarget) {
                         dealtAmount = static_cast<int>(std::count_if(context.declared.cbegin(), context.declared.cend(),
@@ -824,6 +835,15 @@ void offerTriggers(Server_Game *game,
                                                                          return spec.validCard.matches(attacker) ==
                                                                                 rules::Match::Yes;
                                                                      }));
+                        // PlayerCountPropertyYou$OpponentsAttackedThisCombat: the distinct players (or planeswalker
+                        // controllers) this watcher's controller attacked in this declaration.
+                        QSet<int> defenders;
+                        for (const auto &declared : event.declared) {
+                            if (declared.controllerId == event.controllerId) {
+                                defenders.insert(declared.defenderPlayerId);
+                            }
+                        }
+                        opponentsAttacked = defenders.size();
                     }
                     if (rule->once != rules::TriggerEventRule::Once::Never) {
                         const QString key =
@@ -847,7 +867,11 @@ void offerTriggers(Server_Game *game,
                         offeredOnce.insert(key);
                     }
                     if (!dealtKey.isEmpty()) {
-                        dealtOnceCandidate.insert(dealtKey, int(candidates.size()));
+                        if (event.kind == rules::TriggerSpec::Event::DamageDone && spec.damageDone.once) {
+                            onceCandidate.insert(dealtKey, int(candidates.size()));
+                        } else {
+                            dealtOnceCandidate.insert(dealtKey, int(candidates.size()));
+                        }
                     }
                     QList<int> matchedBatch;
                     if (rule->subjectIsBatch) {
@@ -859,8 +883,8 @@ void offerTriggers(Server_Game *game,
                         }
                         dealtAmount = static_cast<int>(matchedBatch.size()); // TriggerCount$Amount
                     }
-                    candidates.append(
-                        {e, w, i, rankOf(watcher.controller->getPlayerId()), -1, dealtAmount, matchedBatch});
+                    candidates.append({e, w, i, rankOf(watcher.controller->getPlayerId()), -1, dealtAmount,
+                                       matchedBatch, opponentsAttacked});
                     // Panharmonicon: each static whose mode covers this event and whose ValidCard (the watcher) and
                     // ValidCause (the card that caused it) match adds one more offer.
                     if (!watcher.granted && watcher.effectId < 0 && (watcher.card || watcher.leaverEvent >= 0)) {
@@ -1077,7 +1101,7 @@ void offerTriggers(Server_Game *game,
         if (granted) {
             offer->setOfferedTriggerSvar(grantSvar);
         }
-        offer->setOfferedEvent(eventRecordFor(event, c.matchedBatch));
+        offer->setOfferedEvent(eventRecordFor(event, c.matchedBatch, c.opponentsAttacked));
         if (limit > 0) {
             if (watcher.card) {
                 watcher.card->addActivation(limitKey, turnEpoch);
