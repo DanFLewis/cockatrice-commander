@@ -4,6 +4,7 @@
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
+#include "../player_spec.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
@@ -56,13 +57,22 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "RememberChanged", "LibraryPosition", "RandomOrder",
                                           "UseAllOriginZones", "Tapped",         "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's). Not
-    // with a target; other Defined$ forms (Targeted, TriggeredPlayer, Remembered, ...) stay manual.
+    // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's). The
+    // forms Targeted / TargetedPlayer / TargetedController (an earlier link's target) and TriggeredPlayer name the
+    // player too; the resolver refuses when there is no such target or trigger. Never with this link's own target;
+    // other forms (Remembered, ...) stay manual.
     if (ability.has(QStringLiteral("Defined"))) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
-        if ((who != QLatin1String("You") && who != QLatin1String("Opponent") && who != QLatin1String("Player")) ||
-            ability.has(QStringLiteral("ValidTgts"))) {
+        const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
+        const bool namedPlayer = who == QLatin1String("You") || who == QLatin1String("Opponent") ||
+                                 who == QLatin1String("Player") || kind == PlayerSpec::Kind::TargetedPlayer ||
+                                 kind == PlayerSpec::Kind::TargetedController ||
+                                 kind == PlayerSpec::Kind::TriggeredPlayer;
+        if (!namedPlayer || ability.has(QStringLiteral("ValidTgts"))) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.Defined"));
+        } else {
+            // checkLinkParams knows no earlier target or trigger here and names the form itself; this check admits it.
+            reasons.removeAll(QStringLiteral("defined:ChangeZoneAll.") + who);
         }
     }
     const ZoneMoveSpec spec = ZoneMoveSpec::parse(ability);
@@ -170,8 +180,12 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
 /// Defined$ / Controller$ forms and targets keep the link manual.
 QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidCards", "Defined", "Controller"};
+    static const QSet<QString> allowed = {"ValidCards", "Defined", "Controller", "RememberSacrificed"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    if (ability.has(QStringLiteral("RememberSacrificed")) &&
+        ability.param(QStringLiteral("RememberSacrificed")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:SacrificeAll.RememberSacrificed"));
+    }
     const bool hasValid = ability.has(QStringLiteral("ValidCards"));
     const bool hasDefined = ability.has(QStringLiteral("Defined"));
     if (!hasValid && !hasDefined) {
@@ -182,8 +196,11 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
     }
     if (hasDefined && !hasValid) {
         const DefinedSpec spec = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
-        const bool readable =
-            spec.kind == DefinedSpec::Self || spec.kind == DefinedSpec::Enchanted || spec.kind == DefinedSpec::Equipped;
+        // Remembered / Targeted: cards an earlier link remembered or targeted (the chain check keeps them manual when
+        // no earlier link produces them); each goes to its owner's graveyard from its controller's battlefield.
+        const bool readable = spec.kind == DefinedSpec::Self || spec.kind == DefinedSpec::Enchanted ||
+                              spec.kind == DefinedSpec::Equipped || spec.kind == DefinedSpec::Remembered ||
+                              spec.kind == DefinedSpec::Targeted;
         if (!readable) {
             // checkLinkParams may already have named it as defined:SacrificeAll.<form>.
             const QString reason = QStringLiteral("defined:SacrificeAll.") + spec.form;
@@ -196,6 +213,8 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         ability.param(QStringLiteral("Controller")).trimmed() != QLatin1String("You")) {
         reasons.append(QStringLiteral("param:SacrificeAll.Controller"));
     }
+    // Defined$ Targeted reads the target of an EARLIER link (checkLinkParams keeps a link with its own ValidTgts$
+    // manual, as "defined:SacrificeAll.with-ValidTgts").
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:SacrificeAll"));
     }

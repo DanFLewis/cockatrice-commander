@@ -91,13 +91,15 @@ const char *kScripts[][2] = {
              "Origin$ Graveyard | Destination$ Exile\n"},
     {"each", "Name:Test Each\nManaCost:2 U\nTypes:Sorcery\nA:SP$ ChangeZoneAll | Defined$ Player | ChangeType$ Card | "
              "Origin$ Graveyard | Destination$ Library | Shuffle$ True\n"},
+    {"nobody", "Name:Test Nobody\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZoneAll | Defined$ TargetedPlayer | "
+               "ChangeType$ Card | Origin$ Graveyard | Destination$ Exile\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mine", "Test Foes", "Test Each"}) {
+    for (const char *name : {"Test Mine", "Test Foes", "Test Each", "Test Nobody"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -236,9 +238,46 @@ TEST_F(ZoneAllDefinedTest, SupportCheck)
     for (const char *who : {"You", "Opponent", "Player"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(base + " | Defined$ " + who)), QStringList{}) << who;
     }
-    for (const char *who : {"Targeted", "TargetedController", "TriggeredPlayer", "Remembered", "Player.IsRemembered"}) {
+    // A player named by an earlier target or the trigger is supported (the resolver refuses when nobody is named).
+    for (const char *who : {"Targeted", "TargetedPlayer", "TargetedController", "TriggeredPlayer"}) {
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(base + " | Defined$ " + who)), QStringList{}) << who;
+    }
+    for (const char *who : {"Remembered", "Player.IsRemembered", "TargetedOwner"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(base + " | Defined$ " + who)).isEmpty()) << who;
     }
+}
+
+TEST_F(ZoneAllDefinedTest, SacrificeAllSupportCheck)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    for (const char *defined : {"Self", "Remembered", "Targeted"}) {
+        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QString("SP$ SacrificeAll | Defined$ ") + defined)),
+                  QStringList{})
+            << defined;
+    }
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | RememberSacrificed$ True")),
+              QStringList{});
+    // A link with its own target (it is read from an earlier link) or another RememberSacrificed$ stays manual.
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | ValidTgts$ Creature")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ Targeted | RememberSacrificed$ False"))
+            .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | ValidCards$ Creature | ValidTgts$ Creature"))
+                     .isEmpty());
+    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ SacrificeAll | Defined$ RememberedLKI")).isEmpty());
+}
+
+TEST_F(ZoneAllDefinedTest, TargetedPlayerWithoutTargetMovesNothing)
+{
+    startGame();
+    put(players[0], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Nobody", ZoneNames::STACK);
+    resolve(players[0], spell); // refused: no earlier link targeted a player, so it is left for the players
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 1);
 }
 
 TEST_F(ZoneAllDefinedTest, YouReturnsOnlyOwnGraveyardAndUndoes)
