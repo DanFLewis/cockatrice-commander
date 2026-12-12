@@ -575,17 +575,8 @@ QList<Server_Arrow *> arrowsFrom(Server_Player *caster, const Server_Card *spell
 /// `TargetValidTargeting$` of a Counter link: the countered @p spell (on @p controller's stack) must have at least one
 /// arrow at a player or card the filter names, judged from @p caster's side ("you" is the counterspell's caster). A
 /// trailing `inRealZoneBattlefield` needs the targeted card on the battlefield. Legal when the link has no filter.
-Legality counterTargetingLegality(const rules::CardScriptLibrary &library,
-                                  const Server_Player *caster,
-                                  const rules::ScriptAbility &link,
-                                  const Server_Card *spell,
-                                  Server_Player *controller,
-                                  QString &reason)
+struct CounterTargetFilter
 {
-    const QString filter = link.param(QStringLiteral("TargetValidTargeting")).trimmed();
-    if (filter.isEmpty() || !controller) {
-        return Legality::Legal;
-    }
     QList<rules::ValidSelector::PlayerWord> players;
     struct CardAlt
     {
@@ -593,11 +584,17 @@ Legality counterTargetingLegality(const rules::CardScriptLibrary &library,
         bool battlefield;
     };
     QList<CardAlt> alternatives;
+    bool supported = true;
+};
+
+CounterTargetFilter parseCounterTargetFilter(const QString &filter)
+{
+    CounterTargetFilter parsed;
     for (const QString &raw : filter.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         QString part = raw.trimmed();
         const auto word = rules::ValidSelector::parsePlayerWord(part);
         if (word != rules::ValidSelector::PlayerWord::None) {
-            players.append(word);
+            parsed.players.append(word);
             continue;
         }
         const QString zoneProp = QStringLiteral("inRealZoneBattlefield");
@@ -611,8 +608,27 @@ Legality counterTargetingLegality(const rules::CardScriptLibrary &library,
         if (part.isEmpty() || part == QLatin1String("*")) {
             part = QStringLiteral("Card");
         }
-        alternatives.append({rules::ValidSelector::parse(part), battlefield});
+        const rules::ValidSelector selector = rules::ValidSelector::parse(part);
+        if (!selector.isSupported()) {
+            parsed.supported = false;
+        }
+        parsed.alternatives.append({selector, battlefield});
     }
+    return parsed;
+}
+
+Legality counterTargetingLegality(const rules::CardScriptLibrary &library,
+                                  const Server_Player *caster,
+                                  const rules::ScriptAbility &link,
+                                  const Server_Card *spell,
+                                  Server_Player *controller,
+                                  QString &reason)
+{
+    const QString filter = link.param(QStringLiteral("TargetValidTargeting")).trimmed();
+    if (filter.isEmpty() || !controller) {
+        return Legality::Legal;
+    }
+    const CounterTargetFilter parsed = parseCounterTargetFilter(filter);
     bool sawArrow = false;
     bool unknown = false;
     for (const Server_Arrow *arrow : controller->getArrows()) {
@@ -621,7 +637,7 @@ Legality counterTargetingLegality(const rules::CardScriptLibrary &library,
         }
         sawArrow = true;
         if (const auto *player = dynamic_cast<const Server_Player *>(arrow->getTargetItem())) {
-            if (rules::ChangeTargetsSpec::playerAdmitted(players, player == caster)) {
+            if (rules::ChangeTargetsSpec::playerAdmitted(parsed.players, player == caster)) {
                 return Legality::Legal;
             }
             continue;
@@ -631,13 +647,22 @@ Legality counterTargetingLegality(const rules::CardScriptLibrary &library,
             unknown = true;
             continue;
         }
-        const bool onBattlefield = target->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        const bool onTable = target->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        if (onTable && !serverrules::exists(target)) {
+            continue; // PHASING: phased-out permanents don't count as targeted on the battlefield
+        }
         const bool youControl = target->getZone()->getPlayer() == caster;
-        for (const CardAlt &alt : alternatives) {
-            if (alt.battlefield && !onBattlefield) {
+        rules::CardFacts facts = factsOf(library, target, youControl, false);
+        if (!onTable) {
+            facts.offBattlefield = true;
+            facts.ownerKnown = true;
+            facts.youOwn = target->getZone()->getPlayer() == caster;
+        }
+        for (const CounterTargetFilter::CardAlt &alt : parsed.alternatives) {
+            if (alt.battlefield && !onTable) {
                 continue;
             }
-            const rules::Match m = alt.selector.matches(factsOf(library, target, youControl, false));
+            const rules::Match m = alt.selector.matches(facts);
             if (m == rules::Match::Yes) {
                 return Legality::Legal;
             }
@@ -5289,6 +5314,12 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
     if (link.api == QLatin1String("Counter")) {
         if (link.param(QStringLiteral("TargetType")).trimmed() != QLatin1String("Spell")) {
             refuse(Response_ValidTargets::UNSUPPORTED, QStringLiteral("countering abilities is resolved by hand"));
+            return;
+        }
+        const QString filter = link.param(QStringLiteral("TargetValidTargeting")).trimmed();
+        if (!filter.isEmpty() && !parseCounterTargetFilter(filter).supported) {
+            refuse(Response_ValidTargets::UNSUPPORTED,
+                   QStringLiteral("the target %1 is not understood yet").arg(filter));
             return;
         }
         // A counterspell targets spells on any player's stack, never a permanent or a player.

@@ -357,7 +357,11 @@ protected:
         return send(player, command);
     }
 
-    Response::ResponseCode arrowCmd(Server_Player *from, Server_Card *source, Server_Player *to, Server_Card *target)
+    Response::ResponseCode arrowCmd(Server_Player *from,
+                                    Server_Card *source,
+                                    Server_Player *to,
+                                    Server_Card *target,
+                                    const char *targetZone = ZoneNames::TABLE)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
@@ -365,8 +369,19 @@ protected:
         cmd->set_start_zone(ZoneNames::STACK);
         cmd->set_start_card_id(source->getId());
         cmd->set_target_player_id(to->getPlayerId());
-        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_target_zone(targetZone);
         cmd->set_target_card_id(target->getId());
+        return send(from, command);
+    }
+
+    Response::ResponseCode playerArrowCmd(Server_Player *from, Server_Card *source, Server_Player *to)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
+        cmd->set_start_player_id(from->getPlayerId());
+        cmd->set_start_zone(ZoneNames::STACK);
+        cmd->set_start_card_id(source->getId());
+        cmd->set_target_player_id(to->getPlayerId());
         return send(from, command);
     }
 
@@ -446,12 +461,6 @@ protected:
     }
 };
 
-int lifeOf(Server_Player *player)
-{
-    return player->getCounters().value(0)->getCount();
-}
-
-
 TEST(CounterTargeting, SupportCheckReadsTheTargetingFilter)
 {
     const auto reasons = [](const char *text) { return rules::checkAbilityLink(rules::ScriptAbility::parse(text), false); };
@@ -521,6 +530,50 @@ TEST_F(UnlessPaysTest, CounterCreatureFilterAcceptsAnyPlayersCreature)
     ASSERT_EQ(stackArrowCmd(players[0], fate, players[1], insight), Response::RespOk);
     resolveCmd(players[0], fate);
     EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1);
+}
+
+TEST_F(UnlessPaysTest, CounterYouAlternativeMatchesPlayerArrowToCasterOnly)
+{
+    startGame();
+    Server_Card *hinder = place(players[0], "Test Hinder", ZoneNames::STACK);
+    Server_Card *insight = place(players[1], "Test Insight", ZoneNames::STACK);
+    ASSERT_NE(hinder, nullptr);
+    ASSERT_NE(insight, nullptr);
+    ASSERT_EQ(playerArrowCmd(players[1], insight, players[1]), Response::RespOk);
+    ASSERT_EQ(stackArrowCmd(players[0], hinder, players[1], insight), Response::RespOk);
+    resolveCmd(players[0], hinder);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "arrow points at opponent, not You";
+
+    ASSERT_EQ(playerArrowCmd(players[1], insight, players[0]), Response::RespOk);
+    resolveCmd(players[0], hinder);
+    EXPECT_EQ(countIn(players[1], ZoneNames::GRAVE, "Test Insight"), 1);
+}
+
+TEST_F(UnlessPaysTest, CounterRejectsOffBattlefieldTargetWithInRealZoneBattlefield)
+{
+    startGame();
+    Server_Card *deadBear = place(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *fate = place(players[0], "Test Fate", ZoneNames::STACK);
+    Server_Card *insight = place(players[1], "Test Insight", ZoneNames::STACK);
+    ASSERT_NE(deadBear, nullptr);
+    ASSERT_EQ(arrowCmd(players[1], insight, players[1], deadBear, ZoneNames::GRAVE), Response::RespOk);
+    ASSERT_EQ(stackArrowCmd(players[0], fate, players[1], insight), Response::RespOk);
+    resolveCmd(players[0], fate);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "creature in graveyard is not on battlefield";
+}
+
+TEST_F(UnlessPaysTest, CounterRejectsPhasedOutPermanentTarget)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *hinder = place(players[0], "Test Hinder", ZoneNames::STACK);
+    Server_Card *insight = place(players[1], "Test Insight", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    bear->setPhasedOut(true, false);
+    ASSERT_EQ(arrowCmd(players[1], insight, players[0], bear), Response::RespOk);
+    ASSERT_EQ(stackArrowCmd(players[0], hinder, players[1], insight), Response::RespOk);
+    resolveCmd(players[0], hinder);
+    EXPECT_EQ(countIn(players[1], ZoneNames::STACK, "Test Insight"), 1) << "phased-out permanent shouldn't count";
 }
 
 } // namespace
