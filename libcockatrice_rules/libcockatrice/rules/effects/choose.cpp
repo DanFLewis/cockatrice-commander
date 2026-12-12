@@ -184,7 +184,11 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link)
     const QString zone = link.param(QStringLiteral("ChoiceZone"), QStringLiteral("Battlefield")).trimmed();
     spec.exile = zone == QLatin1String("Exile");
     spec.graveyard = spec.ofRememberedPlayer && zone == QLatin1String("Graveyard");
-    if (!spec.exile && !spec.graveyard && zone != QLatin1String("Battlefield")) {
+    spec.hand = zone == QLatin1String("Hand");
+    if (spec.hand && !of.isEmpty()) {
+        // another player's hand is hidden from the chooser
+        spec.reasons.append(QStringLiteral("choosecard:zone.Hand"));
+    } else if (!spec.exile && !spec.graveyard && !spec.hand && zone != QLatin1String("Battlefield")) {
         spec.reasons.append(QStringLiteral("choosecard:zone.") + zone);
     }
     spec.choices = link.param(QStringLiteral("Choices")).trimmed();
@@ -252,7 +256,11 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen)
         "ChoiceGreatest",   // written by RepeatEachPlan
         "AILogic",          "ForgetOtherRemembered"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen);
-    reasons.append(ChooseCardSpec::parse(ability).reasons);
+    const ChooseCardSpec spec = ChooseCardSpec::parse(ability);
+    reasons.append(spec.reasons);
+    if (spec.hand && ability.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True")) {
+        reasons.append(QStringLiteral("choosecard:reveal")); // a hidden-hand choice emits no reveal
+    }
     return reasons;
 }
 
