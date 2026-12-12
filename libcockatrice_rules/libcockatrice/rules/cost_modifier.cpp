@@ -229,12 +229,12 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         }
         if (ok) {
             mod.amount = value;
-        } else {
+        } else if (!parseTally(svars.value(text, text), mod)) {
             const CountExpr expr = CountExpr::parseAmount(text, svars);
             if (expr.isSupported() && !expr.usesTarget()) {
                 mod.counted = true;
                 mod.count = expr;
-            } else if (!parseTally(svars.value(text, text), mod)) {
+            } else {
                 mod.reasons.append(QStringLiteral("amount:") + text);
             }
         }
