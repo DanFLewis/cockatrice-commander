@@ -243,6 +243,10 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         result.kind = ToughnessDamage;
         attackerKey = QStringLiteral("ValidCard");
         allowed.insert(QStringLiteral("ValidCard"));
+    } else if (mode == QLatin1String("AssignNoCombatDamage")) {
+        result.kind = NoCombatDamage;
+        attackerKey = QStringLiteral("ValidCard");
+        allowed.insert(QStringLiteral("ValidCard"));
     } else {
         return result;
     }
