@@ -1722,41 +1722,18 @@ std::optional<int> costTally(const rules::CostModifier &mod,
         return total;
     }
     if (mod.tally == rules::CostModifier::Tally::OpponentsAttacked) {
-        // The history keys attackers by identity and zone-change count: read them back through the controller's live
-        // creatures. An attacker that has since left can't be placed with its controller, so the count isn't known.
         const std::shared_ptr<const rules::TurnHistory> history = game->getTurnHistory();
         if (!history) {
             return std::nullopt;
         }
-        QSet<QPair<quintptr, int>> mine;
-        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (table) {
-            for (const Server_Card *card : table->getCards()) {
-                mine.insert({quintptr(card), card->getZoneChanges()});
+        int count = 0;
+        const auto byDefender = history->attackedOpponentsByPlayer.value(controller->getPlayerId());
+        for (auto it = byDefender.cbegin(); it != byDefender.cend(); ++it) {
+            if (it.key() != controller->getPlayerId() && !it.value().isEmpty()) {
+                ++count;
             }
         }
-        QSet<int> attacked;
-        for (auto it = history->attackedPlayersBySource.cbegin(); it != history->attackedPlayersBySource.cend(); ++it) {
-            if (!mine.contains(it.key())) {
-                if (it.value().isEmpty()) {
-                    continue;
-                }
-                bool live = false; // another player's live attacker is theirs, not an unknown of yours
-                for (const Server_Player *other : serverrules::livePlayers(game)) {
-                    const Server_CardZone *zone = other->getZones().value(ZoneNames::TABLE);
-                    for (const Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                        live = live || it.key() == QPair<quintptr, int>(quintptr(card), card->getZoneChanges());
-                    }
-                }
-                if (!live) {
-                    return std::nullopt;
-                }
-                continue;
-            }
-            attacked.unite(it.value());
-        }
-        attacked.remove(controller->getPlayerId());
-        return int(attacked.size());
+        return count;
     }
     bool unknown = false;
     auto count = [&](const rules::CardFacts &facts) {

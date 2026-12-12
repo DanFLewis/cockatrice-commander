@@ -597,7 +597,8 @@ QString declareAttacker(Server_Game *game,
         for (const CombatAttack &existing : state.getAttacks()) {
             if (existing.attackerPlayerId == playerId && existing.attackerCardId == card->getId()) {
                 // ATTACKED-BY-SOURCE: undeclaring stands down the "already attacked" memory for this toggle.
-                game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, existing.defenderPlayerId, false);
+                game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, existing.defenderPlayerId, false,
+                                         playerId);
                 break;
             }
         }
@@ -657,6 +658,15 @@ QString declareAttacker(Server_Game *game,
         }
     }
 
+    for (const CombatAttack &existing : state.getAttacks()) {
+        if (existing.attackerPlayerId == playerId && existing.attackerCardId == card->getId() &&
+            existing.defenderPlayerId != defender->getPlayerId()) {
+            game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, existing.defenderPlayerId, false,
+                                     playerId);
+            break;
+        }
+    }
+
     CombatAttack attack;
     attack.attackerPlayerId = playerId;
     attack.attackerCardId = card->getId();
@@ -664,7 +674,7 @@ QString declareAttacker(Server_Game *game,
     attack.defenderCardId = cmd.defender_card_id();
     state.setAttack(attack);
     // ATTACKED-BY-SOURCE: remember so a later `Target$ Player.attackedBySourceThisTurn` static can see it.
-    game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true);
+    game->noteAttackedPlayer({quintptr(card), card->getZoneChanges()}, defender->getPlayerId(), true, playerId);
     if (!card->getAttacking()) {
         setAttr(ges, player, card->getId(), AttrAttacking, "1");
     }
