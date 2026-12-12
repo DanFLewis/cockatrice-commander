@@ -107,6 +107,7 @@ set(MOVECARD_STANDARD_TESTS
   damage_source_test
   damaged_by_trigger_test
   deal_damage_defined_test
+  debuff_remove_all_test
   defined_resolver_test
   delayed_targeted_exile_test
   delayed_trigger_test

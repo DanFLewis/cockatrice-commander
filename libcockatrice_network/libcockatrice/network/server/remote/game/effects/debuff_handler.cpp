@@ -116,6 +116,11 @@ public:
              link.param(QStringLiteral("Keywords")).split(QStringLiteral(" & "), Qt::SkipEmptyParts)) {
             keywords.append(part.trimmed());
         }
+        if (link.has(QStringLiteral("RemoveAllAbilities"))) {
+            // Every combat keyword the server tracks; abilities other than keywords stay as they are.
+            keywords = {"Flying",     "Reach",    "Defender", "First Strike", "Double Strike", "Trample", "Shadow",
+                        "Deathtouch", "Lifelink", "Menace",   "Vigilance",    "Haste",         "Infect"};
+        }
         if (keywords.isEmpty()) {
             return QStringLiteral("this effect names no keyword to remove");
         }

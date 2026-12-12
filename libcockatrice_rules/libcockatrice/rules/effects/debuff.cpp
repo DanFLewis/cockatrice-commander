@@ -34,7 +34,8 @@ const QSet<QString> &supportedKeywords()
 
 QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax", "Keywords", "Duration"};
+    static const QSet<QString> allowed = {"ValidTgts", "TargetMin", "TargetMax",
+                                          "Keywords",  "Duration",  "RemoveAllAbilities"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) { return pair.first == QLatin1String("Defined"); });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
@@ -51,7 +52,14 @@ QStringList checkDebuff(const ScriptAbility &ability, bool playerChosen)
         }
     }
     const QStringList keywords = debuffKeywords(ability.param(QStringLiteral("Keywords")));
-    if (keywords.isEmpty()) {
+    if (ability.has(QStringLiteral("RemoveAllAbilities"))) {
+        // RemoveAllAbilities$ True alone: every combat keyword the server tracks is lost. Mixed with Keywords$ or
+        // any other value it stays manual.
+        if (ability.param(QStringLiteral("RemoveAllAbilities")).trimmed() != QLatin1String("True") ||
+            ability.has(QStringLiteral("Keywords"))) {
+            reasons.append(QStringLiteral("param:Debuff.RemoveAllAbilities"));
+        }
+    } else if (keywords.isEmpty()) {
         reasons.append(QStringLiteral("param:Debuff.Keywords"));
     }
     for (const QString &keyword : keywords) {
