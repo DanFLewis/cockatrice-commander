@@ -302,6 +302,7 @@ set(MOVECARD_STANDARD_TESTS
   wheels_test
   x_paid_test
   zone_all_exile_test
+  zone_all_hand_test
   zone_all_shuffle_test
   zone_all_test
   zone_effect_test
