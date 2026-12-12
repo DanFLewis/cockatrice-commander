@@ -170,6 +170,10 @@ bool defenderMatches(Context &ctx,
                      const serverrules::EffectStaticSource *effect = nullptr)
 {
     using R = rules::CombatRestriction;
+    if (restriction.targetAttackedBySourceThisTurn) {
+        const auto sourceKey = qMakePair(quintptr(source), source->getZoneChanges());
+        return ctx.game->getTurnHistory()->attackedPlayersBySource.value(sourceKey).contains(attack.defenderPlayerId);
+    }
     if (restriction.defenderMask == R::AnyDefender && restriction.defenderSelectors.isEmpty()) {
         return true;
     }
