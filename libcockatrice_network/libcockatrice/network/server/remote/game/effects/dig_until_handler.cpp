@@ -171,11 +171,11 @@ public:
             rest.removeAll(result.foundId);
             found = moveFromLibrary(player, ges, result.foundId, foundTo, 0);
             if (found && result.foundZone == QLatin1String(ZoneNames::TABLE)) {
-                game->applyEnterReplacements(ges);
                 const Server_Card *entered = foundTo->getCard(result.foundId);
                 if (result.tapped && entered && !entered->getTapped()) {
                     mutators::setCardTapped(player, ges, result.foundId, true, false);
                 }
+                game->applyEnterReplacements(ges);
             }
         }
         QList<int> order = result.restOrder.isEmpty() ? rest : result.restOrder;

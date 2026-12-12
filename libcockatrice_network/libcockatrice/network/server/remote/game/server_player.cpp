@@ -1565,9 +1565,10 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         ges.enqueueGameEvent(event, playerId);
         return Response::RespContextError;
     }
-    // KW-MADNESS: a madness question the resolve itself opened (a discard) stays open; the answered prompt is closed.
+    // Only the answered prompt is closed: a question the resolve itself opened (madness, a shock land that entered)
+    // stays open.
     const PendingResolve *opened = game->getPendingResolve();
-    if (!(opened && opened->madness && opened->promptId != promptBefore)) {
+    if (opened && opened->promptId == promptBefore) {
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
     }
     if (cursor.needed.valid) {
@@ -1586,6 +1587,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
         return Response::RespOk;
     }
     game->pushResolveRecord(record);
+    game->openDeferredEnterPrompt(ges); // a shock land the resolve itself put onto the battlefield
     if (!partialWarning.isEmpty()) {
         event.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
         event.set_reason(partialWarning.toStdString());
