@@ -356,7 +356,6 @@ TEST_F(AttachRememberTest, AnAlreadyAttachedCardIsNotRemembered)
     Server_Card *coat = enter(players[0], "Remember Coat");
     ASSERT_NE(coat, nullptr);
     coat->setParentCard(isamaru); // already on the only legal host: the attach is a no-op
-    isamaru->addAttachedCard(coat);
     coat->setTapped(true);
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
