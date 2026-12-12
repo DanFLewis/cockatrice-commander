@@ -26,6 +26,11 @@ enum class OpKind
     Thrice,
     HalfUp,
     HalfDown,
+    DivideDown,
+    DivideUp,
+    Mod,
+    Pow,
+    Abs,
 };
 } // namespace
 
@@ -132,6 +137,7 @@ struct CountExpr::Node
     int number2 = 0; ///< Kicked: the amount when not kicked
     ValidSelector selector;
     bool battlefield = false;
+    bool exile = false; ///< `Count$ValidExile <selector>`: count the cards in exile
     bool graveyard = false;
     bool oppHands = false;
     bool colors = false; ///< `$Colors`: the number of distinct colours among the matching cards instead of their count
@@ -438,6 +444,9 @@ std::optional<int> countCards(const Node &node, const BoardView &board)
         }
         return true;
     };
+    if (node.exile && (!board.exileKnown || !scan(board.yourExile, true) || !scan(board.oppExiles, true))) {
+        return std::nullopt; // the server didn't list exile, so a count would be a guess
+    }
     if ((node.battlefield && !scan(board.battlefield)) || (node.graveyard && !scan(board.yourGraveyard, true)) ||
         (node.graveyard && !scan(board.oppGraveyards, true))) {
         return std::nullopt;
@@ -802,6 +811,29 @@ std::optional<int> applyOp(const Node::Op &op, int value, const BoardView &board
             return value < 0 ? std::nullopt : std::optional<int>((value + 1) / 2);
         case OpKind::HalfDown:
             return value < 0 ? std::nullopt : std::optional<int>(value / 2);
+        case OpKind::DivideDown:
+            // `/DivideEvenlyDown.N`: whole division, rounding down; only non-negative values over a positive N.
+            return (value < 0 || n <= 0) ? std::nullopt : std::optional<int>(value / n);
+        case OpKind::DivideUp:
+            return (value < 0 || n <= 0) ? std::nullopt : std::optional<int>((value + n - 1) / n);
+        case OpKind::Mod:
+            return (value < 0 || n <= 0) ? std::nullopt : std::optional<int>(value % n);
+        case OpKind::Pow: {
+            // `Number$2/Pow.X`: the value raised to N; refuse anything that would overflow.
+            if (n < 0 || n > 30) {
+                return std::nullopt;
+            }
+            qint64 result = 1;
+            for (int i = 0; i < n; ++i) {
+                result *= value;
+                if (result > 1000000000 || result < -1000000000) {
+                    return std::nullopt;
+                }
+            }
+            return static_cast<int>(result);
+        }
+        case OpKind::Abs:
+            return value < 0 ? -value : value;
     }
     return std::nullopt;
 }
@@ -1410,6 +1442,9 @@ bool parseSuffix(const QString &suffix,
         {"LimitMax", OpKind::LimitMax, true}, {"LimitMin", OpKind::LimitMin, true},
         {"Twice", OpKind::Twice, false},      {"Thrice", OpKind::Thrice, false},
         {"HalfUp", OpKind::HalfUp, false},    {"HalfDown", OpKind::HalfDown, false},
+        {"DivideEvenlyDown", OpKind::DivideDown, true}, {"DivideEvenlyUp", OpKind::DivideUp, true},
+        {"Mod", OpKind::Mod, true},           {"Pow", OpKind::Pow, true},
+        {"Abs", OpKind::Abs, false},
     };
     for (const Entry &entry : table) {
         if (name == QLatin1String(entry.name)) {
@@ -2405,6 +2440,15 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         return nullptr;
     }
+    if (keyword == QLatin1String("ValidExile") && !arg.isEmpty()) {
+        // `Count$ValidExile Card.YouOwn`: the matching cards in exile (a plain count only).
+        node->kind = Node::Cards;
+        node->exile = true;
+        if (!parseCountSelector(arg, true, *node, reasons)) {
+            return nullptr;
+        }
+        return node;
+    }
     const bool plain = keyword == QLatin1String("Valid") || keyword == QLatin1String("ValidBattlefield");
     const bool grave = keyword == QLatin1String("ValidGraveyard");
     const bool both = keyword == QLatin1String("ValidBattlefield,Graveyard") ||
@@ -2746,6 +2790,14 @@ bool nodeUsesSacrificedThisTurn(const Node &root)
     return anyNode(root, [](const Node &node) { return node.kind == Node::HistorySacrificed; });
 }
 } // namespace
+
+bool CountExpr::usesCastTimeValue() const
+{
+    // XPaid: the X chosen while casting. Number$0: the placeholder an `Announce$` fills in while casting.
+    return root && anyNode(*root, [](const Node &node) {
+               return node.kind == Node::XPaid || (node.kind == Node::Number && node.number == 0);
+           });
+}
 
 bool CountExpr::usesTarget() const
 {

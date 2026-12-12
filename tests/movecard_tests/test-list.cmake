@@ -10,6 +10,7 @@ set(MOVECARD_STANDARD_TESTS
   alter_attribute_test
   alter_repeat_test
   amass_protect_test
+  animate_half_pt_test
   animate_remembered_test
   animate_test
   animate_triggers_test
@@ -45,6 +46,7 @@ set(MOVECARD_STANDARD_TESTS
   cda_condition_test
   change_targets_test
   change_zone_forget_test
+  changezone_attached_to_test
   changezone_attacking_test
   changezone_chooser_test
   changezone_duration_test
@@ -107,6 +109,7 @@ set(MOVECARD_STANDARD_TESTS
   damage_done_offers_test
   damage_exile_test
   damage_source_test
+  damage_to_counters_test
   damaged_by_trigger_test
   deal_damage_defined_test
   defined_resolver_test
@@ -172,6 +175,7 @@ set(MOVECARD_STANDARD_TESTS
   granted_mana_test
   graveyard_redirect_mill_counter_test
   immediate_trigger_play_test
+  immediate_trigger_remember_test
   initiative_undercity_test
   issue_sweep_test
   keyword_statics_test
@@ -228,6 +232,7 @@ set(MOVECARD_STANDARD_TESTS
   player_protection_test
   populate_test
   power_up_test
+  put_counter_remember_test
   prevent_damage_test
   prevent_damage_token_test
   proliferate_test
@@ -241,6 +246,7 @@ set(MOVECARD_STANDARD_TESTS
   pump_tail_test
   reconnect_test
   reducecost_amount_test
+  reducecost_relative_test
   regenerate_test
   remember_tokens_test
   remembered_play_test
@@ -300,6 +306,7 @@ set(MOVECARD_STANDARD_TESTS
   trigger_modes_3_test
   trigger_modes_4_test
   trigger_modes_5_test
+  trigger_rolled_die_test
   trigger_zones_test
   turn_history_test
   turn_hooks_test
@@ -309,6 +316,7 @@ set(MOVECARD_STANDARD_TESTS
   vote_test
   wheels_test
   x_paid_test
+  zone_all_defined_test
   zone_all_exile_test
   zone_all_hand_test
   zone_all_shuffle_test

@@ -313,8 +313,9 @@ void recomputePtStatics(Server_Game *game,
             // Layer 7b: an Animate until end of turn sets the base power and toughness, over a printed,
             // characteristic-defining or static-set one and for a permanent that has none (ANIM-S1b). It is taken as
             // the later timestamp: it was made after the static's source entered.
-            const bool animated = game->eotSetPtOf(player->getPlayerId(), card->getId(), power, toughness);
-            if (!animated && !haveBase) {
+            bool animatedBoth = false;
+            game->eotSetPtOf(player->getPlayerId(), card->getId(), power, toughness, &animatedBoth);
+            if (!animatedBoth && !haveBase) {
                 if (face && face->pt.isEmpty() && !card->getPT().isEmpty()) {
                     // The animation ended: the permanent has no P/T of its own again.
                     updates.append({player, card, QString()});

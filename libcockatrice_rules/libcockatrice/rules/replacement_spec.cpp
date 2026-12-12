@@ -795,6 +795,26 @@ static bool parseDamageAmount(const CardFace &face, const ScriptAbility &r, Repl
         out.amount = added.captured(1).toInt();
         return true;
     }
+    if (replace.api == QLatin1String("PutCounter")) {
+        // "If damage would be dealt to CARDNAME, (prevent it and) put that many +1/+1 (-1/-1) counters on it instead."
+        static const QSet<QString> keys = {"Defined", "CounterType", "CounterNum"};
+        const QString defined = replace.param(QStringLiteral("Defined")).trimmed();
+        const QString type = replace.param(QStringLiteral("CounterType")).trimmed();
+        QString num = replace.param(QStringLiteral("CounterNum")).trimmed();
+        if (num != QLatin1String("ReplaceCount$DamageAmount")) {
+            num = face.svars.value(num).trimmed();
+        }
+        if (!onlyKeys(replace, keys) || (defined != QLatin1String("Self") && defined != QLatin1String("ReplacedTarget")) ||
+            num != QLatin1String("ReplaceCount$DamageAmount") ||
+            r.param(QStringLiteral("ValidTarget")).trimmed() != QLatin1String("Card.Self") ||
+            r.has(QStringLiteral("ValidSource")) || r.has(QStringLiteral("DamageAmount")) ||
+            (type != QLatin1String("P1P1") && type != QLatin1String("M1M1"))) {
+            return false;
+        }
+        out.mode = ReplacementSpec::DamageAmount::ToCounters;
+        out.counterType = type == QLatin1String("P1P1") ? QStringLiteral("+1/+1") : QStringLiteral("-1/-1");
+        return true;
+    }
     if (replace.api == QLatin1String("ReplaceDamage")) {
         static const QSet<QString> keys = {"Amount"};
         bool ok = false;

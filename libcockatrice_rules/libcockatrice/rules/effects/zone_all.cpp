@@ -54,8 +54,17 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
     static const QSet<QString> allowed = {"ChangeType",      "Origin",          "Destination",
                                           "GainControl",     "ValidTgts",       "Shuffle",
                                           "RememberChanged", "LibraryPosition", "RandomOrder",
-                                          "UseAllOriginZones", "Tapped"};
+                                          "UseAllOriginZones", "Tapped",         "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's). Not
+    // with a target; other Defined$ forms (Targeted, TriggeredPlayer, Remembered, ...) stay manual.
+    if (ability.has(QStringLiteral("Defined"))) {
+        const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+        if ((who != QLatin1String("You") && who != QLatin1String("Opponent") && who != QLatin1String("Player")) ||
+            ability.has(QStringLiteral("ValidTgts"))) {
+            reasons.append(QStringLiteral("param:ChangeZoneAll.Defined"));
+        }
+    }
     const ZoneMoveSpec spec = ZoneMoveSpec::parse(ability);
     // RememberChanged$ True: the cards the link moves are remembered for the later links of the resolve. Any other
     // value (or a leftover from another resolve) stays manual.

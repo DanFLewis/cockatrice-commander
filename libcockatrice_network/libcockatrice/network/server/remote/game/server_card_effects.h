@@ -120,6 +120,9 @@ struct EndOfTurnBuff
     /// ANIM-S1b: Animate. The permanent becomes a creature (or has these types added) with this base power and
     /// toughness (layer 7b, before statics and counters). Later buffs win over earlier ones.
     bool setsPT = false;
+    /// Which sides `setsPT` sets (a one-stat Animate leaves the other side to the printed number and the statics).
+    bool setsPower = true;
+    bool setsToughness = true;
     int setPower = 0;
     int setToughness = 0;
     QStringList addTypes; ///< card types and subtypes the animation adds ("Creature", "Elemental")
@@ -176,7 +179,7 @@ struct EndOfTurnBuff
                detainedBy == o.detainedBy && mustBlockAttackerPlayerId == o.mustBlockAttackerPlayerId &&
                mustBlockAttackerCardId == o.mustBlockAttackerCardId && combatFog == o.combatFog &&
                sourceName == o.sourceName && regenShield == o.regenShield && exileIfDies == o.exileIfDies &&
-               exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount && setsPT == o.setsPT &&
+               exileIfLeaves == o.exileIfLeaves && preventAmount == o.preventAmount && setsPT == o.setsPT && setsPower == o.setsPower && setsToughness == o.setsToughness &&
                setPower == o.setPower && setToughness == o.setToughness && addTypes == o.addTypes &&
                permanent == o.permanent && untilControllerId == o.untilControllerId && addTriggers == o.addTriggers &&
                addAbilities == o.addAbilities && grantProviderId == o.grantProviderId &&
