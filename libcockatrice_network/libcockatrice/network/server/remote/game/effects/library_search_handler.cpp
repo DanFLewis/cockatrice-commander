@@ -273,7 +273,9 @@ QString planSearchBy(const rules::ScriptAbility &link,
         return manual;
     }
     // `Shuffle$ False` is automated only when a later link shuffles (the support check); the move itself doesn't.
-    const bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False");
+    // `NoShuffle$ True` is the same: a later link shuffles.
+    const bool shuffle =
+        link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
     const QString destination = spec.destination == Zone::Battlefield ? QString(ZoneNames::TABLE)
                                 : spec.destination == Zone::Hand      ? QString(ZoneNames::HAND)
                                 : spec.destination == Zone::Graveyard ? QString(ZoneNames::GRAVE)
@@ -398,6 +400,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
                     .arg(searched,
                          wanted == 1 ? QStringLiteral("a card") : QStringLiteral("up to %1 cards").arg(wanted), where,
                          required > 0 ? QString() : QStringLiteral(", or none")) +
+                (spec.differentNames && wanted > 1 ? QStringLiteral(" (different names)") : QString()) +
                 (each.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(want)) +
                 effectsupport::uncheckedNote(int(unchecked.size()));
             for (const Server_Card *card : candidates) {
@@ -433,6 +436,16 @@ QString planSearchBy(const rules::ScriptAbility &link,
             }
             if (chosenCards.size() - before > wanted) {
                 return QStringLiteral("more cards were chosen than the search allows");
+            }
+            // `DifferentNames$ True`: no two of the picks share a name (no card is named in the refusal).
+            if (spec.differentNames) {
+                QSet<QString> names;
+                for (const Server_Card *picked : chosenCards) {
+                    if (names.contains(picked->getName())) {
+                        return QStringLiteral("the chosen cards must all have different names");
+                    }
+                    names.insert(picked->getName());
+                }
             }
             // `Reorder$ True`: "shuffle and put those cards on top in any order": the first of the order is the
             // highest.

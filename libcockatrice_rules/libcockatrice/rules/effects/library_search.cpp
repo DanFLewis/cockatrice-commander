@@ -131,7 +131,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         "Origin",       "Destination",    "ChangeType",           "ChangeNum",       "Tapped",
         "Reveal",       "Shuffle",        "ShuffleNonMandatory",  "Hidden",          "Mandatory",
         "SelectPrompt", "ChangeTypeDesc", "DefinedPlayer",        "RememberChanged", "LibraryPosition",
-        "NoLooking",    "Reorder",        "ForgetOtherRemembered"};
+        "NoLooking",    "Reorder",        "ForgetOtherRemembered", "DifferentNames", "NoShuffle"};
     // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
@@ -183,6 +183,24 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     if (ability.has(QStringLiteral("Hidden")) &&
         ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
+    }
+    // DIFFERENT-NAMES: "cards with different names" is one pick; EACH (one pick per type) stays manual.
+    if (ability.has(QStringLiteral("DifferentNames"))) {
+        const QString val = ability.param(QStringLiteral("DifferentNames")).trimmed();
+        if ((val != QLatin1String("True") && val != QLatin1String("False")) ||
+            (val == QLatin1String("True") &&
+             !eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty())) {
+            reasons.append(QStringLiteral("param:ChangeZone.DifferentNames"));
+        }
+    }
+    // NO-SHUFFLE: like `Shuffle$ False`, the shuffle has to come from a later link.
+    if (ability.has(QStringLiteral("NoShuffle"))) {
+        const QString val = ability.param(QStringLiteral("NoShuffle")).trimmed();
+        if (val != QLatin1String("True") && val != QLatin1String("False")) {
+            reasons.append(QStringLiteral("param:ChangeZone.NoShuffle"));
+        } else if (val == QLatin1String("True") && !laterLinkShuffles(ability, svars)) {
+            reasons.append(QStringLiteral("zone:ChangeZone.NoShuffle"));
+        }
     }
     // SEARCH-EACH: one pick per listed type. Only a library search reads EACH; elsewhere it stays a `valid:` blocker.
     const QStringList each = eachChangeTypes(ability.param(QStringLiteral("ChangeType")));

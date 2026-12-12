@@ -209,6 +209,10 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             isTrue(key, value, spec.tapped);
         } else if (key == QLatin1String("Shuffle") && !spec.all) {
             isTrue(key, value, spec.shuffle);
+        } else if (key == QLatin1String("DifferentNames") && !spec.all) {
+            isTrue(key, value, spec.differentNames);
+        } else if (key == QLatin1String("NoShuffle") && !spec.all) {
+            isTrue(key, value, spec.noShuffle);
         } else if (key == QLatin1String("Attacking")) {
             isTrue(key, value, spec.attacking);
         } else if (key == QLatin1String("GainControl")) {
@@ -316,6 +320,14 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
     }
     if (!spec.hasDestination) {
         refuse(QStringLiteral("zone-zone:"));
+    }
+    // Only a library search reads these two; any other origin leaves them as an unsupported parameter.
+    const bool fromLibrary = spec.origins.size() == 1 && spec.origins.first() == Zone::Library;
+    if (spec.differentNames && !fromLibrary) {
+        refuse(QStringLiteral("zone-param:DifferentNames"));
+    }
+    if (spec.noShuffle && !fromLibrary) {
+        refuse(QStringLiteral("zone-param:NoShuffle"));
     }
     if (!spec.withCountersType.isEmpty() && !ability.has(QStringLiteral("WithCountersAmount"))) {
         spec.withCountersAmount = 1; // Forge's default amount
