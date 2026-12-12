@@ -2557,6 +2557,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         result.issues << QStringLiteral("priced with its Foretell cost");
                     }
                 }
+                // MAYPLAY-FREE: cast through a `MayPlayWithoutManaCost$ True` static from a zone: the mana cost is
+                // waived (CR 118.9); cost increases (commander tax, RaiseCost statics) still apply to what is left.
+                if (!request.altCost && !escapePick &&
+                    serverrules::castFreeThroughStatic(game, *library, player->getPlayerId(), spell)) {
+                    cost = rules::Cost::parse(QStringLiteral("0"));
+                    result.issues << QStringLiteral("cast without paying its mana cost");
+                }
                 changes = costChanges(game, *library, spell, player, *spellFace, request.hasKicks || request.buyback);
                 if (!changes.vetoer.isEmpty()) {
                     result.costMayChange = true;

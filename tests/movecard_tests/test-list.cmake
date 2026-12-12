@@ -216,6 +216,7 @@ set(MOVECARD_STANDARD_TESTS
   manual_token_trigger_test
   may_look_at_test
   may_play_exiled_with_source_test
+  may_play_free_test
   may_play_limit_test
   may_play_live_limit_test
   minigames2_test
