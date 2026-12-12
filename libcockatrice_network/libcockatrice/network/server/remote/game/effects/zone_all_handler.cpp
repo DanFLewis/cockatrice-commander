@@ -26,6 +26,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -379,6 +380,22 @@ public:
         return {};
     }
 
+    /// A link that reads the target of an earlier link (or its own card target) through Defined$: SacrificeAll
+    /// `Defined$ Targeted`, ChangeZoneAll `Defined$ Targeted / TargetedPlayer / TargetedController`.
+    static bool namesTarget(const rules::ScriptAbility &link)
+    {
+        if (!link.has(QStringLiteral("Defined")) || link.has(QStringLiteral("ValidTgts"))) {
+            return false;
+        }
+        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        if (link.api == QLatin1String("SacrificeAll")) {
+            return rules::DefinedSpec::parse(who).kind == rules::DefinedSpec::Targeted;
+        }
+        using Kind = rules::PlayerSpec::Kind;
+        const Kind kind = rules::PlayerSpec::parse(who).kind;
+        return kind == Kind::TargetedPlayer || kind == Kind::TargetedController;
+    }
+
     static QString planMoveAll(const rules::ScriptAbility &link,
                                const EffectPlanContext &ctx,
                                EffectPlan &out,
@@ -397,7 +414,7 @@ public:
             if (tspec.players == rules::TargetSpec::OpponentsOnly && ctx.targetPlayer == ctx.caster) {
                 return QStringLiteral("ChangeZoneAll needs an opponent as its target");
             }
-        } else if (ctx.targeted) {
+        } else if (ctx.targeted && !namesTarget(link)) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         QString valid;
@@ -519,14 +536,30 @@ public:
         const QString definedWho =
             link.api == QLatin1String("ChangeZoneAll") ? link.param(QStringLiteral("Defined")).trimmed() : QString();
         if (!definedWho.isEmpty()) {
-            if (definedWho != QLatin1String("You") && definedWho != QLatin1String("Opponent") &&
-                definedWho != QLatin1String("Player")) {
-                return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
-            }
             scanned.clear();
-            for (Server_Player *p : ctx.players) {
-                if (definedWho == QLatin1String("Player") || (definedWho == QLatin1String("You")) == (p == ctx.caster)) {
-                    scanned.append(p);
+            if (definedWho == QLatin1String("You") || definedWho == QLatin1String("Opponent") ||
+                definedWho == QLatin1String("Player")) {
+                for (Server_Player *p : ctx.players) {
+                    if (definedWho == QLatin1String("Player") ||
+                        (definedWho == QLatin1String("You")) == (p == ctx.caster)) {
+                        scanned.append(p);
+                    }
+                }
+            } else {
+                // Targeted / TargetedPlayer / TargetedController / TriggeredPlayer: the player the earlier link or the
+                // trigger named. Nobody named (no target, or a card where a player is wanted) is a refusal, never a no-op.
+                const rules::PlayerSpec who = rules::PlayerSpec::parse(definedWho);
+                if (who.kind != rules::PlayerSpec::Kind::TargetedPlayer &&
+                    who.kind != rules::PlayerSpec::Kind::TargetedController &&
+                    who.kind != rules::PlayerSpec::Kind::TriggeredPlayer) {
+                    return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+                }
+                if (const QString reason = definedresolver::resolvePlayers(who, ctx, scanned); !reason.isEmpty()) {
+                    return reason;
+                }
+                if (scanned.isEmpty()) {
+                    return QStringLiteral("ChangeZoneAll can't tell whose zone to move (%1); resolve it by hand")
+                        .arg(definedWho);
                 }
             }
         }
@@ -625,11 +658,15 @@ public:
                 moves.append({p, owner, card, card});
             }
         }
-        if (link.api == QLatin1String("ChangeZoneAll") && ctx.remembered &&
-            link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True")) {
-            // RememberChanged$: the cards this link moves (not the capped or Aura ones left behind), even if none.
+        const QString rememberKey = link.api == QLatin1String("ChangeZoneAll") ? QStringLiteral("RememberChanged")
+                                                                              : QStringLiteral("RememberSacrificed");
+        if (ctx.remembered && link.param(rememberKey).trimmed() == QLatin1String("True")) {
+            // RememberChanged$ / RememberSacrificed$: the cards this link moves (not the capped or Aura ones left
+            // behind), even if none.
             for (const Move &m : moves) {
-                ctx.remembered->cards.append(m.card);
+                if (!ctx.remembered->cards.contains(m.card)) {
+                    ctx.remembered->cards.append(m.card);
+                }
             }
             ctx.remembered->produced = true;
         }
