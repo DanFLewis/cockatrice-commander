@@ -6,6 +6,7 @@
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_game.h"
+#include "server_keyword_statics.h"
 #include "server_player.h"
 #include "server_rules_support.h"
 
@@ -36,15 +37,84 @@ QString describeCost(const rules::Cost &cost)
     return parts.join(QLatin1Char(' '));
 }
 
-/// COMBAT-REQS: whether flying lets @p blocker block @p attacker (it needs flying or reach). Other evasion is left to
-/// the players, so a must-block requirement may be reported for a block that is in fact illegal.
-bool flyingAllowsBlock(const rules::CardScriptLibrary &library, const Server_Card *attacker, const Server_Card *blocker)
+/// COMBAT-REQS: whether @p blocker may legally block @p attacker as far as evasion goes: flying (needs flying or
+/// reach), shadow (both or neither), protection from the blocker, and landwalk when the blocker's controller has the
+/// land type. Menace is judged by the caller (it needs a second blocker). Fear, intimidate, skulk and horsemanship are
+/// left to the players, so a must-block requirement may be reported for a block that is in fact illegal.
+bool evasionAllowsBlock(const rules::CardScriptLibrary &library, const Server_Card *attacker, const Server_Card *blocker)
 {
-    if (!combatKeywordsOf(library, attacker).contains(QStringLiteral("Flying"))) {
+    const QStringList attackerKeywords = combatKeywordsOf(library, attacker);
+    const QStringList keywords = combatKeywordsOf(library, blocker);
+    if (attackerKeywords.contains(QStringLiteral("Flying")) && !keywords.contains(QStringLiteral("Flying")) &&
+        !keywords.contains(QStringLiteral("Reach"))) {
+        return false;
+    }
+    if (attackerKeywords.contains(QStringLiteral("Shadow")) != keywords.contains(QStringLiteral("Shadow"))) {
+        return false;
+    }
+    if (protectedFrom(library, attacker, blocker) == rules::Match::Yes) {
+        return false;
+    }
+    const Server_Player *defender =
+        blocker->getZone() ? qobject_cast<const Server_Player *>(blocker->getZone()->getPlayer()) : nullptr;
+    if (defender) {
+        static const QStringList basics = {QStringLiteral("Plains"), QStringLiteral("Island"), QStringLiteral("Swamp"),
+                                           QStringLiteral("Mountain"), QStringLiteral("Forest")};
+        for (const QString &keyword : attackerKeywords) {
+            QString type;
+            if (keyword.startsWith(QStringLiteral("Landwalk:"))) {
+                type = keyword.mid(9).trimmed();
+            } else {
+                for (const QString &basic : basics) {
+                    if (keyword == basic + QStringLiteral("walk")) {
+                        type = basic;
+                    }
+                }
+            }
+            if (type.isEmpty()) {
+                continue;
+            }
+            for (const Server_Card *land : serverrules::permanentsOf(defender)) {
+                const rules::CardFacts facts = serverrules::factsOf(library, land, true, false);
+                if (!land->getFaceDown() && facts.typesKnown && facts.types.contains(QStringLiteral("Land")) &&
+                    facts.types.contains(type)) {
+                    return false; // unblockable: the defender controls the land type
+                }
+            }
+        }
+    }
+    return true;
+}
+
+bool menaceHasPartner(Server_Game *game,
+                      const rules::CardScriptLibrary &library,
+                      const CombatAttack &attack,
+                      const Server_Card *attacker,
+                      const Server_Card *blocker,
+                      int defenderPlayerId,
+                      const QSet<QPair<int, int>> &blocking)
+{
+    if (!combatKeywordsOf(library, attacker).contains(QStringLiteral("Menace")) || !attack.blockers.isEmpty()) {
         return true;
     }
-    const QStringList keywords = combatKeywordsOf(library, blocker);
-    return keywords.contains(QStringLiteral("Flying")) || keywords.contains(QStringLiteral("Reach"));
+    auto *defenderPlayer = qobject_cast<Server_Player *>(game->getPlayers().value(defenderPlayerId, nullptr));
+    if (!defenderPlayer) {
+        return false;
+    }
+    for (const Server_Card *other : serverrules::permanentsOf(defenderPlayer)) {
+        if (other == blocker || other->getTapped() || other->getFaceDown() ||
+            blocking.contains({defenderPlayerId, other->getId()})) {
+            continue;
+        }
+        const rules::CardFacts facts = serverrules::factsOf(library, other, true, false);
+        if (!facts.typesKnown || !facts.types.contains(QStringLiteral("Creature"))) {
+            continue;
+        }
+        if (evasionAllowsBlock(library, attacker, other)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 struct Context
@@ -688,7 +758,9 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                                 const Server_Card *attacker =
                                     cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
                                 able = able || (attack.defenderPlayerId == candidateId && attacker &&
-                                                flyingAllowsBlock(library, attacker, candidate));
+                                                evasionAllowsBlock(library, attacker, candidate) &&
+                                                menaceHasPartner(game, library, attack, attacker, candidate,
+                                                                 candidateId, blocking));
                             }
                             if (able) {
                                 ctx.add(candidateId, candidate->getId(),
@@ -820,6 +892,12 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
     // that attacker, while the attacker attacks the creature's controller and could be blocked by it (flying needs
     // flying or reach), is reported. Other evasion and blocking costs are left to the players.
     if (blockersDeclared || game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+        QSet<QPair<int, int>> eotBlocking;
+        for (const CombatAttack &a : attacks) {
+            for (const auto &b : a.blockers) {
+                eotBlocking.insert(b);
+            }
+        }
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
             if (buff.mustBlockAttackerCardId < 0) {
                 continue;
@@ -836,7 +914,8 @@ QList<CombatIssue> combatRestrictionIssues(Server_Game *game,
                     continue;
                 }
                 const Server_Card *attacker = cardOf(game, attack.attackerPlayerId, attack.attackerCardId);
-                if (!attacker || !flyingAllowsBlock(library, attacker, blocker)) {
+                if (!attacker || !evasionAllowsBlock(library, attacker, blocker) ||
+                    !menaceHasPartner(game, library, attack, attacker, blocker, buff.targetPlayerId, eotBlocking)) {
                     continue;
                 }
                 ctx.add(buff.targetPlayerId, blocker->getId(),
