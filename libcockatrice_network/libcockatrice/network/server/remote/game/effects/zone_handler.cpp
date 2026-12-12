@@ -40,6 +40,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
@@ -1028,6 +1029,11 @@ public:
         }
         const QString origin = graveOrExile ? QString(ZoneNames::GRAVE) : zoneNameFor(spec.origins.first());
         const QString destination = zoneNameFor(spec.destination);
+        // `AtRandom$ True` is read only by the untargeted hand or graveyard pick (planChosen).
+        if (spec.atRandom && (ctx.targeted || !spec.defined.isEmpty() || graveOrExile || !spec.chooser.isEmpty() ||
+                              (origin != QLatin1String(ZoneNames::HAND) && origin != QLatin1String(ZoneNames::GRAVE)))) {
+            return QStringLiteral("this ChangeZone is not resolved by the server yet");
+        }
         // W13-CHOOSER: only the picks read Chooser$; a library search only when the searcher is the chooser.
         const bool pickLink = picking && spec.defined.isEmpty() && origin != QLatin1String(ZoneNames::DECK) &&
                               (origin != QLatin1String(ZoneNames::TABLE) || !spec.changeType.isEmpty());
@@ -1958,9 +1964,13 @@ private:
                                 link.param(QStringLiteral("Optional")).trimmed().isEmpty();
         const int most = qMin(wanted, int(candidates.size()));
         QList<Server_Card *> chosen;
-        const bool forced = mustChoose && candidates.size() <= wanted;
+        // `AtRandom$ True`: the server picks `most` of the candidates itself; nobody is asked.
+        if (spec.atRandom && (!ctx.spell || !rng || spec.reorder || graveOrExile || anyGrave || !holders.isEmpty())) {
+            return manual;
+        }
+        const bool forced = !spec.atRandom && mustChoose && candidates.size() <= wanted;
         Server_Player *decider = nullptr;
-        if (!forced || (spec.reorder && candidates.size() > 1)) {
+        if (!spec.atRandom && (!forced || (spec.reorder && candidates.size() > 1))) {
             if (const QString reason = effecthandlers::chooserFor(link, ctx, caster, decider); !reason.isEmpty()) {
                 return reason;
             }
@@ -1991,6 +2001,24 @@ private:
         };
         if (forced) {
             chosen = candidates;
+        } else if (spec.atRandom) {
+            // Every card gets a random rank kept on the spell, so planning again after a prompt answer picks the same
+            // cards instead of drawing anew (the keys are negative: dice rolls count from 0).
+            QList<QPair<int, Server_Card *>> ranked;
+            for (Server_Card *card : candidates) {
+                const int key = -(5000000 + caster->getPlayerId() * 100000 + card->getId() + 1);
+                std::optional<int> rank = ctx.spell->getRolledResult(key);
+                if (!rank) {
+                    rank = static_cast<int>(rng->rand(0, 1000000));
+                    ctx.spell->setRolledResult(key, *rank);
+                }
+                ranked.append({*rank, card});
+            }
+            std::stable_sort(ranked.begin(), ranked.end(),
+                             [](const auto &a, const auto &b) { return a.first < b.first; });
+            for (const auto &entry : ranked.mid(0, most)) {
+                chosen.append(entry.second);
+            }
         } else {
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
