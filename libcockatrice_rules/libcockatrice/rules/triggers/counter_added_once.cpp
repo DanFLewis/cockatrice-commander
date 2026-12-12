@@ -30,11 +30,20 @@ void parseCounterAddedOnce(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::CounterAddedOnce;
     eventparams::checkParams(trigger, spec, QStringLiteral("CounterAddedOnce"),
-                             {"ValidCard", "CounterType", "Execute", "TriggerZones", "OptionalDecider"});
+                             {"ValidCard", "ValidSource", "CounterType", "Execute", "TriggerZones", "OptionalDecider"});
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
     spec.validCard =
         eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
+    // ValidSource$ You / Opponent: who put the counters (the same filter CounterPlayerAddedAll reads).
+    const QString source = trigger.param(QStringLiteral("ValidSource")).trimmed();
+    if (source == QLatin1String("You")) {
+        spec.activator = TriggerSpec::PlayerFilter::You;
+    } else if (source == QLatin1String("Opponent")) {
+        spec.activator = TriggerSpec::PlayerFilter::Opponent;
+    } else if (!source.isEmpty()) {
+        spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + source);
+    }
     const QString type = trigger.param(QStringLiteral("CounterType")).trimmed();
     if (type.contains(QLatin1Char(',')) || type.compare(QStringLiteral("Any"), Qt::CaseInsensitive) == 0) {
         spec.unsupported.append(QStringLiteral("trigger-param:CounterAddedOnce.CounterType"));
