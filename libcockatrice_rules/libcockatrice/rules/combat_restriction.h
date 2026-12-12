@@ -35,6 +35,7 @@ struct CombatRestriction
         IgnoreDefender,  ///< CanAttackDefender: `attacker` can attack despite defender
         MustBlock,       ///< MustBlock (COMBAT-REQS): `blocker` blocks each combat if able
         ToughnessDamage, ///< CombatDamageToughness: `attacker` (attacking or blocking) assigns by toughness
+        NoCombatDamage,  ///< AssignNoCombatDamage: `attacker` (attacking or blocking) assigns no combat damage
     };
 
     enum DefenderBit
