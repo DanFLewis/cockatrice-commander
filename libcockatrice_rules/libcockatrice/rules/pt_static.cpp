@@ -243,13 +243,18 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
             result.unsupported.append(QStringLiteral("color:"));
         }
     }
-    const bool defining = ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True");
-    if (defining) {
+    result.defining = ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True");
+    if (result.defining) {
         const QString zone = ability.param(QStringLiteral("EffectZone"), QStringLiteral("All")).trimmed();
-        if ((zone != QLatin1String("All") && zone != QLatin1String("Battlefield")) ||
-            (ability.has(QStringLiteral("Affected")) &&
-             ability.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.Self"))) {
+        result.cdaBattlefieldOnly = (zone == QLatin1String("Battlefield"));
+        if (zone != QLatin1String("All") && zone != QLatin1String("Battlefield")) {
             result.unsupported.append(QStringLiteral("cda:param.EffectZone"));
+        }
+        if (ability.has(QStringLiteral("AffectedDefined"))) {
+            result.unsupported.append(QStringLiteral("cda:param.AffectedDefined"));
+        } else if (ability.has(QStringLiteral("Affected")) &&
+                   ability.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.Self")) {
+            result.unsupported.append(QStringLiteral("cda:param.Affected"));
         }
         result.affected = ValidSelector::parse(QStringLiteral("Card.Self"));
     } else {

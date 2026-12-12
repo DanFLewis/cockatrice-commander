@@ -88,6 +88,13 @@ Types:Enchantment
 S:Mode$ Continuous | Affected$ Creature | AffectedZone$ Hand | SetColor$ Blue
 )")
                      .isEmpty());
+    EXPECT_FALSE(reasonsOf(R"(Name:Test Bad CDA Defined
+ManaCost:2
+Types:Creature
+PT:2/2
+S:Mode$ Continuous | CharacteristicDefining$ True | AffectedDefined$ Enchanted | SetColor$ All
+)")
+                     .isEmpty());
 }
 
 } // namespace

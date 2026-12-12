@@ -81,9 +81,11 @@ struct PtStatic
  */
 struct ColorStatic
 {
-    bool present = false; ///< `SetColor$` on a Continuous line
-    bool all = false;     ///< `All`: every colour
-    bool chosen = false;  ///< `ChosenColor`: the colour the source chose
+    bool present = false;            ///< `SetColor$` on a Continuous line
+    bool defining = false;           ///< `CharacteristicDefining$ True` (applies in all zones unless EffectZone$ Battlefield)
+    bool cdaBattlefieldOnly = false; ///< defining static restricted to `EffectZone$ Battlefield`
+    bool all = false;                ///< `All`: every colour
+    bool chosen = false;             ///< `ChosenColor`: the colour the source chose
     QStringList colors;   ///< `White`, `Blue`, ... ; empty (and no all / chosen) means colourless
     ValidSelector affected;
     StaticCondition condition;
