@@ -214,6 +214,7 @@ public:
         return putsOnPlayers(link) || link.has(QStringLiteral("Adapt")) || link.has(QStringLiteral("Monstrosity")) ||
                link.has(QStringLiteral("Bolster")) || link.has(QStringLiteral("Choices")) ||
                link.has(QStringLiteral("CounterTypes")) || link.has(QStringLiteral("EachFromSource")) ||
+               link.has(QStringLiteral("RememberCards")) || link.has(QStringLiteral("RememberPut")) ||
                link.param(QStringLiteral("CounterType")).contains(QLatin1Char(','));
     }
 
@@ -544,7 +545,12 @@ public:
             }
             placed.insert(type, count);
         }
+        const bool rememberAll = link.param(QStringLiteral("RememberCards")).trimmed() == QLatin1String("True");
+        const bool rememberPut = link.param(QStringLiteral("RememberPut")).trimmed() == QLatin1String("True");
         if (subjects.isEmpty() || placed.isEmpty()) {
+            if ((rememberAll || rememberPut) && ctx.remembered) {
+                ctx.remembered->produced = true; // it remembers nothing, but it is the producer
+            }
             return {};
         }
         for (const Subject &subject : subjects) {
@@ -570,6 +576,18 @@ public:
                                             : it.value();
             }
             out.effects.append(std::make_shared<CounterDefinedEffect>(subjects, it.key(), adapt, monstrosity, count));
+            // RememberCards$ remembers every subject; RememberPut$ those this kind of counter lands on (a counter
+            // prevention can cut it to none). Planning-time bookkeeping, undone with the resolve's plan.
+            if (ctx.remembered && (rememberAll || rememberPut)) {
+                for (const Subject &subject : subjects) {
+                    if ((rememberAll || subject.count > 0) && !ctx.remembered->cards.contains(subject.card)) {
+                        ctx.remembered->cards.append(subject.card);
+                    }
+                }
+            }
+        }
+        if (ctx.remembered && (rememberAll || rememberPut)) {
+            ctx.remembered->produced = true;
         }
         return {};
     }
