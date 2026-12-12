@@ -480,6 +480,36 @@ void offerTriggers(Server_Game *game,
         auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(event.controllerId));
         if (player && !player->getConceded()) {
             watchers.append({nullptr, e, event.name, event.providerId, event.activeFace, player});
+            // A trigger an Animate granted to the card that left ("when this dies"): the buff ended as the card moved,
+            // so the game kept it for this command (Server_Game::departedTriggerBuffs). Only Self-judged leaver events.
+            if (event.kind != rules::TriggerSpec::Event::Dies && event.kind != rules::TriggerSpec::Event::ZoneChanged) {
+                continue;
+            }
+            for (const auto &departed : game->getDepartedTriggerBuffs()) {
+                const EndOfTurnBuff &buff = departed.second;
+                if (departed.first != event.subjectKey || buff.targetPlayerId != event.controllerId) {
+                    continue;
+                }
+                const Prepared &granter = prepare(buff.sourceName, QString());
+                if (!granter.face) {
+                    continue;
+                }
+                Watcher watcher{nullptr, e, event.name, event.providerId, event.activeFace, player};
+                watcher.granted = true;
+                watcher.grantSvars = buff.addTriggers;
+                watcher.grantName = buff.sourceName;
+                watcher.grantProviderId = buff.grantProviderId;
+                watcher.effectPrep.face = granter.face;
+                for (const QString &name : buff.addTriggers) {
+                    const rules::ScriptAbility line = rules::effectTriggerLine(granter.face->svars.value(name));
+                    rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
+                    if (!rules::checkTriggerLine(*granter.face, line).isEmpty()) {
+                        spec.unsupported.append(QStringLiteral("chain")); // never matches
+                    }
+                    watcher.effectPrep.specs.append(spec);
+                }
+                watchers.append(watcher);
+            }
         }
     }
 

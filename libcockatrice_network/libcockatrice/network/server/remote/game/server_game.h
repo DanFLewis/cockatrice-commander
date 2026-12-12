@@ -185,6 +185,7 @@ private:
     QHash<const QObject *, int> sagaReadAhead; ///< see noteSagaReadAhead
     bool sagaLoreWatchOpen = false;            ///< see setSagaLoreWatchOpen
     QList<EndOfTurnBuff> eotBuffs;
+    QList<QPair<quintptr, EndOfTurnBuff>> departedTriggerBuffs;
     int nextEffectId = 0;
     QList<EffectStatic> effectStatics; ///< FX-S1: Effect statics until end of turn (server_effect_statics.h)
     void clearEffectStaticsAtTurnEnd();
@@ -812,7 +813,19 @@ public:
     }
     /// Removes one buff per entry of @p buffs (the exact ones, as an undo needs).
     void removeEotBuffs(const QList<EndOfTurnBuff> &buffs);
-    void pruneEotBuffsOf(int playerId, int cardId);
+    /// @p cardKey (the leaving card's identity) lets a granted leaves-the-battlefield trigger outlive the buff for the
+    /// one command that moved the card (see departedTriggerBuffs).
+    void pruneEotBuffsOf(int playerId, int cardId, quintptr cardKey = 0);
+    /// Buffs that granted triggers to a card that just left a battlefield, by the card's identity: the leaver's
+    /// "when this dies" is judged from them. Transient (cleared once the command's triggers are offered).
+    const QList<QPair<quintptr, EndOfTurnBuff>> &getDepartedTriggerBuffs() const
+    {
+        return departedTriggerBuffs;
+    }
+    void clearDepartedTriggerBuffs()
+    {
+        departedTriggerBuffs.clear();
+    }
     /// PUMP-DURATIONS: whether the source of a `whileSource` buff still meets its condition.
     bool buffSourceHolds(const EndOfTurnBuff &buff) const;
     /// FX-S1: the statics of resolved Effects that last until end of turn (ids only; see EffectStatic). Read by the
