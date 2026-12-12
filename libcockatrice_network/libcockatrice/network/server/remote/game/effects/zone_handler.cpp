@@ -1141,7 +1141,7 @@ public:
         // battlefield or a graveyard into a library (the library searches read it themselves); any other shape stays
         // manual.
         // An untargeted hand or graveyard pick into a library shuffles it itself (planChosen).
-        const bool shufflePick = spec.shuffle && !ctx.targeted && spec.defined.isEmpty() && !spec.reorder &&
+        const bool shufflePick = spec.shuffle && picking && spec.defined.isEmpty() && !spec.reorder &&
                                  destination == QLatin1String(ZoneNames::DECK) &&
                                  (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE));
         const bool shuffleAfter = spec.shuffle && origin != QLatin1String(ZoneNames::DECK) && !shufflePick;
@@ -2024,6 +2024,10 @@ private:
         }
         if (candidates.isEmpty() || wanted == 0) {
             forgetOthers(spec, ctx);
+            // CR 701.20 / 701.24: "put ... into your library. Shuffle" shuffles even when no card was put there.
+            if (spec.shuffle && destination == QLatin1String(ZoneNames::DECK)) {
+                out.effects.append(effecthandlers::makeShuffleEffect(caster));
+            }
             return {}; // nothing to put
         }
         const bool mustChoose = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True") &&
@@ -2222,6 +2226,10 @@ private:
             if (spec.shuffle && destination == QLatin1String(ZoneNames::DECK) && owner && !toShuffle.contains(owner)) {
                 toShuffle.append(owner);
             }
+        }
+        // Declining an optional pick still shuffles the picker's library.
+        if (chosen.isEmpty() && spec.shuffle && destination == QLatin1String(ZoneNames::DECK) && caster) {
+            toShuffle.append(caster);
         }
         // `Shuffle$ True` into a library: each owner shuffles once, after every card has moved.
         for (Server_Player *owner : toShuffle) {
