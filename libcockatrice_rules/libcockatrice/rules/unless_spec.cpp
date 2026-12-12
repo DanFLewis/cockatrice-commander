@@ -89,6 +89,12 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     } else if (payer == QLatin1String("TriggeredActivator")) {
         spec.payer = Payer::Triggering; // the SpellCast event's player is the caster; checkAbilityLink gates the scope
         spec.activator = true;
+    } else if (payer == QLatin1String("Player")) {
+        spec.payer = Payer::Any;
+        if (spec.hasPart || spec.variable) {
+            // Only a literal mana cost is asked of every player in turn.
+            spec.unsupported.append(QStringLiteral("unless:cost:") + costText);
+        }
     } else {
         spec.unsupported.append(QStringLiteral("unless:payer:") + payer);
     }
