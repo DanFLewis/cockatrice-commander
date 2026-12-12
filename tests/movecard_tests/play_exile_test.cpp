@@ -122,6 +122,10 @@ const char *const kScripts[][2] = {
      "ChangeType$ Sorcery.YouOwn | ChangeNum$ 2 | Mandatory$ True\n"
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigPlay\n"
      "SVar:TrigPlay:DB$ Play | Defined$ ExiledWith | ValidSA$ Spell | WithoutManaCost$ True\n"},
+    {"digger",
+     "Name:Test Digger\nManaCost:2\nTypes:Creature Golem\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDig\n"
+     "SVar:TrigDig:DB$ Dig | Defined$ You | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True\n"},
     {"two_drop", "Name:Test Two Drop\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"three_drop", "Name:Test Three Drop\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
     {"five_drop", "Name:Test Five Drop\nManaCost:4 U\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1\n"},
@@ -141,7 +145,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Exile Choose", "Test Exile Pool", "Test Three Drop", "Test Five Drop",
-                             "Test Forget Others", "Test Vessel", "Test Keeper", "Test Two Drop"}) {
+                             "Test Forget Others", "Test Vessel", "Test Keeper", "Test Two Drop", "Test Digger"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -412,6 +416,27 @@ TEST_F(PlayExileTest, CastsAnImprintedCardOnlyWhileItIsExiled)
     ASSERT_EQ(undoResolve(me), Response::RespOk);
     EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Three Drop"));
     EXPECT_TRUE(inZone(me, ZoneNames::EXILE, "Test Five Drop"));
+}
+
+TEST_F(PlayExileTest, DigImprintsTheExiledCardsOnTheSourceAndUndoes)
+{
+    startGame(true);
+    Server_Player *me = players[0];
+    Server_Card *digger = enter("Test Digger");
+    Server_Card *offer = offeredTrigger();
+    ASSERT_NE(offer, nullptr);
+    const int exileBefore = me->getZones().value(ZoneNames::EXILE)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(me, offer, ges), Response::RespOk);
+    Server_CardZone *exile = me->getZones().value(ZoneNames::EXILE);
+    ASSERT_EQ(exile->getCards().size(), exileBefore + 2);
+    const QList<Server_Card *> imprinted = digger->getImprintedCards();
+    ASSERT_EQ(imprinted.size(), 2);
+    for (Server_Card *card : imprinted) {
+        EXPECT_EQ(card->getZone(), exile);
+    }
+    ASSERT_EQ(undoResolve(me), Response::RespOk);
+    EXPECT_TRUE(digger->getImprintedCards().isEmpty());
 }
 
 TEST_F(PlayExileTest, WithNothingImprintedPlayDoesNothing)

@@ -102,6 +102,8 @@ const char *kScripts[][2] = {
                  "DestinationZone$ Exile | RememberChanged$ True | SubAbility$ DBBack\n"
                  "SVar:DBBack:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Hand | SubAbility$ "
                  "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
+    {"digimprint", "Name:Test Dig Imprint\nManaCost:R\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ All | "
+                   "DestinationZone$ Exile | Imprint$ True\n"},
     {"digfield",
      "Name:Test Dig Field\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | DestinationZone$ "
      "Battlefield | DestinationZone2$ Graveyard | Reveal$ True\nSVar:X:Count$ValidHand Card.YouCtrl\n"},
@@ -124,7 +126,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight",
-                             "Test Dig Exile", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped", "Test Dig May Look"}) {
+                             "Test Dig Exile", "Test Dig Imprint", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped", "Test Dig May Look"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -534,6 +536,29 @@ TEST_F(LibraryLookTest, ASmallLibraryLooksAtWhatIsThere)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(requestOf(ges).prompt().options_size(), 1);
+}
+
+TEST_F(LibraryLookTest, DigImprintsTheCardsAcceptsImprintAndMovesThePickedCards)
+{
+    using rules::checkAbilityLink;
+    using rules::ScriptAbility;
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
+                  "SP$ Dig | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | Imprint$ True")),
+              QStringList{});
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Dig | DigNum$ 3 | ChangeNum$ All | Imprint$ False"))
+                    .contains(QStringLiteral("param:Dig.Imprint")));
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Imprint");
+    const QList<int> before = library(players[0]);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    Server_CardZone *exile = players[0]->getZones().value(ZoneNames::EXILE);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NE(exile->getCard(before[i]), nullptr);
+    }
+    EXPECT_EQ(library(players[0]), before.mid(3));
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[0]), before);
 }
 
 TEST_F(LibraryLookTest, DigExilesEveryLookedCardAndRemembersThemForTheNextLink)

@@ -395,6 +395,8 @@ public:
         const bool randomRest = link.param(QStringLiteral("RestRandomOrder")).trimmed() == QLatin1String("True");
         const bool skipReorder = link.param(QStringLiteral("SkipReorder")).trimmed() == QLatin1String("True");
         const bool remember = link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
+        const bool imprint = link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True");
+        QList<Server_Card *> imprintCards;
         if (isDig && (pickedZone.isEmpty() || restZone.isEmpty() || restZone == QLatin1String(ZoneNames::TABLE))) {
             return QStringLiteral("Dig puts cards somewhere the server doesn't; resolve it by hand");
         }
@@ -686,6 +688,15 @@ public:
             result.what = api == QLatin1String("Dig") ? QStringLiteral("looked at the top %1").arg(n)
                                                       : QStringLiteral("%1 %2").arg(api.toLower()).arg(n);
             out.effects.append(std::make_shared<LibraryLookEffect>(ctx.caster, result, spellName, ctx.game));
+            if (isDig && imprint) {
+                imprintCards.append(chosen);
+            }
+        }
+        // CHOSEN-STATE: Imprint$ True keeps the picked cards on the source permanent (Defined$ Imprinted later); the
+        // effect does nothing once the source has left the battlefield.
+        if (isDig && imprint && ctx.remembered && ctx.sourcePermanent) {
+            ctx.remembered->imprinted.append(imprintCards);
+            out.effects.append(effecthandlers::makeImprintEffect(ctx.sourcePermanent, imprintCards));
         }
         return {};
     }
