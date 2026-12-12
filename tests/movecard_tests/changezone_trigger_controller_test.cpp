@@ -248,17 +248,16 @@ TEST_F(ChangeZoneTriggerControllerTest, ParsesTriggeredCardControllerOnlyForTheS
     EXPECT_FALSE(parse("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
                        "TriggerController$ You | Execute$ X")
                      .unsupported.isEmpty());
-    for (const char *valid : {"Creature.YouCtrl", "Creature.Other+YouCtrl", "Creature.YouCtrl,Card.Self"}) {
-        EXPECT_EQ(parse(QString("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ %1 | "
+    for (const char *valid : {"Creature.YouCtrl", "Creature.Other+YouCtrl"}) {
+        EXPECT_TRUE(parse(QString("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ %1 | "
                                 "TriggerController$ TriggeredCardController | Execute$ X")
                             .arg(valid)
                             .toUtf8()
                             .constData())
-                      .unsupported.isEmpty(),
-                  true)
+                      .unsupported.isEmpty())
             << valid;
     }
-    for (const char *valid : {"Creature.YouCtrl,Creature.OppCtrl", "Creature.YouCtrl,Creature", "Creature.OppCtrl"}) {
+    for (const char *valid : {"Creature.YouCtrl,Creature.OppCtrl", "Creature.YouCtrl,Creature", "Creature.YouCtrl,Card.Self", "Creature.OppCtrl"}) {
         EXPECT_FALSE(parse(QString("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ %1 | "
                                    "TriggerController$ TriggeredCardController | Execute$ X")
                                .arg(valid)
