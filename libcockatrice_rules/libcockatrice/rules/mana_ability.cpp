@@ -158,11 +158,11 @@ struct CostShape
     /// MANA-SAC: `Sac<1/Valid>` of another permanent the player picks (Ashnod's Altar, Phyrexian Tower).
     QString sacValid;
     QString sacDescription;
-    QString xCounter; ///< STORAGE-MANA: `SubCounter<X/TYPE>` from the permanent itself
+    QString xCounter;    ///< STORAGE-MANA: `SubCounter<X/TYPE>` from the permanent itself
     QString counterType; ///< fixed `SubCounter<N/TYPE>`
     int counterAmount = 0;
     bool hasMana = false;
-    Cost mana;      ///< the mana part alone
+    Cost mana;       ///< the mana part alone
     QString blocker; ///< the first part the mana path does not pay, as the reason names it; empty when runnable
 };
 
@@ -270,7 +270,8 @@ bool parseSelfDamageSubAbility(const ScriptAbility &ability, const QMap<QString,
 /// already added), judged by the same checks as any ability chain.
 bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSelf)
 {
-    static const QSet<QString> apis = {"GainLife", "LoseLife", "Draw", "DealDamage", "PutCounter", "Poison", "Effect"};
+    static const QSet<QString> apis = {"GainLife",   "LoseLife", "Draw",   "DealDamage",
+                                       "PutCounter", "Poison",   "Effect", "DelayedTrigger"};
     static const QStringList questions = {"ValidTgts", "Optional", "OptionalDecider", "UnlessCost", "TargetMin",
                                           "TargetMax", "Choices",  "ChooseCounter",   "TgtPrompt"};
     QString next = name;
@@ -303,6 +304,74 @@ bool riderRunnable(const CardFace &face, const QString &name, bool sacrificesSel
     probe.abilities.append(ScriptAbility::parse(QStringLiteral("SP$ ImmediateTrigger | Execute$ %1").arg(name)));
     const FaceSupport support = checkSupport(probe);
     return support.abilities.size() == 1 && support.abilities.first().reasons.isEmpty();
+}
+
+/// True when @p sub has no params but @p allowed (and the ignored descriptive ones).
+bool onlyParams(const ScriptAbility &sub, const QStringList &allowed)
+{
+    for (const auto &param : sub.params) {
+        if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// `SubAbility$` sacrificing the source once the cost's @p counterType has run out (depletion lands).
+bool isSacrificeWhenEmpty(const ScriptAbility &ability, const QMap<QString, QString> &svars, const QString &counterType)
+{
+    if (counterType.isEmpty()) {
+        return false;
+    }
+    const ScriptAbility sub = ScriptAbility::parse(svars.value(ability.param(QStringLiteral("SubAbility")).trimmed()));
+    return sub.isValid() && sub.kind == QLatin1String("DB") && sub.api == QLatin1String("Sacrifice") &&
+           onlyParams(sub, {QStringLiteral("SacValid"), QStringLiteral("ConditionPresent")}) &&
+           sub.param(QStringLiteral("SacValid")).trimmed() == QLatin1String("Self") &&
+           sub.param(QStringLiteral("ConditionPresent")).trimmed() ==
+               QStringLiteral("Card.Self+counters_EQ0_%1").arg(counterType);
+}
+
+/// The `ConditionCheckSVar$` / `ConditionSVarCompare$` gate of one half, as the condition reader takes it.
+StaticCondition halfGate(const ScriptAbility &half)
+{
+    return StaticCondition::parseParams(
+        ScriptAbility::parse(QStringLiteral("DB$ Mana | CheckSVar$ %1 | SVarCompare$ %2")
+                                 .arg(half.param(QStringLiteral("ConditionCheckSVar")).trimmed(),
+                                      half.param(QStringLiteral("ConditionSVarCompare")).trimmed())));
+}
+
+/// Two exclusive halves: `AB$ Mana` gated `EQ0` chaining into a `DB$ Mana` gated `GE1` on the same SVar. Fills
+/// @p mana with the first half's production and `upgraded` with the second's. False for any other shape.
+bool parseExclusiveHalves(const ScriptAbility &ability, const QMap<QString, QString> &svars, ManaAbility &mana)
+{
+    const ScriptAbility sub = ScriptAbility::parse(svars.value(ability.param(QStringLiteral("SubAbility")).trimmed()));
+    const QString check = QStringLiteral("ConditionCheckSVar");
+    const QString compare = QStringLiteral("ConditionSVarCompare");
+    if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("Mana") ||
+        !onlyParams(sub, {QStringLiteral("Produced"), check, compare}) || !ability.has(check) ||
+        ability.param(check).trimmed() != sub.param(check).trimmed() ||
+        ability.param(compare).trimmed() != QLatin1String("EQ0") ||
+        sub.param(compare).trimmed() != QLatin1String("GE1")) {
+        return false;
+    }
+    const StaticCondition gate = halfGate(sub);
+    if (!gate.isSupported() || !gate.unmeasurable(svars).isEmpty()) {
+        return false;
+    }
+    ScriptAbility first = ability;
+    first.params.erase(std::remove_if(first.params.begin(), first.params.end(),
+                                      [&](const auto &param) {
+                                          return param.first == check || param.first == compare ||
+                                                 param.first == QLatin1String("SubAbility");
+                                      }),
+                       first.params.end());
+    ManaAbility second = mana;
+    parseProduced(first, svars, mana);
+    parseProduced(sub, svars, second);
+    mana.unsupported += second.unsupported;
+    mana.upgradeWhen = gate;
+    mana.upgraded = std::make_shared<const ManaAbility>(second);
+    return true;
 }
 
 void addLetters(const QString &text, QString &letters)
@@ -379,7 +448,13 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
         }
     }
     if (ability.api == QLatin1String("Mana") && ability.has(QStringLiteral("SubAbility"))) {
-        if (!parseSelfDamageSubAbility(ability, face.svars, mana.selfDamage)) {
+        if (parseExclusiveHalves(ability, face.svars, mana)) {
+            mana.unsupported.removeDuplicates();
+            return true;
+        }
+        if (isSacrificeWhenEmpty(ability, face.svars, shape.counterType)) {
+            mana.sacrificesWhenEmpty = true;
+        } else if (!parseSelfDamageSubAbility(ability, face.svars, mana.selfDamage)) {
             const QString name = ability.param(QStringLiteral("SubAbility")).trimmed();
             if (riderRunnable(face, name, shape.sacSelf)) {
                 mana.riderSvar = name;
