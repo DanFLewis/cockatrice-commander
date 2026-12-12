@@ -51,11 +51,42 @@ TEST(CopyTypes, ComputedValuesStayManual)
 {
     EXPECT_FALSE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | SetCreatureTypes$ ChosenType").isSupported());
     EXPECT_FALSE(parseLine("SP$ CopyPermanent | ValidTgts$ Creature | RemoveCardTypes$ Maybe").isSupported());
-    EXPECT_FALSE(parseLine("DB$ Clone | Choices$ Creature | SetCreatureTypes$ Zombie").isSupported());
+    EXPECT_FALSE(parseLine("DB$ Clone | Choices$ Creature | SetCreatureTypes$ ChosenType").isSupported());
+    EXPECT_FALSE(parseLine("DB$ Clone | Choices$ Creature | IntoPlayTapped$ Maybe").isSupported());
+}
+
+TEST(CopyTypes, EtbCloneExceptionsAreRead)
+{
+    CardFace face;
+    face.keywords << "ETBReplacement:Copy:DBCopy:Optional";
+    face.svars.insert("DBCopy",
+                      "DB$ Clone | Choices$ Creature.Other | AddTypes$ Artifact | NonLegendary$ True | "
+                      "SetCreatureTypes$ Zombie | RemoveCardTypes$ True | RemoveSubTypes$ True | "
+                      "SetColor$ Black | IntoPlayTapped$ True");
+    EtbCopySpec s = EtbCopySpec::parse(face);
+    EXPECT_TRUE(s.isReadable()) << s.unsupported.join(",").toStdString();
+    EXPECT_TRUE(s.clone.nonLegendary);
+    EXPECT_TRUE(s.clone.intoPlayTapped);
+    EXPECT_TRUE(s.clone.removeCardTypes);
+    EXPECT_TRUE(s.clone.removeSubTypes);
+    EXPECT_EQ(s.clone.setCreatureTypes, QStringList{"Zombie"});
+
+    // Still manual: another card, a computed power, an added ability, a land from the graveyard.
+    for (const char *line : {"DB$ Clone | Choices$ Creature | CloneTarget$ ParentTarget",
+                             "DB$ Clone | Choices$ Creature | SetPower$ X",
+                             "DB$ Clone | Choices$ Creature | AddAbilities$ ABMana",
+                             "DB$ Clone | Choices$ Land.Other | ChoiceZone$ Graveyard | IntoPlayTapped$ True"}) {
+        face.svars.insert("DBCopy", line);
+        EXPECT_FALSE(EtbCopySpec::parse(face).isReadable()) << line;
+    }
 }
 
 TEST(CopyTypes, SupportCheckAccepts)
 {
     EXPECT_TRUE(supported("SP$ CopyPermanent | ValidTgts$ Creature | SetCreatureTypes$ Frog | SetColor$ Green"));
     EXPECT_TRUE(supported("SP$ CopyPermanent | ValidTgts$ Creature | AddTypes$ Artifact | RemoveCardTypes$ True"));
+    EXPECT_FALSE(supported("DB$ Clone | Choices$ Creature.Other | IntoPlayTapped$ True"));
+    const QStringList reasons =
+        checkAbilityLink(ScriptAbility::parse("DB$ Clone | Choices$ Creature.Other | IntoPlayTapped$ True"), false, nullptr);
+    EXPECT_TRUE(reasons.contains("param:Clone.IntoPlayTapped")) << reasons.join(",").toStdString();
 }

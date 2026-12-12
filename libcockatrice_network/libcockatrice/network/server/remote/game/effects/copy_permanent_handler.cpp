@@ -728,7 +728,9 @@ public:
             spec.api == rules::CopySpec::Api::CopySpellAbility ||
             (spec.duration != rules::CopySpec::Duration::Permanent &&
              !(pumpIsKeywords(spec) && spec.duration == rules::CopySpec::Duration::EndOfTurn)) ||
-            spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() || (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
+            spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() ||
+            (spec.api == rules::CopySpec::Api::Clone && spec.intoPlayTapped) ||
+            (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
             (spec.attacking && (spec.api != rules::CopySpec::Api::CopyPermanent || spec.populate ||
                                 spec.defined == QLatin1String("TriggeredCards") ||
                                 spec.defined == QLatin1String("Remembered") || spec.targetsController() ||

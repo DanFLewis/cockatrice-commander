@@ -97,6 +97,7 @@ struct CopySpec
     QString choices; ///< `Choices$`: the card to copy is chosen, not targeted (`Creature.Other`)
     ValidSelector choicesSelector;
     QString cloneTarget;   ///< `CloneTarget$`: which card becomes the copy; empty = the source card
+    bool intoPlayTapped = false; ///< Clone `IntoPlayTapped$ True`: "enters tapped as a copy" (ETB-COPY)
     bool optional = false; ///< `Optional$ True`: "you may"
 
     /// CopyPermanent `PumpKeywords$ Haste` with `PumpDuration$ EOT`: haste only matters on the turn the token arrives, so

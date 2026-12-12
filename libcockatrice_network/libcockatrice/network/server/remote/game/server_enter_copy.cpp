@@ -482,6 +482,17 @@ Response::ResponseCode answerEnterCopy(Server_Game *game,
         record.spellName = QStringLiteral("Enters as a copy");
         record.casterPlayerId = controller->getPlayerId();
         effecthandlers::applyCloneCopy(card, controller, chosen->getName(), ges, record.steps, &spec.clone);
+        if (spec.clone.intoPlayTapped && !card->getTapped()) {
+            // `IntoPlayTapped$ True`: it enters tapped as the copy. The TapUntap handler undoes the step; entering
+            // tapped is not a "becomes tapped" event.
+            ResolveUndoStep tapStep;
+            tapStep.kind = ResolveUndoStep::Handler;
+            tapStep.handler = QStringLiteral("TapUntap");
+            tapStep.playerId = controller->getPlayerId();
+            if (mutators::setCardTapped(controller, ges, card, true, false, &tapStep)) {
+                record.steps.append(tapStep);
+            }
+        }
         game->pushResolveRecord(record);
     }
     card->setEtbReplacementApplied(true);
