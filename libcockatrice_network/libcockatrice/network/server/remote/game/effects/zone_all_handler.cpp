@@ -426,7 +426,7 @@ public:
             unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
             const bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
             fromExile = spec.origins.size() == 1 && spec.origins.first() == rules::ZoneMoveSpec::Zone::Exile;
-            bottomRandom = fromExile && !shuffle && destination == ZoneNames::DECK &&
+            bottomRandom = spec.origins.size() == 1 && !shuffle && destination == ZoneNames::DECK &&
                            link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("-1") &&
                            link.param(QStringLiteral("RandomOrder")).trimmed() == QLatin1String("True");
             if (bottomRandom) {

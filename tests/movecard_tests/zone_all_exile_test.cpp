@@ -97,6 +97,9 @@ const char *kScripts[][2] = {
     {"sink", "Name:Test Sink\nManaCost:3 U\nTypes:Sorcery\n"
              "A:SP$ ChangeZoneAll | Origin$ Exile | Destination$ Library | ChangeType$ Card | LibraryPosition$ -1 | "
              "RandomOrder$ True\n"},
+    {"gravesink", "Name:Test Gravesink\nManaCost:3 U\nTypes:Sorcery\n"
+                  "A:SP$ ChangeZoneAll | Origin$ Graveyard | Destination$ Library | ChangeType$ Card | "
+                  "LibraryPosition$ -1 | RandomOrder$ True\n"},
     {"keeper",
      "Name:Test Keeper\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
@@ -109,7 +112,7 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Homecoming", "Test Flicker All", "Test Sink", "Test Keeper", "Test Rock"}) {
+    for (const char *name : {"Test Homecoming", "Test Flicker All", "Test Sink", "Test Gravesink", "Test Keeper", "Test Rock"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -287,15 +290,22 @@ TEST_F(ZoneAllExileTest, SupportCheck)
           "DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Exile | Destination$ Hand",
           "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Exile | Destination$ Graveyard",
           "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Exile | Destination$ Library | LibraryPosition$ -1 | "
-          "RandomOrder$ True"}) {
+          "RandomOrder$ True",
+          "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | LibraryPosition$ -1 | "
+          "RandomOrder$ True",
+          "DB$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Library | "
+          "LibraryPosition$ -1 | RandomOrder$ True"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(ok)), QStringList{}) << ok;
     }
     for (const char *manual :
          {"DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Exile | Destination$ Exile",
           "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Exile | Destination$ Library",
           "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Exile | Destination$ Library | LibraryPosition$ -1",
-          "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | LibraryPosition$ -1 | "
-          "RandomOrder$ True"}) {
+          "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | LibraryPosition$ -1",
+          "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | LibraryPosition$ 6 | "
+          "RandomOrder$ True",
+          "DB$ ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | Shuffle$ True | "
+          "LibraryPosition$ -1 | RandomOrder$ True"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(manual)).isEmpty()) << manual;
     }
 }
@@ -345,6 +355,22 @@ TEST_F(ZoneAllExileTest, ExiledCardsGoToTheBottomOfTheirOwnersLibraryAndUndo)
     EXPECT_EQ(players[1]->getZones().value(ZoneNames::DECK)->getCards().first(), top);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(1, ZoneNames::EXILE), 2);
+    EXPECT_EQ(count(1, ZoneNames::DECK), before);
+}
+
+TEST_F(ZoneAllExileTest, GraveyardCardsGoToTheBottomOfTheirOwnersLibraryAndUndo)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::GRAVE);
+    put(players[1], "Test Rock", ZoneNames::GRAVE);
+    const int before = count(1, ZoneNames::DECK);
+    const Server_Card *top = players[1]->getZones().value(ZoneNames::DECK)->getCards().first();
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Gravesink", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::GRAVE), 0);
+    ASSERT_EQ(count(1, ZoneNames::DECK), before + 2);
+    EXPECT_EQ(players[1]->getZones().value(ZoneNames::DECK)->getCards().first(), top);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::GRAVE), 2);
     EXPECT_EQ(count(1, ZoneNames::DECK), before);
 }
 
