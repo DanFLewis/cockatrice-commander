@@ -54,6 +54,7 @@ message Response {
         RespServerFull = 36;           // Server user limit reached
         RespEmailBlackListed = 37;     // Server has blocked the email address provided for registration for some reason
         RespPasswordChangeRequired = 38; // Server requires the user to change their password before proceeding
+        RespAccountDisabled = 39;        // An admin has disabled this account
     }
 
     // Type of response, used to route handling on the client
@@ -103,6 +104,7 @@ message Response {
         CARD_SUPPORT_BATCH = 1313;      // Response with how far each card of a list is automated
         LIST_ACCOUNTS = 1314;           // Response with a page of registered accounts (admin)
         ACCOUNT_DETAIL = 1315;          // Response with one account's details and data (admin)
+        ADMIN_LOG = 1316;               // Response with a page of the admin log (admin)
         COMBAT_DAMAGE_PLAN = 1311;      // Response with the combat damage a deal would cause
         PAY_COST = 1312;                // Response with the payment plan for a spell's cost
     }

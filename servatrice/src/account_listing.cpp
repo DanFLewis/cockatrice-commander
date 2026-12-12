@@ -19,7 +19,7 @@ QString accountColumns()
     return QStringLiteral("SELECT u.name, u.email, u.active, UNIX_TIMESTAMP(u.registrationDate),"
                           " UNIX_TIMESTAMP(a.last_login), u.admin,"
                           " (SELECT COUNT(*) FROM {prefix}_decklist_files d WHERE d.id_user = u.id), ") +
-           kBanned;
+           kBanned + QStringLiteral(", u.disabled");
 }
 
 const QString kAccountTables =
@@ -37,17 +37,20 @@ QString whereClause(const Command_ListAccounts &cmd, QList<QPair<QString, QVaria
     }
     if (cmd.has_status()) {
         switch (cmd.status()) {
+            case ServerInfo_Account::DISABLED:
+                conditions << QStringLiteral("u.disabled = 1");
+                break;
             case ServerInfo_Account::BANNED:
-                conditions << kBanned;
+                conditions << QStringLiteral("u.disabled = 0 AND ") + kBanned;
                 break;
             case ServerInfo_Account::PENDING_ACTIVATION:
-                conditions << QStringLiteral("u.active = 0 AND NOT ") + kBanned;
+                conditions << QStringLiteral("u.disabled = 0 AND u.active = 0 AND NOT ") + kBanned;
                 break;
             case ServerInfo_Account::NO_EMAIL:
-                conditions << QStringLiteral("u.active = 1 AND u.email = '' AND NOT ") + kBanned;
+                conditions << QStringLiteral("u.disabled = 0 AND u.active = 1 AND u.email = '' AND NOT ") + kBanned;
                 break;
             case ServerInfo_Account::ACTIVE:
-                conditions << QStringLiteral("u.active = 1 AND u.email <> '' AND NOT ") + kBanned;
+                conditions << QStringLiteral("u.disabled = 0 AND u.active = 1 AND u.email <> '' AND NOT ") + kBanned;
                 break;
         }
     }
@@ -132,8 +135,11 @@ int clampedSessionLimit(const Command_GetAccountDetail &cmd)
     return qBound(1, static_cast<int>(qMin<quint32>(cmd.session_limit(), 100)), 100);
 }
 
-ServerInfo_Account::Status statusOf(bool active, const QString &email, bool banned)
+ServerInfo_Account::Status statusOf(bool active, const QString &email, bool banned, bool disabled)
 {
+    if (disabled) {
+        return ServerInfo_Account::DISABLED;
+    }
     if (banned) {
         return ServerInfo_Account::BANNED;
     }
@@ -160,3 +166,52 @@ quint32 userLevelOf(int adminFlags)
     return level;
 }
 } // namespace accountlisting
+
+namespace adminlog
+{
+namespace
+{
+QString whereClause(const Command_GetAdminLog &cmd, QList<QPair<QString, QVariant>> &bindings)
+{
+    const QString target = QString::fromStdString(cmd.target_name()).trimmed();
+    if (target.isEmpty()) {
+        return {};
+    }
+    bindings << qMakePair(QStringLiteral(":target_name"), QVariant(target));
+    return QStringLiteral(" WHERE target_name = :target_name");
+}
+} // namespace
+
+accountlisting::Query
+insertQuery(const QString &adminName, const QString &action, const QString &targetName, const QString &details)
+{
+    accountlisting::Query q;
+    q.sql = QStringLiteral("INSERT INTO {prefix}_admin_log (created_at, admin_name, action, target_name, details)"
+                           " VALUES (NOW(), :admin_name, :action, :target_name, :details)");
+    q.bindings << qMakePair(QStringLiteral(":admin_name"), QVariant(adminName))
+               << qMakePair(QStringLiteral(":action"), QVariant(action))
+               << qMakePair(QStringLiteral(":target_name"), QVariant(targetName))
+               << qMakePair(QStringLiteral(":details"), QVariant(details.left(kMaxDetails)));
+    return q;
+}
+
+accountlisting::Query pageQuery(const Command_GetAdminLog &cmd)
+{
+    accountlisting::Query q;
+    q.sql = QStringLiteral("SELECT id, UNIX_TIMESTAMP(created_at), admin_name, action, target_name, details"
+                           " FROM {prefix}_admin_log") +
+            whereClause(cmd, q.bindings) + QStringLiteral(" ORDER BY id DESC LIMIT :limit OFFSET :offset");
+    const int limit = cmd.has_limit() ? static_cast<int>(qMin<quint32>(cmd.limit(), accountlisting::kMaxLimit))
+                                      : accountlisting::kDefaultLimit;
+    q.bindings << qMakePair(QStringLiteral(":limit"), QVariant(qMax(1, limit)))
+               << qMakePair(QStringLiteral(":offset"), QVariant(static_cast<qulonglong>(cmd.offset())));
+    return q;
+}
+
+accountlisting::Query countQuery(const Command_GetAdminLog &cmd)
+{
+    accountlisting::Query q;
+    q.sql = QStringLiteral("SELECT COUNT(*) FROM {prefix}_admin_log") + whereClause(cmd, q.bindings);
+    return q;
+}
+} // namespace adminlog

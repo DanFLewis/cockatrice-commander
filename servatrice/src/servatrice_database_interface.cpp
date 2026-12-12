@@ -449,8 +449,8 @@ AuthenticationResult Servatrice_DatabaseInterface::checkUserPassword(Server_Prot
                 return UserIsBanned;
             }
 
-            QSqlQuery *passwordQuery = prepareQuery(
-                "select password_sha512, active, force_password_change from {prefix}_users where name = :name");
+            QSqlQuery *passwordQuery = prepareQuery("select password_sha512, active, force_password_change, disabled "
+                                                    "from {prefix}_users where name = :name");
             passwordQuery->bindValue(":name", user);
             if (!execSqlQuery(passwordQuery)) {
                 qCWarning(DatabaseInterfaceLog) << "Login denied: SQL error";
@@ -461,6 +461,10 @@ AuthenticationResult Servatrice_DatabaseInterface::checkUserPassword(Server_Prot
                 const QString correctPasswordSha512 = passwordQuery->value(0).toString();
                 const bool userIsActive = passwordQuery->value(1).toBool();
                 const bool forceChange = passwordQuery->value(2).toBool();
+                if (passwordQuery->value(3).toBool()) {
+                    qCWarning(DatabaseInterfaceLog) << "Login denied: account disabled";
+                    return UserIsDisabled;
+                }
                 if (!userIsActive) {
                     qCWarning(DatabaseInterfaceLog) << "Login denied: user not active";
                     return UserIsInactive;
@@ -5206,7 +5210,8 @@ void readAccountRow(const QSqlQuery &query, ServerInfo_Account &account)
     const QString email = query.value(1).toString();
     account.set_name(query.value(0).toString().toStdString());
     account.set_email(email.toStdString());
-    account.set_status(accountlisting::statusOf(query.value(2).toBool(), email, query.value(7).toBool()));
+    account.set_status(
+        accountlisting::statusOf(query.value(2).toBool(), email, query.value(7).toBool(), query.value(8).toBool()));
     if (!query.value(3).isNull()) {
         account.set_registration_date(query.value(3).toULongLong());
     }
@@ -5236,7 +5241,7 @@ bool Servatrice_DatabaseInterface::getAccountDetail(const QString &userName, Res
         return false;
     }
     readAccountRow(*account, *detail.mutable_account());
-    const int userId = account->value(8).toInt();
+    const int userId = account->value(9).toInt();
 
     QSqlQuery *decks = run(accountlisting::decksQuery(userId));
     if (!decks) {
@@ -5294,4 +5299,81 @@ bool Servatrice_DatabaseInterface::listAccounts(const Command_ListAccounts &cmd,
         accounts << account;
     }
     return true;
+}
+
+bool Servatrice_DatabaseInterface::addAdminLogEntry(const QString &adminName,
+                                                    const QString &action,
+                                                    const QString &targetName,
+                                                    const QString &details)
+{
+    if (!checkSql()) {
+        return false;
+    }
+    const accountlisting::Query q = adminlog::insertQuery(adminName, action, targetName, details);
+    QSqlQuery *query = prepareQuery(q.sql);
+    for (const auto &binding : q.bindings) {
+        query->bindValue(binding.first, binding.second);
+    }
+    if (!execSqlQuery(query)) {
+        qCWarning(DatabaseInterfaceLog) << "Failed to write the admin log: SQL Error";
+        return false;
+    }
+    return true;
+}
+
+bool Servatrice_DatabaseInterface::getAdminLog(const Command_GetAdminLog &cmd, Response_AdminLog &log)
+{
+    if (!checkSql()) {
+        return false;
+    }
+    const auto run = [this](const accountlisting::Query &q) -> QSqlQuery * {
+        QSqlQuery *query = prepareQuery(q.sql);
+        for (const auto &binding : q.bindings) {
+            query->bindValue(binding.first, binding.second);
+        }
+        return execSqlQuery(query) ? query : nullptr;
+    };
+    QSqlQuery *count = run(adminlog::countQuery(cmd));
+    if (!count || !count->next()) {
+        qCWarning(DatabaseInterfaceLog) << "Failed to count the admin log: SQL Error";
+        return false;
+    }
+    log.set_total(count->value(0).toUInt());
+    QSqlQuery *page = run(adminlog::pageQuery(cmd));
+    if (!page) {
+        qCWarning(DatabaseInterfaceLog) << "Failed to read the admin log: SQL Error";
+        return false;
+    }
+    while (page->next()) {
+        Response_AdminLog::Entry *entry = log.add_entries();
+        entry->set_id(page->value(0).toUInt());
+        entry->set_time(page->value(1).toULongLong());
+        entry->set_admin_name(page->value(2).toString().toStdString());
+        entry->set_action(page->value(3).toString().toStdString());
+        entry->set_target_name(page->value(4).toString().toStdString());
+        entry->set_details(page->value(5).toString().toStdString());
+    }
+    return true;
+}
+
+bool Servatrice_DatabaseInterface::setAccountEmail(const QString &userName, const QString &email)
+{
+    if (!checkSql()) {
+        return false;
+    }
+    QSqlQuery *query = prepareQuery("update {prefix}_users set email = :email where name = :name");
+    query->bindValue(":email", email);
+    query->bindValue(":name", userName);
+    return execSqlQuery(query);
+}
+
+bool Servatrice_DatabaseInterface::setAccountDisabled(const QString &userName, bool disabled)
+{
+    if (!checkSql()) {
+        return false;
+    }
+    QSqlQuery *query = prepareQuery("update {prefix}_users set disabled = :disabled where name = :name");
+    query->bindValue(":disabled", disabled ? 1 : 0);
+    query->bindValue(":name", userName);
+    return execSqlQuery(query);
 }

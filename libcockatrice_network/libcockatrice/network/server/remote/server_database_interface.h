@@ -3,6 +3,7 @@
 
 #include "libcockatrice/protocol/pb/admin_commands.pb.h"
 #include "libcockatrice/protocol/pb/response_account_detail.pb.h"
+#include "libcockatrice/protocol/pb/response_admin_log.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_account.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_ban.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_chat_message.pb.h"
@@ -138,6 +139,27 @@ public:
     /// One account's row, decks and replay count for the admin user page. False when the
     /// account doesn't exist or there is no account database.
     virtual bool getAccountDetail(const QString & /* userName */, Response_AccountDetail & /* detail */)
+    {
+        return false;
+    }
+    /// Records an admin's view of, or action on, an account in the admin log.
+    virtual bool addAdminLogEntry(const QString & /* adminName */,
+                                  const QString & /* action */,
+                                  const QString & /* targetName */,
+                                  const QString & /* details */)
+    {
+        return false;
+    }
+    /// A page of the admin log. False when there is no account database.
+    virtual bool getAdminLog(const Command_GetAdminLog & /* cmd */, Response_AdminLog & /* log */)
+    {
+        return false;
+    }
+    virtual bool setAccountEmail(const QString & /* userName */, const QString & /* email */)
+    {
+        return false;
+    }
+    virtual bool setAccountDisabled(const QString & /* userName */, bool /* disabled */)
     {
         return false;
     }

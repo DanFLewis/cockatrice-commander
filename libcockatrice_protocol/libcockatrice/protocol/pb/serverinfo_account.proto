@@ -7,6 +7,7 @@ message ServerInfo_Account {
         PENDING_ACTIVATION = 2; // registered but never activated
         NO_EMAIL = 3;           // activated, but no e-mail on file
         BANNED = 4;             // the latest name ban is still in effect
+        DISABLED = 5;           // an admin disabled it; its logins are refused
     }
     optional string name = 1;
     optional string email = 2;

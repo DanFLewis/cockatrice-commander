@@ -51,7 +51,8 @@ enum AuthenticationResult
     RegistrationRequired,
     UserIsInactive,
     ClientIdRequired,
-    PasswordChangeRequired
+    PasswordChangeRequired,
+    UserIsDisabled
 };
 
 class Server : public QObject
