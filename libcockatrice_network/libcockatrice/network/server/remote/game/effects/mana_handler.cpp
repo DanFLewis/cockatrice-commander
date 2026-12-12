@@ -177,9 +177,20 @@ public:
                 letters += tokens.join(QString());
             }
         }
-        for (const QChar c : letters) {
-            if (ManaTapper::counterIdFor(ctx.caster, c) < 0) {
-                return QStringLiteral("this player has no %1 mana counter").arg(c);
+        QList<Server_Player *> receivers;
+        if (link.has(QStringLiteral("Defined")) && link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
+            if (!ctx.definedPlayers) {
+                return QStringLiteral("who gets this mana can't be worked out here; add it by hand");
+            }
+            receivers = ctx.definedPlayers(link.param(QStringLiteral("Defined")).trimmed());
+        } else {
+            receivers.append(ctx.caster);
+        }
+        for (Server_Player *receiver : receivers) {
+            for (const QChar c : letters) {
+                if (ManaTapper::counterIdFor(receiver, c) < 0) {
+                    return QStringLiteral("this player has no %1 mana counter").arg(c);
+                }
             }
         }
         QString restrictedBy;
@@ -187,7 +198,9 @@ public:
             const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             restrictedBy = source ? effecthandlers::nameOf(source) : QStringLiteral("");
         }
-        out.effects.append(std::make_shared<AddManaEffect>(ctx.caster, letters, restrictedBy));
+        for (Server_Player *receiver : receivers) {
+            out.effects.append(std::make_shared<AddManaEffect>(receiver, letters, restrictedBy));
+        }
         return {};
     }
 

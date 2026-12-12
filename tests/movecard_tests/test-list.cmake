@@ -185,6 +185,7 @@ set(MOVECARD_STANDARD_TESTS
   loselife_targeted_test
   madness_test
   mana_eachcolor_test
+  mana_defined_player_test
   mana_effect_test
   mana_qw_test
   mana_sub_test

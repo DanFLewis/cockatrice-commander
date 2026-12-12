@@ -4,7 +4,8 @@
 // like any other, as for mana abilities: the pool does not track what it may be spent on, and the resolve says so.
 // `PersistentMana$ True` ("until end of turn, you don't lose this mana as steps and phases end") needs nothing more:
 // the server never empties a mana pool itself, players do, so the mana is already there as long as the card says.
-// Mana for another player and conditions stay manual.
+// `Defined$` names who gets the mana (You when absent): any player form checkLinkParams() supports (`TriggeredPlayer`,
+// `TriggeredCardController`, `Opponent`, `EnchantedController`, ...). Other forms and conditions stay manual.
 
 #include "../count_expr.h"
 #include "../effect_registry.h"
@@ -17,10 +18,10 @@ namespace
 
 QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    static const QSet<QString> allowed = {"Produced", "RestrictValid", "PersistentMana"};
+    static const QSet<QString> allowed = {"Produced", "RestrictValid", "PersistentMana", "Defined"};
     ScriptAbility rest = ability;
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
-        return pair.first == QLatin1String("Amount") || pair.first == QLatin1String("Defined");
+        return pair.first == QLatin1String("Amount");
     });
     QStringList reasons = checkLinkParams(rest, allowed, playerChosen);
     if (ability.has(QStringLiteral("PersistentMana")) &&
@@ -57,9 +58,6 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
         }
     } else if (several || !svars || !CountExpr::parseAmount(amount, *svars).isSupported()) {
         reasons.append(QStringLiteral("expr:Mana.Amount"));
-    }
-    if (ability.has(QStringLiteral("Defined")) && ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You")) {
-        reasons.append(QStringLiteral("defined:Mana"));
     }
     return reasons;
 }
