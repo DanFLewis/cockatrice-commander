@@ -85,4 +85,8 @@ TEST(CopyTypes, SupportCheckAccepts)
 {
     EXPECT_TRUE(supported("SP$ CopyPermanent | ValidTgts$ Creature | SetCreatureTypes$ Frog | SetColor$ Green"));
     EXPECT_TRUE(supported("SP$ CopyPermanent | ValidTgts$ Creature | AddTypes$ Artifact | RemoveCardTypes$ True"));
+    EXPECT_FALSE(supported("DB$ Clone | Choices$ Creature.Other | IntoPlayTapped$ True"));
+    const QStringList reasons =
+        checkAbilityLink(ScriptAbility::parse("DB$ Clone | Choices$ Creature.Other | IntoPlayTapped$ True"), false, nullptr);
+    EXPECT_TRUE(reasons.contains("param:Clone.IntoPlayTapped")) << reasons.join(",").toStdString();
 }

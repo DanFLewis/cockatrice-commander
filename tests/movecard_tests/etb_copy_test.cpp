@@ -113,12 +113,25 @@ const char *kScripts[][2] = {
     {"modstype", "Name:Test Typed\nManaCost:3\nTypes:Creature Shapeshifter\nPT:0/0\n"
                  "K:ETBReplacement:Copy:DBCopy:Optional\n"
                  "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | AddTypes$ Dragon | AddKeywords$ Flying\n"},
+    {"tappedcopy", "Name:Test Tapped Copy\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
+                   "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                   "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | IntoPlayTapped$ True\n"},
+    {"tapwatcher", "Name:Test Tap Watcher\nManaCost:2\nTypes:Artifact\n"
+                   "T:Mode$ Taps | ValidCard$ Creature | Execute$ TrigDraw\n"
+                   "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"},
+    {"legendbear", "Name:Test Legend Bear\nManaCost:1 G\nTypes:Legendary Creature Bear\nPT:2/2\n"},
+    {"exceptionscopy", "Name:Test Exceptions Copy\nManaCost:3 U\nTypes:Legendary Creature Shapeshifter\nPT:0/0\n"
+                       "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                       "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | SetColor$ Black | SetCreatureTypes$ Zombie | "
+                       "RemoveCardTypes$ True | RemoveSubTypes$ True | AddTypes$ Artifact Creature | NonLegendary$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Clone", "Test Clone", "Test Mandatory", "Test Fancy", "Test Mods", "Test Typed"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Test Clone", "Test Clone", "Test Mandatory", "Test Fancy",
+                             "Test Mods", "Test Typed", "Test Tapped Copy", "Test Tapped Copy", "Test Tap Watcher",
+                             "Test Legend Bear", "Test Legend Bear", "Test Exceptions Copy"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -582,6 +595,60 @@ TEST_F(EtbCopyTest, RealCardsWithExceptionsAreReadable)
             EXPECT_FALSE(rules::EtbCopySpec::parse(lookup.script->faces[lookup.face]).isReadable()) << name;
         }
     }
+}
+
+TEST_F(EtbCopyTest, IntoPlayTappedEntersTappedWithoutTapsTriggerAndUndoesTogether)
+{
+    put(players[0], "Test Bear");
+    put(players[1], "Test Tap Watcher");
+    Server_Card *copy = put(players[1], "Test Tapped Copy");
+    ASSERT_NE(copy, nullptr);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+
+    ASSERT_EQ(answer(players[1], {0}), Response::RespOk);
+    EXPECT_EQ(copy->getCopyOf(), QString("Test Bear"));
+    EXPECT_TRUE(copy->getTapped());
+    EXPECT_TRUE(noticesOf(Event_GameLogNotice::TRIGGER_OFFERED).isEmpty());
+    EXPECT_TRUE(game->hasResolveHistory());
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[1], undo), Response::RespOk);
+    EXPECT_FALSE(copy->getTapped());
+    EXPECT_TRUE(copy->getCopyOf().isEmpty());
+    EXPECT_FALSE(game->hasResolveHistory());
+
+    Server_Card *declined = put(players[1], "Test Tapped Copy");
+    ASSERT_NE(declined, nullptr);
+    ASSERT_EQ(answer(players[1], {}), Response::RespOk);
+    EXPECT_FALSE(declined->getTapped());
+}
+
+TEST_F(EtbCopyTest, EtbCopyExceptionsApplyColorTypesRemovalsNonLegendaryAndUndo)
+{
+    put(players[1], "Test Legend Bear");
+    Server_Card *copy = put(players[1], "Test Exceptions Copy");
+    ASSERT_NE(copy, nullptr);
+    ASSERT_EQ(answer(players[1], {0}), Response::RespOk);
+    EXPECT_EQ(copy->getCopyOf(), QString("Test Legend Bear"));
+
+    const rules::CardFacts facts = serverrules::factsOf(server.library, copy, true);
+    EXPECT_EQ(facts.colors, QStringList({"Black"}));
+    EXPECT_TRUE(facts.types.contains("Artifact"));
+    EXPECT_TRUE(facts.types.contains("Creature"));
+    EXPECT_TRUE(facts.types.contains("Zombie"));
+    EXPECT_FALSE(facts.types.contains("Bear"));
+    EXPECT_FALSE(facts.types.contains("Shapeshifter"));
+    EXPECT_FALSE(facts.types.contains("Legendary"));
+
+    say(players[1]);
+    EXPECT_TRUE(noticesOf(Event_GameLogNotice::SBA_LEGEND_RULE).isEmpty());
+
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(send(players[1], undo), Response::RespOk);
+    EXPECT_TRUE(copy->getCopyOf().isEmpty());
+    EXPECT_TRUE(copy->getCopyMods().isEmpty());
 }
 
 } // namespace
