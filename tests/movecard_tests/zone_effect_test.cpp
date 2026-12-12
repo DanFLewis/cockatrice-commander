@@ -666,12 +666,12 @@ TEST_F(ZoneEffectTest, HandOriginSupportCheck)
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Library | "
                                                       "ChangeNum$ 2 | Mandatory$ True | Reorder$ True"))
                     .isEmpty());
+    EXPECT_TRUE(checkAbilityLink(
+                    ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ Remembered"))
+                    .isEmpty());
     // What stays manual.
     EXPECT_FALSE(checkAbilityLink(
                      ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Graveyard | ChangeType$ Card"))
-                     .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                                      "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ Remembered"))
                      .isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse(
