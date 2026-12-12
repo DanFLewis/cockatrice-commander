@@ -177,7 +177,7 @@ bool activationHasFlash(Server_Game *game, const rules::CardScriptLibrary &libra
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     return eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, source, [&](const Provider &p) {
         return p.spec.sa == rules::CastRestrictionStatic::SaKind::Loyalty &&
-               p.spec.affects(activatorId == p.controller->getPlayerId()) &&
+               p.spec.affectsCaster(activatorId == p.controller->getPlayerId(), activatorId == game->getActivePlayer()) &&
                cardMatches(library, p, source, sourceControllerId) && conditionHolds(game, library, p);
     });
 }

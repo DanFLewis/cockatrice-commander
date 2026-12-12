@@ -129,12 +129,15 @@ const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"hush", "Name:Active Hush\nManaCost:2\nTypes:Enchantment\n"
              "S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.!Active | Description$ Only the active player casts.\n"},
+    {"flashwalker", "Name:Off-Turn Walker\nManaCost:3\nTypes:Planeswalker Test\nLoyalty:3\n"
+                    "S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Activated.Loyalty | Caster$ Player.!Active | "
+                    "Description$ Flash loyalty off-turn.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Active Hush"}) {
+    for (const char *name : {"Test Bear", "Test Bear", "Active Hush", "Off-Turn Walker"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -300,6 +303,18 @@ TEST_F(CasterQualifierTest, NotActiveQualifierRefusesOnlyTheNonActivePlayer)
     ASSERT_NE(otherBear, nullptr);
     EXPECT_TRUE(refusal(active, activeBear).isEmpty());
     EXPECT_FALSE(refusal(other, otherBear).isEmpty());
+}
+
+TEST_F(CasterQualifierTest, ActivationFlashRespectsNotActiveCaster)
+{
+    startGame();
+    const int activeId = game->getActivePlayer();
+    Server_Player *active = players[activeId];
+    Server_Player *other = players[1 - activeId];
+    Server_Card *walker = place(active, "Off-Turn Walker", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(walker, nullptr);
+    EXPECT_TRUE(serverrules::activationHasFlash(game, server.library, other->getPlayerId(), walker));
+    EXPECT_FALSE(serverrules::activationHasFlash(game, server.library, active->getPlayerId(), walker));
 }
 
 } // namespace
