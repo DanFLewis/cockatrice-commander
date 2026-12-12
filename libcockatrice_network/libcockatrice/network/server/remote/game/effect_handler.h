@@ -355,7 +355,8 @@ std::shared_ptr<const EffectHandler> makeChooseCardHandler();
 std::shared_ptr<const EffectHandler> makeChooseDirectionHandler();
 /// CHOSEN-STATE: adds @p cards to the cards imprinted on @p source when the plan runs (undone by the ChooseCard
 /// family).
-std::shared_ptr<PlannedEffect> makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards);
+std::shared_ptr<PlannedEffect>
+makeImprintEffect(Server_Card *source, const QList<Server_Card *> &cards, bool skipUnmoved = false);
 /// CHANGEZONE-V4: shuffles @p player's library (library_search_handler.cpp). Its undo step is refused: the old order is
 /// gone.
 std::shared_ptr<PlannedEffect> makeShuffleEffect(Server_Player *player);
