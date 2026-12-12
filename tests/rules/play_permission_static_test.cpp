@@ -22,6 +22,28 @@ TEST(PlayPermissionStatic, SecondaryOnlyHidesTheDescription)
     EXPECT_TRUE(p.topOnly);
 }
 
+TEST(PlayPermissionStatic, DontGrantZonePermissionsIsAPriceOnlyLine)
+{
+    const PlayPermissionStatic p =
+        permission("Mode$ Continuous | Affected$ Card.nonLand+cmcLE3 | AffectedZone$ Hand,Graveyard,Library,Exile | "
+                   "MayPlay$ True | MayPlayWithoutManaCost$ True | MayPlayDontGrantZonePermissions$ True");
+    EXPECT_TRUE(p.present);
+    EXPECT_TRUE(p.costOnly);
+    EXPECT_TRUE(p.reasons.isEmpty()) << p.reasons.join(',').toStdString();
+    EXPECT_FALSE(p.isSupported()); // nothing for the server to list
+
+    const PlayPermissionStatic single = permission("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | "
+                                                   "MayPlay$ True | MayPlayDontGrantZonePermissions$ True");
+    EXPECT_TRUE(single.reasons.isEmpty()) << single.reasons.join(',').toStdString();
+
+    // Without the word a Hand permission is still refused, and a False value is not read.
+    EXPECT_TRUE(permission("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | MayPlay$ True")
+                    .reasons.contains(QStringLiteral("mayplay:zone.Hand")));
+    EXPECT_FALSE(permission("Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | MayPlay$ True | "
+                            "MayPlayDontGrantZonePermissions$ False")
+                     .reasons.isEmpty());
+}
+
 TEST(PlayPermissionStatic, SecondaryDoesNotHideALimit)
 {
     // LIVE-LIMIT: a card's own static naming every matching card in the zone (Muldrotha, Karador), not just a

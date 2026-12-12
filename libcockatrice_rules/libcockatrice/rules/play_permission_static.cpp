@@ -42,6 +42,14 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             result.altCost = ability.param(key).trimmed();
         } else if (key == QLatin1String("RaiseCost")) {
             result.raiseCost = ability.param(key).trimmed();
+        } else if (key == QLatin1String("MayPlayDontGrantZonePermissions")) {
+            // A price-only line ("you may cast X without paying"): it grants no right to play from a zone, so it
+            // adds nothing to the permission list; the price is paid by hand.
+            if (ability.param(key).trimmed() == QLatin1String("True")) {
+                result.costOnly = true;
+            } else {
+                result.reasons.append(QStringLiteral("mayplay:param.") + key);
+            }
         } else if (key == QLatin1String("MayPlayIgnoreType")) {
             result.ignoreType = true; // spend mana as though of any type: a payment matter, paid by hand
         } else if (key == QLatin1String("MayPlayIgnoreColor")) {
@@ -85,7 +93,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     if (result.zone == QLatin1String("Exile,Stack")) {
         result.zone = QStringLiteral("Exile");
     }
-    if (result.zone != QLatin1String("Graveyard") && result.zone != QLatin1String("Exile") &&
+    if (!result.costOnly && result.zone != QLatin1String("Graveyard") && result.zone != QLatin1String("Exile") &&
         result.zone != QLatin1String("Library")) {
         result.reasons.append(QStringLiteral("mayplay:zone.") +
                               (result.zone.isEmpty() ? QStringLiteral("none") : result.zone));
@@ -119,7 +127,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     if (withTop > 0 && !result.topOnly) {
         result.reasons.append(QStringLiteral("mayplay:top-library-mixed"));
     }
-    if (result.zone == QLatin1String("Library") && !result.topOnly) {
+    if (!result.costOnly && result.zone == QLatin1String("Library") && !result.topOnly) {
         result.reasons.append(QStringLiteral("mayplay:library-not-top"));
     }
     // `allowX`: `cmcLEX` names the mana value a remembered/exiled card may be played for, bound by the server from
