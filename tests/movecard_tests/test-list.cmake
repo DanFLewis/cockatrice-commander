@@ -10,6 +10,7 @@ set(MOVECARD_STANDARD_TESTS
   alter_attribute_test
   alter_repeat_test
   amass_protect_test
+  animate_half_pt_test
   animate_remembered_test
   animate_test
   animate_triggers_test
