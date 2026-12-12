@@ -2828,7 +2828,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         if (counters > 0 && victimCard) {
             // "Put that many counters on it instead": the victim's own line turns the damage into counters.
-            Step put{Step::NamedCounter, {}, counters};
+            // COUNTER-REPLACE: they are put on, so "that many plus one" / doubling lines apply (CR 614.5).
+            const int landing =
+                effectsupport::replacedCounterCount(library, players, victimCard, victim, counterType, counters, caster);
+            Step put{Step::NamedCounter, {}, landing};
             put.card = victimCard;
             put.controller = victim;
             put.counterType = counterType == QLatin1String("+1/+1") ? QStringLiteral("P1P1") : QStringLiteral("M1M1");

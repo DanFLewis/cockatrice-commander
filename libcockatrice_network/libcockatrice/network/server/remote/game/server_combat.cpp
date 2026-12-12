@@ -1890,8 +1890,18 @@ QString CombatResolver::deal(Server_Player *dealer,
                 counterStep.kind = ResolveUndoStep::CardCounter;
                 counterStep.playerId = victim->getPlayerId();
                 const int before = victimCard->getCounter(victimCard->counterIdForType(counterKind));
-                if (victimTable && mutators::setCardCounterByType(ges, victim->getPlayerId(), victimTable, victimCard,
-                                                                  counterKind, before + countersOwed, &counterStep)) {
+                // COUNTER-REPLACE: the counters are put on, so "that many plus one" / doubling lines apply (CR 614.5).
+                QList<Server_Player *> livePlayers;
+                for (Server_AbstractPlayer *each : game->getPlayers()) {
+                    if (auto *p = qobject_cast<Server_Player *>(each)) {
+                        livePlayers.append(p);
+                    }
+                }
+                const int landing = effectsupport::replacedCounterCount(library, livePlayers, victimCard, victim,
+                                                                        counterKind, countersOwed, controller);
+                if (victimTable && landing > 0 &&
+                    mutators::setCardCounterByType(ges, victim->getPlayerId(), victimTable, victimCard, counterKind,
+                                                   before + landing, &counterStep)) {
                     record.steps.append(counterStep);
                 }
             }
@@ -2143,6 +2153,17 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             case ResolveUndoStep::Damage:
                 creaturedamage::undoDamageStep(game, step, ges);
                 break;
+            case ResolveUndoStep::CardCounter: {
+                // Damage turned into counters: take them back off (a creature that left meanwhile is skipped).
+                Server_Player *p = findLivePlayer(game, step.playerId);
+                Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
+                if (Server_Card *held = table ? table->getCard(step.cardId) : nullptr) {
+                    (void)mutators::setCardCounter(ges, p->getPlayerId(), table, held, step.counterId, step.counterType,
+                                                   qMax(0, held->getCounter(step.counterId) - step.delta), nullptr,
+                                                   false);
+                }
+                break;
+            }
             case ResolveUndoStep::Life:
                 if (Server_Player *p = findLivePlayer(game, step.playerId)) {
                     p->changeLife(-step.lifeDelta, ges);

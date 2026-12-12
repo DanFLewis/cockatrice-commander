@@ -107,6 +107,11 @@ const char *kScripts[][2] = {
      "Description$ x\n"
      "SVar:Counters:DB$ PutCounter | Defined$ Self | CounterType$ M1M1 | CounterNum$ X\n"
      "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"doubler", "Name:Test Doubler\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
+                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.inZoneBattlefield | "
+                "ValidCounterType$ P1P1 | ReplaceWith$ DoubleCounters | Description$ twice\n"
+                "SVar:DoubleCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | Amount$ X\n"
+                "SVar:X:ReplaceCount$CounterNum/Twice\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -117,6 +122,7 @@ std::string makeDeck()
     for (int i = 0; i < 4; ++i) {
         deck.addCard("Test Any Bolt", "main");
         deck.addCard("Test Bear", "main");
+        deck.addCard("Test Doubler", "main");
         deck.addCard("Test Grow Hydra", "main");
         deck.addCard("Test Shrink Hydra", "main");
     }
@@ -328,4 +334,74 @@ TEST_F(DamageToCounters, OrdinaryCreatureStillTakesDamage)
 {
     Server_Card *bear = boltCreature("Test Bear");
     EXPECT_EQ(bear->getDamage(), 1);
+}
+
+/// Combat damage to a creature whose own line turns damage into counters, then the combat-damage undo.
+TEST_F(DamageToCounters, CombatDamageBecomesCountersAndUndoRemovesThem)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *hydra = put(players[1], "Test Grow Hydra", ZoneNames::TABLE);
+    bear->setPT("2/2");
+    hydra->setPT("3/3");
+    game->setActivePhase(5);
+    {
+        Command_DeclareAttacker attack;
+        attack.set_card_id(bear->getId());
+        attack.set_defender_player_id(1);
+        attack.set_defender_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(attack, rc, ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    }
+    game->setActivePhase(6);
+    {
+        Command_DeclareBlocker block;
+        block.set_card_id(hydra->getId());
+        block.set_attacker_player_id(0);
+        block.set_attacker_card_id(bear->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[1]->cmdDeclareBlocker(block, rc, ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+    }
+    {
+        ResponseContainer rc(0);
+        GameEventStorage dealt;
+        Command_DealCombatDamage deal;
+        ASSERT_EQ(players[0]->cmdDealCombatDamage(deal, rc, dealt), Response::RespOk) << [&] {
+            for (const auto *item : dealt.getGameEventList()) {
+                const GameEvent &event = item->getGameEvent();
+                if (event.HasExtension(Event_GameLogNotice::ext)) {
+                    return event.GetExtension(Event_GameLogNotice::ext).reason();
+                }
+            }
+            return std::string();
+        }();
+    }
+    EXPECT_EQ(hydra->getDamage(), 0);
+    EXPECT_EQ(counters(hydra, "+1/+1"), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(counters(hydra, "+1/+1"), 0);
+    EXPECT_EQ(hydra->getDamage(), 0);
+}
+
+/// CR 614.5: the counters a damage line puts on the creature pass through counter replacement (doubling).
+TEST_F(DamageToCounters, CounterReplacementAppliesToDamageCounters)
+{
+    startGame();
+    put(players[2], "Test Doubler", ZoneNames::TABLE);
+    Server_Card *victim = put(players[1], "Test Grow Hydra", ZoneNames::TABLE);
+    Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], bolt, victim), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], bolt, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(counters(victim, "+1/+1"), 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(counters(victim, "+1/+1"), 0);
 }
