@@ -12,6 +12,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_restriction.h>
+#include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -134,7 +135,8 @@ QString activationRefusal(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           int activatorId,
                           const Server_Card *source,
-                          const rules::ScriptAbility *ability)
+                          const rules::ScriptAbility *ability,
+                          bool manaAbilityTaps)
 {
     if (!game->getAutomateCardEffects() || !source->getZone()) {
         return {};
@@ -153,8 +155,9 @@ QString activationRefusal(Server_Game *game,
     const bool isLoyalty =
         ability && ability->param(QStringLiteral("Planeswalker")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
     // `Activated.hasTapCost`: the cost has the {T} symbol; an activation whose ability is unknown can't be told apart.
+    // A mana ability reached through Command_TapForMana has no ScriptAbility; the caller says whether it taps.
     const bool hasTapCost =
-        ability && ability->param(QStringLiteral("Cost")).split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("T"));
+        ability ? rules::Cost::parse(ability->param(QStringLiteral("Cost"))).tap : manaAbilityTaps;
     const QString zone = zoneWord(source->getZone()->getName());
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     QString reason;

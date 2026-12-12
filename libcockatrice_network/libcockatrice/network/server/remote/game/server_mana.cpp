@@ -4,6 +4,7 @@
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_counter.h"
 #include "server_game.h"
@@ -508,6 +509,19 @@ ManaTapper::tap(Server_Card *card,
         // GAP-LOG: a mana ability the server does not model (every refusal of a tap passes through here).
         gaplog::recordGap(game, QStringLiteral("refused:mana"), card->getName(), QStringLiteral("A:%1").arg(abilityIndex),
                           {}, result.reason, QStringLiteral("mana"));
+    }
+    if (result.status == ManaTapResult::Done && card && !result.record.notTapped) {
+        // CAST-RESTRICT: only now is the resolved ability known to have {T} in its cost (`Activated.hasTapCost`).
+        if (const QString forbidden =
+                serverrules::activationRefusal(game, library, player->getPlayerId(), card, nullptr, true);
+            !forbidden.isEmpty()) {
+            ManaTapResult refused;
+            refused.status = ManaTapResult::Refused;
+            refused.reason = forbidden;
+            refused.abilityIndex = result.abilityIndex;
+            refused.abilityKey = result.abilityKey;
+            return refused;
+        }
     }
     if (result.status == ManaTapResult::Done) {
         applyRecording(result, ges);

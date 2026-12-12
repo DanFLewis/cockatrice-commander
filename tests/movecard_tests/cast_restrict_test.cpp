@@ -33,6 +33,8 @@
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
@@ -144,6 +146,11 @@ const char *kScripts[][2] = {
             "S:Mode$ CantBeActivated | ValidCard$ Planeswalker | ValidSA$ Activated.Loyalty | Description$ Planeswalkers' loyalty abilities can't be activated.\n"},
     {"tapcurse", "Name:Tap Curse\nManaCost:1\nTypes:Enchantment\n"
                  "S:Mode$ CantBeActivated | ValidCard$ Artifact | ValidSA$ Activated.hasTapCost | Description$ Artifacts' {T} abilities can't be activated.\n"},
+    {"tapmana", "Name:Tap Rock\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ G | SpellDescription$ Add {G}.\n"},
+    {"lifemana", "Name:Life Rock\nManaCost:1\nTypes:Artifact\nA:AB$ Mana | Cost$ PayLife<1> | Produced$ R | SpellDescription$ Add {R}.\n"},
+    {"tapbear", "Name:Tap Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\nA:AB$ Draw | Cost$ T | NumCards$ 1 | SpellDescription$ Draw a card.\n"},
+    {"bestiary", "Name:Serra Pin\nManaCost:2\nTypes:Enchantment\n"
+                 "S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature | ValidSA$ Activated.hasTapCost | Description$ Creatures can't attack or block and their {T} abilities can't be activated.\n"},
     {"pw", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker Test\nLoyalty:3\n"
            "A:AB$ Draw | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | NumCards$ 1 | SpellDescription$ Draw a card.\n"
            "A:AB$ Draw | Cost$ T | NumCards$ 1 | SpellDescription$ Draw a card.\n"
@@ -154,7 +161,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Rule of Law", "Null Lock", "Test Rock", "Combo Pin",
-                             "Flash Walker", "Test Cage", "Loyalty Lock", "Test Walker", "Vedalken Orrery", "Tap Curse"}) {
+                             "Flash Walker", "Test Cage", "Tap Rock", "Life Rock", "Tap Bear", "Serra Pin", "Loyalty Lock", "Test Walker", "Vedalken Orrery", "Tap Curse"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 8; ++i) {
@@ -328,6 +335,7 @@ TEST(CastRestrictParser, ReadsTheThreeModesAndKeepsUnreadableLinesManual)
     EXPECT_TRUE(reasonsOf("S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature | ValidSA$ Activated").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CantAttack,CantBlock,CantBeActivated | ValidCard$ Creature.withFlying | ValidSA$ Activated.hasTapCost").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | ValidSA$ Activated.hasTapCost").isEmpty());
+    EXPECT_FALSE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Card | ValidSA$ Activated.hasTapCost | Caster$ You").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Card.Self | ValidSA$ Activated.Loyalty | Caster$ You").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CastWithFlash | ValidCard$ Creature | ValidSA$ Spell | Caster$ You").isEmpty());
     // Unreadable parameters stay manual with a specific reason.
@@ -537,6 +545,54 @@ TEST_F(CastRestrictTest, HasTapCostRefusesOnlyAbilitiesWithTapInTheCost)
     cmd.set_zone(ZoneNames::TABLE);
     cmd.set_card_id(rock->getId());
     cmd.set_ability_index(0);
+    const int before = zone(p, ZoneNames::STACK)->getCards().size();
+    GameEventStorage ges;
+    EXPECT_NE(p->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
+    EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), before);
+}
+
+TEST_F(CastRestrictTest, HasTapCostRefusesTapManaAbilitiesButNotOthers)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *tapRock = place(p, "Tap Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    Server_Card *lifeRock = place(p, "Life Rock", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(tapRock, nullptr);
+    ASSERT_NE(lifeRock, nullptr);
+    std::string reason;
+    auto tapFor = [&](Server_Card *card) {
+        Command_TapForMana cmd;
+        cmd.set_card_id(card->getId());
+        cmd.set_ability_index(0);
+        ResponseContainer rcm(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = p->cmdTapForMana(cmd, rcm, ges);
+        auto *re = dynamic_cast<Response_TapForMana *>(rcm.getResponseExtension());
+        reason = re ? re->reason() : std::string();
+        return code;
+    };
+    ASSERT_NE(place(p, "Tap Curse", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
+    EXPECT_EQ(tapFor(tapRock), Response::RespContextError);
+    EXPECT_FALSE(tapRock->getTapped());
+    EXPECT_NE(reason.find("can't be activated"), std::string::npos);
+    // A mana ability without {T} in its cost is still allowed.
+    EXPECT_EQ(tapFor(lifeRock), Response::RespOk);
+}
+
+TEST_F(CastRestrictTest, CombinedModeHasTapCostRefusesOnlyTheTapAbility)
+{
+    startGame();
+    Server_Player *p = activePlayer();
+    Server_Card *bear = place(p, "Tap Bear", ZoneNames::DECK, ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    Command_ActivateAbility cmd;
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_card_id(bear->getId());
+    cmd.set_ability_index(0);
+    GameEventStorage free;
+    EXPECT_EQ(p->cmdActivateAbility(cmd, rc, free), Response::RespOk);
+    bear->setTapped(false);
+    ASSERT_NE(place(p, "Serra Pin", ZoneNames::DECK, ZoneNames::TABLE), nullptr);
     const int before = zone(p, ZoneNames::STACK)->getCards().size();
     GameEventStorage ges;
     EXPECT_NE(p->cmdActivateAbility(cmd, rc, ges), Response::RespOk);
