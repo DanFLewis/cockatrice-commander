@@ -8,7 +8,9 @@
 #include "game/server_combat.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
 #include "libcockatrice/protocol/pb/color.pb.h"
+#include "libcockatrice/protocol/pb/command_set_card_printing.pb.h"
 #include "libcockatrice/protocol/pb/command_set_freeform_battlefield.pb.h"
+#include "libcockatrice/protocol/pb/event_set_card_printing.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_arrow.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_card.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_cardcounter.pb.h"
@@ -28,6 +30,7 @@
 #include "server_response_containers.h"
 #include "server_rules_support.h"
 
+#include <QRegularExpression>
 #include <QList>
 #include <QListIterator>
 #include <QMapIterator>
@@ -1120,6 +1123,62 @@ Response::ResponseCode Server_AbstractPlayer::cmdUnconcede(const Command_Unconce
 
     game->sendGameStateToPlayers();
 
+    return Response::RespOk;
+}
+
+namespace card_printing
+{
+bool isAcceptableProviderId(const QString &providerId)
+{
+    // A Scryfall id or an art-pack uuid: short, no spaces or markup. Empty clears the choice.
+    static const QRegularExpression allowed(QStringLiteral("^[A-Za-z0-9._:-]{0,64}$"));
+    return allowed.match(providerId).hasMatch();
+}
+} // namespace card_printing
+
+Response::ResponseCode Server_AbstractPlayer::cmdSetCardPrinting(const Command_SetCardPrinting &cmd,
+                                                                 ResponseContainer & /*rc*/,
+                                                                 GameEventStorage &ges)
+{
+    // IN-GAME-PRINTING: a display choice for the player's own cards, shown to everyone. Not a game action: no undo,
+    // no priority, and allowed with automation off. A judge can't choose someone else's art.
+    if (ges.getForcedByJudge() != -1) {
+        return Response::RespFunctionNotAllowed;
+    }
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    const QString providerId = nameFromStdString(cmd.provider_id());
+    if (!card_printing::isAcceptableProviderId(providerId)) {
+        return Response::RespInvalidCommand;
+    }
+    const QString zoneName = nameFromStdString(cmd.zone());
+    Server_CardZone *zone = zones.value(zoneName);
+    if (!zone) {
+        return Response::RespNameNotFound; // only this player's own zones: other players' cards aren't theirs to change
+    }
+    Server_Card *card = zone->getCard(cmd.card_id());
+    if (!card) {
+        return Response::RespNameNotFound;
+    }
+    if (card->getFaceDown()) {
+        return Response::RespContextError; // its identity is hidden; so is its art
+    }
+    if (card->getProviderId() == providerId) {
+        return Response::RespOk;
+    }
+    card->setProviderId(providerId);
+
+    Event_SetCardPrinting event;
+    event.set_zone_name(zoneName.toStdString());
+    event.set_card_id(card->getId());
+    event.set_provider_id(providerId.toStdString());
+    if (zone->getType() == ServerInfo_Zone::PublicZone) {
+        ges.enqueueGameEvent(event, playerId);
+    } else {
+        // A hand or library card: only its holder sees it now; the next move that shows it carries the printing.
+        ges.enqueueGameEvent(event, playerId, GameEventStorageItem::SendToPrivate, playerId);
+    }
     return Response::RespOk;
 }
 

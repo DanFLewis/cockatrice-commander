@@ -1225,6 +1225,13 @@ void checkChain(const CardFace &face,
         const QString &api = ability.api;
         const QString name = api.toLower();
         const EffectCheck *registered = EffectRegistry::instance().find(api);
+        // `RememberObjects$ TriggeredCard` on an Effect remembers the spell a SpellCast trigger is about; any other
+        // chain has no such spell for the server to remember.
+        if (api == QLatin1String("Effect") &&
+            ability.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("TriggeredCard") &&
+            !flow.insideSpellCast) {
+            reasons.append(QStringLiteral("param:Effect.RememberObjects.TriggeredCard"));
+        }
         if (api == QLatin1String("Discard") && !flow.hand.isEmpty()) {
             reasons.append(QStringLiteral("prompt:after-") + flow.hand);
         }
@@ -1410,6 +1417,10 @@ void checkChain(const CardFace &face,
     if (ability.api == QLatin1String("Play") && !flow.remembers && !playZonePool && !playNoted &&
         !playKept.contains(ability.param(QStringLiteral("Defined")).trimmed())) {
         reasons.append(QStringLiteral("param:Play.nothing-remembered"));
+    }
+    if (ability.api == QLatin1String("CopyPermanent") && !flow.remembers &&
+        ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {
+        reasons.append(QStringLiteral("defined:CopyPermanent.Remembered-without-producer"));
     }
     if (takesDefinedCards(ability.api) && ability.has(QStringLiteral("Defined"))) {
         // DEFINED-S1: `Targeted` needs an earlier link with an arrow; `Remembered` an earlier link that remembers.

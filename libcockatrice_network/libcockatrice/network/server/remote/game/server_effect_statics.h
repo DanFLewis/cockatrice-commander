@@ -60,6 +60,7 @@ struct EffectStatic
     bool thisTurn = false; ///< lapses at the end of the turn it was made in
     bool armed = true;     ///< false until the end of the turn it was made in (NextTurn$)
     bool fired = false;    ///< its offer was made; it offers nothing more
+    bool oneOff = false;   ///< `OneOff$ True` on its trigger: spent (fired) after the first offer, kept until it lapses
     const Server_Card *sourceCard = nullptr;
     /// `UntilHostLeavesPlayOrEOT`: sourceCard's zone-change count when the effect was made (-1: not tied to its host).
     /// The effect then ends as soon as that object is no longer on a battlefield, and at end of turn anyway.

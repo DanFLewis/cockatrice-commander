@@ -51,6 +51,22 @@ bool rememberedObjectPresent(Server_Game *game, const RememberedObject &object)
     return false;
 }
 
+namespace
+{
+/// A spell an Effect remembered on the stack (`RememberObjects$ TriggeredCard`) that has since resolved onto a
+/// battlefield: the same object, one zone change on from when it was remembered.
+bool rememberedSpellEntered(Server_Game *game, const RememberedObject &object)
+{
+    if (object.zone != QLatin1String(ZoneNames::STACK) || object.zoneChanges < 0) {
+        return false;
+    }
+    const Server_Card *card = findCardByObject(game, object.card);
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    return zone && zone->getName() == QLatin1String(ZoneNames::TABLE) &&
+           card->getZoneChanges() - object.zoneChanges == 1;
+}
+} // namespace
+
 void markRemembered(rules::CardFacts &facts, const EffectStaticSource &source, const Server_Card *card)
 {
     if (source.remembers) {
@@ -199,7 +215,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             }
         }
         for (const RememberedObject &object : entry.remembered) {
-            if (rememberedObjectPresent(game, object)) {
+            if (rememberedObjectPresent(game, object) || rememberedSpellEntered(game, object)) {
                 source.remembered.append(object.card);
             }
         }
