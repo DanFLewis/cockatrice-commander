@@ -119,14 +119,19 @@ const char *kScripts[][2] = {
     {"digtapped", "Name:Test Dig Tapped\nManaCost:G\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 3 | ChangeNum$ 1 | "
                   "DestinationZone$ Battlefield | "
                   "Tapped$ True | DestinationZone2$ Graveyard\n"},
+    {"digtargeted", "Name:Test Dig Targeted\nManaCost:2 U\nTypes:Sorcery\nA:SP$ Dig | ValidTgts$ Opponent | "
+                    "DigNum$ 3 | ChangeNum$ 1 | Choser$ Targeted | DestinationZone$ Hand | "
+                    "DestinationZone2$ Graveyard | NoReveal$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight",
-                             "Test Dig Exile", "Test Dig Imprint", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped", "Test Dig May Look"}) {
+    for (const char *name :
+         {"Test Scry", "Test Scry Three", "Test Opt", "Test Surveil", "Test Sleight", "Test Dig Exile",
+          "Test Dig Imprint", "Test Dig Field", "Test Dig X", "Test Gonti Dig", "Test Dig Tapped",
+          "Test Dig May Look", "Test Dig Targeted"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -732,4 +737,47 @@ TEST_F(LibraryLookTest, RealDigScriptsReadTheirNumberFromTheBoardWhenTheCardsFol
             EXPECT_FALSE(ab.reasons.contains(QStringLiteral("expr:Dig.DigNum"))) << name << ": " << ab.reasons.join(", ").toStdString();
         }
     }
+}
+
+TEST_F(LibraryLookTest, DigChoserTargetedAsksTheTargetedPlayerAndUndoes)
+{
+    startGame();
+    Server_Card *spell = cast(players[0], "Test Dig Targeted");
+    Command_CreateArrow arrow;
+    arrow.set_start_player_id(players[0]->getPlayerId());
+    arrow.set_start_zone(ZoneNames::STACK);
+    arrow.set_start_card_id(spell->getId());
+    arrow.set_target_player_id(players[1]->getPlayerId());
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(arrow, rc, ges), Response::RespOk);
+    }
+    const QList<int> targetBefore = library(players[1]);
+    const QList<int> casterBefore = library(players[0]);
+    const int oppHandBefore = players[1]->getZones().value(ZoneNames::HAND)->getCards().size();
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    const unsigned pid = game->getPendingResolve()->promptId;
+    EXPECT_EQ(game->getPendingResolve()->spec.responderId, players[1]->getPlayerId());
+    // Caster cannot answer a prompt owned by the targeted player.
+    GameEventStorage wrongPlayer;
+    EXPECT_NE(answer(players[0], pid, {0}, wrongPlayer), Response::RespOk);
+
+    GameEventStorage done;
+    ASSERT_EQ(answer(players[1], pid, {1}, done), Response::RespOk);
+    Server_CardZone *oppHand = players[1]->getZones().value(ZoneNames::HAND);
+    Server_CardZone *oppGrave = players[1]->getZones().value(ZoneNames::GRAVE);
+    EXPECT_EQ(oppHand->getCards().size(), oppHandBefore + 1);
+    EXPECT_NE(oppHand->getCard(targetBefore[1]), nullptr);
+    EXPECT_NE(oppGrave->getCard(targetBefore[0]), nullptr);
+    EXPECT_NE(oppGrave->getCard(targetBefore[2]), nullptr);
+    EXPECT_EQ(library(players[1]), targetBefore.mid(3));
+    EXPECT_EQ(library(players[0]), casterBefore);
+
+    EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(library(players[1]), targetBefore);
+    EXPECT_EQ(oppHand->getCards().size(), oppHandBefore);
+    EXPECT_TRUE(oppGrave->getCards().isEmpty());
 }
