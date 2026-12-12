@@ -454,6 +454,29 @@ TEST_F(ZoneAllExileTest, BattlefieldBottomMoveKeepsTheOrderMovesWereMadeIn)
     EXPECT_EQ(count(1, ZoneNames::DECK), before);
 }
 
+TEST_F(ZoneAllExileTest, BattlefieldBottomMoveOfHostAndAttachmentTogetherRestoresTheAttachmentOnUndo)
+{
+    startGame();
+    Server_Card *host = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *gear = put(players[1], "Test Rock", ZoneNames::TABLE);
+    ASSERT_NE(host, nullptr);
+    ASSERT_NE(gear, nullptr);
+    gear->setParentCard(host);
+    const int hostId = host->getId();
+    const int gearId = gear->getId();
+    const int before = count(1, ZoneNames::DECK);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Bfsink", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_EQ(count(1, ZoneNames::DECK), before + 2);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(1, ZoneNames::DECK), before);
+    Server_CardZone *table = players[1]->getZones().value(ZoneNames::TABLE);
+    Server_Card *hostBack = table->getCard(hostId);
+    Server_Card *gearBack = table->getCard(gearId);
+    ASSERT_NE(hostBack, nullptr);
+    ASSERT_NE(gearBack, nullptr);
+    EXPECT_EQ(gearBack->getParentCard(), hostBack);
+}
+
 TEST_F(ZoneAllExileTest, HandCardsGoToTheBottomOfTheirOwnersLibraryAndUndo)
 {
     startGame();

@@ -135,6 +135,7 @@ private:
         const bool toLibrary = destination == QLatin1String(ZoneNames::DECK);
         // One card at a time in `moves` order: a batch move would sort the cards and lose a shuffled order.
         QList<ResolveSnapshotCard> snaps;
+        // Pass 1: snapshot every card and note the attachments left behind before any move unattaches them.
         for (const Move &m : live) {
             Server_Player *battlefield = m.holder;
             Server_Player *owner = m.owner;
@@ -147,8 +148,8 @@ private:
                 }
                 game->noteSacrificed(battlefield->getPlayerId(), owner->getPlayerId(), sacFacts);
             }
-            ResolveSnapshotCard snap = effectsupport::snapshotCard(permanent, battlefield->getPlayerId(),
-                                                                   owner->getPlayerId(), destination, toLibrary ? -1 : 0);
+            snaps.append(effectsupport::snapshotCard(permanent, battlefield->getPlayerId(), owner->getPlayerId(),
+                                                     destination, toLibrary ? -1 : 0));
             for (Server_Card *attached : permanent->getAttachedCards()) {
                 if (attached->getZone() && attached->getZone()->getPlayer()) {
                     const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
@@ -158,16 +159,22 @@ private:
                     }
                 }
             }
+        }
+        // Pass 2: move each card in order.
+        for (int i = 0; i < live.size(); ++i) {
+            const Move &m = live.at(i);
+            Server_Player *battlefield = m.holder;
+            Server_Player *owner = m.owner;
+            Server_Card *permanent = m.card;
             if (battlefield != owner) {
                 effectsupport::moveCards(ges, battlefield, battlefield->getZones().value(ZoneNames::TABLE),
                                          {permanent}, owner->getZones().value(ZoneNames::TABLE), 0);
             }
             effectsupport::moveCards(ges, owner, owner->getZones().value(ZoneNames::TABLE), {permanent},
                                      owner->getZones().value(destination), destination == ZoneNames::TABLE ? 0 : -1);
-            if (!snap.wasToken) {
-                snap.movedCardId = permanent->getId();
+            if (!snaps[i].wasToken) {
+                snaps[i].movedCardId = permanent->getId();
             }
-            snaps.append(snap);
         }
         if (toLibrary) {
             // Each card went to the bottom, so the last one moved is the bottom card: the undo takes the bottom
