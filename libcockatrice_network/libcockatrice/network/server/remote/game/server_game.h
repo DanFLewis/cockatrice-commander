@@ -168,6 +168,7 @@ private:
     /// offers once the command is finished.
     QList<TriggerEvent> pendingTriggerEvents;
     QList<QPair<int, int>> pendingCastChoices; ///< (player id, card id) of spells cast by the command being processed
+    QList<PendingResolve> deferredEnterPrompts; ///< enter-tapped questions waiting for the open prompt to close
     bool resolveEntered = false;
     /// Per-player spells cast this turn, in cast order, for `ActivatorThisTurnCast$` triggers. Reset in
     /// setActivePlayer.
@@ -753,6 +754,9 @@ public:
     /// Applies the self enter-state replacements (enters tapped, doesn't untap) of the cards that entered. Run before
     /// offerTriggers so the offers see the final state.
     void applyEnterReplacements(GameEventStorage &ges);
+    /// Asks the oldest waiting enter-tapped question once no prompt is open. An effect that enters a card while its
+    /// own prompt is being answered (a fetch land's search), or two such cards at once, queue theirs.
+    void openDeferredEnterPrompt(GameEventStorage &ges);
     /// Applies the player's answer to a "pay N life or enter tapped" replacement prompt (pending.enterTapUnlessLife),
     /// or to a "reveal a card from your hand or enter tapped" one (pending.enterTapUnlessReveal, SNARL).
     Response::ResponseCode
