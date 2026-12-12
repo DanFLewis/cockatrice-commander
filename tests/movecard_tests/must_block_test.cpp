@@ -101,6 +101,11 @@ const char *kScripts[][2] = {
                  "Card.Self | Description$ CARDNAME blocks each combat if able.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bird", "Name:Test Bird\nManaCost:1 U\nTypes:Creature Bird\nPT:1/1\nK:Flying\n"},
+    {"shade", "Name:Test Shade\nManaCost:1 B\nTypes:Creature Shade\nPT:1/1\nK:Shadow\n"},
+    {"paladin", "Name:Test Paladin\nManaCost:1 G\nTypes:Creature Human\nPT:2/2\nK:Protection from white\n"},
+    {"walker", "Name:Test Walker\nManaCost:1 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:Mountain\n"},
+    {"hills", "Name:Test Hills\nTypes:Land Mountain\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:2 R\nTypes:Creature Ogre\nPT:3/3\nK:Menace\n"},
 };
 
 QString realScript(const QString &file)
@@ -119,6 +124,11 @@ std::string makeDeck()
         deck.addCard("Test Lure Wall", "main");
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Bird", "main");
+        deck.addCard("Test Shade", "main");
+        deck.addCard("Test Paladin", "main");
+        deck.addCard("Test Walker", "main");
+        deck.addCard("Test Hills", "main");
+        deck.addCard("Test Ogre", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -404,6 +414,35 @@ TEST_F(MustBlockTest, StaticMustBlockFlagsAnIdleWallButNotOneThatCantBlockAFlyer
     EXPECT_TRUE(issuesOf(bear, 0, 1, {}).contains("must block")) << "the wall could block the bear";
     EXPECT_FALSE(issuesOf(bear, 0, 1, {{1, wall->getId()}}).contains("must block"));
     EXPECT_FALSE(issuesOf(bird, 0, 1, {}).contains("must block")) << "the wall can't block a flyer";
+}
+
+TEST_F(MustBlockTest, ShadowProtectionAndLandwalkExcuseTheBlock)
+{
+    startGame();
+    Server_Card *shade = put(players[0], "Test Shade", ZoneNames::TABLE);
+    Server_Card *paladin = put(players[0], "Test Paladin", ZoneNames::TABLE);
+    Server_Card *walker = put(players[0], "Test Walker", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Lure Wall", ZoneNames::TABLE);
+    EXPECT_TRUE(issuesOf(bear, 0, 1, {}).contains("must block")) << "control: the wall could block the bear";
+    EXPECT_FALSE(issuesOf(shade, 0, 1, {}).contains("must block")) << "shadow: only shadow creatures block it";
+    EXPECT_FALSE(issuesOf(paladin, 0, 1, {}).contains("must block")) << "protection from white: no white blocker";
+    EXPECT_TRUE(issuesOf(walker, 0, 1, {}).contains("must block")) << "no mountain yet";
+    put(players[1], "Test Hills", ZoneNames::TABLE);
+    EXPECT_FALSE(issuesOf(walker, 0, 1, {}).contains("must block")) << "mountainwalk: the defender has a mountain";
+}
+
+TEST_F(MustBlockTest, MenaceNeedsASecondMustBlockCreature)
+{
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre", ZoneNames::TABLE);
+    Server_Card *beast = put(players[0], "Test Lure Beast", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    GameEventStorage ges;
+    ASSERT_EQ(activateAt(players[0], beast, bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(issuesOf(beast, 0, 1, {}).contains("must block")) << "control";
+    // The buff is on the beast, not the ogre, so nothing is owed to the menace attacker.
+    EXPECT_FALSE(issuesOf(ogre, 0, 1, {}).contains("must block"));
 }
 
 TEST_F(MustBlockTest, AutomationOffMeansNoIssue)
