@@ -177,7 +177,7 @@ bool activationHasFlash(Server_Game *game, const rules::CardScriptLibrary &libra
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     return eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, source, [&](const Provider &p) {
         return p.spec.sa == rules::CastRestrictionStatic::SaKind::Loyalty &&
-               p.spec.affects(activatorId == p.controller->getPlayerId()) &&
+               p.spec.affectsCaster(activatorId == p.controller->getPlayerId(), activatorId == game->getActivePlayer()) &&
                cardMatches(library, p, source, sourceControllerId) && conditionHolds(game, library, p);
     });
 }
@@ -195,7 +195,7 @@ QString castRestriction(Server_Game *game,
     int priorCasts = -1; // unknown until a static needs it
     QString reason;
     eachProvider(game, library, rules::CastRestrictionStatic::CantBeCast, spell, [&](const Provider &p) {
-        if (!p.spec.affects(casterId == p.controller->getPlayerId()) ||
+        if (!p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) ||
             (!p.spec.origins.isEmpty() && !p.spec.origins.contains(zoneWord(originZone))) ||
             !cardMatches(library, p, spell, casterId) || !conditionHolds(game, library, p)) {
             return false;
@@ -276,7 +276,8 @@ QString castTimingRefusal(Server_Game *game, const rules::CardScriptLibrary &lib
     }
     const bool flash = eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, spell, [&](const Provider &p) {
         return (p.spec.sa == rules::CastRestrictionStatic::SaKind::Spell || p.spec.sa == rules::CastRestrictionStatic::SaKind::Any) &&
-               p.spec.affects(casterId == p.controller->getPlayerId()) && cardMatches(library, p, spell, casterId) &&
+               p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) &&
+               cardMatches(library, p, spell, casterId) &&
                conditionHolds(game, library, p);
     });
     if (flash) {
