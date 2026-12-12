@@ -148,6 +148,20 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
     if (!result.costOnly && result.zone == QLatin1String("Library") && !result.topOnly) {
         result.reasons.append(QStringLiteral("mayplay:library-not-top"));
     }
+    // `Card.Permanent+YouOwn`: "permanent card" is a selector base here, not a property of Card; in a hidden or
+    // public non-battlefield zone it means a card with a permanent type. Rewrite to `Permanent.YouOwn`.
+    for (QString &alt : alternatives) {
+        if (!alt.startsWith(QLatin1String("Card."))) {
+            continue;
+        }
+        QStringList words = alt.mid(5).split(QLatin1Char('+'));
+        if (words.removeOne(QStringLiteral("Permanent"))) {
+            alt = QStringLiteral("Permanent");
+            if (!words.isEmpty()) {
+                alt += QLatin1Char('.') + words.join(QLatin1Char('+'));
+            }
+        }
+    }
     // `allowX`: `cmcLEX` names the mana value a remembered/exiled card may be played for, bound by the server from
     // SVar X when this static belongs to an Effect (effect_static_handler.cpp); unbound everywhere else.
     result.affected = ValidSelector::parse(alternatives.join(QLatin1Char(',')), /*allowX=*/true);
