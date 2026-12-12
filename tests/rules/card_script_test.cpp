@@ -776,12 +776,12 @@ TEST(ScriptSupport, TriggerCountDamageAmountNeedsADamageDoneTrigger)
     dealt.svars.insert("X", "TriggerCount$DamageAmount");
     EXPECT_TRUE(checkSupport(dealt).abilities[0].supported) << checkSupport(dealt).abilities[0].reasons.join(",").toStdString();
 
-    // DamageDoneOnce batches several sources and its total is not recorded: stays manual.
+    // DamageDoneOnce batches several sources and their total into one offer's DamageAmount.
     CardFace once;
     once.triggers.append(ScriptAbility::parse("Mode$ DamageDoneOnce | ValidSource$ Card.Self | ValidTarget$ Player | "
                                               "CombatDamage$ True | TriggerZones$ Battlefield | Execute$ TrigToken"));
     once.svars = dealt.svars;
-    EXPECT_FALSE(checkSupport(once).abilities[0].supported);
+    EXPECT_TRUE(checkSupport(once).abilities[0].supported) << checkSupport(once).abilities[0].reasons.join(",").toStdString();
 
     // Outside a DamageDone trigger the amount is unknown.
     CardFace untap;

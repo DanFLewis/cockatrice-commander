@@ -229,6 +229,7 @@ static bool triggerValuesAvailable(const CountExpr &expr, const TriggerScope &sc
            (!expr.usesTriggerStormCount() || scope.hasStormCount) &&
            (!expr.usesTriggerAmount() || scope.hasTriggerAmount) &&
            (!expr.usesTriggerAttackerCount() || scope.hasAttackerCount) &&
+           (!expr.usesTriggerOpponentsAttackedCount() || scope.hasOpponentsAttackedCount) &&
            (!expr.usesTriggeredCard() || scope.hasTriggeredCard || scope.hasTriggeredCardFacts) &&
            (!expr.usesTriggeredAttacker() || scope.hasTriggeredAttacker) &&
            (!expr.usesTriggeredSpell() || scope.hasTriggeredSpell) &&
@@ -281,9 +282,11 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::AttackersDeclared:
             scope.hasAttackerCount = true;
+            scope.hasOpponentsAttackedCount = true;
             break;
         case TriggerSpec::Event::AttackersDeclaredOneTarget:
             scope.hasAttackerCount = true;
+            scope.hasOpponentsAttackedCount = true;
             // One offer per attacked target: it names the target and the attacking player, but no single attacker.
             scope.hasTriggeredDefendingPlayer = true;
             scope.hasTriggeredAttackerController = true;
@@ -362,11 +365,6 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
 TriggerScope triggerScopeForSpec(const TriggerSpec &spec)
 {
     TriggerScope scope = triggerScopeForEvent(spec.event);
-    // DamageDoneOnce batches the damage of several sources and its total is not recorded: it stays manual.
-    // DamageDealtOnce adds up what its one source dealt, so DamageAmount is known.
-    if (spec.event == TriggerSpec::Event::DamageDone && spec.damageDone.once) {
-        scope.hasDamageAmount = false;
-    }
     // TriggeredTarget names a player only (the record is -1 for a permanent), so it is supported only when ValidTarget$
     // accepts nothing but players; DamageDealtOnce folds every thing one source hit into one offer.
     if (spec.event == TriggerSpec::Event::DamageDone) {
@@ -1716,6 +1714,14 @@ QStringList checkAbilityLink(const ScriptAbility &withUnless,
     if (svars && !triggerScope.hasAttackerCount) {
         for (const auto &[key, value] : ability.params) {
             if (!isInteger(value) && CountExpr::parseAmount(value, *svars).usesTriggerAttackerCount()) {
+                triggeredReasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
+            }
+        }
+    }
+    // Likewise the distinct-opponents-attacked count.
+    if (svars && !triggerScope.hasOpponentsAttackedCount) {
+        for (const auto &[key, value] : ability.params) {
+            if (!isInteger(value) && CountExpr::parseAmount(value, *svars).usesTriggerOpponentsAttackedCount()) {
                 triggeredReasons.append(QStringLiteral("expr:%1.%2").arg(ability.api, key));
             }
         }
