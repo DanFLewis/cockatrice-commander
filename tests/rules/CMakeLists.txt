@@ -68,6 +68,7 @@ cockatrice_add_test(NAME copy_spell_controller_rules_test SOURCES copy_spell_con
 cockatrice_add_test(NAME copy_spec_triggeredcards_test SOURCES copy_triggeredcards_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_remembered_test SOURCES copy_remembered_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_setcolor_rules_test SOURCES copy_setcolor_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME copy_types_rules_test SOURCES copy_types_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME set_state_gate_spec_test SOURCES set_state_gate_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME set_state_spec_test SOURCES set_state_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME flow_spec_test SOURCES flow_spec_test.cpp LIBS libcockatrice_rules)

@@ -29,6 +29,7 @@
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
+#include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/card_ref.h>
 #include <optional>
@@ -147,6 +148,10 @@ struct CardRulesState
         QStringList addKeywords;
         bool setsColor = false;  ///< "except it's red": `colors` replaces the copied colours (empty = colourless)
         QStringList colors;
+        bool removeCardTypes = false;   ///< "except it's no longer an X": the copied card types are dropped (CR 707.9b)
+        bool removeSubTypes = false;    ///< the copied subtypes are dropped
+        bool setsCreatureTypes = false; ///< `creatureTypes` replace the copied creature subtypes
+        QStringList creatureTypes;
         bool setsPower = false;
         bool setsToughness = false;
         bool nonLegendary = false; ///< the copied Legendary supertype is not copied (the legend rule skips it)
@@ -154,7 +159,22 @@ struct CardRulesState
         int toughness = 0;
         [[nodiscard]] bool isEmpty() const
         {
-            return addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower && !setsToughness && !nonLegendary && !setsColor;
+            return addTypes.isEmpty() && addKeywords.isEmpty() && !setsPower && !setsToughness && !nonLegendary &&
+                   !setsColor && !removeCardTypes && !removeSubTypes && !setsCreatureTypes;
+        }
+        /// The copied flat type list (supertypes, card types, subtypes) as the copy has it: the copied types go
+        /// (RemoveCardTypes/RemoveSubTypes/SetCreatureTypes), then AddTypes and the new creature types are added.
+        void applyToTypes(QStringList &types) const
+        {
+            QStringList add;
+            for (const QString &type : addTypes) {
+                add.append(type.split(QLatin1Char(' '), Qt::SkipEmptyParts));
+            }
+            add.append(creatureTypes);
+            rules::applyTypeChange(types, removeCardTypes, removeSubTypes, setsCreatureTypes, add, false);
+            if (nonLegendary) {
+                types.removeAll(QStringLiteral("Legendary"));
+            }
         }
     };
     CopyMods copyMods;
