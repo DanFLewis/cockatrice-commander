@@ -92,6 +92,21 @@ QString zoneNameFor(rules::ZoneMoveSpec::Zone zone)
     }
 }
 
+/// W13-COUNTERS-EXPR: how many counters the move gives: the integer, or `WithCountersAmount$ X` / `Count$...` worked out
+/// now. False when it can't be worked out (the move then stays manual).
+bool counterAmountOf(const rules::ZoneMoveSpec &spec, const EffectPlanContext &ctx, int &amount)
+{
+    amount = spec.withCountersAmount;
+    if (spec.withCountersAmountExpr.isEmpty()) {
+        return true;
+    }
+    if (!effectsupport::evalAmount(spec.withCountersAmountExpr, ctx, &amount)) {
+        return false;
+    }
+    amount = std::max(amount, 0);
+    return true;
+}
+
 bool hasTypeWord(const rules::CardFace *face, const QString &type)
 {
     return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(type);
@@ -444,7 +459,10 @@ public:
         if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
             // CHANGEZONE-V2: "return it with a +1/+1 counter on it". The counters are state of this battlefield
             // visit, so undo needs no step of its own: moving the card back to the graveyard clears them.
-            (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), to, card, counterType, counterAmount);
+            // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
+            for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), to, card, eachType.trimmed(), counterAmount);
+            }
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             game->applyEnterReplacements(ges); // enters tapped, as a card put onto the battlefield by hand does
@@ -553,7 +571,10 @@ public:
         if (counterAmount > 0 && !counterType.isEmpty()) {
             // ZONE-COUNTERS: the card lands with counters (a suspend-like move). They are state of this zone visit, so
             // undo needs no step of its own: moving the card back to the hand clears them with the rest of its state.
-            (void)mutators::setCardCounterByType(ges, owner->getPlayerId(), to, card, counterType, counterAmount);
+            // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
+            for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                (void)mutators::setCardCounterByType(ges, owner->getPlayerId(), to, card, eachType.trimmed(), counterAmount);
+            }
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             game->applyEnterReplacements(ges);
@@ -739,7 +760,10 @@ public:
         if (counterAmount > 0 && !counterType.isEmpty() && destination == QLatin1String(ZoneNames::TABLE)) {
             // W13-COUNTERS: "return it with a counter on it". State of this battlefield visit, so undo needs no step
             // of its own: moving the card back off the battlefield clears them.
-            (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), to, card, counterType, counterAmount);
+            // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
+            for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), to, card, eachType.trimmed(), counterAmount);
+            }
         }
         if (destination == QLatin1String(ZoneNames::TABLE)) {
             game->applyEnterReplacements(ges);
@@ -1132,8 +1156,18 @@ public:
             spec.origins.first() != rules::ZoneMoveSpec::Zone::Any &&
             (origin == QLatin1String(ZoneNames::GRAVE) || origin == QLatin1String(ZoneNames::EXILE)) &&
             destination == QLatin1String(ZoneNames::TABLE);
-        if (spec.withCountersAmount > 0 && (!(handSelf || graveCounters || definedCounters || triggeredGraveCounters) ||
-                                            spec.withCountersType.isEmpty())) {
+        // W13-COUNTERS-PICK: or for an untargeted pick from the caster's hand or a graveyard onto the battlefield.
+        const bool pickCounters =
+            picking && !ctx.targeted && spec.defined.isEmpty() && destination == QLatin1String(ZoneNames::TABLE) &&
+            (origin == QLatin1String(ZoneNames::HAND) || origin == QLatin1String(ZoneNames::GRAVE)) &&
+            spec.origins.size() == 1;
+        const bool hasCounters = spec.withCountersAmount > 0 || !spec.withCountersAmountExpr.isEmpty();
+        int counterAmount = 0;
+        if (hasCounters && !counterAmountOf(spec, ctx, counterAmount)) {
+            return QStringLiteral("the number of counters can't be worked out; do it by hand");
+        }
+        if (hasCounters && (!(handSelf || graveCounters || definedCounters || triggeredGraveCounters || pickCounters) ||
+                            spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
@@ -1453,11 +1487,11 @@ public:
                 }
                 out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, each.card, each.controller, destination,
                                                                      x, spec.tapped, spec.withCountersType,
-                                                                     spec.withCountersAmount));
+                                                                     counterAmount));
             } else if (origin == QLatin1String(ZoneNames::GRAVE)) {
                 if (const QString reason = planFromGraveyard(
                         ctx, each.card, each.controller, destination, x, out, taker, spec.withCountersType,
-                        spec.withCountersAmount, spec.tapped, spec.faceDown, spec.hasFaceDownPower, spec.faceDownPower,
+                        counterAmount, spec.tapped, spec.faceDown, spec.hasFaceDownPower, spec.faceDownPower,
                         spec.faceDownToughness, spec.transformed, attachHost, attachController);
                     !reason.isEmpty()) {
                     return reason;
@@ -2200,6 +2234,16 @@ private:
             std::reverse(chosen.begin(), chosen.end());
         }
         forgetOthers(spec, ctx);
+        // W13-COUNTERS-PICK: the picked cards land on the battlefield with counters.
+        QString pickCounterType;
+        int pickCounterAmount = 0;
+        if (destination == QLatin1String(ZoneNames::TABLE) && !spec.withCountersType.isEmpty() &&
+            (spec.withCountersAmount > 0 || !spec.withCountersAmountExpr.isEmpty())) {
+            if (!counterAmountOf(spec, ctx, pickCounterAmount)) {
+                return manual;
+            }
+            pickCounterType = spec.withCountersType;
+        }
         int depth = int(chosen.size());
         QList<Server_Player *> toShuffle;
         for (Server_Card *card : chosen) {
@@ -2212,11 +2256,12 @@ private:
             }
             if (fromHand) {
                 out.effects.append(std::make_shared<LeaveHandEffect>(ctx.game, card, caster, destination, x,
-                                                                     spec.tapped, QString(), 0, depth));
+                                                                     spec.tapped, pickCounterType, pickCounterAmount,
+                                                                     depth));
             } else {
                 out.effects.append(std::make_shared<LeaveRememberedEffect>(
                     ctx.game, card, holderOf(card), originOf(card), destination, x, spec.tapped, QString(), false,
-                    spec.gainControl ? ctx.caster : nullptr));
+                    spec.gainControl ? ctx.caster : nullptr, pickCounterType, pickCounterAmount));
             }
             if (attackDefenderPlayerId >= 0) {
                 out.effects.append(std::make_shared<EnterAttackingDefenderEffect>(
@@ -2522,9 +2567,13 @@ private:
                 }
                 taker = ctx.caster;
             }
+            int rememberedCounterAmount = 0;
+            if (!counterAmountOf(spec, ctx, rememberedCounterAmount)) {
+                return QStringLiteral("the number of counters can't be worked out; do it by hand");
+            }
             out.effects.append(std::make_shared<LeaveRememberedEffect>(ctx.game, card, owner, origin, destination, x,
                                                                        spec.tapped, enterFace, anyOrigin, taker,
-                                                                       spec.withCountersType, spec.withCountersAmount));
+                                                                       spec.withCountersType, rememberedCounterAmount));
             // param:ChangeZone.Attacking (Remembered$/ExiledWith$): the support check only allows this to a
             // destination of Battlefield.
             if (spec.attacking && destination == QLatin1String(ZoneNames::TABLE)) {
