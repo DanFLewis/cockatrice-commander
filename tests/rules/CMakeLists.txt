@@ -32,6 +32,8 @@ cockatrice_add_test(NAME valid_selector_test SOURCES valid_selector_test.cpp LIB
 cockatrice_add_test(NAME valid_selector_player_props_test SOURCES valid_selector_player_props_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME life_static_test SOURCES life_static_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME replacement_spec_test SOURCES replacement_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME replacement_remembered_counters_test SOURCES replacement_remembered_counters_test.cpp
+                    LIBS libcockatrice_rules)
 cockatrice_add_test(NAME damage_color_source_test SOURCES damage_color_source_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME damage_plus_test SOURCES damage_plus_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME draw_lose_defined_test SOURCES draw_lose_defined_test.cpp LIBS libcockatrice_rules)
@@ -69,3 +71,4 @@ cockatrice_add_test(NAME trigger_resolved_limit_test SOURCES trigger_resolved_li
 cockatrice_add_test(NAME add_phase_spec_test SOURCES add_phase_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME effect_prevent_remember_test SOURCES effect_prevent_remember_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME effect_static_multi_test SOURCES effect_static_multi_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME effect_remembered_moved_test SOURCES effect_remembered_moved_test.cpp LIBS libcockatrice_rules)

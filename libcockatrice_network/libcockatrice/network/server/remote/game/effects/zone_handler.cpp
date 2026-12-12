@@ -1070,6 +1070,9 @@ public:
             (definedKind == rules::DefinedSpec::Triggered || definedKind == rules::DefinedSpec::TriggeredNew);
         const bool transformedGrave =
             triggeredGrave && spec.transformed && destination == QLatin1String(ZoneNames::TABLE) && !spec.faceDown;
+        // ZONE-COUNTERS (triggered return): "when this dies, return it with a counter on it", with or without
+        // Transformed$ (Luminous Broodmoth, Kastral's finality counter, Ojer Axonil).
+        const bool triggeredGraveCounters = triggeredGrave && destination == QLatin1String(ZoneNames::TABLE);
         // W13-COUNTERS: or for a remembered / exiled-with card returned from a graveyard or exile to the battlefield
         // (Defined$ Remembered or ExiledWith; Origin$ All is excluded, the per-card origin isn't known until execute).
         const bool definedCounters =
@@ -1079,7 +1082,8 @@ public:
             (origin == QLatin1String(ZoneNames::GRAVE) || origin == QLatin1String(ZoneNames::EXILE)) &&
             destination == QLatin1String(ZoneNames::TABLE);
         if (spec.withCountersAmount > 0 &&
-            (!(handSelf || graveCounters || definedCounters || transformedGrave) || spec.withCountersType.isEmpty())) {
+            (!(handSelf || graveCounters || definedCounters || triggeredGraveCounters) ||
+             spec.withCountersType.isEmpty())) {
             return QStringLiteral("a move that adds counters is only resolved for this card leaving your hand or a "
                                   "targeted card returned from a graveyard; do it by hand");
         }
