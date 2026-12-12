@@ -91,3 +91,4 @@ cockatrice_add_test(NAME effect_remembered_moved_test SOURCES effect_remembered_
 cockatrice_add_test(NAME effect_triggered_card_remember_test SOURCES effect_triggered_card_remember_test.cpp
                     LIBS libcockatrice_rules)
 cockatrice_add_test(NAME unspent_mana_static_test SOURCES unspent_mana_static_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME phase_revolt_delirium_spec_test SOURCES phase_revolt_delirium_spec_test.cpp LIBS libcockatrice_rules)

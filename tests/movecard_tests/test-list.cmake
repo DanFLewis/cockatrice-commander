@@ -207,11 +207,13 @@ set(MOVECARD_STANDARD_TESTS
   optional_attack_cost_test
   pay_cost_test
   origin_alternative_test
+  peek_reveal_target_test
   peek_reveal_test
   phase_count_test
   phase_enchanted_trigger_test
   phase_history_counts_test
   phase_present_gate_test
+  phase_revolt_delirium_test
   phase_triggered_player_gate_test
   phase_triggers_test
   phasing_test
