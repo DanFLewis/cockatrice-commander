@@ -941,11 +941,15 @@ TEST_F(ZoneEffectTest, RememberedWithCountersSupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | "
                                                     "Destination$ Battlefield | WithCountersType$ FINALITY")),
               QStringList{});
-    // What stays manual: a comma list, decayed/exalted, a destination other than the battlefield, Origin$ All (the
-    // per-card origin isn't known until the move resolves) and the hand/graveyard pick shapes (unaffected).
+    // A comma list of counter types places each one.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
                                                     "Destination$ Battlefield | WithCountersType$ P1P1,FLYING")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
+                                                    "Destination$ Battlefield | WithCountersType$ P1P1,DECAYED")),
               QStringList{"param:ChangeZone.WithCounters"});
+    // What stays manual: decayed/exalted, a destination other than the battlefield, Origin$ All (the
+    // per-card origin isn't known until the move resolves) and the hand/graveyard pick shapes (unaffected).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | "
                                                     "Destination$ Battlefield | WithCountersType$ Decayed")),
               QStringList{"param:ChangeZone.WithCounters"});
@@ -1349,8 +1353,7 @@ TEST_F(ZoneEffectTest, ChangeZoneV2SupportCheck)
         EXPECT_EQ(checkAbilityLink(face(name).abilities.first()), QStringList{}) << name;
     }
     const QString reanimate = "SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | ";
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ P1P1,LIFELINK")),
-              QStringList{"param:ChangeZone.WithCounters"}); // a list of counter types
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ P1P1,LIFELINK")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ Lifelink")).isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(reanimate + "WithCountersType$ Decayed")),
               QStringList{"param:ChangeZone.WithCounters"}); // the server does not run decayed's rules

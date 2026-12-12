@@ -41,8 +41,8 @@ QStringList imprintReasons(const ScriptAbility &ability)
 /// CHANGEZONE-V2/W13-COUNTERS: `WithCountersType$` / `WithCountersAmount$` on a move onto the battlefield ("return it
 /// with a +1/+1 counter on it"), on a targeted, `Defined$`, or untargeted hand/graveyard pick move. One counter type
 /// (any Forge counter name — keyword, P1P1, FINALITY, TIME...); the amount is an integer (1 when left out) or an `X` /
-/// `Count$...` expression that doesn't depend on targets or trigger values. A comma list and decayed/exalted counters
-/// stay manual. The hand shapes (ZONE-COUNTERS) are checked by checkChangeZoneDefined. @p origins is the move's allowed
+/// `Count$...` expression that doesn't depend on targets or trigger values. A comma list of types places each one; decayed/exalted
+/// counters stay manual. The hand shapes (ZONE-COUNTERS) are checked by checkChangeZoneDefined. @p origins is the move's allowed
 /// origins for this shape; @p destination is the single destination the server grants the counters on (`Battlefield` for
 /// every caller but the self-exile shape, which grants them on the way to `Exile`).
 QStringList counterShapeReasons(const ScriptAbility &ability,
@@ -79,13 +79,20 @@ QStringList counterShapeReasons(const ScriptAbility &ability,
             amount = 1;
         }
     }
-    // A comma list of counter types stays manual (existing support tests pin it).
-    const QString name = type.trimmed();
-    const bool typesOk =
-        !name.isEmpty() && !name.contains(QLatin1Char(',')) &&
-        !(keywordCounters.contains(name.toLower().remove(QLatin1Char(' '))) &&
-          (destination != QLatin1String("Battlefield") || name.compare(QLatin1String("decayed"), Qt::CaseInsensitive) == 0 ||
-           name.compare(QLatin1String("exalted"), Qt::CaseInsensitive) == 0));
+    // A comma list ("P1P1,FLYING") places each type with the same amount on Battlefield moves; other destinations
+    // (such as Stack -> Exile self-exile) keep single-type counter placement.
+    bool typesOk = !type.isEmpty() && !(type.contains(QLatin1Char(',')) && destination != QLatin1String("Battlefield"));
+    for (const QString &part : type.split(QLatin1Char(','))) {
+        const QString name = part.trimmed();
+        const bool keyword = keywordCounters.contains(name.toLower().remove(QLatin1Char(' ')));
+        if (name.isEmpty() ||
+            (keyword && (destination != QLatin1String("Battlefield") ||
+                         name.compare(QLatin1String("decayed"), Qt::CaseInsensitive) == 0 ||
+                         name.compare(QLatin1String("exalted"), Qt::CaseInsensitive) == 0))) {
+            typesOk = false;
+            break;
+        }
+    }
     if (!typesOk ||
         !ok || amount < 1 || !origins.contains(ability.param(QStringLiteral("Origin")).trimmed()) ||
         ability.param(QStringLiteral("Destination")).trimmed() != destination) {

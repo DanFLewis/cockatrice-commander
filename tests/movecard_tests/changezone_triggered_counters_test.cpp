@@ -105,10 +105,15 @@ const char *kHandPickCounters =
     "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | ChangeNum$ 1 | "
     "WithCountersType$ P1P1 | WithCountersAmount$ 2\n";
 
+const char *kCommaCountersRise =
+    "Name:Test Comma Rise\nManaCost:2 G\nTypes:Sorcery\n"
+    "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
+    "WithCountersType$ P1P1,FLYING | WithCountersAmount$ 2\n";
+
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Moth", "Test Moth", "Test X Rise", "Test Hand Pick"}) {
+    for (const char *name : {"Test Moth", "Test Moth", "Test X Rise", "Test Hand Pick", "Test Comma Rise"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -134,6 +139,7 @@ protected:
         server.library.addScript("moth", kMoth);
         server.library.addScript("xrise", kXRise);
         server.library.addScript("handpick", kHandPickCounters);
+        server.library.addScript("commarise", kCommaCountersRise);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         for (int i = 0; i < 1; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -281,12 +287,12 @@ TEST_F(ChangeZoneTriggeredCountersTest, SupportCheckAllowsTheTriggeredReturnWith
                               false, nullptr, cardScope);
         EXPECT_EQ(reasons, QStringList{});
     }
-    // A comma list of counter types stays manual, as elsewhere.
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield "
+    // A comma list of counter types is supported, as elsewhere.
+    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield "
                                                         "| Defined$ TriggeredNewCardLKICopy | WithCountersType$ "
                                                         "P1P1,FLYING"),
                                   false, nullptr, newCardScope)
-                     .isEmpty());
+                    .isEmpty());
 }
 
 TEST_F(ChangeZoneTriggeredCountersTest, DiesAndReturnsWithTheNamedCounterAndUndoes)
@@ -359,6 +365,42 @@ TEST_F(ChangeZoneTriggeredCountersTest, ComputedXCounterAmountAndHandPickApplyAn
     Server_Card *picked = zone(players[0], ZoneNames::TABLE)->getCards().first();
     ASSERT_FALSE(picked->getCounters().isEmpty());
     EXPECT_EQ(picked->getCounters().cbegin().value(), 2);
+}
+
+TEST_F(ChangeZoneTriggeredCountersTest, CommaCountersPlaceMultipleTypesGrantKeywordAndUndo)
+{
+    startGame();
+    Server_Card *moth = put(players[0], "Test Moth", ZoneNames::GRAVE);
+    Server_Card *spell = put(players[0], "Test Comma Rise", ZoneNames::STACK);
+    ASSERT_NE(moth, nullptr);
+    ASSERT_NE(spell, nullptr);
+    {
+        GameCommand arrowCmd;
+        auto *a = arrowCmd.MutableExtension(Command_CreateArrow::ext);
+        a->set_start_player_id(players[0]->getPlayerId());
+        a->set_start_zone(ZoneNames::STACK);
+        a->set_start_card_id(spell->getId());
+        a->set_target_player_id(players[0]->getPlayerId());
+        a->set_target_zone(ZoneNames::GRAVE);
+        a->set_target_card_id(moth->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(arrowCmd, rc, ges), Response::RespOk);
+    }
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
+    Server_Card *entered = zone(players[0], ZoneNames::TABLE)->getCards().first();
+    EXPECT_EQ(entered->getCounters().size(), 2);
+    EXPECT_EQ(entered->getCounter(entered->counterIdForType(QStringLiteral("P1P1"))), 2);
+    EXPECT_EQ(entered->getCounter(entered->counterIdForType(QStringLiteral("FLYING"))), 2);
+
+    Command_UndoResolve undoCmd;
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdUndoResolve(undoCmd, rc, ges), Response::RespOk);
+    EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
+    ASSERT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_TRUE(zone(players[0], ZoneNames::GRAVE)->getCards().first()->getCounters().isEmpty());
 }
 
 } // namespace
