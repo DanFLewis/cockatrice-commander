@@ -87,6 +87,9 @@ public:
 
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"bolsterer", "Name:Test Bolsterer\nManaCost:2\nTypes:Artifact\n"
+                  "A:AB$ PutCounter | Cost$ 0 | Bolster$ 1 | RememberPut$ True | SubAbility$ DBMore\n"
+                  "SVar:DBMore:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 2\n"},
     {"rememberer", "Name:Test Rememberer\nManaCost:2\nTypes:Creature Test\nPT:2/2\n"
                    "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | RememberPut$ True | "
                    "SubAbility$ DBMore\n"
@@ -98,6 +101,7 @@ std::string makeDeck()
 {
     DeckList deck;
     deck.addCard("Test Rememberer", "main");
+    deck.addCard("Test Bolsterer", "main");
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Forest", "main");
     }
@@ -268,6 +272,17 @@ TEST_F(PutCounterRememberTest, RememberedPermanentGetsTheLaterLinkAndTheWholeRes
     ResponseContainer rc(0);
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, ges), Response::RespOk);
+    EXPECT_EQ(card->getCounter(card->counterIdForType(QStringLiteral("+1/+1"))), 0);
+}
+
+TEST_F(PutCounterRememberTest, BolsterWithNoCreatureStillProducesAnEmptyRememberedList)
+{
+    startGame();
+    Server_Card *card = put(players[0], QStringLiteral("Test Bolsterer"));
+    ASSERT_EQ(tryActivate(card, 0), Response::RespOk);
+    ASSERT_NE(stackTop(), nullptr);
+    finish(stackTop());
+    EXPECT_EQ(stackTop(), nullptr);
     EXPECT_EQ(card->getCounter(card->counterIdForType(QStringLiteral("+1/+1"))), 0);
 }
 

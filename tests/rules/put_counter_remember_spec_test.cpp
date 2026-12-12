@@ -34,3 +34,15 @@ TEST(PutCounterRemember, PowerUpOnAnActivatedPutCounterIsSupported)
                                                     "CounterNum$ 3 | PowerUp$ True")),
               QStringList{});
 }
+
+TEST(PutCounterRemember, OptionalRememberStaysManual)
+{
+    for (const char *key : {"RememberPut", "RememberCards"}) {
+        const QString line =
+            QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | Optional$ True | %1$ True")
+                .arg(QLatin1String(key));
+        EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(line))
+                        .contains(QStringLiteral("param:PutCounter.%1-with-Optional").arg(QLatin1String(key))))
+            << key;
+    }
+}

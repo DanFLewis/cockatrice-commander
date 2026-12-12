@@ -113,6 +113,9 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
         }
         if (ability.param(key).trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:PutCounter.%1").arg(key));
+        } else if (ability.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+            // A declined optional link is skipped, so it would never become the remembered list's producer.
+            reasons.append(QStringLiteral("param:PutCounter.%1-with-Optional").arg(key));
         } else if (onPlayers || adapt || monstrosity) {
             // The remembered list holds permanents; Adapt/Monstrosity may skip a permanent when they resolve.
             reasons.append(QStringLiteral("param:PutCounter.%1-with-form").arg(key));
