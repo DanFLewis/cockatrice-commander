@@ -13,6 +13,18 @@ const QString kBanned =
                    " AND b.time_from = (SELECT MAX(c.time_from) FROM {prefix}_bans c WHERE c.user_name = u.name)"
                    " AND (b.minutes = 0 OR DATE_ADD(b.time_from, INTERVAL b.minutes MINUTE) > NOW()))");
 
+// The columns pageQuery and accountQuery share, in the order the row readers expect.
+QString accountColumns()
+{
+    return QStringLiteral("SELECT u.name, u.email, u.active, UNIX_TIMESTAMP(u.registrationDate),"
+                          " UNIX_TIMESTAMP(a.last_login), u.admin,"
+                          " (SELECT COUNT(*) FROM {prefix}_decklist_files d WHERE d.id_user = u.id), ") +
+           kBanned;
+}
+
+const QString kAccountTables =
+    QStringLiteral(" FROM {prefix}_users u LEFT JOIN {prefix}_user_analytics a ON a.id = u.id");
+
 QString whereClause(const Command_ListAccounts &cmd, QList<QPair<QString, QVariant>> &bindings)
 {
     QStringList conditions;
@@ -76,11 +88,8 @@ QString likePattern(const QString &search)
 Query pageQuery(const Command_ListAccounts &cmd)
 {
     Query q;
-    q.sql = QStringLiteral("SELECT u.name, u.email, u.active, UNIX_TIMESTAMP(u.registrationDate),"
-                           " UNIX_TIMESTAMP(a.last_login), u.admin,"
-                           " (SELECT COUNT(*) FROM {prefix}_decklist_files d WHERE d.id_user = u.id), ") +
-            kBanned + QStringLiteral(" FROM {prefix}_users u LEFT JOIN {prefix}_user_analytics a ON a.id = u.id") +
-            whereClause(cmd, q.bindings) + orderClause(cmd) + QStringLiteral(" LIMIT :limit OFFSET :offset");
+    q.sql = accountColumns() + kAccountTables + whereClause(cmd, q.bindings) + orderClause(cmd) +
+            QStringLiteral(" LIMIT :limit OFFSET :offset");
     q.bindings << qMakePair(QStringLiteral(":limit"), QVariant(clampedLimit(cmd)))
                << qMakePair(QStringLiteral(":offset"), QVariant(static_cast<qulonglong>(cmd.offset())));
     return q;
@@ -91,6 +100,36 @@ Query countQuery(const Command_ListAccounts &cmd)
     Query q;
     q.sql = QStringLiteral("SELECT COUNT(*) FROM {prefix}_users u") + whereClause(cmd, q.bindings);
     return q;
+}
+
+Query accountQuery(const QString &userName)
+{
+    Query q;
+    q.sql = accountColumns() + QStringLiteral(", u.id") + kAccountTables + QStringLiteral(" WHERE u.name = :name");
+    q.bindings << qMakePair(QStringLiteral(":name"), QVariant(userName));
+    return q;
+}
+
+Query decksQuery(int userId)
+{
+    Query q;
+    q.sql = QStringLiteral("SELECT id, name, UNIX_TIMESTAMP(upload_time), is_public FROM {prefix}_decklist_files"
+                           " WHERE id_user = :id_user ORDER BY upload_time DESC, id DESC");
+    q.bindings << qMakePair(QStringLiteral(":id_user"), QVariant(userId));
+    return q;
+}
+
+Query replayCountQuery(int userId)
+{
+    Query q;
+    q.sql = QStringLiteral("SELECT COUNT(*) FROM {prefix}_replays_access WHERE id_player = :id_player");
+    q.bindings << qMakePair(QStringLiteral(":id_player"), QVariant(userId));
+    return q;
+}
+
+int clampedSessionLimit(const Command_GetAccountDetail &cmd)
+{
+    return qBound(1, static_cast<int>(qMin<quint32>(cmd.session_limit(), 100)), 100);
 }
 
 ServerInfo_Account::Status statusOf(bool active, const QString &email, bool banned)

@@ -224,6 +224,7 @@ set(PROTO_FILES
     response_report_my_list.proto
     response_report_stats.proto
     response_report_user_info.proto
+    response_account_detail.proto
     response_list_accounts.proto
     response_moderator_last_logins.proto
     response_remove_user_avatar.proto

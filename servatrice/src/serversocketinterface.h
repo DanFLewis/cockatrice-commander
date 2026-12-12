@@ -43,6 +43,8 @@ class DeckList;
 class ServerInfo_DeckStorage_Folder;
 class Command_AddToList;
 class Command_ListAccounts;
+class Command_GetAccountDetail;
+class Command_DownloadAccountDeck;
 class Command_RemoveFromList;
 class Command_DeckList;
 class Command_DeckListOtherUser;
@@ -259,6 +261,8 @@ private:
     Response::ResponseCode cmdGetUserSessions(const Command_GetUserSessions &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdGetUserAlts(const Command_GetUserAlts &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdGetModeratorLastLogins(const Command_GetModeratorLastLogins &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdGetAccountDetail(const Command_GetAccountDetail &cmd, ResponseContainer &rc);
+    Response::ResponseCode cmdDownloadAccountDeck(const Command_DownloadAccountDeck &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdListAccounts(const Command_ListAccounts &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdResetUserPassword(const Command_ResetUserPassword &cmd, ResponseContainer &rc);
     Response::ResponseCode cmdRemoveUserAvatar(const Command_RemoveUserAvatar &cmd, ResponseContainer &rc);

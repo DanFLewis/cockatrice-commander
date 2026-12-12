@@ -2,6 +2,7 @@
 #define SERVER_DATABASE_INTERFACE_H
 
 #include "libcockatrice/protocol/pb/admin_commands.pb.h"
+#include "libcockatrice/protocol/pb/response_account_detail.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_account.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_ban.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_chat_message.pb.h"
@@ -133,6 +134,12 @@ public:
     virtual QList<ServerInfo_ModeratorLogin> getModeratorLastLogins()
     {
         return {};
+    }
+    /// One account's row, decks and replay count for the admin user page. False when the
+    /// account doesn't exist or there is no account database.
+    virtual bool getAccountDetail(const QString & /* userName */, Response_AccountDetail & /* detail */)
+    {
+        return false;
     }
     /// A page of accounts for the admin list, and how many match in all. False when there is no account database.
     virtual bool listAccounts(const Command_ListAccounts & /* cmd */,
