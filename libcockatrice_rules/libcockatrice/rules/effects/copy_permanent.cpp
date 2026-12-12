@@ -7,7 +7,7 @@
 // controlled by the caster; `Controller$` is not supported with it), making a
 // `Defined$ Remembered` (one token copy of each card an earlier link of the chain remembered, from the battlefield, a
 // graveyard or exile; `Controller$` only `You`; the chain must have a remembering link), making a
-// plain integer number of token copies (optionally tapped), or populating (`Populate$ True`: a copy of a creature token
+// `DefinedName$ <card name>` (a token copy of that card, with no exceptions), a plain integer number of token copies (optionally tapped), or populating (`Populate$ True`: a copy of a creature token
 // the caster controls); `Clone` that makes the ability's own permanent a copy of
 // one permanent, targeted or picked from `Choices$`. A Clone with exceptions (`AddTypes$`, `AddKeywords$`,
 // `SetPower$`/`SetToughness$`, CR 707.9) is applied as copy mods. `TokenAttacking$ True` makes the tokens enter attacking. A CopyPermanent's exceptions (`NonLegendary$`,
@@ -52,7 +52,7 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
     if (spec.api == CopySpec::Api::CopyPermanent) {
         if (spec.populate && (targeted || !spec.defined.isEmpty())) {
             reasons.append(QStringLiteral("param:CopyPermanent.Populate"));
-        } else if ((!targeted || spec.targetsController()) && spec.defined != QLatin1String("Self") && !spec.populate &&
+        } else if ((!targeted || spec.targetsController()) && spec.defined != QLatin1String("Self") && !spec.populate && spec.definedName.isEmpty() &&
                    !spec.defined.startsWith(QLatin1String("TriggeredCard")) &&
                    spec.defined != QLatin1String("Remembered")) {
             reasons.append(QStringLiteral("defined:CopyPermanent.%1").arg(spec.defined));
@@ -62,7 +62,7 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         }
         // `TokenAttacking$ True` joins the combat for a single-source copy the caster makes; the batch, populate and
         // player-targeted forms stay manual.
-        if (spec.attacking && (spec.populate || spec.defined == QLatin1String("TriggeredCards") ||
+        if (spec.attacking && (spec.populate || !spec.definedName.isEmpty() || spec.defined == QLatin1String("TriggeredCards") ||
                                spec.defined == QLatin1String("Remembered") || spec.targetsController() ||
                                (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")))) {
             reasons.append(QStringLiteral("param:CopyPermanent.TokenAttacking"));
@@ -72,7 +72,8 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         const bool exceptions = spec.nonLegendary || !spec.addTypes.isEmpty() || !spec.addKeywords.isEmpty() ||
                                 spec.setsPower || spec.setsToughness || spec.setsColor || spec.setsCreatureTypes ||
                                 spec.removeCardTypes || spec.removeSubTypes;
-        if ((!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || spec.setsPower != spec.setsToughness || (spec.populate && exceptions)) {
+        if ((!spec.pumpKeywords.isEmpty() && !pumpAsKeywords) || spec.setsPower != spec.setsToughness || (spec.populate && exceptions) ||
+            (!spec.definedName.isEmpty() && (exceptions || !spec.pumpKeywords.isEmpty()))) {
             reasons.append(QStringLiteral("copy:exceptions"));
         }
     } else {

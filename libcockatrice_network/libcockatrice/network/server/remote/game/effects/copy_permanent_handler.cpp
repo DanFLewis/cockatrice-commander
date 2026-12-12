@@ -32,6 +32,7 @@
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -704,6 +705,78 @@ QString planCopiesOfCards(const rules::CopySpec &spec,
     return {};
 }
 
+/// `DefinedName$ <card name>`: tokens that are copies of the named card (CR 111.2), from its own script. Nothing is
+/// copied from a permanent, so no copy exceptions and no attacking tokens; the card must be in the script library.
+QString planNamedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    rules::CardScriptLibrary::Lookup found;
+    if (ctx.library) {
+        found = ctx.library->find(spec.definedName);
+    }
+    const rules::CardFace *face = (found.script && found.face >= 0 && found.face < found.script->faces.size())
+                                      ? &found.script->faces.at(found.face)
+                                      : nullptr;
+    if (!face || face->name.isEmpty() || !face->copyFaceFrom.isEmpty() || face->types.isEmpty()) {
+        return QStringLiteral("the server has no script for %1; create the token by hand").arg(spec.definedName);
+    }
+    QList<Server_Player *> controllers{ctx.caster};
+    if (spec.targetsController()) {
+        if (!ctx.targeted || !ctx.targetPlayer) {
+            return QStringLiteral("this effect needs a player as its target");
+        }
+        controllers = {ctx.targetPlayer};
+    } else if (!spec.controller.isEmpty() && spec.controller != QLatin1String("You")) {
+        controllers.clear();
+        if (const QString reason =
+                definedresolver::resolvePlayers(rules::PlayerSpec::parse(spec.controller), ctx, controllers);
+            !reason.isEmpty()) {
+            return reason;
+        }
+    }
+    rules::CardFacts facts;
+    facts.typesKnown = true;
+    facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    facts.colorsKnown = rules::faceColors(face->colors, face->manaCost, facts.colors);
+    if (rules::keywordsHaveDevoid(face->keywords)) {
+        facts.colorsKnown = true;
+        facts.colors.clear();
+    }
+    facts.keywordsKnown = true;
+    facts.keywords = face->keywords;
+    facts.youControl = true;
+    facts.tokenKnown = true;
+    facts.isToken = true;
+    facts.tapped = spec.tapped;
+    int p = 0;
+    int t = 0;
+    const QString pt = rules::parsePT(face->pt, p, t) ? face->pt : QString();
+    if (!pt.isEmpty()) {
+        facts.powerKnown = true;
+        facts.power = p;
+        facts.toughness = t;
+    }
+    for (Server_Player *controller : controllers) {
+        int numCopies = spec.numCopies;
+        QString why;
+        if (!effectsupport::replacedTokenCount(*ctx.library, ctx.players, controller, facts, spec.numCopies, &numCopies,
+                                               &why)) {
+            return why;
+        }
+        const int already = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
+        if (already + numCopies > effectsupport::MAX_TOKENS_PER_RESOLVE) {
+            return QStringLiteral("this would create more than %1 tokens; create them by hand")
+                .arg(effectsupport::MAX_TOKENS_PER_RESOLVE);
+        }
+        if (ctx.tokensPlanned) {
+            *ctx.tokensPlanned = already + numCopies;
+        }
+        appendTokens(spec, ctx, out,
+                     std::make_shared<CopyTokensEffect>(controller, face->name, QString(), QString(), pt, numCopies,
+                                                        spec.tapped, rules::tableGridRow(facts.types)));
+    }
+    return {};
+}
+
 class CopyHandler : public EffectHandler
 {
 public:
@@ -731,6 +804,8 @@ public:
             spec.numCopiesIsExpr || !spec.cloneTarget.isEmpty() ||
             (spec.api == rules::CopySpec::Api::Clone && spec.intoPlayTapped) ||
             (!spec.pumpKeywords.isEmpty() && !pumpIsKeywords(spec)) ||
+            (!spec.definedName.isEmpty() &&
+             (spec.attacking || !modsOf(spec).isEmpty() || !spec.pumpKeywords.isEmpty())) ||
             (spec.attacking && (spec.api != rules::CopySpec::Api::CopyPermanent || spec.populate ||
                                 spec.defined == QLatin1String("TriggeredCards") ||
                                 spec.defined == QLatin1String("Remembered") || spec.targetsController() ||
@@ -738,6 +813,9 @@ public:
             (spec.api == rules::CopySpec::Api::CopyPermanent &&
              (spec.setsPower != spec.setsToughness || (spec.populate && !modsOf(spec).isEmpty())))) {
             return QStringLiteral("this %1 is done by hand").arg(link.api);
+        }
+        if (spec.api == rules::CopySpec::Api::CopyPermanent && !spec.definedName.isEmpty()) {
+            return planNamedCopy(spec, ctx, out);
         }
         if (spec.populate) {
             return planPopulate(spec, ctx, out);

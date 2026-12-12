@@ -80,7 +80,7 @@ struct Parser
         static const QSet<QString> common = {"Defined", "ValidTgts", "TargetMin", "TargetMax", "Optional"};
         static const QSet<QString> permanent = {
             "NumCopies",    "TokenTapped", "TokenAttacking", "PumpKeywords", "AddTypes", "SetPower",  "SetToughness",
-            "PumpDuration", "Populate",    "AddKeywords",    "NonLegendary", "AtEOT",    "Controller",   "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes"};
+            "PumpDuration", "Populate",    "AddKeywords",    "NonLegendary", "AtEOT",    "Controller",   "DefinedName", "SetColor", "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes"};
         static const QSet<QString> clone = {"Choices",         "CloneTarget",    "Duration",     "AddTypes",
                                             "SetPower",        "SetToughness",   "AddKeywords",  "NonLegendary",
                                             "SetColor",        "SetCreatureTypes", "RemoveCardTypes", "RemoveSubTypes",
@@ -119,6 +119,21 @@ struct Parser
         if (!ok) {
             refuse(QStringLiteral("defined:%1.%2").arg(api, value));
         }
+    }
+
+    /// `DefinedName$ <card name>`: a token copy of the named card. The same key also takes a Defined$-style word
+    /// (`Targeted`, `ChosenCard`, ...), which names a card of the game rather than a card name: those stay manual.
+    void definedName(const QString &value)
+    {
+        static const QStringList words = {"Targeted",      "Remembered", "Imprinted", "ChosenCard", "ChosenName",
+                                          "ThisTargetedCard", "Self",     "Enchanted", "Exiled",     "Revealed"};
+        const bool word = value.isEmpty() || words.contains(value) || value.startsWith(QLatin1String("Triggered")) ||
+                          value.startsWith(QLatin1String("Valid")) || value.contains(QLatin1Char('$'));
+        if (word || !spec.defined.isEmpty()) {
+            refuse(QStringLiteral("defined:%1.%2").arg(api, value));
+            return;
+        }
+        spec.definedName = value;
     }
 
     void count(const QString &key, const QString &value)
@@ -226,7 +241,7 @@ struct Parser
             ok = spec.defined.startsWith(QLatin1String("TriggeredCard")); // so the trigger is known to have a card
         } else if (spec.targetsController()) {
             ok = (spec.validTgts == QLatin1String("Player") || spec.validTgts == QLatin1String("Opponent")) &&
-                 !spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted");
+                 (!spec.defined.isEmpty() || !spec.definedName.isEmpty()) && spec.defined != QLatin1String("Targeted");
         }
         if (!ok || spec.populate) {
             refuse(QStringLiteral("param:%1.Controller").arg(api));
@@ -254,6 +269,8 @@ struct Parser
             }
         } else if (key == QLatin1String("Controller")) {
             // already read: ValidTgts$ depends on it
+        } else if (key == QLatin1String("DefinedName")) {
+            definedName(value);
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
             int n = 0;
             if (!parseInt(value, n)) {
@@ -399,9 +416,14 @@ bool CopySpec::parse(const ScriptAbility &line, const QMap<QString, QString> &sv
     }
     p.targets();
     p.controller();
+    if (!out.definedName.isEmpty() &&
+        (!out.defined.isEmpty() || out.populate || (!out.validTgts.isEmpty() && !out.targetsController()))) {
+        p.refuse(QStringLiteral("defined:%1.%2").arg(p.api, out.definedName));
+    }
     // Something must say what is copied. Clone may name it with Choices$, CopySpellAbility only with Defined$ or a
     // target. POPULATE: `Populate$ True` names it too (a creature token the caster controls, chosen on resolution).
-    if (out.defined.isEmpty() && out.validTgts.isEmpty() && out.choices.isEmpty() && !out.populate) {
+    if (out.defined.isEmpty() && out.definedName.isEmpty() && out.validTgts.isEmpty() && out.choices.isEmpty() &&
+        !out.populate) {
         p.refuse(QStringLiteral("source:%1").arg(p.api));
     }
     return true;
