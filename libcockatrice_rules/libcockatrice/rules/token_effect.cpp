@@ -133,12 +133,9 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("TokenOwner")) {
-            // `Targeted` is read only here: PlayerSpec::parse keeps it unsupported so Defined$ and the other
-            // shared callers, which never set the link's target player, still refuse it.
-            PlayerSpec parsed = PlayerSpec::parse(value);
-            if (value.trimmed() == QLatin1String("Targeted")) {
-                parsed.kind = PlayerSpec::Kind::TargetedPlayer;
-            }
+            // `Targeted` and `TargetedPlayer` both parse to Kind::TargetedPlayer now (PlayerSpec::parse);
+            // the ValidTgts gate above still decides whether this link's own target is actually available.
+            const PlayerSpec parsed = PlayerSpec::parse(value);
             if (parsed.kind == PlayerSpec::Kind::Unsupported) {
                 refuse(QStringLiteral("token-owner:") + value);
             } else {

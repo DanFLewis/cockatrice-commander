@@ -1360,7 +1360,7 @@ TEST(PtStaticParse, CharacteristicDefiningStaticIsScopedToItsOwnCard)
 {
     const PtStatic s = PtStatic::parse(ScriptAbility::parse(
         "Mode$ Continuous | CharacteristicDefining$ True | Condition$ PlayerTurn | SetPower$ 4 | SetToughness$ 4"));
-    ASSERT_EQ(s.kind, PtStatic::Unsupported);
+    ASSERT_EQ(s.kind, PtStatic::Cda);
     CardFacts self = known({"Creature"});
     self.isSource = true;
     EXPECT_EQ(s.affected.matches(self), Match::Yes);
@@ -1631,7 +1631,7 @@ TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself
     for (const char *line :
          {"Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Missing",
-          "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | Condition$ PlayerTurn",
+          "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | Condition$ Hellbent | CheckSVar$ Missing",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | EffectZone$ Graveyard",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | AddType$ Artifact",
           "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | Affected$ Creature",
@@ -1718,7 +1718,9 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X").contains("cda:no-base.toughness"));
     EXPECT_TRUE(reasons("*/1+*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ X").contains("cda:no-base.toughness"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetToughness$ X").contains("cda:no-base.power"));
-    EXPECT_TRUE(reasons("*/*", cda + " | Condition$ PlayerTurn").contains("cda:param.Condition"));
+    // CDA-CONDITION: a gated CDA reads the same Condition$ an additive static does.
+    EXPECT_TRUE(reasons("*/*", cda + " | Condition$ PlayerTurn").isEmpty());
+    EXPECT_TRUE(reasons("*/*", cda + " | Condition$ Blessing").contains("cda:param.Condition"));
     EXPECT_TRUE(reasons("*/*", cda + " | EffectZone$ Graveyard").contains("zone:Continuous.EffectZone.Graveyard"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | SetToughness$ Y")
                     .contains("count:ChromaInGrave"));

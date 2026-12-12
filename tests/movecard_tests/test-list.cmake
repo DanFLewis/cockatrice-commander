@@ -38,6 +38,7 @@ set(MOVECARD_STANDARD_TESTS
   cascade_test
   cast_modes_test
   cast_restrict_test
+  cda_condition_test
   change_targets_test
   change_zone_forget_test
   changezone_attacking_test
@@ -109,6 +110,7 @@ set(MOVECARD_STANDARD_TESTS
   devour_test
   dice_coins_test
   dig_until_test
+  discard_defined_targeted_test
   discard_trigger_test
   discard_unless_type_test
   discover_computed_test
@@ -210,6 +212,7 @@ set(MOVECARD_STANDARD_TESTS
   player_order_test
   player_protection_test
   populate_test
+  power_up_test
   prevent_damage_test
   prevent_damage_token_test
   proliferate_test

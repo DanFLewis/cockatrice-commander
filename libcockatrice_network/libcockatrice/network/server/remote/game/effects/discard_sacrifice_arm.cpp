@@ -18,6 +18,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -135,9 +136,21 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
          amount < 0)) {
         return QStringLiteral("this spell has no amount the server can read");
     }
+    // DISCARD-TARGETED-2: Defined$ Targeted / TargetedPlayer / TargetedOrController read this link's own target
+    // (set even when this link has no ValidTgts of its own: it keeps the parent link's target), unlike the shared
+    // definedPlayers() which is built without it.
+    const rules::PlayerSpec definedSpec = rules::PlayerSpec::parse(defined);
+    const bool readsOwnTarget = definedSpec.kind == rules::PlayerSpec::Kind::TargetedPlayer ||
+                                definedSpec.kind == rules::PlayerSpec::Kind::TargetedOrController;
+    QList<Server_Player *> definedTargeted;
+    if (readsOwnTarget) {
+        definedresolver::resolvePlayers(definedSpec, handlerContext, definedTargeted);
+    }
     const QList<Server_Player *> affected =
-        sacSelf ? QList<Server_Player *>{caster}
-                : (targeted ? QList<Server_Player *>{target.player} : definedPlayers(defined));
+        sacSelf  ? QList<Server_Player *>{caster}
+        : targeted ? QList<Server_Player *>{target.player}
+        : readsOwnTarget ? definedTargeted
+                        : definedPlayers(defined);
     for (Server_Player *p : affected) {
         Server_CardZone *zone = p->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE);
         QList<Server_Card *> candidates;
