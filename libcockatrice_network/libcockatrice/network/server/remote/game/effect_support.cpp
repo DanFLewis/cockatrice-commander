@@ -907,6 +907,13 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
             }
         }
     }
+    if (redirectsBlock && affected && origin == QLatin1String("Battlefield") &&
+        destination == QLatin1String("Graveyard")) {
+        const int finalityId = affected->counterIdForType(QStringLiteral("finality"));
+        if (finalityId >= 0 && affected->getCounter(finalityId) > 0) {
+            return affected;
+        }
+    }
     return nullptr;
 }
 } // namespace
@@ -1056,16 +1063,6 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
     if (verdict.blocker || destination != QLatin1String("Graveyard")) {
         return verdict;
     }
-    // Finality counter: a creature carrying one that would die is exiled instead.
-    if (origin == QLatin1String("Battlefield") && affected) {
-        const int finalityId = affected->counterIdForType(QStringLiteral("finality"));
-        if (finalityId >= 0 && affected->getCounter(finalityId) > 0 &&
-            serverrules::factsOf(library, affected, true, false).types.contains(QStringLiteral("Creature"))) {
-            verdict.redirector = affected;
-            verdict.zone = QString::fromLatin1(ZoneNames::EXILE);
-            return verdict;
-        }
-    }
     const Server_Card *applied = nullptr;
     rules::ReplacementSpec appliedSpec;
     // One replacement line held by @p holder (a permanent, or for an effect the card whose script made it) that
@@ -1183,7 +1180,9 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             dying = dying || (buff.exileIfDies && buff.targetPlayerId == affectedController->getPlayerId() &&
                               buff.targetCardId == affected->getId());
         }
-        dying = dying || leaving;
+        const int finalityId = affected->counterIdForType(QStringLiteral("finality"));
+        const bool finality = finalityId >= 0 && affected->getCounter(finalityId) > 0;
+        dying = dying || leaving || finality;
         if (dying && verdict.redirector && verdict.zone != QLatin1String(ZoneNames::EXILE)) {
             verdict.blocker = verdict.redirector;
             verdict.redirector = nullptr;

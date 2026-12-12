@@ -182,7 +182,16 @@ EtbOtherCounter EtbOtherCounter::parse(const QString &keyword, const QMap<QStrin
     if (!ok || out.count <= 0 || out.type.isEmpty() || out.type.contains(QLatin1Char(','))) {
         out.unsupported.append(QStringLiteral("keyword:ETBReplacement.counter"));
     }
-    if (link.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") || link.has(QStringLiteral("Optional"))) {
+    bool unexpectedParam = false;
+    for (const auto &entry : link.params) {
+        const QString key = entry.first.trimmed();
+        if (key != QLatin1String("Defined") && key != QLatin1String("CounterType") &&
+            key != QLatin1String("CounterNum") && key != QLatin1String("ETB")) {
+            unexpectedParam = true;
+            break;
+        }
+    }
+    if (link.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") || unexpectedParam) {
         out.unsupported.append(QStringLiteral("keyword:ETBReplacement.variant"));
     }
     if (parts.size() != 6 || parts.value(3).trimmed() != QLatin1String("Mandatory") ||

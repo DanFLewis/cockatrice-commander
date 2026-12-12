@@ -21,7 +21,8 @@ void applyEtbCounters(Server_Game *game,
                       Server_Player *controller,
                       Server_Card *card,
                       const rules::CardFace &face,
-                      GameEventStorage &ges)
+                      GameEventStorage &ges,
+                      const QSet<const Server_Card *> &enteringSet)
 {
     if (card->getEtbCountersApplied()) {
         return;
@@ -113,13 +114,16 @@ void applyEtbCounters(Server_Game *game,
         ResponseContainer rc(0);
         controller->cmdSetCardCounter(cmd, rc, ges);
     }
-    // "Each other creature you control of the chosen type enters with an additional counter" (Metallic Mimic): the
-    // line is read off every other face-up permanent, judged with that permanent as the source.
+    // "Each other creature you control of the chosen type enters with an additional counter": the line is read off
+    // every other existing face-up permanent (not ones entering in the same batch), judged with that permanent as source.
     for (Server_Player *holderController : ctx.players) {
         Server_CardZone *holderTable = holderController->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *holder : holderTable ? holderTable->getCards() : QList<Server_Card *>()) {
-            const rules::CardFace *holderFace =
-                (holder == card || holder->getFaceDown()) ? nullptr : serverrules::faceOf(library, holder);
+            if (holder == card || enteringSet.contains(holder) || !serverrules::exists(holder) ||
+                holder->getFaceDown()) {
+                continue;
+            }
+            const rules::CardFace *holderFace = serverrules::faceOf(library, holder);
             for (const QString &keyword : holderFace ? holderFace->keywords : QStringList()) {
                 const rules::EtbOtherCounter other = rules::EtbOtherCounter::parse(keyword, holderFace->svars);
                 if (!other.isValid()) {
@@ -133,6 +137,9 @@ void applyEtbCounters(Server_Game *game,
                 }
                 const int amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller,
                                                                         other.type, other.count, holderController);
+                if (amount <= 0) {
+                    continue;
+                }
                 const int counterId = card->counterIdForType(other.type);
                 Command_SetCardCounter cmd;
                 cmd.set_zone(ZoneNames::TABLE);
