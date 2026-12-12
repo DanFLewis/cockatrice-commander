@@ -101,6 +101,8 @@ message Response {
         VALID_TARGETS = 1300;           // Response with the legal targets of a spell
         CARD_SUPPORT = 1305;            // Response with how far a card is automated
         CARD_SUPPORT_BATCH = 1313;      // Response with how far each card of a list is automated
+        LIST_ACCOUNTS = 1314;           // Response with a page of registered accounts (admin)
+        ACCOUNT_DETAIL = 1315;          // Response with one account's details and data (admin)
         COMBAT_DAMAGE_PLAN = 1311;      // Response with the combat damage a deal would cause
         PAY_COST = 1312;                // Response with the payment plan for a spell's cost
     }

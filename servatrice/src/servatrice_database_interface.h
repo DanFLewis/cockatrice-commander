@@ -288,6 +288,8 @@ public:
                                           bool useIp = true,
                                           int sessionMonths = 6) override;
     QList<ServerInfo_ModeratorLogin> getModeratorLastLogins() override;
+    bool getAccountDetail(const QString &userName, Response_AccountDetail &detail) override;
+    bool listAccounts(const Command_ListAccounts &cmd, QList<ServerInfo_Account> &accounts, quint32 &total) override;
 
     // Uptime snapshot as recorded by Servatrice::statusUpdate() into the
     // {prefix}_uptime table. valid is false when no snapshot exists yet.

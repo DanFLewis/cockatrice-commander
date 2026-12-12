@@ -1,5 +1,6 @@
 #include "servatrice_database_interface.h"
 
+#include "account_listing.h"
 #include "deck_tag_serialization.h"
 #include "libcockatrice/protocol/pb/response.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_chat_message.pb.h"
@@ -5195,4 +5196,102 @@ bool Servatrice_DatabaseInterface::clearCardArtParams(int userId)
     QSqlQuery *query = prepareQuery("UPDATE {prefix}_users SET card_art_params = NULL WHERE id = :id");
     query->bindValue(":id", userId);
     return execSqlQuery(query);
+}
+
+namespace
+{
+// Reads the columns accountlisting::pageQuery and accountQuery select.
+void readAccountRow(const QSqlQuery &query, ServerInfo_Account &account)
+{
+    const QString email = query.value(1).toString();
+    account.set_name(query.value(0).toString().toStdString());
+    account.set_email(email.toStdString());
+    account.set_status(accountlisting::statusOf(query.value(2).toBool(), email, query.value(7).toBool()));
+    if (!query.value(3).isNull()) {
+        account.set_registration_date(query.value(3).toULongLong());
+    }
+    if (!query.value(4).isNull()) {
+        account.set_last_login(query.value(4).toULongLong());
+    }
+    account.set_user_level(accountlisting::userLevelOf(query.value(5).toInt()));
+    account.set_deck_count(query.value(6).toUInt());
+}
+} // namespace
+
+bool Servatrice_DatabaseInterface::getAccountDetail(const QString &userName, Response_AccountDetail &detail)
+{
+    if (!checkSql()) {
+        return false;
+    }
+    const auto run = [this](const accountlisting::Query &q) -> QSqlQuery * {
+        QSqlQuery *query = prepareQuery(q.sql);
+        for (const auto &binding : q.bindings) {
+            query->bindValue(binding.first, binding.second);
+        }
+        return execSqlQuery(query) ? query : nullptr;
+    };
+
+    QSqlQuery *account = run(accountlisting::accountQuery(userName));
+    if (!account || !account->next()) {
+        return false;
+    }
+    readAccountRow(*account, *detail.mutable_account());
+    const int userId = account->value(8).toInt();
+
+    QSqlQuery *decks = run(accountlisting::decksQuery(userId));
+    if (!decks) {
+        qCWarning(DatabaseInterfaceLog) << "Failed to list an account's decks: SQL Error";
+        return false;
+    }
+    while (decks->next()) {
+        Response_AccountDetail::Deck *deck = detail.add_decks();
+        deck->set_id(decks->value(0).toUInt());
+        deck->set_name(decks->value(1).toString().toStdString());
+        if (!decks->value(2).isNull()) {
+            deck->set_upload_time(decks->value(2).toULongLong());
+        }
+        deck->set_is_public(decks->value(3).toBool());
+    }
+
+    QSqlQuery *replays = run(accountlisting::replayCountQuery(userId));
+    if (replays && replays->next()) {
+        detail.set_replay_count(replays->value(0).toUInt());
+    }
+    return true;
+}
+
+bool Servatrice_DatabaseInterface::listAccounts(const Command_ListAccounts &cmd,
+                                                QList<ServerInfo_Account> &accounts,
+                                                quint32 &total)
+{
+    if (!checkSql()) {
+        return false;
+    }
+
+    const accountlisting::Query count = accountlisting::countQuery(cmd);
+    QSqlQuery *countSql = prepareQuery(count.sql);
+    for (const auto &binding : count.bindings) {
+        countSql->bindValue(binding.first, binding.second);
+    }
+    if (!execSqlQuery(countSql) || !countSql->next()) {
+        qCWarning(DatabaseInterfaceLog) << "Failed to count accounts: SQL Error";
+        return false;
+    }
+    total = countSql->value(0).toUInt();
+
+    const accountlisting::Query page = accountlisting::pageQuery(cmd);
+    QSqlQuery *query = prepareQuery(page.sql);
+    for (const auto &binding : page.bindings) {
+        query->bindValue(binding.first, binding.second);
+    }
+    if (!execSqlQuery(query)) {
+        qCWarning(DatabaseInterfaceLog) << "Failed to list accounts: SQL Error";
+        return false;
+    }
+    while (query->next()) {
+        ServerInfo_Account account;
+        readAccountRow(*query, account);
+        accounts << account;
+    }
+    return true;
 }

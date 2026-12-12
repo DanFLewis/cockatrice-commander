@@ -1,4 +1,5 @@
 syntax = "proto2";
+import "serverinfo_account.proto";
 message AdminCommand {
     enum AdminCommandType {
         UPDATE_SERVER_MESSAGE = 1000;
@@ -6,6 +7,9 @@ message AdminCommand {
         RELOAD_CONFIG = 1002;
         ADJUST_MOD = 1003;
         RESET_USER_PASSWORD = 1016;
+        LIST_ACCOUNTS = 1017;
+        GET_ACCOUNT_DETAIL = 1018;
+        DOWNLOAD_ACCOUNT_DECK = 1019;
     }
     extensions 100 to max;
 }
@@ -45,4 +49,42 @@ message Command_ResetUserPassword {
         optional Command_ResetUserPassword ext = 1016;
     }
     optional string user_name = 1;
+}
+
+// Admin only: a page of registered accounts, for the user-management page.
+message Command_ListAccounts {
+    extend AdminCommand {
+        optional Command_ListAccounts ext = 1017;
+    }
+    enum SortKey {
+        REGISTRATION_DATE = 1;
+        LAST_LOGIN = 2;
+        NAME = 3;
+    }
+    optional string search = 1;                    // substring of the name or e-mail; empty matches all
+    optional ServerInfo_Account.Status status = 2; // only accounts in this state; absent matches all
+    optional uint32 offset = 3;
+    optional uint32 limit = 4 [default = 50]; // at most 200
+    optional SortKey sort = 5 [default = REGISTRATION_DATE];
+    optional bool descending = 6 [default = true];
+}
+
+// Admin only: one account's details and data, for the admin user page.
+// Answered with Response_AccountDetail.
+message Command_GetAccountDetail {
+    extend AdminCommand {
+        optional Command_GetAccountDetail ext = 1018;
+    }
+    optional string user_name = 1;
+    optional uint32 session_limit = 2 [default = 20]; // at most 100
+}
+
+// Admin only: download one of an account's decks, read-only.
+// Answered with Response_DeckDownload (deck only).
+message Command_DownloadAccountDeck {
+    extend AdminCommand {
+        optional Command_DownloadAccountDeck ext = 1019;
+    }
+    optional string user_name = 1;
+    optional uint32 deck_id = 2;
 }
