@@ -458,6 +458,79 @@ bool parseTokenAmount(const CardFace &face, const ScriptAbility &r, ReplacementS
     out.effectOnly = effectOnly == QLatin1String("True");
     return true;
 }
+/// FX-S4 "boon" idiom: an Effect remembers a resolving spell (`RememberObjects$ TriggeredCard`) and grants it
+/// counters as it becomes a permanent. Sets @p out and returns true only when every key on the line and the body is
+/// understood; a trailing self-exile `SubAbility$` (the "then exile this effect" step some printings spell out) is
+/// only checked here, since the server's own remembered-object bookkeeping (FX-S4) never matches the same card a
+/// second time regardless of whether anything exiles the Effect.
+bool parseRememberedCounters(const CardFace &face, const ScriptAbility &r, ReplacementSpec::RememberedCounters &out)
+{
+    if (r.kind != QLatin1String("Event") || r.api != QLatin1String("Moved") ||
+        r.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
+        r.param(QStringLiteral("ReplacementResult"), QStringLiteral("Updated")).trimmed() != QLatin1String("Updated")) {
+        return false;
+    }
+    static const QSet<QString> lineKeys = {"Event",      "ActiveZones", "Origin",     "Destination",
+                                           "ValidCard",  "ReplaceWith", "ReplacementResult"};
+    if (!onlyKeys(r, lineKeys)) {
+        return false;
+    }
+    const QString zones = r.param(QStringLiteral("ActiveZones")).trimmed();
+    if (!zones.isEmpty() && zones != QLatin1String("Command")) {
+        return false;
+    }
+    const QString origin = r.param(QStringLiteral("Origin")).trimmed();
+    if (!origin.isEmpty() && origin != QLatin1String("Stack")) {
+        return false;
+    }
+    const QString subject = r.param(QStringLiteral("ValidCard")).trimmed();
+    const int dot = subject.indexOf(QLatin1Char('.'));
+    if (dot < 0 || subject.mid(dot + 1) != QLatin1String("IsRemembered")) {
+        return false;
+    }
+    out.validCard = ValidSelector::parse(subject.left(dot));
+    if (!out.validCard.isSupported()) {
+        return false;
+    }
+    const QString body = face.svars.value(r.param(QStringLiteral("ReplaceWith")).trimmed());
+    if (body.isEmpty()) {
+        return false;
+    }
+    const ScriptAbility put = ScriptAbility::parse(body);
+    static const QSet<QString> bodyKeys = {"Defined", "ETB", "CounterType", "CounterTypes", "CounterNum",
+                                           "SubAbility"};
+    if (!put.isValid() || put.kind != QLatin1String("DB") || put.api != QLatin1String("PutCounter") ||
+        !onlyKeys(put, bodyKeys) || put.param(QStringLiteral("Defined")).trimmed() != QLatin1String("ReplacedCard") ||
+        put.param(QStringLiteral("ETB")).trimmed() != QLatin1String("True") ||
+        put.has(QStringLiteral("CounterType")) == put.has(QStringLiteral("CounterTypes"))) {
+        return false;
+    }
+    const QString types = put.param(put.has(QStringLiteral("CounterType")) ? QStringLiteral("CounterType")
+                                                                           : QStringLiteral("CounterTypes"))
+                               .trimmed();
+    if (types.isEmpty()) {
+        return false;
+    }
+    for (const QString &type : types.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        out.counterTypes.append(type.trimmed());
+    }
+    bool ok = false;
+    out.counterNum = put.param(QStringLiteral("CounterNum"), QStringLiteral("1")).trimmed().toInt(&ok);
+    if (!ok || out.counterNum <= 0) {
+        return false;
+    }
+    if (put.has(QStringLiteral("SubAbility"))) {
+        const ScriptAbility exile = ScriptAbility::parse(face.svars.value(put.param(QStringLiteral("SubAbility")).trimmed()));
+        static const QSet<QString> exileKeys = {"Defined", "Origin", "Destination"};
+        if (!exile.isValid() || exile.kind != QLatin1String("DB") || exile.api != QLatin1String("ChangeZone") ||
+            !onlyKeys(exile, exileKeys) || exile.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self") ||
+            exile.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Command") ||
+            exile.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile")) {
+            return false;
+        }
+    }
+    return true;
+}
 } // namespace
 
 /// `Event$ DamageDone | Prevent$ True` with filters the selector code reads.
@@ -872,6 +945,8 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     spec.redirect = parseRedirect(face, line);
     if (spec.redirect.supported()) {
         spec.kind = GraveyardRedirect;
+    } else if (parseRememberedCounters(face, line, spec.rememberedCounters)) {
+        spec.kind = RememberedEntersWithCounters;
     }
 
     // Anything else is Unsupported; the label says what would be needed.

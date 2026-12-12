@@ -62,6 +62,13 @@ struct ReplacementSpec
         /// enter tapped"). The server taps every matching permanent as it enters, read against the line's controller
         /// (`OppCtrl`, `YouCtrl`).
         EntersTappedLine,
+        /// `Event$ Moved | [Origin$ Stack |] Destination$ Battlefield | ValidCard$ <selector>.IsRemembered |
+        /// ReplaceWith$ <SVar: DB$ PutCounter | Defined$ ReplacedCard | ETB$ True | CounterType[s]$ T[,T...] |
+        /// CounterNum$ N>` held by an Effect that remembers a cast spell (`RememberObjects$ TriggeredCard`), applied
+        /// as that spell resolves onto the battlefield (Boreal Outrider, Arcane Archery's boon, Heroic Return style
+        /// "that creature enters with additional counters"). The server applies it in
+        /// Server_Game::applyEnterReplacements, reading the entering card against the Effect's remembered set.
+        RememberedEntersWithCounters,
     };
 
     /// Events an automated resolve can cause, as a bit set (see events).
@@ -255,6 +262,15 @@ struct ReplacementSpec
     /// `EntersTappedLine`: which entering permanents enter tapped (read against the card carrying the line).
     ValidSelector entersTappedValid;
 
+    /// `RememberedEntersWithCounters`: the counters the remembered card enters with, and the type restriction beyond
+    /// `IsRemembered` (Heroic Return's `Hero.IsRemembered`; empty/`Card` for no further restriction).
+    struct RememberedCounters
+    {
+        ValidSelector validCard;
+        QStringList counterTypes;
+        int counterNum = 0;
+    } rememberedCounters;
+
     /// `Event$ Untap` on a permanent: which permanents (read against the card carrying the line) don't untap.
     struct UntapBlock
     {
@@ -280,7 +296,8 @@ struct ReplacementSpec
     {
         return kind == SelfEntersTapped || kind == SelfDoesntUntap || kind == GraveyardRedirect ||
                kind == CounterAmountLine || kind == UntapPrevention || kind == DamagePrevention ||
-               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine;
+               kind == TokenAmountLine || kind == DamageAmountLine || kind == EntersTappedLine ||
+               kind == RememberedEntersWithCounters;
     }
     [[nodiscard]] QString reason() const
     {
