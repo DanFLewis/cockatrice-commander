@@ -139,6 +139,24 @@ bool gainControlForm(const QString &who)
            PlayerSpec::parse(who).usesTriggered();
 }
 
+/// CHANGEZONE-ATTACHED: `Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | AttachedTo$ <host>`: the Aura or
+/// Equipment returns attached to the parent link's target (`ParentTarget`) or the permanent that set the trigger off
+/// (`TriggeredCardLKICopy`). It carries none of the other entering states; every other host or shape stays manual.
+QStringList attachedToReasons(const ScriptAbility &ability, bool self, const QString &origin, const QString &destination)
+{
+    if (!ability.has(QStringLiteral("AttachedTo"))) {
+        return {};
+    }
+    const QString host = ability.param(QStringLiteral("AttachedTo")).trimmed();
+    bool ok = (host == QLatin1String("ParentTarget") || host == QLatin1String("TriggeredCardLKICopy")) && self &&
+              origin == QLatin1String("Graveyard") && destination == QLatin1String("Battlefield");
+    for (const char *key : {"Transformed", "FaceDown", "Attacking", "Tapped", "GainControl", "WithCountersType",
+                            "WithCountersAmount", "StaticEffect", "Imprint", "Shuffle"}) {
+        ok = ok && !ability.has(QLatin1String(key));
+    }
+    return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
+}
+
 /// CHANGEZONE-V2: "its owner puts it on the top or bottom of their library": `AlternativeDecider$ TargetedOwner |
 /// Destination$ Library | DestinationAlternative$ Library | LibraryPositionAlternative$ -1`, on a targeted move. The
 /// target's owner picks. `LibraryPosition$` is the top (0, or left out) or second from the top (1, Deem Inferior;
@@ -670,7 +688,8 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
                                           "Transformed",
                                           "FaceDownSetType",
                                           "StaticEffectCheckSVar",
-                                          "StaticEffectSVarCompare"};
+                                          "StaticEffectSVarCompare",
+                                          "AttachedTo"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     reasons.append(staticEffectReasons(ability, svars)); // CHANGEZONE-STATIC
     reasons.append(imprintReasons(ability));
@@ -757,6 +776,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
          origin != QLatin1String("Graveyard") || destination != QLatin1String("Battlefield"))) {
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
+    reasons.append(attachedToReasons(ability, self, origin, destination)); // CHANGEZONE-ATTACHED
     return reasons;
 }
 
