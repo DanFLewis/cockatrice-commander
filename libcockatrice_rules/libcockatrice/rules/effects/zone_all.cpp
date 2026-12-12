@@ -57,21 +57,16 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
                                           "RememberChanged", "LibraryPosition", "RandomOrder",
                                           "UseAllOriginZones", "Tapped",         "Defined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's). The
-    // forms Targeted / TargetedPlayer / TargetedController (an earlier link's target) and TriggeredPlayer name the
-    // player too; the resolver refuses when there is no such target or trigger. Never with this link's own target;
-    // other forms (Remembered, ...) stay manual.
+    // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
+    // TargetedPlayer / TargetedController / TriggeredPlayer / Remembered stay manual until script_support chain
+    // visibility is wired.
     if (ability.has(QStringLiteral("Defined"))) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
-        const PlayerSpec::Kind kind = PlayerSpec::parse(who).kind;
-        const bool namedPlayer = who == QLatin1String("You") || who == QLatin1String("Opponent") ||
-                                 who == QLatin1String("Player") || kind == PlayerSpec::Kind::TargetedPlayer ||
-                                 kind == PlayerSpec::Kind::TargetedController ||
-                                 kind == PlayerSpec::Kind::TriggeredPlayer;
+        const bool namedPlayer =
+            who == QLatin1String("You") || who == QLatin1String("Opponent") || who == QLatin1String("Player");
         if (!namedPlayer || ability.has(QStringLiteral("ValidTgts"))) {
             reasons.append(QStringLiteral("param:ChangeZoneAll.Defined"));
         } else {
-            // checkLinkParams knows no earlier target or trigger here and names the form itself; this check admits it.
             reasons.removeAll(QStringLiteral("defined:ChangeZoneAll.") + who);
         }
     }

@@ -31,15 +31,11 @@ TEST(ZoneAllDefined, PlayerFormsAreSupported)
     EXPECT_TRUE(supported("Player"));
 }
 
-TEST(ZoneAllDefined, TargetedAndTriggeredPlayerFormsAreSupported)
-{
-    EXPECT_TRUE(supported("TargetedPlayer"));
-    EXPECT_TRUE(supported("TargetedController"));
-    EXPECT_TRUE(supported("TriggeredPlayer"));
-}
-
 TEST(ZoneAllDefined, OtherFormsStayManual)
 {
+    EXPECT_FALSE(supported("TargetedPlayer"));
+    EXPECT_FALSE(supported("TargetedController"));
+    EXPECT_FALSE(supported("TriggeredPlayer"));
     EXPECT_FALSE(supported("Remembered"));
     EXPECT_FALSE(supported("TargetedOwner"));
     EXPECT_FALSE(supported("Player.IsRemembered"));

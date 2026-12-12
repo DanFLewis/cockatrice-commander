@@ -93,13 +93,19 @@ const char *kScripts[][2] = {
              "Origin$ Graveyard | Destination$ Library | Shuffle$ True\n"},
     {"nobody", "Name:Test Nobody\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZoneAll | Defined$ TargetedPlayer | "
                "ChangeType$ Card | Origin$ Graveyard | Destination$ Exile\n"},
+    {"sac_tgt", "Name:Test Sac Tgt\nManaCost:1 B\nTypes:Sorcery\nA:SP$ TargetOnly | ValidTgts$ Creature | "
+                "SubAbility$ DBSac\nSVar:DBSac:DB$ SacrificeAll | Defined$ Targeted\n"},
+    {"sac_rem", "Name:Test Sac Rem\nManaCost:1 B\nTypes:Sorcery\nA:SP$ TargetOnly | ValidTgts$ Creature | "
+                "RememberTargets$ True | SubAbility$ DBSac\n"
+                "SVar:DBSac:DB$ SacrificeAll | Defined$ Remembered | RememberSacrificed$ True | SubAbility$ DBRet\n"
+                "SVar:DBRet:DB$ ChangeZone | Defined$ Remembered | Origin$ Graveyard | Destination$ Hand\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mine", "Test Foes", "Test Each", "Test Nobody"}) {
+    for (const char *name : {"Test Mine", "Test Foes", "Test Each", "Test Nobody", "Test Sac Tgt", "Test Sac Rem"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -221,6 +227,27 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    static void drawArrow(Server_Player *caster,
+                          Server_Card *from,
+                          Server_Player *targetPlayer,
+                          Server_Card *targetCard)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(caster->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(from->getId());
+        cmd.set_target_player_id(targetPlayer->getPlayerId());
+        if (targetCard) {
+            cmd.set_target_zone(ZoneNames::TABLE);
+            cmd.set_target_card_id(targetCard->getId());
+        } else {
+            cmd.set_target_card_id(-1);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(caster->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player)
     {
         Command_UndoResolve cmd;
@@ -238,11 +265,9 @@ TEST_F(ZoneAllDefinedTest, SupportCheck)
     for (const char *who : {"You", "Opponent", "Player"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(base + " | Defined$ " + who)), QStringList{}) << who;
     }
-    // A player named by an earlier target or the trigger is supported (the resolver refuses when nobody is named).
-    for (const char *who : {"Targeted", "TargetedPlayer", "TargetedController", "TriggeredPlayer"}) {
-        EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(base + " | Defined$ " + who)), QStringList{}) << who;
-    }
-    for (const char *who : {"Remembered", "Player.IsRemembered", "TargetedOwner"}) {
+    // Targeted / TriggeredPlayer forms on ChangeZoneAll stay manual until script_support chain visibility is wired.
+    for (const char *who : {"Targeted", "TargetedPlayer", "TargetedController", "TriggeredPlayer", "Remembered",
+                            "Player.IsRemembered", "TargetedOwner"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(base + " | Defined$ " + who)).isEmpty()) << who;
     }
 }
@@ -325,6 +350,42 @@ TEST_F(ZoneAllDefinedTest, PlayerShufflesEveryGraveyardIntoItsLibrary)
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
     EXPECT_EQ(count(players[1], ZoneNames::DECK), deck1 + 1);
     EXPECT_EQ(count(players[0], ZoneNames::DECK), deck0 + 1);
+}
+
+TEST_F(ZoneAllDefinedTest, SacrificeAllTargetedAndUndo)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *sacTgt = put(players[0], "Test Sac Tgt", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(sacTgt, nullptr);
+    drawArrow(players[0], sacTgt, players[0], bear);
+    ASSERT_EQ(resolve(players[0], sacTgt), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+}
+
+TEST_F(ZoneAllDefinedTest, SacrificeAllRememberedChainAndUndo)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    Server_Card *sacRem = put(players[0], "Test Sac Rem", ZoneNames::STACK);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(sacRem, nullptr);
+    const int handBefore = count(players[0], ZoneNames::HAND);
+    drawArrow(players[0], sacRem, players[0], bear);
+    ASSERT_EQ(resolve(players[0], sacRem), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore + 1);
+    EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore);
 }
 
 } // namespace

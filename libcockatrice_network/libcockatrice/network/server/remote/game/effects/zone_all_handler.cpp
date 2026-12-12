@@ -384,7 +384,7 @@ public:
     /// `Defined$ Targeted`, ChangeZoneAll `Defined$ Targeted / TargetedPlayer / TargetedController`.
     static bool namesTarget(const rules::ScriptAbility &link)
     {
-        if (!link.has(QStringLiteral("Defined"))) {
+        if (!link.has(QStringLiteral("Defined")) || link.has(QStringLiteral("ValidTgts"))) {
             return false;
         }
         const QString who = link.param(QStringLiteral("Defined")).trimmed();
@@ -664,7 +664,9 @@ public:
             // RememberChanged$ / RememberSacrificed$: the cards this link moves (not the capped or Aura ones left
             // behind), even if none.
             for (const Move &m : moves) {
-                ctx.remembered->cards.append(m.card);
+                if (!ctx.remembered->cards.contains(m.card)) {
+                    ctx.remembered->cards.append(m.card);
+                }
             }
             ctx.remembered->produced = true;
         }
