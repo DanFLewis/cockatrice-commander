@@ -1164,6 +1164,12 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                     if (board.targetPlayerId) {
                         value = taken(*board.targetPlayerId);
                     }
+                } else if (node.listName == QLatin1String("OppTotal")) {
+                    int sum = 0;
+                    for (int id : board.opponentIds) {
+                        sum += taken(id);
+                    }
+                    value = sum;
                 } else if (node.listName == QLatin1String("MaxOpp")) {
                     int best = 0;
                     for (int id : board.opponentIds) {
@@ -1720,6 +1726,11 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         head == QLatin1String("TargetedPlayer$DamageThisTurn")) {
         node->kind = Node::HistoryDamageTaken;
         node->listName = head.startsWith(QLatin1String("Targeted")) ? QStringLiteral("Target") : QStringLiteral("You");
+        return node;
+    }
+    if (head == QLatin1String("PlayerCountPropertyYou$DamageToOppsThisTurn")) {
+        node->kind = Node::HistoryDamageTaken; // total damage dealt to your opponents this turn
+        node->listName = QStringLiteral("OppTotal");
         return node;
     }
     static const QRegularExpression damagedForm{QStringLiteral(
