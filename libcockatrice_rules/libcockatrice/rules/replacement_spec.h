@@ -279,6 +279,9 @@ struct ReplacementSpec
         ValidSelector present;
         QString presentOp = QStringLiteral("GE"); ///< `PresentCompare$`: LE, LT, GE, GT or EQ
         int presentN = 1;
+        /// True when the line names `ValidStepTurnToController$ You` (only the untap step is held). False for a bare
+        /// `Layer$ CantHappen` line: the permanent also can't become untapped from an untap effect.
+        bool stepOnly = true;
     } untapBlock;
 
     /// False when a Moved line names zones that this move (Forge zone names; empty = unspecified)

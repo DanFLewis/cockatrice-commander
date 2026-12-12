@@ -321,10 +321,50 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        return effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMoveAll(link, ctx, out); });
+        if (link.api != QLatin1String("ChangeZoneAll") || !link.has(QStringLiteral("UseAllOriginZones"))) {
+            return effecthandlers::planRecordingExile(link, ctx, out, [&] { return planMoveAll(link, ctx, out); });
+        }
+        // UseAllOriginZones$ True (hand + graveyard shuffled into the library): one move per origin zone, each with
+        // its own undo step, then each owner shuffles once.
+        if (link.param(QStringLiteral("UseAllOriginZones")).trimmed() != QLatin1String("True") ||
+            link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("True")) {
+            return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+        }
+        const QStringList origins = link.param(QStringLiteral("Origin")).split(QLatin1Char(','));
+        if (origins.size() > 2) {
+            return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
+        }
+        QList<Server_Player *> shuffled;
+        const QString reason = effecthandlers::planRecordingExile(link, ctx, out, [&]() -> QString {
+            for (const QString &origin : origins) {
+                rules::ScriptAbility one = link;
+                for (auto &param : one.params) {
+                    if (param.first == QLatin1String("Origin")) {
+                        param.second = origin.trimmed();
+                    }
+                }
+                one.params.removeIf([](const QPair<QString, QString> &p) {
+                    return p.first == QLatin1String("UseAllOriginZones");
+                });
+                if (const QString why = planMoveAll(one, ctx, out, &shuffled); !why.isEmpty()) {
+                    return why;
+                }
+            }
+            return {};
+        });
+        if (!reason.isEmpty()) {
+            return reason;
+        }
+        for (Server_Player *who : shuffled) {
+            out.effects.append(effecthandlers::makeShuffleEffect(who));
+        }
+        return {};
     }
 
-    static QString planMoveAll(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+    static QString planMoveAll(const rules::ScriptAbility &link,
+                               const EffectPlanContext &ctx,
+                               EffectPlan &out,
+                               QList<Server_Player *> *deferredShuffle = nullptr)
     {
         // STAPLES-1: ChangeZoneAll with `ValidTgts$ Player` acts on the targeted player's graveyard only (Bojuka Bog).
         const bool playerTargeted = link.api == QLatin1String("ChangeZoneAll") && link.has(QStringLiteral("ValidTgts"));
@@ -348,6 +388,7 @@ public:
         QList<QPair<Server_Player *, Server_Card *>> definedCards;
         bool fromBattlefield = true;
         bool fromExile = false;
+        bool fromHand = false;
         bool bottomRandom = false;
         bool gainControl = false;
         QString destination = ZoneNames::GRAVE;
@@ -394,7 +435,9 @@ public:
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
             fromBattlefield = spec.origins.first() == rules::ZoneMoveSpec::Zone::Battlefield;
-            if ((!fromBattlefield && !fromExile && spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) ||
+            fromHand = spec.origins.first() == rules::ZoneMoveSpec::Zone::Hand;
+            if ((!fromBattlefield && !fromExile && !fromHand &&
+                 spec.origins.first() != rules::ZoneMoveSpec::Zone::Graveyard) ||
                 (playerTargeted && fromExile) || (fromExile && destination == ZoneNames::EXILE)) {
                 return QStringLiteral("this ChangeZoneAll is not resolved by the server yet");
             }
@@ -417,6 +460,7 @@ public:
         }
         const QString originZone = fromBattlefield ? QString(ZoneNames::TABLE)
                                    : fromExile     ? QString(ZoneNames::EXILE)
+                                   : fromHand      ? QString(ZoneNames::HAND)
                                                    : QString(ZoneNames::GRAVE);
         const QString originName = effectsupport::forgeZone(originZone);
         // `ExiledWithSource`: the cards the source's exiled-with records name.
@@ -571,7 +615,11 @@ public:
                 }
             }
             for (Server_Player *who : shuffled) {
-                out.effects.append(effecthandlers::makeShuffleEffect(who));
+                if (!deferredShuffle) {
+                    out.effects.append(effecthandlers::makeShuffleEffect(who));
+                } else if (!deferredShuffle->contains(who)) {
+                    deferredShuffle->append(who);
+                }
             }
         }
         return {};
