@@ -113,6 +113,16 @@ QString resolveCards(const rules::DefinedSpec &spec,
             }
             return add(named);
         }
+        case Kind::TriggeredSource: {
+            // The damage source from the offer token's record; one that moved since is a new object (rule 400.7).
+            Server_Card *named =
+                ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().damageSourcePtr() : nullptr;
+            if (!named) {
+                return QStringLiteral("the source of the damage has moved since (or no longer exists); "
+                                      "resolve it by hand");
+            }
+            return add(named);
+        }
         case Kind::TriggeredTarget: {
             // TRIGGERED-TARGET-2: the damaged permanent, from the offer token's record. A permanent that moved since is
             // a new object (rule 400.7), and damage to a player names no card; both go to the player by hand.
