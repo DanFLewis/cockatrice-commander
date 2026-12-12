@@ -1225,6 +1225,13 @@ void checkChain(const CardFace &face,
         const QString &api = ability.api;
         const QString name = api.toLower();
         const EffectCheck *registered = EffectRegistry::instance().find(api);
+        // `RememberObjects$ TriggeredCard` on an Effect remembers the spell a SpellCast trigger is about; any other
+        // chain has no such spell for the server to remember.
+        if (api == QLatin1String("Effect") &&
+            ability.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("TriggeredCard") &&
+            !flow.insideSpellCast) {
+            reasons.append(QStringLiteral("param:Effect.RememberObjects.TriggeredCard"));
+        }
         if (api == QLatin1String("Discard") && !flow.hand.isEmpty()) {
             reasons.append(QStringLiteral("prompt:after-") + flow.hand);
         }

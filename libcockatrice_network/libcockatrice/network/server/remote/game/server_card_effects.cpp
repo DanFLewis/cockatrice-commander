@@ -1246,7 +1246,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (triggerSvar.isEmpty() || !face.svars.contains(triggerSvar)) {
                 return QStringLiteral("the effect this trigger came from has ended; move it away");
             }
-            const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar));
+            const rules::ScriptAbility triggerLine = rules::effectTriggerLine(face.svars.value(triggerSvar), true);
             // DELAY-S1: a delayed trigger carries the cards it remembered; the chain reads them as Remembered.
             if (entry->delayed && entry->remembers) {
                 delayedRemembers = true;

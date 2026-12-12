@@ -41,7 +41,9 @@ constexpr int kGrantedTriggerOffer = 92001;
 /// Parses the trigger line in an SVar an Effect's `Triggers$` names. An effect's triggers sit in the command zone
 /// in Forge (`TriggerZones$ Command`); the server has no such zone, so that one parameter is dropped and the trigger
 /// is judged like a watcher on a battlefield. Any other zone is kept and keeps the trigger manual.
-[[nodiscard]] ScriptAbility effectTriggerLine(const QString &svarValue);
+/// @p oneOffOk drops `OneOff$ True` as well, for a caller that spends the trigger after one offer (a resolved Effect's
+/// own trigger); a granted trigger keeps the key, and with it the mode's `trigger-param:<Mode>.OneOff` reason.
+[[nodiscard]] ScriptAbility effectTriggerLine(const QString &svarValue, bool oneOffOk = false);
 
 /// DELAY-S1: the SVar a trigger offer reads may be a `DB$ DelayedTrigger` line instead of a `Mode$` trigger line.
 /// effectTriggerLine() then returns the trigger the delayed ability creates (its Mode, Phase, ValidPlayer, Execute...),
@@ -86,6 +88,10 @@ struct EffectReplacementLine
 };
 EffectReplacementLine effectReplacementLine(const QString &svarValue);
 
+/// Whether the effect trigger line @p svarValue carries `OneOff$ True` (the trigger is spent after it offers once).
+/// effectTriggerLine drops the key, so the mode's own parse never sees it.
+bool effectTriggerOneOff(const QString &svarValue);
+
 /// What an `Effect` link adds, as far as the server can run it: static abilities and/or triggers, held until end of
 /// combat, end of turn or (with triggers, `Duration$ Permanent`: an emblem) for the rest of the game.
 struct EffectStaticSpec
@@ -118,6 +124,12 @@ struct EffectStaticSpec
     QString rememberObjects;
     /// True when @ref rememberObjects is `TriggeredPlayer`: the link remembers a player, not a card.
     bool remembersPlayer = false;
+    /// `RememberObjects$ TriggeredCard`: the link remembers the spell (or permanent) the trigger it is chained from was
+    /// about. The server reads it from the offered trigger's event; the support check only lets it stand in the
+    /// `Execute$` chain of a SpellCast trigger (where the event supplies that spell).
+    bool remembersTriggered = false;
+    /// `OneOff$ True` on the single trigger this link adds: the effect's trigger offers once, then is spent.
+    bool oneOff = false;
     /// EFFECT-REMEMBERED: a trigger fires as a remembered card leaves the battlefield, so the set is not pruned by
     /// moves.
     bool watchesLeaving = false;

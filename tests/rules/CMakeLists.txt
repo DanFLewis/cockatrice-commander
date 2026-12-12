@@ -79,3 +79,5 @@ cockatrice_add_test(NAME add_phase_spec_test SOURCES add_phase_spec_test.cpp LIB
 cockatrice_add_test(NAME effect_prevent_remember_test SOURCES effect_prevent_remember_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME effect_static_multi_test SOURCES effect_static_multi_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME effect_remembered_moved_test SOURCES effect_remembered_moved_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME effect_triggered_card_remember_test SOURCES effect_triggered_card_remember_test.cpp
+                    LIBS libcockatrice_rules)
