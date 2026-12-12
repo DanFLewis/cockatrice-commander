@@ -2,6 +2,7 @@
 
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_effect_statics.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
 #include "server_player.h"
@@ -78,6 +79,21 @@ bool eachProvider(Server_Game *game,
     for (Server_Player *player : livePlayers(game)) {
         for (const Server_Card *card : permanentsOf(player)) {
             if (scan(player, card, false)) {
+                return true;
+            }
+        }
+    }
+    // CAST-FLASH-EFFECT: a running `DB$ Effect` hosting the static; its source card may be anywhere.
+    if (kind == rules::CastRestrictionStatic::CastWithFlash) {
+        for (const EffectStaticSource &source : effectStaticSources(game, library)) {
+            if (source.ability.api != QLatin1String("CastWithFlash")) {
+                continue;
+            }
+            rules::CastRestrictionStatic spec = rules::CastRestrictionStatic::parse(source.ability);
+            if (spec.kind != kind || !spec.isSupported() || spec.everyZone) {
+                continue;
+            }
+            if (visit({source.controller, source.card, source.face, spec})) {
                 return true;
             }
         }
