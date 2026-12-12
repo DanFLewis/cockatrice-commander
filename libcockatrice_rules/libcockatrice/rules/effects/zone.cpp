@@ -821,6 +821,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     }
     static const QSet<QString> allowed = {"ForgetOtherRemembered",
                                           "ValidTgts",
+                                          "Mandatory",
                                           "Origin",
                                           "Destination",
                                           "LibraryPosition",
