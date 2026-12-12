@@ -129,8 +129,10 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
     const bool wholeHand = discard && link.param(QStringLiteral("Mode")).trimmed() == QLatin1String("Hand");
     const rules::ValidSelector selector =
         rules::ValidSelector::parse(valid.isEmpty() ? QStringLiteral("Card") : valid);
+    // AnyNumber$ True (Mode$ TgtChoose): the player picks none up to all of the matching cards; NumCards$ is not read.
+    const bool anyNumber = discard && link.param(QStringLiteral("AnyNumber")).trimmed() == QLatin1String("True");
     int amount = 0;
-    if (!wholeHand &&
+    if (!wholeHand && !anyNumber &&
         (!effectsupport::amountOf(link, discard ? QStringLiteral("NumCards") : QStringLiteral("Amount"),
                                   handlerContext, &amount, QStringLiteral("1")) ||
          amount < 0)) {
@@ -247,7 +249,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         }
         if (wholeHand || unlessTaken) {
             // nothing more to pick
-        } else if (amount == 0) {
+        } else if (amount == 0 && !anyNumber) {
+            chosen.clear();
+        } else if (anyNumber && candidates.isEmpty()) {
             chosen.clear();
         } else if (candidates.size() > amount && randomPick) {
             // Partial Fisher-Yates on the server's RNG: the first `amount` of the shuffled candidates.
@@ -256,14 +260,15 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 chosen.swapItemsAt(i, int(rng->rand(i, chosen.size() - 1)));
             }
             chosen = chosen.mid(0, amount);
-        } else if (candidates.size() > amount || (optionalPick && !candidates.isEmpty())) {
+        } else if (anyNumber || candidates.size() > amount || (optionalPick && !candidates.isEmpty())) {
             PromptSpec spec;
             spec.kind = PromptSpec::PickCards;
             spec.responderId = casterChooses ? caster->getPlayerId() : p->getPlayerId();
             // Forge: an Optional$ Sacrifice is "up to Amount" (min 0), not a yes/no before an exact pick.
-            spec.min = optionalPick ? 0 : amount;
-            spec.max = qMin(amount, int(candidates.size()));
-            spec.text = discard   ? QStringLiteral("Discard %1 card(s)").arg(amount)
+            spec.min = (optionalPick || anyNumber) ? 0 : amount;
+            spec.max = anyNumber ? int(candidates.size()) : qMin(amount, int(candidates.size()));
+            spec.text = anyNumber ? QStringLiteral("Discard any number of cards")
+                        : discard ? QStringLiteral("Discard %1 card(s)").arg(amount)
                         : exploit ? QStringLiteral("Exploit: you may sacrifice a creature")
                                   : QStringLiteral("Sacrifice %1 permanent(s)").arg(amount);
             for (Server_Card *c : candidates) {
