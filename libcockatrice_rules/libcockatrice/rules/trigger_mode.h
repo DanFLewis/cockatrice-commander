@@ -57,6 +57,7 @@ struct TriggerContext
     bool damagedBySource = false;           ///< Dies events: the watcher dealt damage to the dead card this turn
     int counterTotal = 0; ///< CounterAdded events: counters of that kind on the permanent with this one on
     QString counterType; ///< CounterAddedOnce / CounterAdded events: the kind of counter put on, as the server names it
+    int rolledResult = -1; ///< RolledDie events: the number rolled
     bool clashWon = false; ///< Clashed events: whether the player this event is about won the clash
 };
 
@@ -159,6 +160,7 @@ void registerRingTemptsTrigger(TriggerModeRegistry &registry);
 void registerTransformedTrigger(TriggerModeRegistry &registry);
 void registerCounterAddedTrigger(TriggerModeRegistry &registry);
 void registerClashedTrigger(TriggerModeRegistry &registry);
+void registerRolledDieTrigger(TriggerModeRegistry &registry);
 
 } // namespace rules
 
