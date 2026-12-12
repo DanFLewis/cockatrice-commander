@@ -219,7 +219,8 @@ struct ReplacementSpec
         ValidSelector source;      ///< ValidSource$ (a card)
         bool blockedByHolder = false; ///< `blockedBySource`: only a source the line's holder is blocking
         bool blockingHolder = false;  ///< `blockingSource`: only a source that is blocking the holder
-        bool playerTurn = false;   ///< `PlayerTurn$ True`: only during the turn of the line's holder (its controller)
+        bool hellbent = false;     ///< `Hellbent$ True`: only while the holder's controller has no cards in hand
+    bool playerTurn = false;   ///< `PlayerTurn$ True`: only during the turn of the line's holder (its controller)
         QString amountOp;          ///< `DamageAmount$ LE3`: LE, LT, GE, GT or EQ; empty when the amount is not read
         int amountN = 0;           ///< the number of `DamageAmount$`
         bool anyTarget = true;     ///< no ValidTarget$
