@@ -2090,13 +2090,33 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // UnlessCost$ (PROMPT-S6): the payer may pay; the effect then does not happen (UnlessSwitched$: it
                 // happens only if they do). A payer who has left the game never pays.
                 toRun = rules::UnlessSpec::stripped(link);
-                Server_Player *payer = caster;
+                Server_Player *singlePayer = caster;
                 if (unless.payer == rules::UnlessSpec::Payer::Triggering) {
-                    payer = card->getOfferedEventPlayer() >= 0 ? findLivePlayer(game, card->getOfferedEventPlayer())
-                                                               : nullptr;
+                    singlePayer = card->getOfferedEventPlayer() >= 0
+                                      ? findLivePlayer(game, card->getOfferedEventPlayer())
+                                      : nullptr;
+                }
+                QList<Server_Player *> payers;
+                if (unless.payer == rules::UnlessSpec::Payer::Any) {
+                    // UnlessPayer$ Player: any player may pay, asked in turn order from the active player (rule 101.4),
+                    // stopping at the first who pays.
+                    int start = 0;
+                    for (int i = 0; i < players.size(); ++i) {
+                        if (players.at(i)->getPlayerId() == game->getActivePlayer()) {
+                            start = i;
+                        }
+                    }
+                    for (int i = 0; i < players.size(); ++i) {
+                        payers.append(players.at((start + i) % players.size()));
+                    }
+                } else if (singlePayer) {
+                    payers.append(singlePayer);
                 }
                 bool paid = false;
-                if (payer && !payer->getConceded()) {
+                for (Server_Player *payer : std::as_const(payers)) {
+                    if (payer->getConceded()) {
+                        continue;
+                    }
                     // UNLESS-VARIABLE-MANA: `UnlessCost$ X` is worked out now, from the spell as it was cast.
                     EffectPlanContext unlessContext;
                     unlessContext.game = game;
@@ -2173,6 +2193,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                             unlessPayments.append({payer, spend});
                         }
+                    }
+                    if (paid) {
+                        break;
                     }
                 }
                 if (paid && unless.hasPart) {

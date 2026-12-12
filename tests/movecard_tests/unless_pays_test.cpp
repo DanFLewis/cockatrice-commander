@@ -123,6 +123,9 @@ const char *kScripts[][2] = {
     {"tithe", "Name:Test Tithe\nManaCost:3 W\nTypes:Enchantment\n"
               "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
               "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ 2 | UnlessPayer$ TriggeredCardController\n"},
+    {"levy", "Name:Test Levy\nManaCost:3 W\nTypes:Enchantment\n"
+             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ 1 | UnlessPayer$ Player\n"},
     {"toll", "Name:Test Toll\nManaCost:3 W\nTypes:Enchantment\n"
              "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ 2 | UnlessPayer$ TriggeredCardController | "
@@ -161,7 +164,7 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Tithe", "Test Toll", "Test Tax", "Test Hard", "Test Leak", "Test Snub", "Test Sink", "Test Tariff", "Test Pick", "Test Insight", "Test Energy", "Test Bear",
+    for (const char *name : {"Test Tithe", "Test Levy", "Test Toll", "Test Tax", "Test Hard", "Test Leak", "Test Snub", "Test Sink", "Test Tariff", "Test Pick", "Test Insight", "Test Energy", "Test Bear",
                              "Abandon Attachments", "Crypt Lurker"}) {
         deck.addCard(name, "main");
     }
@@ -321,6 +324,20 @@ protected:
         cmd->set_x(0);
         cmd->set_y(0);
         return send(player, command);
+    }
+
+    /// @p player answers the pending prompt with option @p index.
+    bool answer(Server_Player *player, int index)
+    {
+        if (!game->getPendingResolve()) {
+            return false;
+        }
+        Command_PromptResponse response;
+        response.set_prompt_id(game->getPendingResolve()->promptId);
+        response.add_option(index);
+        GameEventStorage ges;
+        ResponseContainer rc2(0);
+        return player->cmdPromptResponse(response, rc2, ges) == Response::RespOk;
     }
 
     Response::ResponseCode resolveCmd(Server_Player *player, Server_Card *card)
@@ -491,8 +508,12 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_EQ(withSvars("DB$ GainLife | UnlessCost$ Z").unsupported, QStringList{QStringLiteral("unless:cost:Z")});
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Targeted").payer, UnlessSpec::Payer::Targeted);
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Targeted").isSupported());
-    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player").unsupported,
-              QStringList{QStringLiteral("unless:payer:Player")});
+    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player").payer, UnlessSpec::Payer::Any);
+    EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player").isSupported());
+    EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<3> | UnlessPayer$ Player").isSupported())
+        << "every player in turn pays mana only";
+    EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player.Opponent").unsupported,
+              QStringList{QStringLiteral("unless:payer:Player.Opponent")});
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<3> | UnlessPayer$ Targeted").isSupported())
         << "a targeted payer pays mana only";
     const rules::ScriptAbility stripped = UnlessSpec::stripped(
@@ -862,7 +883,68 @@ TEST(UnlessSpecTest, TargetedPayerNeedsTheLinksOwnTarget)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 2 | UnlessCost$ 2 | UnlessPayer$ Targeted")),
               QStringList{QStringLiteral("unless:payer:Targeted")});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainLife | LifeAmount$ 2 | UnlessCost$ 2 | UnlessPayer$ Player")),
-              QStringList{QStringLiteral("unless:payer:Player")});
+              QStringList{});
+}
+
+TEST_F(UnlessPaysTest, AnyPlayerPayerFirstInTurnOrderPays)
+{
+    startGame();
+    place(players[0], "Test Levy", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+    const int colorless = ManaTapper::counterIdFor(players[0], QLatin1Char('C'));
+    EXPECT_TRUE(players[0]->getCounters().value(colorless)->setCount(1));
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId()) << "the active player is asked first";
+    EXPECT_TRUE(answer(players[0], 0));
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "nobody else is asked once someone pays";
+    EXPECT_EQ(lifeOf(players[0]), life);
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 0);
+}
+
+TEST_F(UnlessPaysTest, AnyPlayerPayerDeclinesThenNextPaysAndUndoReturnsTheMana)
+{
+    startGame();
+    place(players[0], "Test Levy", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    const int colorless = ManaTapper::counterIdFor(players[1], QLatin1Char('C'));
+    EXPECT_TRUE(players[1]->getCounters().value(colorless)->setCount(1));
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[0]->getPlayerId());
+    EXPECT_TRUE(answer(players[0], 1));
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "turn order: the next player";
+    EXPECT_TRUE(answer(players[1], 0));
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life) << "someone paid: the effect does not happen";
+    EXPECT_EQ(players[1]->getCounters().value(colorless)->getCount(), 0);
+
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer rc2(0);
+    EXPECT_EQ(players[0]->cmdUndoResolve(undo, rc2, undoGes), Response::RespOk);
+    EXPECT_EQ(players[1]->getCounters().value(colorless)->getCount(), 1);
+    EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessPaysTest, AnyPlayerPayerAllDeclineLetsTheEffectHappen)
+{
+    startGame();
+    place(players[0], "Test Levy", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_NE(game->getPendingResolve(), nullptr) << i;
+        EXPECT_EQ(game->getPendingResolve()->responderId, players[i]->getPlayerId());
+        EXPECT_TRUE(answer(players[i], 1));
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 3);
 }
 
 TEST_F(UnlessPaysTest, CounterUnlessPayerTargetedDeclines)
