@@ -108,7 +108,7 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
 bool pumpIsKeywords(const rules::CopySpec &spec)
 {
     return spec.api == rules::CopySpec::Api::CopyPermanent && !spec.pumpKeywords.isEmpty() &&
-           spec.atEot != rules::TokenEffect::EndStep::None && !spec.populate;
+           ((spec.atEot != rules::TokenEffect::EndStep::None && !spec.populate) || spec.pumpIsHasteUntilEot());
 }
 
 /// The copy exceptions @p spec asks for.
