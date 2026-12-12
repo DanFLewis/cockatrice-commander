@@ -158,17 +158,21 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue)
 {
     EffectReplacementLine out;
     out.line = ScriptAbility::parse(svarValue);
-    if (out.line.api != QLatin1String("DamageDone") ||
-        out.line.param(QStringLiteral("Prevent")).trimmed() != QLatin1String("True") ||
-        out.line.has(QStringLiteral("ReplaceWith"))) {
-        return out;
-    }
-    for (auto &[key, value] : out.line.params) {
-        if (key == QLatin1String("ValidSource")) {
-            out.sourceRemembered = stripRemembered(value);
-        } else if (key == QLatin1String("ValidTarget")) {
-            out.targetRemembered = stripRemembered(value);
+    if (out.line.api == QLatin1String("DamageDone") &&
+        out.line.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True") &&
+        !out.line.has(QStringLiteral("ReplaceWith"))) {
+        for (auto &[key, value] : out.line.params) {
+            if (key == QLatin1String("ValidSource")) {
+                out.sourceRemembered = stripRemembered(value);
+            } else if (key == QLatin1String("ValidTarget")) {
+                out.targetRemembered = stripRemembered(value);
+            }
         }
+    } else if (out.line.api == QLatin1String("Moved")) {
+        // GraveyardRedirect / RememberedEntersWithCounters: `ValidCard$` judges the moving card itself. Unlike
+        // ValidSource$ / ValidTarget$ above, the `.IsRemembered` suffix stays on the line: ReplacementSpec::parse
+        // reads it to tell the kind apart (and matches the remembered set itself, at runtime, by card identity).
+        out.cardRemembered = onlyIsRemembered(out.line.param(QStringLiteral("ValidCard")));
     }
     return out;
 }
@@ -488,10 +492,12 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             }
             const EffectReplacementLine read = effectReplacementLine(svars.value(name));
             const ScriptAbility &line = read.line;
-            // Only a prevention line's `ValidSource$` / `ValidTarget$` reads the remembered cards.
-            const bool readsRemembered = read.sourceRemembered || read.targetRemembered;
+            // A prevention line's `ValidSource$` / `ValidTarget$`, or a Moved line's `ValidCard$`, reads the
+            // remembered cards; anything else naming `Remembered` keeps the line manual.
+            const bool readsRemembered = read.sourceRemembered || read.targetRemembered || read.cardRemembered;
             const bool otherRemembered = std::any_of(line.params.cbegin(), line.params.cend(), [](const auto &pair) {
-                return pair.first != QLatin1String("Description") && pair.second.contains(QLatin1String("Remembered"));
+                return pair.first != QLatin1String("Description") && pair.first != QLatin1String("ValidCard") &&
+                       pair.second.contains(QLatin1String("Remembered"));
             });
             const bool hasCards = link.has(QStringLiteral("RememberObjects")) && !spec.remembersPlayer;
             if (otherRemembered || (readsRemembered ? !hasCards : link.has(QStringLiteral("RememberObjects")))) {
@@ -507,7 +513,9 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     spec.reasons.append(QStringLiteral("replacement:") + parsed.prevention.reasons.first());
                     continue;
                 }
-            } else if (parsed.kind != ReplacementSpec::GraveyardRedirect || parsed.redirect.selfOnly) {
+            } else if ((parsed.kind != ReplacementSpec::GraveyardRedirect &&
+                        parsed.kind != ReplacementSpec::RememberedEntersWithCounters) ||
+                       (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly)) {
                 spec.reasons.append(parsed.reason());
                 continue;
             }
