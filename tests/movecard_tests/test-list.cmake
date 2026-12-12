@@ -137,6 +137,7 @@ set(MOVECARD_STANDARD_TESTS
   discard_all_trigger_test
   discard_trigger_test
   discard_unless_type_test
+  disguise_ward_test
   discover_computed_test
   discover_test
   divided_damage_test

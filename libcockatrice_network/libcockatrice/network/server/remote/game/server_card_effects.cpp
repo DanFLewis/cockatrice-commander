@@ -1175,11 +1175,15 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     const bool syntheticInitiativeOffer = immediateSvar == effecthandlers::kInitiativeUpkeepSvar ||
                                           immediateSvar == effecthandlers::kInitiativeStealSvar ||
                                           immediateSvar == effecthandlers::kMonarchStealSvar;
-    const FaceChoice choice = syntheticInitiativeOffer ? FaceChoice{} : chooseFace(library, card, faceName);
-    if (!syntheticInitiativeOffer && !choice.script) {
+    // KW-MORPH: the Ward {2} offer of a face-down Disguise permanent is named "a face-down card" (the hidden name must
+    // not leak), so it has no script of its own: its keyword is read from the permanent, not from a face.
+    const bool anonymousWardOffer = card->isOfferedTrigger() && rules::isWardOffer(card->getOfferedTrigger()) &&
+                                    card->getOfferedTriggerSource() && card->getOfferedTriggerSource()->getFaceDown();
+    const FaceChoice choice = syntheticInitiativeOffer || anonymousWardOffer ? FaceChoice{} : chooseFace(library, card, faceName);
+    if (!syntheticInitiativeOffer && !anonymousWardOffer && !choice.script) {
         return QStringLiteral("no card script for this card");
     }
-    if (!syntheticInitiativeOffer && !choice) {
+    if (!syntheticInitiativeOffer && !anonymousWardOffer && !choice) {
         return QStringLiteral("split card: resolve the half you cast by hand");
     }
     // CONT-ADDABILITY: a granted ability's line and chain are SVars of the grantor's face, not of the token's own.
@@ -1191,10 +1195,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
     }
     rules::CardFace syntheticFace;
-    if (syntheticInitiativeOffer) {
+    if (syntheticInitiativeOffer || anonymousWardOffer) {
         syntheticFace.name = card->getName();
     }
-    const rules::CardFace &face = syntheticInitiativeOffer
+    const rules::CardFace &face = syntheticInitiativeOffer || anonymousWardOffer
                                       ? syntheticFace
                                       : (grantedLine.face ? *grantedLine.face : choice.script->faces[choice.face]);
     const rules::FaceSupport support = rules::checkSupport(face);
