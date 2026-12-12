@@ -283,6 +283,10 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // "choose ... that player controls": the same restriction the Choices$ words below state.
                 key = QStringLiteral("ChoiceController");
                 value = QString::fromLatin1(kRememberedPlayer);
+            } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("ControlledByPlayer")) {
+                // Chooser, Left, Right and You name a player the iteration doesn't track: the chooser's own cards or a
+                // neighbour's, read by the plain (non-repeated) ChooseCard instead.
+                r << QStringLiteral("repeat:ChooseCard.ControlledByPlayer");
             } else if (sub.api == QLatin1String("ChooseCard") && key == QLatin1String("Choices") &&
                        value.contains(QLatin1String("Remembered"))) {
                 QString greatest;
