@@ -67,7 +67,31 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
 
     const QString playerKey = out.kind == CantBeActivated ? QStringLiteral("Activator") : QStringLiteral("Caster");
     if (ability.has(playerKey)) {
-        out.who = ValidSelector::parsePlayerWord(ability.param(playerKey));
+        // Caster$ may carry player words: `Player.Opponent`, `Player.Other`, `Player.You` and `.Active` / `.!Active`.
+        // Anything else after a dot (EnchantedBy, attackedWith..., withMoreX) is unreadable.
+        const QStringList pieces = ability.param(playerKey).trimmed().split(QLatin1Char('.'));
+        const bool qualified = pieces.size() > 1;
+        if (qualified && out.kind == CantBeActivated) {
+            out.who = ValidSelector::PlayerWord::None;
+        } else {
+            out.who = ValidSelector::parsePlayerWord(pieces.first());
+            for (int i = 1; i < pieces.size() && out.who != ValidSelector::PlayerWord::None; ++i) {
+                const QString &word = pieces[i];
+                if (word == QLatin1String("Active") && out.activeFilter == ActiveFilter::Any) {
+                    out.activeFilter = ActiveFilter::Active;
+                } else if (word == QLatin1String("!Active") && out.activeFilter == ActiveFilter::Any) {
+                    out.activeFilter = ActiveFilter::NotActive;
+                } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("Opponent")) {
+                    out.who = ValidSelector::PlayerWord::Opponent;
+                } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("Other")) {
+                    out.who = ValidSelector::PlayerWord::Opponent;
+                } else if (i == 1 && out.who == ValidSelector::PlayerWord::Player && word == QLatin1String("You")) {
+                    out.who = ValidSelector::PlayerWord::You;
+                } else {
+                    out.who = ValidSelector::PlayerWord::None;
+                }
+            }
+        }
         if (out.who == ValidSelector::PlayerWord::None) {
             out.reasons.append(QStringLiteral("param:") + playerKey);
         }
