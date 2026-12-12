@@ -55,6 +55,38 @@ QStringList checkUntapChosen(const ScriptAbility &ability, bool playerChosen, co
     return reasons;
 }
 
+/// W23-TAP-ANYNUMBER: "tap any number of untapped creatures you control" (`CardChoices$` selector, `AnyNumber$ True`,
+/// `ChoiceAmount$` the whole pool or a number). The controller picks none up to all when the link resolves; a `Tapper$`
+/// other than the controller, or any other parameter, stays manual. `RememberTapped$ True` is read like a plain Tap.
+QStringList checkTapAnyNumber(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
+{
+    static const QSet<QString> read = {"CardChoices", "AnyNumber", "ChoiceAmount", "ChoicePrompt", "RememberTapped"};
+    ScriptAbility rest = ability;
+    rest.params.removeIf([](const QPair<QString, QString> &p) { return read.contains(p.first); });
+    QStringList reasons = checkLinkParams(rest, {}, playerChosen, svars);
+    if (ability.param(QStringLiteral("AnyNumber")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:Tap.AnyNumber"));
+    }
+    const QString choices = ability.param(QStringLiteral("CardChoices")).trimmed();
+    const ValidSelector selector = ValidSelector::parse(choices);
+    if (choices.isEmpty() || !selector.isSupported()) {
+        reasons.append(QStringLiteral("valid:Tap.CardChoices"));
+    }
+    if (ability.has(QStringLiteral("ChoiceAmount"))) {
+        const QString amount = ability.param(QStringLiteral("ChoiceAmount")).trimmed();
+        bool numeric = false;
+        amount.toInt(&numeric);
+        if (!numeric && amount != QLatin1String("Count$Valid ") + choices) {
+            reasons.append(QStringLiteral("param:Tap.ChoiceAmount"));
+        }
+    }
+    if (ability.has(QStringLiteral("RememberTapped")) &&
+        ability.param(QStringLiteral("RememberTapped")).trimmed() != QLatin1String("True")) {
+        reasons.append(QStringLiteral("param:Tap.RememberTapped"));
+    }
+    return reasons;
+}
+
 /// Taps or untaps the one targeted permanent (or, for Untap, the remembered cards); players can't be targeted.
 /// TAP-DEFINED: with no ValidTgts the subject is `Defined$` (Self, Targeted, Enchanted, Equipped, Remembered...), and
 /// Forge reads a missing `Defined$` as Self ("untap this artifact").
@@ -65,6 +97,10 @@ QStringList checkTapUntap(const ScriptAbility &ability, bool playerChosen, const
     if (ability.api == QLatin1String("Untap") && !ability.has(QStringLiteral("ValidTgts")) &&
         ability.has(QStringLiteral("UntapType"))) {
         return checkUntapChosen(ability, playerChosen, nullptr);
+    }
+    if (ability.api == QLatin1String("Tap") && !ability.has(QStringLiteral("ValidTgts")) &&
+        ability.has(QStringLiteral("CardChoices"))) {
+        return checkTapAnyNumber(ability, playerChosen, svars);
     }
     if (ability.api == QLatin1String("Untap") && !ability.has(QStringLiteral("ValidTgts")) &&
         ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered")) {

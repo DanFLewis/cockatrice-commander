@@ -303,6 +303,7 @@ set(MOVECARD_STANDARD_TESTS
   storm_test
   suspend_prereq_test
   suspend_test
+  tap_anynumber_explore_test
   tap_remember_tapped_test
   tap_untap_all_test
   tap_untap_chosen_test
