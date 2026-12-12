@@ -1521,6 +1521,33 @@ void Server_Game::applyEnterReplacements(GameEventStorage &ges)
             continue; // an unsupported static or replacement that may affect ETB keeps the face manual
         }
         applyEtbCounters(this, *library, controller, card, *face, ges); // ETB-COUNTERS
+        // EFFECT-REMEMBERED: an Effect that remembered this card grants it extra counters as it enters (the "boon"
+        // idiom: `RememberObjects$` plus a `ReplacementEffects$` line putting counters on the remembered card).
+        for (const serverrules::EffectReplacementSource &source : serverrules::effectReplacementSources(this, *library)) {
+            if (!source.remembered.contains(card)) {
+                continue;
+            }
+            for (const rules::ScriptAbility &r : source.lines) {
+                const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, r);
+                if (spec.kind != rules::ReplacementSpec::RememberedEntersWithCounters) {
+                    continue;
+                }
+                rules::CardFacts facts = serverrules::factsOf(*library, card, source.controller == controller, false);
+                facts.rememberedKnown = true;
+                facts.isRemembered = true;
+                if (spec.rememberedCounters.validCard.matches(facts) != rules::Match::Yes) {
+                    continue;
+                }
+                for (const QString &counterType : spec.rememberedCounters.counterTypes) {
+                    if (card->getCounters().value(card->counterIdForType(counterType), 0) == 0) {
+                        mutators::setCardCounterByType(
+                            ges, controller->getPlayerId(), table, card, counterType,
+                            effectsupport::replacedCounterCount(*library, live, card, controller, counterType,
+                                                                spec.rememberedCounters.counterNum, controller));
+                    }
+                }
+            }
+        }
         bool tap = false;
         bool noUntap = false;
         int tapUnlessLife = 0;
