@@ -14,6 +14,7 @@ cockatrice_add_test(NAME effect_static_remember_player_test SOURCES effect_stati
 cockatrice_add_test(NAME pump_protect_each_color_test SOURCES pump_protect_each_color_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cant_attack_shapes_test SOURCES cant_attack_shapes_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cant_attack_checksvar_test SOURCES cant_attack_checksvar_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME phase_count_spec_test SOURCES phase_count_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME phase_gate_measure_test SOURCES phase_gate_measure_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME static_condition_test SOURCES static_condition_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME commander_pairing_test SOURCES commander_pairing_test.cpp LIBS libcockatrice_rules)
@@ -36,6 +37,7 @@ cockatrice_add_test(NAME valid_selector_test SOURCES valid_selector_test.cpp LIB
 cockatrice_add_test(NAME valid_selector_player_props_test SOURCES valid_selector_player_props_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME life_static_test SOURCES life_static_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME replacement_spec_test SOURCES replacement_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME untap_cant_happen_test SOURCES untap_cant_happen_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME replacement_remembered_counters_test SOURCES replacement_remembered_counters_test.cpp
                     LIBS libcockatrice_rules)
 cockatrice_add_test(NAME damage_color_source_test SOURCES damage_color_source_test.cpp LIBS libcockatrice_rules)
@@ -85,3 +87,4 @@ cockatrice_add_test(NAME effect_static_multi_test SOURCES effect_static_multi_te
 cockatrice_add_test(NAME effect_remembered_moved_test SOURCES effect_remembered_moved_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME effect_triggered_card_remember_test SOURCES effect_triggered_card_remember_test.cpp
                     LIBS libcockatrice_rules)
+cockatrice_add_test(NAME unspent_mana_static_test SOURCES unspent_mana_static_test.cpp LIBS libcockatrice_rules)
