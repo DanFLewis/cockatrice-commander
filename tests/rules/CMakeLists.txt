@@ -19,6 +19,7 @@ cockatrice_add_test(NAME phase_count_spec_test SOURCES phase_count_spec_test.cpp
 cockatrice_add_test(NAME phase_gate_measure_test SOURCES phase_gate_measure_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME static_condition_test SOURCES static_condition_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME blessing_rules_test SOURCES blessing_rules_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME blessing_gates_test SOURCES blessing_gates_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME commander_pairing_test SOURCES commander_pairing_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME cost_modifier_test SOURCES cost_modifier_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME keyword_grant_test SOURCES keyword_grant_test.cpp LIBS libcockatrice_rules)

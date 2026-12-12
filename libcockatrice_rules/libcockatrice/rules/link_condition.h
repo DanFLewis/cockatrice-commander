@@ -95,6 +95,8 @@ struct LinkCondition
 struct LinkGate
 {
     bool present = false;      ///< the link carries a gate the generic reader owns
+    bool blessing = false;     ///< `Condition$ Blessing`: controller has the city's blessing
+    bool hasPresence = false;  ///< ConditionPresent$/ConditionDefined$/ConditionCompare$/ConditionZone$
     bool onBattlefield = true; ///< no ConditionDefined$: count the battlefield
     DefinedSpec defined;       ///< ConditionDefined$, when onBattlefield is false
     bool parentTarget = false; ///< ConditionDefined$ ParentTarget: the parent link's one card target
@@ -114,10 +116,20 @@ struct LinkGate
         return reasons.isEmpty();
     }
 
-    static bool hasKeys(const ScriptAbility &link)
+    static bool hasPresenceKeys(const ScriptAbility &link)
     {
         return link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
                link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone"));
+    }
+
+    static bool hasBlessingCondition(const ScriptAbility &link)
+    {
+        return link.param(QStringLiteral("Condition")).trimmed() == QLatin1String("Blessing");
+    }
+
+    static bool hasKeys(const ScriptAbility &link)
+    {
+        return hasPresenceKeys(link) || hasBlessingCondition(link);
     }
 
     /// Effects that read these keys themselves (RAMP-SEARCH Untap/ChangeZone from the library, DelayedTrigger's
@@ -140,6 +152,12 @@ struct LinkGate
             return out;
         }
         out.present = true;
+        out.blessing = hasBlessingCondition(link);
+        out.hasPresence = hasPresenceKeys(link);
+        if (!out.hasPresence) {
+            out.onBattlefield = false;
+            return out;
+        }
         const QString prefix = QStringLiteral("param:%1.").arg(link.api);
         if (!link.has(QStringLiteral("ConditionPresent"))) {
             out.reasons.append(prefix + QStringLiteral("ConditionPresent"));
@@ -201,7 +219,8 @@ struct LinkGate
         ScriptAbility out = link;
         out.params.removeIf([](const QPair<QString, QString> &p) {
             return p.first == QLatin1String("ConditionPresent") || p.first == QLatin1String("ConditionDefined") ||
-                   p.first == QLatin1String("ConditionCompare") || p.first == QLatin1String("ConditionZone");
+                   p.first == QLatin1String("ConditionCompare") || p.first == QLatin1String("ConditionZone") ||
+                   (p.first == QLatin1String("Condition") && p.second.trimmed() == QLatin1String("Blessing"));
         });
         return out;
     }

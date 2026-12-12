@@ -552,7 +552,7 @@ void checkParams(const ScriptAbility &ability,
         }
         if (ability.kind != QLatin1String("AB") &&
             (key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed") ||
-             key == QLatin1String("Exhaust"))) {
+             key == QLatin1String("Exhaust") || key == QLatin1String("Activation"))) {
             // ACTIVATION-LIMIT: enforced only where an activated ability is activated
             reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
             continue;
@@ -2040,6 +2040,13 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability)
             r.reasons.append(QStringLiteral("param:%1.PowerUp").arg(ability.api));
         }
     }
+    if (ability.has(QStringLiteral("Activation"))) {
+        if (ability.param(QStringLiteral("Activation")).trimmed() == QLatin1String("Blessing")) {
+            r.blessing = true;
+        } else {
+            r.reasons.append(QStringLiteral("param:%1.Activation").arg(ability.api));
+        }
+    }
     return r;
 }
 
@@ -2051,7 +2058,7 @@ bool isIgnoredParam(const QString &key)
                                           "Planeswalker", "Ultimate",
                                           // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
                                           // activated (server_abilities.cpp); values judged by ActivationRestriction
-                                          "ActivationLimit", "SorcerySpeed", "Exhaust", "PowerUp",
+                                          "ActivationLimit", "SorcerySpeed", "Exhaust", "PowerUp", "Activation",
                                           // RING-VENTURE: a dungeon room's name and the rooms it leads to,
                                           // read by the Venture handler from the dungeon token script
                                           "RoomName", "NextRoom"};
