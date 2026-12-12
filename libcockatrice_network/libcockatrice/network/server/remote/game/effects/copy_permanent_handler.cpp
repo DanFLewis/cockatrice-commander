@@ -446,6 +446,34 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
 /// Defined$ TriggeredCards: a Mode$ ChangesZoneAll trigger's own ValidCards$ batch, one token copy of each, all
 /// controlled by the caster (Controller$ is refused by CopySpec::controller for this form). All-or-nothing: if any
 /// matched card is no longer the same live, copyable permanent, the whole effect stays manual so none are skipped.
+QString rememberedBlock(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const QString zone = card->getZone() ? card->getZone()->getName() : QString();
+    if (zone == ZoneNames::TABLE) {
+        return copyBlock(library, card);
+    }
+    // A card an earlier link moved (or is moving) to a public zone: its copiable values are its own script's.
+    if (zone != ZoneNames::GRAVE && zone != ZoneNames::EXILE) {
+        return QStringLiteral("a remembered card is not on the battlefield, in a graveyard or exile; copy it by hand");
+    }
+    if (card->getFaceDown() || !card->getTokenScript().isEmpty() || !card->getCopyOf().isEmpty() ||
+        !card->getActiveFace().isEmpty()) {
+        return QStringLiteral("%1 is a token, a copy or face down; copy it by hand").arg(nameOf(card));
+    }
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face || !face->copyFaceFrom.isEmpty()) {
+        return QStringLiteral("the server has no script for %1; copy it by hand").arg(nameOf(card));
+    }
+    return {};
+}
+
+/// Defined$ Remembered: one copy of each card an earlier link of this resolve remembered; see planCopiesOfCards.
+QString planCopiesOfCards(const rules::CopySpec &spec,
+                          const EffectPlanContext &ctx,
+                          EffectPlan &out,
+                          const QList<Server_Card *> &cards,
+                          bool remembered);
+
 QString planTriggeredCardsCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
 {
     if (!ctx.spell || !ctx.spell->isOfferedTrigger()) {
@@ -456,8 +484,25 @@ QString planTriggeredCardsCopy(const rules::CopySpec &spec, const EffectPlanCont
     if (cards.isEmpty() && !event.batch.isEmpty()) {
         return QStringLiteral("one of the triggered cards has since left or changed; copy them by hand");
     }
+    return planCopiesOfCards(spec, ctx, out, cards, false);
+}
+
+QString planRememberedCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    if (!ctx.remembered || !ctx.remembered->produced || !ctx.remembered->pendingTokenGroups.isEmpty()) {
+        return QStringLiteral("the server doesn't know which cards were remembered; copy them by hand");
+    }
+    return planCopiesOfCards(spec, ctx, out, ctx.remembered->cards, true);
+}
+
+QString planCopiesOfCards(const rules::CopySpec &spec,
+                          const EffectPlanContext &ctx,
+                          EffectPlan &out,
+                          const QList<Server_Card *> &cards,
+                          bool remembered)
+{
     if (cards.isEmpty()) {
-        return {}; // nothing matched this trigger's ValidCards$: no copies
+        return {}; // nothing matched / remembered: no copies
     }
     struct Planned
     {
@@ -474,10 +519,12 @@ QString planTriggeredCardsCopy(const rules::CopySpec &spec, const EffectPlanCont
     int total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
     const CardRulesState::CopyMods mods = modsOf(spec);
     for (Server_Card *card : cards) {
-        if (ctx.isLeaving && ctx.isLeaving(card)) {
+        const bool onTable = card->getZone() && card->getZone()->getName() == ZoneNames::TABLE;
+        if ((!remembered || onTable) && ctx.isLeaving && ctx.isLeaving(card)) {
             return QStringLiteral("%1 is leaving the battlefield; copy it by hand").arg(nameOf(card));
         }
-        if (const QString reason = copyBlock(*ctx.library, card); !reason.isEmpty()) {
+        if (const QString reason = remembered ? rememberedBlock(*ctx.library, card) : copyBlock(*ctx.library, card);
+            !reason.isEmpty()) {
             return reason;
         }
         rules::CardFacts copyFacts = serverrules::factsOf(*ctx.library, card, true);
@@ -555,6 +602,9 @@ public:
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("TriggeredCards")) {
             return planTriggeredCardsCopy(spec, ctx, out);
+        }
+        if (spec.api == rules::CopySpec::Api::CopyPermanent && spec.defined == QLatin1String("Remembered")) {
+            return planRememberedCopy(spec, ctx, out);
         }
         const bool targeted = !spec.validTgts.isEmpty() && !spec.targetsController(); // a targeted permanent
         Server_Card *source = ctx.sourcePermanent;

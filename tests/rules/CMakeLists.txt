@@ -27,7 +27,9 @@ cockatrice_add_test(NAME station_static_test SOURCES station_static_test.cpp LIB
 cockatrice_add_test(NAME phase_checksvar_test SOURCES phase_checksvar_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_move_spec_test SOURCES zone_move_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_all_remember_test SOURCES zone_all_remember_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME zone_all_targeted_battlefield_test SOURCES zone_all_targeted_battlefield_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_attacking_test SOURCES zone_attacking_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME zone_stack_origin_test SOURCES zone_stack_origin_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME zone_facedown_test SOURCES zone_facedown_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME move_counter_targets_test SOURCES move_counter_targets_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME valid_selector_test SOURCES valid_selector_test.cpp LIBS libcockatrice_rules)
@@ -50,6 +52,7 @@ cockatrice_add_test(NAME choose_direction_spec_test SOURCES choose_direction_spe
 cockatrice_add_test(NAME copy_spec_test SOURCES copy_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_spell_controller_rules_test SOURCES copy_spell_controller_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_spec_triggeredcards_test SOURCES copy_triggeredcards_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME copy_remembered_test SOURCES copy_remembered_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME set_state_gate_spec_test SOURCES set_state_gate_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME set_state_spec_test SOURCES set_state_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME flow_spec_test SOURCES flow_spec_test.cpp LIBS libcockatrice_rules)
@@ -77,3 +80,5 @@ cockatrice_add_test(NAME add_phase_spec_test SOURCES add_phase_spec_test.cpp LIB
 cockatrice_add_test(NAME effect_prevent_remember_test SOURCES effect_prevent_remember_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME effect_static_multi_test SOURCES effect_static_multi_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME effect_remembered_moved_test SOURCES effect_remembered_moved_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME effect_triggered_card_remember_test SOURCES effect_triggered_card_remember_test.cpp
+                    LIBS libcockatrice_rules)

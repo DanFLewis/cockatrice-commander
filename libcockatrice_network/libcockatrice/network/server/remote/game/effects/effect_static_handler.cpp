@@ -249,6 +249,16 @@ public:
         // The card whose script the computes will read the static from: the spell itself, or for an offered
         // trigger the permanent it came from.
         const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
+        // A trigger of an earlier Effect (FX-S3) has no source permanent: its offer token is destroyed as it resolves.
+        // The effect it came from names the card whose script holds the lines, so a chained Effect reads that one.
+        if (ctx.spell && ctx.spell->isOfferedTrigger() && rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
+            const int parentId = rules::effectIdOfOffer(ctx.spell->getOfferedTrigger());
+            for (const EffectStatic &parent : ctx.game->getEffectStatics()) {
+                if (parent.id == parentId) {
+                    source = serverrules::effectSourceCard(ctx.game, parent);
+                }
+            }
+        }
         if (!source || !source->getZone() || !source->getZone()->getPlayer()) {
             return QStringLiteral("the source of this effect has left; apply it by hand");
         }
@@ -311,6 +321,7 @@ public:
         entry.permanent = spec.permanent && !permissionsOnly;
         entry.untilNextTurn = spec.untilNextTurn && !permissionsOnly;
         entry.untilEndOfCombat = spec.untilEndOfCombat;
+        entry.oneOff = spec.oneOff;
         if (spec.rememberObjects.isEmpty()) {
             out.effects.append(std::make_shared<EffectStaticEffect>(ctx.game, entry));
             return {};
@@ -337,6 +348,13 @@ public:
                 }
                 cards.append(target.card);
             }
+        } else if (spec.remembersTriggered) {
+            // The spell the SpellCast trigger was about, while it is still on the stack.
+            Server_Card *spell = ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEventSpell() : nullptr;
+            if (!spell || !spell->getZone() || spell->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
+                return QStringLiteral("the spell this effect remembers is no longer on the stack; apply it by hand");
+            }
+            cards.append(spell);
         } else if (spec.rememberObjects == QLatin1String("Self")) {
             Server_Card *self = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
             if (!self || !self->getZone() || self->getZone()->getName() != QLatin1String(ZoneNames::TABLE)) {
