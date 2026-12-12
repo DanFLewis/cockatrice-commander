@@ -341,6 +341,7 @@ TEST_F(NamedCopyTest, TargetedPlayerMissingScriptAndTokenCountReplacement)
     GameEventStorage bad;
     EXPECT_NE(resolve(players[0], missing, bad), Response::RespOk);
     EXPECT_FALSE(refusalOf(bad).isEmpty());
+    send(players[0], missing, ZoneNames::GRAVE);
 
     // Controller$ TargetedPlayer gives the token to the targeted opponent.
     Server_Card *targetGiver = put(players[0], "Test Target Giver", ZoneNames::STACK);
